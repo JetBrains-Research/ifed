@@ -15,7 +15,7 @@ IFED uses three Traefik forwardAuth services: two for human-facing routes and on
 │  /driver/*, /executor/*  ──► [auth-bearer]   ──► JWT vs Google OIDC│
 │  /assigner/v2/log:ingest ──► [auth-apikey]   ──► GCP API key       │
 │  /assigner/v2/* (rest)   ──► [auth-agent]    ──► ifed session or API key │
-│  /session/v1/*           ──► [auth-apikey svc] ─► id token → session│
+│  /auth/v1/session:*           ──► [auth-apikey svc] ─► id token → session│
 │                                                                     │
 └─────────────────────────────────────────────────────────────────────┘
 ```
@@ -71,20 +71,23 @@ If `IFED_AUTH_PROOF_KEY_SPEC` is absent, only GCP API key validation is active.
 
 ### Client side
 
-Agents pass their access token (JB JWT or API key) as `Authorization: Bearer <token>` on every `/assigner/v2/*` request. `AssignerClient` installs a Ktor `onRequest` plugin that resolves the token **per request** via a `suspend () -> String?` provider and injects the header (skipping it when the provider returns null). No token exchange is performed.
+`AssignerClient` installs a Ktor `onRequest` plugin that attaches `Authorization: Bearer <token>` to every
+`/assigner/v2/*` request. The token comes from one of two mutually-exclusive modes (the session mode wins):
 
-The access token can be supplied in three ways:
-
-- **CLI flag**: `ifed agent --access-token <token>` — static, used as-is for the client's lifetime.
-- **Env var**: `IFED_ACCESS_TOKEN=<token>` (the flag takes precedence if both are set) — also static.
-- **`AgentConfig.accessTokenProvider`**: a `suspend () -> String?` lambda, called on every request. Embedders with short-lived tokens (e.g. the IDE plugin — JBA id tokens expire in ~8 min) pass a provider that mints a fresh token per call, so a long-running agent never presents an expired credential. Takes precedence over the static `accessToken`.
+- **Session mode** (`AgentConfig.accessTokenProvider`): the embedder (e.g. the IDE plugin) supplies a
+  short-lived JBA token. `AssignerClient` takes an `AuthAgentApi` (`AuthAgentClient`, the typed HTTP client
+  for `/auth/v1/session:*`); a `SessionTokenManager` exchanges the JBA token once for an ifed session token
+  and keeps it fresh (proactive + on-401 refresh, single-flight). This is the durable, employee-gated path.
+- **Static mode** (`AgentConfig.accessToken` — CLI `--access-token` / `IFED_ACCESS_TOKEN`, hive agents):
+  an already-usable credential (GCP API key or pre-minted token) sent as-is. Not a JBA token, so it is not
+  put through the session exchange.
 
 ## Session-token exchange (JetBrains-employee gate)
 
 The JBA id token expires ~10 min after login, so a long-running agent cannot present it directly for
 the life of a session. Instead the agent exchanges it **once** for an ifed-minted session token:
 
-1. `POST /session/v1/create` with `Authorization: Bearer <token>`, where the token is the IDE's JBA
+1. `POST /auth/v1/session:create` with `Authorization: Bearer <token>`, where the token is the IDE's JBA
    credential. Two shapes are accepted, both verified against the JetBrains JWKS
    (`oauth.account.jetbrains.com`, RS256 **or** ES256):
    - the **OAuth access token** (preferred; refresh-backed, so it's fresh even hours after login) —
@@ -95,10 +98,11 @@ the life of a session. Instead the agent exchanges it **once** for an ifed-minte
    `{ accessToken, refreshToken, expiresInSeconds }`:
    - `accessToken` — short-lived (`IFED_SESSION_ACCESS_TTL_MINUTES`, default 60), `iss=ifed-session`,
      `aud=[ide]`, `user_id`, RS256-signed by `IFED_SESSION_SIGNING_KEY`.
-   - `refreshToken` — longer-lived (`IFED_SESSION_REFRESH_TTL_HOURS`, default 24), carries `user_id`
-     and `email` so the employee gate can be re-checked on refresh.
+   - `refreshToken` — longer-lived (`IFED_SESSION_REFRESH_TTL_HOURS`, default 24), carries `user_id`;
+     the employee gate is enforced at create and re-checked when the client re-bootstraps after this
+     token's TTL, so refresh itself only re-validates our own signature/expiry.
    Non-employees are rejected with **403**.
-2. `POST /session/v1/refresh` with `Authorization: Bearer <refreshToken>` returns a fresh access token
+2. `POST /auth/v1/session:refresh` with `Authorization: Bearer <refreshToken>` returns a fresh access token
    (and a rotated refresh token). The employee gate is enforced at create time and re-checked whenever
    the client re-bootstraps after the refresh token's TTL, so refresh only re-validates our own
    signature/expiry. When the refresh token expires it returns **401**, and the agent re-bootstraps via

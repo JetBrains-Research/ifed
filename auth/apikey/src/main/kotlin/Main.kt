@@ -181,9 +181,9 @@ fun main() {
         }
       }
 
-      // Session exchange: mint an ifed session token from a valid JBA id token, gated to JetBrains
+      // Session exchange: mint an ifed session token from a valid JBA token, gated to JetBrains
       // employees. Called directly by the agent (routed through the gateway, not via forwardAuth).
-      post("/session/v1/create") {
+      post("/auth/v1/session:create") {
         if (sessionTokenService == null || jwtValidator == null) {
           call.respond(HttpStatusCode.ServiceUnavailable, "Session exchange is not configured")
           return@post
@@ -208,7 +208,7 @@ fun main() {
 
       // Session refresh: exchange a valid ifed refresh token for a fresh access token (and rotated
       // refresh token). Re-checks the JetBrains-employee gate embedded in the refresh token.
-      post("/session/v1/refresh") {
+      post("/auth/v1/session:refresh") {
         if (sessionTokenService == null) {
           call.respond(HttpStatusCode.ServiceUnavailable, "Session exchange is not configured")
           return@post

@@ -22,15 +22,18 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * @param idTokenProvider supplies a short-lived JBA id token that is exchanged (once, then refreshed)
- *   for an ifed session token via the assigner session endpoints. Used by embedders like the IDE plugin.
+ * @param auth the auth-session API used to exchange the JBA token for a refreshable ifed session token.
+ *   Combined with [idTokenProvider] to authenticate requests; typically an [AuthAgentClient].
+ * @param idTokenProvider supplies a short-lived JBA token (id or OAuth access token) that [auth]
+ *   exchanges (once, then refreshes) for an ifed session token. Used by embedders like the IDE plugin.
  * @param staticToken an already-usable bearer credential (GCP API key or a pre-minted token) sent
  *   as-is on every request. Used by the CLI `--access-token` / `IFED_ACCESS_TOKEN` and hive agents.
- *   [idTokenProvider] takes precedence when both are set.
+ *   The session path ([auth] + [idTokenProvider]) takes precedence when both are set.
  */
 class AssignerClient(
   private val endpoint: String,
   private val logApiKey: String? = null,
+  private val auth: AuthAgentApi? = null,
   private val idTokenProvider: (suspend () -> String?)? = null,
   private val staticToken: String? = null,
 ) : AssignerAgentApi {
@@ -39,9 +42,10 @@ class AssignerClient(
     private val mapper = jsonMapper()
   }
 
-  // Exchanges the supplied JBA id token for a refreshable ifed session token. Null when only a static
-  // token (or no credential) was configured.
-  private val sessionManager = idTokenProvider?.let { SessionTokenManager(endpoint, it) }
+  // Exchanges the supplied JBA token for a refreshable ifed session token via [auth]. Null when only a
+  // static token (or no credential) was configured.
+  private val sessionManager =
+    if (auth != null && idTokenProvider != null) SessionTokenManager(auth, idTokenProvider) else null
 
   private val client = HttpClient(CIO) {
     install(ContentNegotiation) {

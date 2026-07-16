@@ -81,10 +81,10 @@ http:
 {{- end }}
 
     # Session-token exchange. Served by the auth-apikey backend, which self-validates the incoming
-    # credential (JBA id token for create, ifed refresh token for refresh) and enforces the
+    # credential (JBA token for create, ifed refresh token for refresh) and enforces the
     # JetBrains-employee gate — so no gateway forwardAuth middleware is attached here.
     session-route:
-      rule: "PathPrefix(`/session/`)"
+      rule: "PathPrefix(`/auth/v1/session`)"
       service: auth-apikey
       entryPoints: [ web ]
       priority: 100
