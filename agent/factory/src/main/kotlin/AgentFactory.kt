@@ -14,6 +14,7 @@ import org.jetbrains.ifed.engine.api.agent.DiagnosticRecord
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.AssignerAgentApi
 import org.jetbrains.ifed.assigner.client.AssignerClient
+import org.jetbrains.ifed.assigner.client.AuthAgentClient
 import org.jetbrains.ifed.common.types.Capabilities
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorageContext
@@ -51,7 +52,17 @@ data class AgentConfig(
   val shareLog: Boolean = false,
   val shareLogLevel: String = "INFO",
   val shareLogToken: String? = null,
+  // Two distinct, mutually-exclusive credential modes (accessTokenProvider wins if both are set):
+  //
+  // accessToken — an already-usable bearer sent to the assigner AS-IS (GCP API key or a pre-minted
+  // token). Used by the CLI (--access-token / IFED_ACCESS_TOKEN) and hive agents. It is NOT a JBA token
+  // and must not go through the session exchange, which is why it can't be folded into the provider.
   val accessToken: String? = null,
+  // accessTokenProvider — supplies a short-lived JBA token (id or OAuth access token). The client
+  // exchanges it once for an ifed session token (via /auth/v1/session:create) and keeps that refreshed,
+  // so a long-running agent never presents an expired credential. Embedders (e.g. the IDE plugin) pass a
+  // lambda that fetches the current token; it is re-invoked only to bootstrap or re-establish the session.
+  val accessTokenProvider: (suspend () -> String?)? = null,
 
   // Classloader for loading bundled resources (e.g. bridge-version.txt).
   // In environments with isolated classloaders (e.g. IntelliJ plugins), the default
@@ -79,7 +90,16 @@ object AgentFactory {
     val hardware = CapabilityCollector.collectHardware(config.memoryLimitMb, config.cpuLimit, config.datastoreDir)
     log.info("Hardware capabilities: {}", hardware)
 
-    val assigner = config.serverOverride ?: AssignerClient(config.serverEndpoint, config.shareLogToken, config.accessToken)
+    // Single per-request credential source. accessTokenProvider (a short-lived JBA token) is exchanged
+    // for a refreshable session when the auth API is wired; accessToken (CLI/hive GCP keys) is sent as-is
+    // by leaving auth unset. accessTokenProvider wins when both are configured.
+    val jbaTokenProvider = config.accessTokenProvider
+    val assigner = config.serverOverride ?: AssignerClient(
+      endpoint = config.serverEndpoint,
+      logApiKey = config.shareLogToken,
+      auth = if (jbaTokenProvider != null) AuthAgentClient(config.serverEndpoint) else null,
+      tokenProvider = jbaTokenProvider ?: config.accessToken?.let { token -> suspend { token } },
+    )
     val datastoreDir = config.datastoreDir
     val datasets = ChronicleQueueDatasetStorage(
       ChronicleQueueDatasetStorageContext(

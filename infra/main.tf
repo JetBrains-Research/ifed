@@ -323,3 +323,20 @@ output "grafana_admin_secret" {
   value       = google_secret_manager_secret.grafana_admin.secret_id
 }
 
+module "session_signing_key" {
+  source = "./modules/session-signing-key"
+
+  project               = local.project
+  environment           = var.environment
+  product               = local.product
+  service_account_email = module.service_identity["oauth-apikey"].service_account_email
+}
+
+output "session_signing_key_secret" {
+  description = "ifed session-token signing key secret"
+  value = {
+    secret_id   = module.session_signing_key.secret_id
+    secret_name = module.session_signing_key.secret_name
+  }
+}
+

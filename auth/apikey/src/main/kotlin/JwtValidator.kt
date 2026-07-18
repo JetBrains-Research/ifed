@@ -1,12 +1,17 @@
 package org.jetbrains.ifed.auth.apikey
 
+import com.nimbusds.jose.crypto.ECDSAVerifier
 import com.nimbusds.jose.crypto.RSASSAVerifier
+import com.nimbusds.jose.jwk.ECKey
 import com.nimbusds.jose.jwk.JWKMatcher
 import com.nimbusds.jose.jwk.JWKSelector
+import com.nimbusds.jose.jwk.JWKSet
 import com.nimbusds.jose.jwk.RSAKey
+import com.nimbusds.jose.jwk.source.ImmutableJWKSet
 import com.nimbusds.jose.jwk.source.JWKSource
 import com.nimbusds.jose.jwk.source.JWKSourceBuilder
 import com.nimbusds.jose.proc.SecurityContext
+import com.nimbusds.jwt.JWTClaimsSet
 import com.nimbusds.jwt.SignedJWT
 import org.slf4j.LoggerFactory
 import java.net.URL
@@ -14,11 +19,11 @@ import java.util.Date
 
 private val log = LoggerFactory.getLogger(JwtValidator::class.java)
 
-internal class JwtValidator(proofKeySpec: String) {
+internal class JwtValidator {
   private val jwkSource: JWKSource<SecurityContext>?
   private val staticKey: RSAKey?
 
-  init {
+  constructor(proofKeySpec: String) {
     if (proofKeySpec.startsWith("https://")) {
       jwkSource = JWKSourceBuilder.create<SecurityContext>(URL(proofKeySpec)).build()
       staticKey = null
@@ -28,25 +33,43 @@ internal class JwtValidator(proofKeySpec: String) {
     }
   }
 
-  fun validate(token: String): Boolean {
+  /** Test/DI entry point: verify against an in-memory JWK set (supports RSA and EC keys). */
+  internal constructor(jwkSet: JWKSet) {
+    jwkSource = ImmutableJWKSet(jwkSet)
+    staticKey = null
+  }
+
+  fun validate(token: String): Boolean = validateAndExtract(token) != null
+
+  /**
+   * Verifies a JetBrains-issued token against the well-known JWKS (unexpired, `aud` ∈ {ide, toolbox})
+   * and returns its claims, or null if invalid. Accepts both credential shapes the IDE may present:
+   * the JBA id token (RS256) and the OAuth access token (ES256). The caller derives the employee gate
+   * and identity from the returned claims (see [resolveEmployeeIdentity]).
+   */
+  fun validateAndExtract(token: String): JWTClaimsSet? {
     return try {
       val jwt = SignedJWT.parse(token)
-      val key: RSAKey = if (jwkSource != null) {
+      val verified = if (jwkSource != null) {
         val selector = JWKSelector(JWKMatcher.Builder().keyID(jwt.header.keyID).build())
-        jwkSource.get(selector, null)?.filterIsInstance<RSAKey>()?.firstOrNull() ?: return false
+        when (val jwk = jwkSource.get(selector, null)?.firstOrNull()) {
+          is RSAKey -> jwt.verify(RSASSAVerifier(jwk.toRSAPublicKey()))
+          is ECKey -> jwt.verify(ECDSAVerifier(jwk.toECPublicKey()))
+          else -> return null
+        }
       } else {
-        staticKey!!
+        jwt.verify(RSASSAVerifier(staticKey!!.toRSAPublicKey()))
       }
-      if (!jwt.verify(RSASSAVerifier(key.toRSAPublicKey()))) return false
+      if (!verified) return null
       val claims = jwt.jwtClaimsSet
       val expiration = claims.expirationTime
-      if (expiration == null || expiration.before(Date())) return false
+      if (expiration == null || expiration.before(Date())) return null
       val audience = claims.audience
-      if ("ide" !in audience && "toolbox" !in audience) return false
-      claims.getStringClaim("user_id") != null
+      if ("ide" !in audience && "toolbox" !in audience) return null
+      claims
     } catch (e: Exception) {
       log.debug("JWT validation failed: ${e.message}")
-      false
+      null
     }
   }
 }

@@ -21,15 +21,30 @@ import org.slf4j.LoggerFactory
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
+/**
+ * @param auth the auth-session API. When set (together with [tokenProvider]), the provided JBA token is
+ *   exchanged for a refreshable ifed session token and that session token authenticates requests
+ *   (the IDE embedder path); typically an [AuthAgentClient].
+ * @param tokenProvider supplies the bearer credential per request. With [auth] it is the JBA token to
+ *   exchange; without [auth] its result is sent to the assigner **as-is** — used by the CLI
+ *   `--access-token` / `IFED_ACCESS_TOKEN` and hive agents (GCP API keys / pre-minted tokens), which
+ *   must not be exchanged. A null result skips the Authorization header.
+ */
 class AssignerClient(
   private val endpoint: String,
   private val logApiKey: String? = null,
-  private val accessToken: String? = null,
+  private val auth: AuthAgentApi? = null,
+  private val tokenProvider: (suspend () -> String?)? = null,
 ) : AssignerAgentApi {
   companion object {
     private val log: Logger = LoggerFactory.getLogger(AssignerClient::class.java)
     private val mapper = jsonMapper()
   }
+
+  // Exchanges the provided JBA token for a refreshable ifed session token via [auth]. Null when [auth]
+  // is absent (then tokenProvider's result is sent as-is) or no credential was configured at all.
+  private val sessionManager =
+    if (auth != null && tokenProvider != null) SessionTokenManager(auth, tokenProvider) else null
 
   private val client = HttpClient(CIO) {
     install(ContentNegotiation) {
@@ -46,10 +61,15 @@ class AssignerClient(
       socketTimeoutMillis = 660000
     }
 
-    if (accessToken != null) {
+    val manager = sessionManager
+    val provider = tokenProvider
+    if (manager != null || provider != null) {
       install(createClientPlugin("JbfAuth") {
         onRequest { request, _ ->
-          request.header(HttpHeaders.Authorization, "Bearer $accessToken")
+          // With a session manager, send the auto-refreshed session token (never the raw JBA token);
+          // otherwise send tokenProvider's credential as-is. A null result skips the header.
+          val token = if (manager != null) manager.currentAccessToken() else provider?.invoke()
+          token?.let { request.header(HttpHeaders.Authorization, "Bearer $it") }
         }
       })
     }
@@ -73,6 +93,11 @@ class AssignerClient(
         return operation()
       } catch (e: Exception) {
         lastException = e
+        // A 401 means the session token was rejected (e.g. expired between refreshes); drop it so
+        // the next attempt re-mints a fresh one from the refresh/id token.
+        if (e is AssignerClientException && e.status == HttpStatusCode.Unauthorized) {
+          sessionManager?.onUnauthorized()
+        }
         if (attempt < maxRetries - 1) {
           log.warn("Connection attempt ${attempt + 1} failed: ${e.message}. Retrying in $currentDelay...")
           delay(currentDelay)

@@ -10,3 +10,10 @@ resources:
 env:
   PORT: "4183"
   IFED_CACHE_TTL_SEC: "300"
+  IFED_AUTH_PROOF_KEY_SPEC: "https://oauth.account.jetbrains.com/.well-known/jwks.json"
+  # Session-token exchange (non-secret tunables; the signing key is injected via sessionSigningSecret).
+  IFED_SESSION_ALLOWED_EMAIL_DOMAIN: "jetbrains.com"
+# k8s Secret (synced from GCP Secret Manager by upgrade.sh) that carries IFED_SESSION_SIGNING_KEY.
+sessionSigningSecret:
+  name: oauth-apikey-session
+  key: IFED_SESSION_SIGNING_KEY

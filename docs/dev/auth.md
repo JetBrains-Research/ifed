@@ -14,7 +14,8 @@ IFED uses three Traefik forwardAuth services: two for human-facing routes and on
 │  /temporal/*             ──► [auth-forward]  ──► browser OAuth     │
 │  /driver/*, /executor/*  ──► [auth-bearer]   ──► JWT vs Google OIDC│
 │  /assigner/v2/log:ingest ──► [auth-apikey]   ──► GCP API key       │
-│  /assigner/v2/* (rest)   ──► [auth-agent]    ──► JB JWT or API key │
+│  /assigner/v2/* (rest)   ──► [auth-agent]    ──► ifed session or API key │
+│  /auth/v1/session:*           ──► [auth-apikey svc] ─► id token → session│
 │                                                                     │
 └─────────────────────────────────────────────────────────────────────┘
 ```
@@ -46,10 +47,12 @@ Every `/assigner/v2/*` request must carry `Authorization: Bearer <token>`. The g
 
 ### Validation flow
 
-The `auth/apikey` service checks the bearer token in order:
+The `auth/apikey` service checks the bearer token on `/auth/v1/agent:validate` in order:
 
-1. **JB JWT** — RS256-verified against the public keys from `IFED_AUTH_PROOF_KEY_SPEC`. Required claims: audience must contain `ide` or `toolbox`; payload must include a `user_id` claim. Expiry is checked by Nimbus automatically.
+1. **ifed session token** — RS256-verified against `IFED_SESSION_SIGNING_KEY`'s public part. Required: `iss=ifed-session`, `token_use=access`, `aud` contains `ide`, a `user_id` claim, and unexpired. Minted by the session exchange below (raw JBA id tokens are no longer accepted here).
 2. **GCP API key** — validated against the GCP API key service with TTL caching. Used by both log ingest agents and hive agents that do not have a JB license.
+
+(The `/auth/v1/jwt:validate` endpoint still RS256-verifies raw JB JWTs against `IFED_AUTH_PROOF_KEY_SPEC` — `aud` ∈ {ide, toolbox} + `user_id` — and is used by the session exchange to validate the incoming id token.)
 
 ### Public key caching
 
@@ -68,12 +71,87 @@ If `IFED_AUTH_PROOF_KEY_SPEC` is absent, only GCP API key validation is active.
 
 ### Client side
 
-Agents pass their access token (JB JWT or API key) as `Authorization: Bearer <token>` on every `/assigner/v2/*` request. `AssignerClient` installs a Ktor `onRequest` plugin that injects the header if an `accessToken` was supplied. No token exchange is performed — the token is used as-is for the lifetime of the client.
+`AssignerClient` installs a Ktor `onRequest` plugin that attaches `Authorization: Bearer <token>` to every
+`/assigner/v2/*` request. The token comes from one of two mutually-exclusive modes (the session mode wins):
 
-The access token can be supplied in two ways:
+- **Session mode** (`AgentConfig.accessTokenProvider`): the embedder (e.g. the IDE plugin) supplies a
+  short-lived JBA token. `AssignerClient` takes an `AuthAgentApi` (`AuthAgentClient`, the typed HTTP client
+  for `/auth/v1/session:*`); a `SessionTokenManager` exchanges the JBA token once for an ifed session token
+  and keeps it fresh (proactive + on-401 refresh, single-flight). This is the durable, employee-gated path.
+- **Static mode** (`AgentConfig.accessToken` — CLI `--access-token` / `IFED_ACCESS_TOKEN`, hive agents):
+  an already-usable credential (GCP API key or pre-minted token) sent as-is. Not a JBA token, so it is not
+  put through the session exchange.
 
-- **CLI flag**: `ifed agent --access-token <token>`
-- **Env var**: `IFED_ACCESS_TOKEN=<token>` (the flag takes precedence if both are set)
+## Session-token exchange (JetBrains-employee gate)
+
+The JBA id token expires ~10 min after login, so a long-running agent cannot present it directly for
+the life of a session. Instead the agent exchanges it **once** for an ifed-minted session token:
+
+1. `POST /auth/v1/session:create` with `Authorization: Bearer <token>`, where the token is the IDE's JBA
+   credential. Two shapes are accepted, both verified against the JetBrains JWKS
+   (`oauth.account.jetbrains.com`, RS256 **or** ES256):
+   - the **OAuth access token** (preferred; refresh-backed, so it's fresh even hours after login) —
+     employee gate is `user_state == "INTERNAL"`;
+   - the **JBA id token** (fallback, e.g. remote-dev hosts) — employee gate is the `email` claim ending
+     with `@jetbrains.com` (`IFED_SESSION_ALLOWED_EMAIL_DOMAIN`).
+   Identity is taken from `global_user_id` (present in both). On success it returns
+   `{ accessToken, refreshToken, expiresInSeconds }`:
+   - `accessToken` — short-lived (`IFED_SESSION_ACCESS_TTL_MINUTES`, default 60), `iss=ifed-session`,
+     `aud=[ide]`, `user_id`, RS256-signed by `IFED_SESSION_SIGNING_KEY`.
+   - `refreshToken` — longer-lived (`IFED_SESSION_REFRESH_TTL_HOURS`, default 24), carries `user_id`;
+     the employee gate is enforced at create and re-checked when the client re-bootstraps after this
+     token's TTL, so refresh itself only re-validates our own signature/expiry.
+   Non-employees are rejected with **403**.
+2. `POST /auth/v1/session:refresh` with `Authorization: Bearer <refreshToken>` returns a fresh access token
+   (and a rotated refresh token). The employee gate is enforced at create time and re-checked whenever
+   the client re-bootstraps after the refresh token's TTL, so refresh only re-validates our own
+   signature/expiry. When the refresh token expires it returns **401**, and the agent re-bootstraps via
+   `create` (with a fresh access token — no interactive re-login needed while the JBA session is alive).
+
+This moves the "only JetBrains employees are affected" guarantee **server-side**: `/assigner/v2/*` now
+accepts the ifed session token (or a GCP API key), and **no longer accepts a raw JBA id token**, so a
+modified/bypassed IDE client cannot collect data for a non-employee. Session tokens are stateless
+(signed, not stored); the refresh TTL bounds how long a departed employee stays authorized.
+
+**Migration:** any agent/CLI path that previously sent a raw JB id token on `/assigner/v2/*` must move
+to the session flow (`ifed agent` embedders via `AgentConfig.accessTokenProvider`) or use a GCP API
+key. Hive agents using GCP API keys are unaffected.
+
+### Session configuration (`auth/apikey`)
+
+| Variable                             | Default          | Purpose                                                    |
+| ------------------------------------ | ---------------- | ---------------------------------------------------------- |
+| `IFED_SESSION_SIGNING_KEY`           | —                | RSA private key (JWK JSON or PEM) that signs session tokens. Absent → exchange disabled. |
+| `IFED_SESSION_KEY_ID`                | key's `kid`      | Overrides the JWS `kid` header.                            |
+| `IFED_SESSION_ACCESS_TTL_MINUTES`    | `60`             | Access-token lifetime.                                     |
+| `IFED_SESSION_REFRESH_TTL_HOURS`     | `24`             | Refresh-token lifetime (bounds post-departure exposure).   |
+| `IFED_SESSION_ALLOWED_EMAIL_DOMAIN`  | `jetbrains.com`  | Employee email-domain gate applied at create and refresh.  |
+
+### Signing key provisioning
+
+`IFED_SESSION_SIGNING_KEY` is the one high-value secret: it can mint session tokens for any user, so
+only the `oauth-apikey` service ever holds it. It is **not** stored in git or `values.yaml`. Instead it
+lives in GCP Secret Manager (one per environment) and is synced into a k8s Secret at deploy time by
+`auth/apikey/{stgn,prod}/upgrade.sh` (`sync_gcp_secret`), which the deployment reads via `secretKeyRef`
+(`sessionSigningSecret` in `values.yaml`). No other service needs it; the same `oauth-apikey` service
+validates tokens with the public half.
+
+Generate a key and store it (PKCS#8 PEM; the service accepts PEM or single-line JWK JSON):
+
+```bash
+openssl genrsa 2048 | openssl pkcs8 -topk8 -nocrypt -out ifed-session.pem
+
+# stgn and prod get SEPARATE keys
+gcloud secrets create ifed-stgn-session-signing-key --data-file=ifed-session.pem --project=jetbrains-fed-compute
+# (repeat with a fresh key for ifed-prod-session-signing-key)
+
+rm ifed-session.pem   # the private key now lives only in Secret Manager
+```
+
+Deploying `oauth-apikey` then syncs it automatically. **Access:** whoever runs the deploy needs
+`roles/secretmanager.secretAccessor` on the secret; rotation needs `secretVersionAdder`. The pod itself
+reads the value from the in-cluster k8s Secret and never calls GCP. Rotate by adding a new secret
+version and redeploying; existing tokens age out within the refresh TTL.
 
 ## Routing through Traefik
 
