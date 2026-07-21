@@ -473,7 +473,7 @@ class AssignerTest {
             serverPlan = planRef,
             agentPlan = ArtifactReference("", ""),
             sourceState = sourceCp,
-            policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0), require),
+            policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0, null, 0), require),
           ),
           storage = spec,
           targetState = "target/cp",

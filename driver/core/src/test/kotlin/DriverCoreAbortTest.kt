@@ -61,7 +61,7 @@ class DriverCoreAbortTest {
         serverPlan = ArtifactReference("plan.pb", ""),
         agentPlan = ArtifactReference("agent_plan.pb", ""),
         sourceState = ArtifactReference("src", ""),
-        policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0), Requirements()),
+        policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0, null, 0), Requirements()),
         iterationCount = 1,
         storage = ArtifactStorageSpec.Fs(rootDir = Path.of("/tmp")),
         accessTtl = Duration.ofMinutes(10),

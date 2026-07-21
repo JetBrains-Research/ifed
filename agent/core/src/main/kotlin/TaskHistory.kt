@@ -8,12 +8,14 @@ enum class TaskEventType { SUCCESS, FAILURE }
 data class TaskEvent(
   val taskId: String,
   val iterationNumber: Long,
+  val separationGroupKey: String,
+  val separationIndex: Long,
   val iterationId: String,
   val type: TaskEventType,
 )
 
 interface TaskHistory : AutoCloseable {
   suspend fun append(event: TaskEvent)
-  suspend fun findIteration(taskId: String): Long?
+  suspend fun lastIndexForGroup(group: String): Long?
   suspend fun hasFailure(iterId: String): Boolean
 }

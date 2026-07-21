@@ -33,6 +33,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.time.Duration
+import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.seconds
 
 class AgentRuntimeTest {
@@ -251,7 +252,7 @@ class AgentRuntimeTest {
             slice = null,
           )
         ),
-        assignSeparation = AssignSeparationPolicy(0),
+        assignSeparation = AssignSeparationPolicy(0, null, 0),
         require = Requirements(),
       )
     )
@@ -306,7 +307,7 @@ class AgentRuntimeTest {
             slice = null,
           )
         ),
-        assignSeparation = AssignSeparationPolicy(0),
+        assignSeparation = AssignSeparationPolicy(0, null, 0),
         require = Requirements(),
       )
     )
@@ -357,7 +358,9 @@ class AgentRuntimeTest {
       policy = ComputationPolicy(
         dataAvailability = emptyList(),
         assignSeparation = AssignSeparationPolicy(
-          iterationDelta = 5
+          iterationDelta = 5,
+          separationGroupKey = null,
+          separationBaseIndex = 0,
         ),
         require = Requirements(),
       )
@@ -375,7 +378,7 @@ class AgentRuntimeTest {
     }
 
     coEvery { history.hasFailure(any()) } returns false
-    coEvery { history.findIteration("task-5") } coAnswers {
+    coEvery { history.lastIndexForGroup("task-5") } coAnswers {
       historyChecked.complete(Unit)
       8L
     }
@@ -394,6 +397,52 @@ class AgentRuntimeTest {
   }
 
   @Test
+  fun `blank separationGroupKey resolves to taskId`() = runTest(timeout = 60.seconds) {
+    val assigner = mockk<AssignerClient>()
+    val executor = mockk<TaskExecutor>()
+    val history = mockk<TaskHistory>()
+    val queried = CompletableDeferred<Unit>()
+    val groupSlot = slot<String>()
+
+    // whitespace-only group key must normalize to taskId, not create a shared blank group
+    val task = createTestTask(
+      taskId = "task-blank",
+      iterationNumber = 10,
+      policy = ComputationPolicy(
+        dataAvailability = emptyList(),
+        assignSeparation = AssignSeparationPolicy(iterationDelta = 5, separationGroupKey = "   ", separationBaseIndex = 0),
+        require = Requirements(),
+      )
+    )
+
+    var assignCallCount = 0
+    coEvery { assigner.assign(any()) } coAnswers {
+      assignCallCount++
+      if (assignCallCount == 1) AgentAssignment("agent-1", listOf(task))
+      else { delay(1000); AgentAssignment("agent-1", emptyList()) }
+    }
+
+    coEvery { history.hasFailure(any()) } returns false
+    coEvery { history.lastIndexForGroup(capture(groupSlot)) } coAnswers {
+      queried.complete(Unit)
+      8L
+    }
+    coEvery { history.append(any()) } returns Unit
+    every { history.close() } returns Unit
+
+    coEvery { executor.start() } just Runs
+    val (runtime, _) = createRuntime(assigner = assigner, executor = executor, history = history)
+    runtime.start()
+
+    queried.await()
+    delay(50)
+    runtime.stop()
+
+    assertEquals("task-blank", groupSlot.captured)
+    coVerify(exactly = 0) { executor.execute(any(), any(), any()) }
+  }
+
+  @Test
   fun `assignSeparation policy allows tasks far enough from previous iteration`() =
     runTest(timeout = 60.seconds) {
       val assigner = mockk<AssignerClient>()
@@ -407,7 +456,9 @@ class AgentRuntimeTest {
         policy = ComputationPolicy(
           dataAvailability = emptyList(),
           assignSeparation = AssignSeparationPolicy(
-            iterationDelta = 5
+            iterationDelta = 5,
+            separationGroupKey = null,
+            separationBaseIndex = 0,
           ),
           require = Requirements(),
         )
@@ -427,7 +478,7 @@ class AgentRuntimeTest {
       }
 
       coEvery { history.hasFailure(any()) } returns false
-      coEvery { history.findIteration("task-6") } returns 10L
+      coEvery { history.lastIndexForGroup("task-6") } returns 10L
       coEvery { history.append(any()) } returns Unit
       every { history.close() } returns Unit
 
@@ -668,7 +719,7 @@ class AgentRuntimeTest {
             slice = null,
           )
         ),
-        assignSeparation = AssignSeparationPolicy(0),
+        assignSeparation = AssignSeparationPolicy(0, null, 0),
         require = Requirements(),
       )
     )
@@ -736,7 +787,7 @@ class AgentRuntimeTest {
             slice = null,
           )
         ),
-        assignSeparation = AssignSeparationPolicy(0),
+        assignSeparation = AssignSeparationPolicy(0, null, 0),
         require = Requirements(),
       )
     )
@@ -788,7 +839,7 @@ class AgentRuntimeTest {
             slice = null,
           )
         ),
-        assignSeparation = AssignSeparationPolicy(0),
+        assignSeparation = AssignSeparationPolicy(0, null, 0),
         require = Requirements(),
       )
     )
@@ -852,7 +903,7 @@ class AgentRuntimeTest {
             slice = null,
           )
         ),
-        assignSeparation = AssignSeparationPolicy(0),
+        assignSeparation = AssignSeparationPolicy(0, null, 0),
         require = Requirements(),
       )
     )
@@ -905,7 +956,7 @@ class AgentRuntimeTest {
       taskId = "task-cap-match",
       policy = ComputationPolicy(
         dataAvailability = emptyList(),
-        assignSeparation = AssignSeparationPolicy(0),
+        assignSeparation = AssignSeparationPolicy(0, null, 0),
         require = Requirements(memoryMb = 4096),
       )
     )
@@ -960,7 +1011,7 @@ class AgentRuntimeTest {
       taskId = "task-cap-reject",
       policy = ComputationPolicy(
         dataAvailability = emptyList(),
-        assignSeparation = AssignSeparationPolicy(0),
+        assignSeparation = AssignSeparationPolicy(0, null, 0),
         require = Requirements(gpu = true),
       )
     )
@@ -1005,7 +1056,7 @@ class AgentRuntimeTest {
       taskId = "task-no-cap-reqs",
       policy = ComputationPolicy(
         dataAvailability = emptyList(),
-        assignSeparation = AssignSeparationPolicy(0),
+        assignSeparation = AssignSeparationPolicy(0, null, 0),
         require = Requirements(),
       )
     )
@@ -1117,7 +1168,7 @@ class AgentRuntimeTest {
       taskId = "task-multi-cap-reject",
       policy = ComputationPolicy(
         dataAvailability = emptyList(),
-        assignSeparation = AssignSeparationPolicy(0),
+        assignSeparation = AssignSeparationPolicy(0, null, 0),
         require = Requirements(memoryMb = 4096, gpu = true),
       )
     )
@@ -1156,6 +1207,182 @@ class AgentRuntimeTest {
     coVerify(exactly = 0) { executor.execute(any(), any(), any()) }
   }
 
+  @Test
+  fun `explicit separationGroupKey uses group key for history lookup not taskId`() = runTest(timeout = 60.seconds) {
+    val assigner = mockk<AssignerClient>()
+    val executor = mockk<TaskExecutor>()
+    val history = mockk<TaskHistory>()
+    val historyChecked = CompletableDeferred<Unit>()
+
+    // group="grp", iterationNumber=10, delta=5 → current=10; last(grp)=8 → 8+5>=10 → SKIP
+    val task = createTestTask(
+      taskId = "task-sep-group",
+      iterationNumber = 10,
+      policy = ComputationPolicy(
+        dataAvailability = emptyList(),
+        assignSeparation = AssignSeparationPolicy(
+          iterationDelta = 5,
+          separationGroupKey = "grp",
+          separationBaseIndex = 0,
+        ),
+        require = Requirements(),
+      )
+    )
+
+    var assignCallCount = 0
+    coEvery { assigner.assign(any()) } coAnswers {
+      assignCallCount++
+      if (assignCallCount == 1) {
+        AgentAssignment("agent-1", listOf(task))
+      } else {
+        delay(1000)
+        AgentAssignment("agent-1", emptyList())
+      }
+    }
+
+    coEvery { history.hasFailure(any()) } returns false
+    // lookup must be on the explicit group key
+    coEvery { history.lastIndexForGroup("grp") } coAnswers {
+      historyChecked.complete(Unit)
+      8L
+    }
+    // taskId-keyed lookup must NOT be the deciding call
+    coEvery { history.lastIndexForGroup("task-sep-group") } returns null
+    coEvery { history.append(any()) } returns Unit
+    every { history.close() } returns Unit
+
+    coEvery { executor.start() } just Runs
+    val (runtime, _) = createRuntime(assigner = assigner, executor = executor, history = history)
+    runtime.start()
+
+    historyChecked.await()
+    delay(50)
+    runtime.stop()
+
+    coVerify(exactly = 0) { executor.execute(any(), any(), any()) }
+  }
+
+  @Test
+  fun `separationBaseIndex shifts effective index making far-enough task allowed`() = runTest(timeout = 60.seconds) {
+    val assigner = mockk<AssignerClient>()
+    val executor = mockk<TaskExecutor>()
+    val history = mockk<TaskHistory>()
+    val executeCalled = CompletableDeferred<Unit>()
+
+    // group="t" (null key → taskId), iterationNumber=10, baseIndex=100 → current=110
+    // last=8, delta=5 → 8+5=13 < 110 → ALLOW
+    val task = createTestTask(
+      taskId = "t",
+      iterationNumber = 10,
+      policy = ComputationPolicy(
+        dataAvailability = emptyList(),
+        assignSeparation = AssignSeparationPolicy(
+          iterationDelta = 5,
+          separationGroupKey = null,
+          separationBaseIndex = 100,
+        ),
+        require = Requirements(),
+      )
+    )
+
+    val resultPath = java.nio.file.Files.createTempFile("test-result", ".zip")
+
+    var assignCallCount = 0
+    coEvery { assigner.assign(any()) } coAnswers {
+      assignCallCount++
+      if (assignCallCount == 1) {
+        AgentAssignment("agent-1", listOf(task))
+      } else {
+        delay(1000)
+        AgentAssignment("agent-1", emptyList())
+      }
+    }
+
+    coEvery { history.hasFailure(any()) } returns false
+    coEvery { history.lastIndexForGroup("t") } returns 8L
+    coEvery { history.append(any()) } returns Unit
+    every { history.close() } returns Unit
+
+    coEvery { executor.start() } just Runs
+    coEvery { executor.execute(task, any(), any()) } coAnswers {
+      executeCalled.complete(Unit)
+      resultPath
+    }
+
+    coEvery { assigner.propose(any()) } returns AgentProposalDecision("agent-1", task.iterationId, null)
+
+    val (runtime, _) = createRuntime(assigner = assigner, executor = executor, history = history)
+    runtime.start()
+
+    executeCalled.await()
+    runtime.stop()
+
+    coVerify { executor.execute(task, any(), any()) }
+  }
+
+  @Test
+  fun `recorded TaskEvent carries resolved group and effective separationIndex`() = runTest(timeout = 60.seconds) {
+    val assigner = mockk<AssignerClient>()
+    val executor = mockk<TaskExecutor>()
+    val history = mockk<TaskHistory>(relaxed = true)
+    val eventSlot = slot<TaskEvent>()
+    val taskCompleted = CompletableDeferred<Unit>()
+
+    // separationGroupKey="grp", iterationNumber=3, baseIndex=10 → group="grp", separationIndex=13
+    val task = createTestTask(
+      taskId = "task-record",
+      iterationNumber = 3,
+      policy = ComputationPolicy(
+        dataAvailability = emptyList(),
+        assignSeparation = AssignSeparationPolicy(
+          iterationDelta = 0,
+          separationGroupKey = "grp",
+          separationBaseIndex = 10,
+        ),
+        require = Requirements(),
+      )
+    )
+
+    val resultPath = java.nio.file.Files.createTempFile("test-result", ".zip")
+    resultPath.toFile().writeText("result")
+
+    var assignCallCount = 0
+    coEvery { assigner.assign(any()) } coAnswers {
+      assignCallCount++
+      if (assignCallCount == 1) {
+        AgentAssignment("agent-1", listOf(task))
+      } else {
+        delay(1000)
+        AgentAssignment("agent-1", emptyList())
+      }
+    }
+
+    coEvery { executor.start() } just Runs
+    coEvery { executor.execute(task, any(), any()) } returns resultPath
+
+    coEvery { assigner.propose(any()) } returns AgentProposalDecision(
+      agentId = "agent-1",
+      iterationId = task.iterationId,
+      upload = AgentProposalUpload(path = "state-record", storage = task.storage)
+    )
+
+    coEvery { assigner.submit(any()) } returns true
+
+    coEvery { history.append(capture(eventSlot)) } coAnswers {
+      taskCompleted.complete(Unit)
+    }
+
+    val (runtime, _) = createRuntime(assigner = assigner, executor = executor, history = history)
+    runtime.start()
+
+    taskCompleted.await()
+    runtime.stop()
+
+    val recorded = eventSlot.captured
+    assertEquals("grp", recorded.separationGroupKey)
+    assertEquals(13L, recorded.separationIndex)
+  }
+
   private fun createRuntime(
     assigner: AssignerClient = mockk(relaxed = true),
     executor: TaskExecutor = mockk(relaxed = true),
@@ -1186,7 +1413,7 @@ class AgentRuntimeTest {
     iterationNumber: Long = 1L,
     policy: ComputationPolicy = ComputationPolicy(
       dataAvailability = emptyList(),
-      assignSeparation = AssignSeparationPolicy(0),
+      assignSeparation = AssignSeparationPolicy(0, null, 0),
       require = Requirements(),
     )
   ): AgentTask {

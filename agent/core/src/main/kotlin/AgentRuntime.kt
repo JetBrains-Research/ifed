@@ -277,14 +277,14 @@ class AgentRuntime(
       }
     }
 
-    val policy = task.policy.assignSeparation
-    val lastIterationNumber = history.findIteration(task.taskId)
-    if (lastIterationNumber != null && lastIterationNumber + policy.iterationDelta >= task.iterationNumber) {
+    val sep = task.policy.assignSeparation
+    val group = task.separationGroup()
+    val current = task.separationIndex()
+    val last = history.lastIndexForGroup(group)
+    if (last != null && last + sep.iterationDelta >= current) {
       log.debug(
-        "Skipping task ${task.taskId} due to assignSeparation policy: " +
-          "iterationDelta=${policy.iterationDelta}, " +
-          "lastIterationNumber=${lastIterationNumber}, " +
-          "currentIterationNumber=${task.iterationNumber}"
+        "Skipping task {} due to assignSeparation policy: group={}, iterationDelta={}, last={}, current={}",
+        task.taskId, group, sep.iterationDelta, last, current
       )
 
       return false
@@ -378,6 +378,8 @@ class AgentRuntime(
       TaskEvent(
         taskId = result.task.taskId,
         iterationNumber = result.task.iterationNumber,
+        separationGroupKey = result.task.separationGroup(),
+        separationIndex = result.task.separationIndex(),
         iterationId = result.task.iterationId,
         type = TaskEventType.SUCCESS,
       )
@@ -389,6 +391,8 @@ class AgentRuntime(
       TaskEvent(
         taskId = task.taskId,
         iterationNumber = task.iterationNumber,
+        separationGroupKey = task.separationGroup(),
+        separationIndex = task.separationIndex(),
         iterationId = task.iterationId,
         type = TaskEventType.FAILURE,
       )
@@ -427,3 +431,10 @@ class AgentRuntime(
     }
   }
 }
+
+// single source of group/index resolution for the filter and history-record sites
+private fun AgentTask.separationGroup(): String =
+  policy.assignSeparation.separationGroupKey?.takeUnless(String::isBlank) ?: taskId
+
+private fun AgentTask.separationIndex(): Long =
+  iterationNumber + policy.assignSeparation.separationBaseIndex

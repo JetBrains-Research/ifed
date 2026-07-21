@@ -63,7 +63,7 @@ class AgentRuntimeErrorReportingTest {
     engine = ComputationEngine(type = org.jetbrains.ifed.engine.api.common.ExecutionEngineType.KOTLIN),
     policy = ComputationPolicy(
       dataAvailability = emptyList<DataAvailabilityPolicy>(),
-      assignSeparation = AssignSeparationPolicy(0),
+      assignSeparation = AssignSeparationPolicy(0, null, 0),
       require = Requirements(),
     ),
     plan = ArtifactReference(path = "plan-ref", checksum = "checksum-plan"),

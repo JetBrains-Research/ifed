@@ -323,7 +323,11 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
         sourceState = artifacts.stateRef,
         policy = ComputationPolicy(
           dataAvailability = dataAvailabilityPolicies,
-          assignSeparation = AssignSeparationPolicy(taskSpec.assignSeparation?.iterationDelta ?: 0),
+          assignSeparation = AssignSeparationPolicy(
+            iterationDelta = taskSpec.assignSeparation?.iterationDelta ?: 0,
+            separationGroupKey = taskSpec.assignSeparation?.separationGroupKey,
+            separationBaseIndex = taskSpec.assignSeparation?.separationBaseIndex ?: 0,
+          ),
           require = makeRequirements(taskSpec, plan.engine),
         ),
       ),

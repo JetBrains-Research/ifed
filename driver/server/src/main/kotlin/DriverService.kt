@@ -66,6 +66,10 @@ fun Routing.driverRoutes(driver: DriverApi) {
 
 private const val MAX_SLICE = 10_000_000
 
+// Int.MAX_VALUE headroom — beyond any real iteration count, keeps the agent's index math clear of Long overflow
+private const val MAX_SEPARATION_INDEX = 2_147_483_647L
+private const val MAX_GROUP_KEY_LEN = 128
+
 private suspend fun RoutingContext.validateTask(task: FederatedTask): Unit? {
   validateGt("iterationCount", task.iterationCount, 0) ?: return null
   task.population.apply {
@@ -82,6 +86,15 @@ private suspend fun RoutingContext.validateTask(task: FederatedTask): Unit? {
   }
   task.computation.policy.require.runtimeVersion?.let {
     validateVersionRange("policy.require.runtime-version", it) ?: return null
+  }
+  task.computation.policy.assignSeparation.apply {
+    validateGe("policy.assignSeparation.iterationDelta", iterationDelta, 0) ?: return null
+    validateLe("policy.assignSeparation.iterationDelta", iterationDelta, MAX_SEPARATION_INDEX) ?: return null
+    validateGe("policy.assignSeparation.separationBaseIndex", separationBaseIndex, 0) ?: return null
+    validateLe("policy.assignSeparation.separationBaseIndex", separationBaseIndex, MAX_SEPARATION_INDEX) ?: return null
+    separationGroupKey?.let {
+      validateLe("policy.assignSeparation.separationGroupKey.length", it.length, MAX_GROUP_KEY_LEN) ?: return null
+    }
   }
   return Unit
 }

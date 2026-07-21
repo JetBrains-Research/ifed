@@ -98,7 +98,7 @@ class DriverValidationTest {
             sourceState = null,
             policy = ComputationPolicy(
                 dataAvailability = emptyList(),
-                assignSeparation = AssignSeparationPolicy(iterationDelta = 0),
+                assignSeparation = AssignSeparationPolicy(iterationDelta = 0, separationGroupKey = null, separationBaseIndex = 0),
                 require = Requirements(runtimeVersion = runtimeVersion),
             ),
         ),
@@ -182,5 +182,40 @@ class DriverValidationTest {
         // "2..1" is another malformed spec that must not reach the workflow layer.
         val response = postTask(validTask(runtimeVersion = "2..1"))
         assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    private fun taskWithSeparation(iterationDelta: Long, separationBaseIndex: Long): FederatedTask = FederatedTask(
+        population = Population(name = "test/pop", cardinality = 1, version = VersionRange.of("1.*")),
+        computation = Computation(
+            engine = ComputationEngine(type = ExecutionEngineType.KOTLIN),
+            workDir = "work",
+            serverPlan = ArtifactReference(path = "plan.pb", checksum = ""),
+            agentPlan = ArtifactReference(path = "plan.pb", checksum = ""),
+            sourceState = null,
+            policy = ComputationPolicy(
+                dataAvailability = emptyList(),
+                assignSeparation = AssignSeparationPolicy(iterationDelta, null, separationBaseIndex),
+                require = Requirements(),
+            ),
+        ),
+        iterationCount = 1,
+    )
+
+    @Test
+    fun `creating task with negative separationBaseIndex is rejected with 400`() = runTest {
+        val response = postTask(taskWithSeparation(iterationDelta = 0, separationBaseIndex = -1))
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `creating task with negative iterationDelta is rejected with 400`() = runTest {
+        val response = postTask(taskWithSeparation(iterationDelta = -1, separationBaseIndex = 0))
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `creating task with non-negative separation values returns 200`() = runTest {
+        val response = postTask(taskWithSeparation(iterationDelta = 3, separationBaseIndex = 10))
+        assertEquals(HttpStatusCode.OK, response.status)
     }
 }

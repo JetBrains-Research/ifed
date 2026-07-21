@@ -37,7 +37,9 @@ data class TaskSpec(
   val metrics: MetricsConfig? = null,
 ) {
   data class AssignSeparation(
-    val iterationDelta: Long = 0
+    val iterationDelta: Long = 0,
+    val separationGroupKey: String? = null,
+    val separationBaseIndex: Long = 0,
   )
 }
 

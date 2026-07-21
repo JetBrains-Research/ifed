@@ -18,18 +18,18 @@ class TaskHistoryStorage(
   private val writer = TypedDatasetWriterImpl(TaskEvent::class, storage, retention)
   private val reader = storage.openToRead(metadata)
 
-  // taskId -> last iteration number
-  private val lastIterationByTask = HashMap<String, Long>()
+  // separation group -> last effective index recorded (the assign guard keeps these monotonic)
+  private val indexByGroup = HashMap<String, Long>()
   // iterationId set of failures
   private val failedIterations = HashSet<String>()
 
   init {
     runBlocking {
       for (record in reader.iterate()) {
-        val taskId = record.fields[TaskEvent::taskId.name] as? String ?: continue
-        val iterationNumber = (record.fields[TaskEvent::iterationNumber.name] as? Number)?.toLong()
-        if (iterationNumber != null) {
-          lastIterationByTask[taskId] = iterationNumber
+        val group = record.fields[TaskEvent::separationGroupKey.name] as? String
+        val idx = (record.fields[TaskEvent::separationIndex.name] as? Number)?.toLong()
+        if (group != null && idx != null) {
+          indexByGroup[group] = idx
         }
         val type = record.fields[TaskEvent::type.name] as? String
         if (type == TaskEventType.FAILURE.name) {
@@ -44,13 +44,13 @@ class TaskHistoryStorage(
 
   override suspend fun append(event: TaskEvent) {
     writer.write(event)
-    lastIterationByTask[event.taskId] = event.iterationNumber
+    indexByGroup[event.separationGroupKey] = event.separationIndex
     if (event.type == TaskEventType.FAILURE) {
       failedIterations.add(event.iterationId)
     }
   }
 
-  override suspend fun findIteration(taskId: String): Long? = lastIterationByTask[taskId]
+  override suspend fun lastIndexForGroup(group: String): Long? = indexByGroup[group]
 
   override suspend fun hasFailure(iterId: String) = iterId in failedIterations
 

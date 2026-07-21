@@ -176,7 +176,7 @@ class FederatedIterationWorkflowTest {
       serverPlan = ArtifactReference(serverPlan, ""),
       agentPlan = ArtifactReference("work/agent_plan.pb", "checksum"),
       sourceState = ArtifactReference("", ""),
-      policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0), Requirements()),
+      policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0, null, 0), Requirements()),
     ),
     targetState = targetState,
     accessTtl = Duration.ofMinutes(10),

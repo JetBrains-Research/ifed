@@ -14,6 +14,8 @@ data class DataAvailabilityPolicy(
 @NoArg
 data class AssignSeparationPolicy(
   val iterationDelta: Long,
+  val separationGroupKey: String?,
+  val separationBaseIndex: Long,
 )
 
 @NoArg

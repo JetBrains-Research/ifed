@@ -79,7 +79,7 @@ class TaskFinishTest {
         serverPlan = ArtifactReference("plan.pb", ""),
         agentPlan = ArtifactReference("agent_plan.pb", "checksum"),
         sourceState = ArtifactReference(sourceState, ""),
-        policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0), Requirements()),
+        policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0, null, 0), Requirements()),
         iterationCount = iterationCount,
         storage = ArtifactStorageSpec.Fs(rootDir = Path.of("")),
         accessTtl = Duration.ofMinutes(10),

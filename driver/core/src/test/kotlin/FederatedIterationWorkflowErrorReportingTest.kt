@@ -76,7 +76,7 @@ class FederatedIterationWorkflowErrorReportingTest {
         serverPlan = ArtifactReference("", ""),
         agentPlan = ArtifactReference("agent_plan.pb", "checksum"),
         sourceState = ArtifactReference("src", ""),
-        policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0), Requirements()),
+        policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0, null, 0), Requirements()),
         iterationCount = 1L,
         storage = ArtifactStorageSpec.Fs(rootDir = Path.of("")),
         accessTtl = Duration.ofMinutes(10),
