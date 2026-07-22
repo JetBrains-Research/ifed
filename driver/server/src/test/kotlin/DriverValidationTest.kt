@@ -184,6 +184,83 @@ class DriverValidationTest {
         assertEquals(HttpStatusCode.BadRequest, response.status)
     }
 
+    private fun taskWithId(id: String): FederatedTask = FederatedTask(
+        taskId = id,
+        population = Population(name = "test/pop", cardinality = 1, version = VersionRange.of("1.*")),
+        computation = Computation(
+            engine = ComputationEngine(type = ExecutionEngineType.KOTLIN),
+            workDir = "work",
+            serverPlan = ArtifactReference(path = "plan.pb", checksum = ""),
+            agentPlan = ArtifactReference(path = "plan.pb", checksum = ""),
+            sourceState = null,
+            policy = ComputationPolicy(
+                dataAvailability = emptyList(),
+                assignSeparation = AssignSeparationPolicy(iterationDelta = 0, separationGroupKey = null, separationBaseIndex = 0),
+                require = Requirements(),
+            ),
+        ),
+        iterationCount = 1,
+    )
+
+    @Test
+    fun `creating task with valid explicit taskId returns 200`() = runTest {
+        val response = postTask(taskWithId("my-task_1.2"))
+        assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    @Test
+    fun `creating task with null taskId returns 200`() = runTest {
+        // Sanity: omitting taskId (null) must not trip the charset validator.
+        val response = postTask(validTask())
+        assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    @Test
+    fun `creating task with taskId containing slash is rejected with 400`() = runTest {
+        val response = postTask(taskWithId("a/b"))
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `creating task with taskId containing space is rejected with 400`() = runTest {
+        val response = postTask(taskWithId("a b"))
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `creating task with blank taskId is rejected with 400`() = runTest {
+        // Blank string matches no alphanumeric chars so charset regex rejects it.
+        val response = postTask(taskWithId("   "))
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `creating task with taskId longer than 256 chars is rejected with 400`() = runTest {
+        val response = postTask(taskWithId("a".repeat(257)))
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `creating task with taskId exactly 256 chars returns 200`() = runTest {
+        // Boundary: 256-char id must be accepted (length limit is inclusive).
+        val response = postTask(taskWithId("a".repeat(256)))
+        assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    @Test
+    fun `creating task with dot taskId is rejected with 400`() = runTest {
+        // "." is path-reserved — must not reach Temporal / work-dir composition.
+        val response = postTask(taskWithId("."))
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `creating task with dotdot taskId is rejected with 400`() = runTest {
+        // ".." would traverse when composed into a downstream work-dir path.
+        val response = postTask(taskWithId(".."))
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
     private fun taskWithSeparation(iterationDelta: Long, separationBaseIndex: Long): FederatedTask = FederatedTask(
         population = Population(name = "test/pop", cardinality = 1, version = VersionRange.of("1.*")),
         computation = Computation(

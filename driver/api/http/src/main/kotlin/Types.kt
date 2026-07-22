@@ -21,6 +21,7 @@ data class Computation(
 
 @NoArg
 data class FederatedTask(
+  val taskId: String? = null, // null → auto-generate; set → idempotent create-or-reuse
   val population: Population,
   val computation: Computation,
   val iterationCount: Long,
@@ -51,6 +52,7 @@ data class FederatedTaskStatus(
   val progress: TaskProgress? = null,
   val errors: TaskErrorStats? = null,
   val cancelled: Boolean = false, // why: wire-compat with older drivers that omit the field
+  val reused: Boolean = false, // true when create-with-explicit-id returned a pre-existing task
 )
 
 @NoArg

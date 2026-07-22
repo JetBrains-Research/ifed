@@ -130,11 +130,11 @@ class TaskRunningScreen(
   }
 
   /** Records the task ID (and optional task URL) once the driver has accepted the task. */
-  fun taskCreated(taskId: String, taskUrl: String?, metricsUrl: String? = null) = synchronized(lock) {
+  fun taskCreated(taskId: String, taskUrl: String?, metricsUrl: String? = null, reused: Boolean = false) = synchronized(lock) {
     if (done) return@synchronized
     completeToolPhase()
     if (plain) {
-      println("Task created: $taskId")
+      println(if (reused) "Reusing existing task: $taskId" else "Task created: $taskId")
       taskUrl?.let { println("Status: $it") }
       metricsUrl?.let { println("Metrics: $it") }
       if (isDevMode()) grafanaUrl?.let { println("Grafana: $it") }

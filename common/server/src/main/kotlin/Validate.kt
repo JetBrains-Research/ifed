@@ -31,6 +31,9 @@ suspend fun <T : Comparable<T>> RoutingContext.validateLe(field: String, lhs: T,
 suspend fun <T> RoutingContext.validateNe(field: String, lhs: T, rhs: T) =
   validate(field, "'$lhs' != '$rhs'") { lhs != rhs }
 
+suspend fun RoutingContext.validateMatches(field: String, value: String, regex: Regex) =
+  validate(field, "matches ${regex.pattern}") { regex.matches(value) }
+
 suspend fun RoutingContext.notFound(message: String) {
   call.respond(HttpStatusCode.NotFound, message)
 }

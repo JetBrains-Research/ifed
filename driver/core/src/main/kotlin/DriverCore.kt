@@ -4,9 +4,11 @@ import io.grpc.Status
 import io.grpc.StatusRuntimeException
 import io.temporal.api.common.v1.WorkflowExecution
 import io.temporal.api.enums.v1.WorkflowExecutionStatus
+import io.temporal.api.enums.v1.WorkflowIdReusePolicy
 import io.temporal.api.workflowservice.v1.DescribeWorkflowExecutionRequest
 import io.temporal.api.workflowservice.v1.DescribeWorkflowExecutionResponse
 import io.temporal.client.WorkflowClient
+import io.temporal.client.WorkflowExecutionAlreadyStarted
 import io.temporal.client.WorkflowFailedException
 import io.temporal.client.WorkflowNotFoundException
 import io.temporal.client.WorkflowOptions
@@ -64,13 +66,30 @@ class DriverCore(
   }
 
   override suspend fun createTask(task: FederatedTask): FederatedTaskStatus {
+    val explicitId = task.taskId ?: return startTask(task, workflowId = null) // today's auto-id path
+    return try {
+      startTask(task, workflowId = explicitId)
+    } catch (e: WorkflowExecutionAlreadyStarted) {
+      log.info("Task {} already exists; reusing", explicitId)
+      getTaskStatus(explicitId).copy(reused = true)
+    } catch (e: StatusRuntimeException) {
+      if (e.status.code != Status.Code.ALREADY_EXISTS) throw e
+      log.info("Task {} already exists; reusing", explicitId)
+      getTaskStatus(explicitId).copy(reused = true)
+    }
+  }
+
+  private suspend fun startTask(task: FederatedTask, workflowId: String?): FederatedTaskStatus {
     val wfTask = WorkflowTask.of(task, storageSpec, accessTtl)
     val execution = WorkflowClient.start {
-      val options = WorkflowOptions.newBuilder()
+      val builder = WorkflowOptions.newBuilder()
         .setTaskQueue(DRIVER_TASK_QUEUE)
         .setWorkflowExecutionTimeout(Duration.ofHours(24))
-        .build()
-      client.newWorkflowStub(FederatedTaskWorkflow::class.java, options).execute(wfTask)
+      if (workflowId != null) {
+        builder.setWorkflowId(workflowId)
+          .setWorkflowIdReusePolicy(WorkflowIdReusePolicy.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE)
+      }
+      client.newWorkflowStub(FederatedTaskWorkflow::class.java, builder.build()).execute(wfTask)
     }
     val taskUrl = constructTaskUrl(execution.workflowId, execution.runId)
     return FederatedTaskStatus(

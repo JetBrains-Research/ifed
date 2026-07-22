@@ -11,6 +11,7 @@ import org.jetbrains.ifed.common.server.notFound
 import org.jetbrains.ifed.common.server.validateGe
 import org.jetbrains.ifed.common.server.validateGt
 import org.jetbrains.ifed.common.server.validateLe
+import org.jetbrains.ifed.common.server.validateMatches
 import org.jetbrains.ifed.common.server.validateNe
 import org.jetbrains.ifed.common.worker.WorkerService
 import org.jetbrains.ifed.driver.api.http.AbortRequest
@@ -70,7 +71,18 @@ private const val MAX_SLICE = 10_000_000
 private const val MAX_SEPARATION_INDEX = 2_147_483_647L
 private const val MAX_GROUP_KEY_LEN = 128
 
+// taskId becomes the Temporal workflow id + goes into task URLs, so constrain it before it reaches Temporal.
+private const val MAX_TASK_ID_LEN = 256
+private val TASK_ID_PATTERN = Regex("^[A-Za-z0-9._-]+$")
+
 private suspend fun RoutingContext.validateTask(task: FederatedTask): Unit? {
+  task.taskId?.let {
+    validateLe("taskId.length", it.length, MAX_TASK_ID_LEN) ?: return null
+    validateMatches("taskId", it, TASK_ID_PATTERN) ?: return null // rejects blank/empty/bad-charset
+    // "." / ".." are path-reserved: downstream they compose into work-dir paths and would traverse
+    validateNe("taskId", it, ".") ?: return null
+    validateNe("taskId", it, "..") ?: return null
+  }
   validateGt("iterationCount", task.iterationCount, 0) ?: return null
   task.population.apply {
     validateNe("population.name", name, "") ?: return null
