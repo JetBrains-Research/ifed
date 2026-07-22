@@ -112,7 +112,7 @@ class TaskAbortController(
       }
       // 2nd Ctrl+C while confirming: leave the task running, exit locally.
       AbortAction.EXIT_LOCAL -> {
-        println("\nTo re-attach: ifed task run <task-dir> --resume $taskId")
+        println("\nTo re-attach: ifed task run <task-dir> --task $taskId")
         throw CliExit(130)
       }
     }

@@ -58,7 +58,7 @@ Failures carry a phase tag — `FEDERATE`, `PROPOSE`, `UPLOAD`, `SUBMIT` — ind
 
 ## CLI surfacing
 
-`ifed task status` and `ifed task run` (including `--resume`) render category counts:
+`ifed task status` and `ifed task run` (including `--task`) render category counts:
 
 - **TUI mode** — Mordant-framed live panel ([`TaskRunningScreen`](../../tool/src/main/kotlin/TaskRunningScreen.kt)). Shows iteration progress + aggregated error counts.
 - **`--plain` mode** — single-line carriage-return output plus a compact error summary at end.

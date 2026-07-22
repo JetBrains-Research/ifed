@@ -16,6 +16,7 @@ fun main() {
     metricsUiUrl = System.getenv("IFED_TRACKIO_UI_URL"),
     storage = parseStorageFromEnv() ?: throw IllegalArgumentException("Storage configuration is required"),
     accessTtl = durationEnv("IFED_ACCESS_REF_TTL_MINUTES", 15, ChronoUnit.MINUTES),
+    workDir = System.getenv("IFED_WORK_DIR") ?: "",
   )
 
   DriverService(ctx).use {

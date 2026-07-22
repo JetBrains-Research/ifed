@@ -2,8 +2,10 @@ package org.jetbrains.ifed.tool
 
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.LoggerContext
+import io.temporal.client.WorkflowNotFoundException
 import org.jetbrains.ifed.agent.hive.parseAgents
 import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
+import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
@@ -41,6 +43,12 @@ class SimulationEnvironment(
     log.info("Work directory: $workDir")
     System.setProperty("SIMULATION_MODE", "true")
     driver.start()
+  }
+
+  override suspend fun findTask(taskId: String): FederatedTaskStatus? = try {
+    driver.getTaskStatus(taskId)
+  } catch (e: WorkflowNotFoundException) {
+    null
   }
 
   override fun close() {

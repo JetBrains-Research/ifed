@@ -2,7 +2,7 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Tasks](README.md) / Viewing results
 
-A task's result is the final iteration's `ServerState`. You decide what comes out of it by defining a module-level `export(state, dir)` in the plan. `export` runs in the tool after the task completes — on `task run`, including when you re-attach to a detached task with `--resume`. It receives the final `ServerState` and writes whatever files it wants into `dir`. Point `dir` at a directory with `--output`.
+A task's result is the final iteration's `ServerState`. You decide what comes out of it by defining a module-level `export(state, dir)` in the plan. `export` runs in the tool after the task completes — on `task run`, including when you re-attach to a detached task with `--task`. It receives the final `ServerState` and writes whatever files it wants into `dir`. Point `dir` at a directory with `--output`.
 
 ## Define `export`
 
@@ -20,11 +20,11 @@ See the [trigger example](../../../examples/trigger/prepare/server.py) — its `
 
 ## Run with `--output`
 
-`--output <dir>` names the directory results are written into. It works on a fresh `task run` and on `task run --resume`:
+`--output <dir>` names the directory results are written into. It works on a fresh `task run` and on `task run --task`:
 
 ```bash
 ifed task run my_task --output ./results
-ifed task run my_task --server http://localhost:15004 --resume <task-id> --output ./results
+ifed task run my_task --server http://localhost:15004 --task <task-id> --output ./results
 ```
 
 Both paths have the local plan (the task directory is always passed), so both run `export`. After the run, `./results` holds whatever `export` produced (`stats.json` above) — or the raw `result.state` blob if the plan defines no `export`.
@@ -40,10 +40,10 @@ Returns a snapshot of the task's progress (current iteration, errors-so-far, ter
 ## Re-attach to a detached task
 
 ```bash
-ifed task run my_task --server http://localhost:15004 --resume <task-id> --output ./results
+ifed task run my_task --server http://localhost:15004 --task <task-id> --output ./results
 ```
 
-If an earlier run detached before the task finished (it crashed, or you passed `--no-wait`), `--resume` attaches to the existing task by id, blocks until it terminates, then runs `export` into `./results`. It skips upload and task creation but still compiles the local plan to run `export`. Renders the live TUI panel by default; `--plain` disables it. `--resume` requires `--server`.
+If an earlier run detached before the task finished (it crashed, or you passed `--no-wait`), `--task` reuses the existing task by id, blocks until it terminates, then runs `export` into `./results`. It skips upload and task creation but still compiles the local plan to run `export`. If no task with that id exists yet, it creates one with that id instead. Renders the live TUI panel by default; `--plain` disables it. Works on both `--server` and local simulation.
 
 ## Logs from agents
 

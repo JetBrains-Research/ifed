@@ -17,12 +17,10 @@ import org.jetbrains.ifed.common.types.Requirements
 import org.jetbrains.ifed.common.types.ComputationPolicy
 import org.jetbrains.ifed.common.types.DataAvailabilityPolicy
 import org.jetbrains.ifed.common.types.MetricsSpec
-import io.ktor.http.HttpStatusCode
 import org.jetbrains.ifed.driver.api.http.Computation
 import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.isFinished
-import org.jetbrains.ifed.driver.client.DriverClientException
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.population.Population
@@ -148,16 +146,10 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     description = "plain (non-TUI) output while waiting for task completion",
   ).default(false)
 
-  private val resume by option(
-    ArgType.String,
-    fullName = "resume",
-    description = "attach to an existing task by id and wait for its result instead of creating a new one (requires --server)",
-  )
-
   private val task by option(
     ArgType.String,
     fullName = "task",
-    description = "explicit task id — reuse if it exists, else create (requires --server)",
+    description = "explicit task id — reuse if it exists, else create",
   )
 
   // task.yaml overrides: each flag, when set, takes precedence over the corresponding task.yaml field.
@@ -213,25 +205,21 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
       }
       Runtime.getRuntime().addShutdownHook(shutdownHook)
       try {
-        val resumeId = resume
         val explicitId = task
-        if (resumeId != null) {
+        env.start()
+        val existing = explicitId?.let { env.findTask(it) }
+        if (existing != null) {
           screen.toolPhase("Compiling")
           plan.compile()
-          env.start()
-          controller.currentTaskId = resumeId
-          screen.taskCreated(resumeId, taskUrl = null)
+          controller.currentTaskId = explicitId
+          screen.taskCreated(explicitId, existing.taskUrl, existing.metricsUrl, reused = true)
           val outDir = output ?: runDir.resolve("result").toString()
-          waitForTask(resumeId, env.driver, outDir, storageOverride, screen, controller, plan)
-        } else if (explicitId != null && attachIfExists(explicitId, env, plan, screen, controller)) {
-          // attached to the pre-existing task; nothing more to do
+          waitForTask(explicitId, env.driver, outDir, storageOverride, screen, controller, plan)
         } else {
           screen.toolPhase("Validating")
           plan.validate(env.executor, env.name)
           screen.toolPhase("Compiling")
           val planArtifacts = plan.compile(taskSpec.init)
-          screen.toolPhase("Starting")
-          env.start()
           val federatedTask = makeTask(taskSpec, plan, planArtifacts, env, screen, explicitId)
           runTask(env.driver, federatedTask, env.wait, plan, screen, controller)
         }
@@ -243,11 +231,8 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     }
   }
 
-
   private fun makeEnv(taskDir: Path): RunEnvironment {
     target?.let { return ExternalEnvironment(it.driver, it.executor, !noWait) }
-    require(resume == null) { "--resume requires --server" }
-    require(task == null) { "--task requires --server" }
     return SimulationEnvironment(
       taskDir.resolve("simulation.yaml"),
       runDir,
@@ -273,30 +258,6 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     }
   }
 
-  // Attach to an existing task id (skip upload+create) when it already exists; false ⇒ 404, caller creates.
-  private suspend fun attachIfExists(
-    explicitId: String,
-    env: RunEnvironment,
-    plan: TaskPlan,
-    screen: TaskRunningScreen,
-    controller: TaskAbortController,
-  ): Boolean {
-    env.start()
-    val existing = try {
-      env.driver.getTaskStatus(explicitId)
-    } catch (e: DriverClientException) {
-      if (e.status == HttpStatusCode.NotFound) return false
-      throw e
-    }
-    screen.toolPhase("Compiling")
-    plan.compile()
-    controller.currentTaskId = explicitId
-    screen.taskCreated(explicitId, existing.taskUrl, existing.metricsUrl, reused = true)
-    val outDir = output ?: runDir.resolve("result").toString()
-    waitForTask(explicitId, env.driver, outDir, storageOverride, screen, controller, plan)
-    return true
-  }
-
   // Applies CLI flags on top of the parsed task.yaml; a set flag wins, otherwise the file value stands.
   private fun effectiveSpec(spec: TaskSpec): TaskSpec = spec.copy(
     population = population ?: spec.population,
@@ -304,7 +265,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     version = taskVersion ?: spec.version,
     iterations = iterations ?: spec.iterations,
     init = input?.let { Path.of(it) } ?: spec.init,
-    assignSeparation = assignSeparation?.let { TaskSpec.AssignSeparation(it.toLong()) } ?: spec.assignSeparation,
+    assignSeparation = assignSeparation?.let { spec.assignSeparation?.copy(iterationDelta = it.toLong()) ?: TaskSpec.AssignSeparation(it.toLong()) } ?: spec.assignSeparation,
     cpuCount = cpuCount ?: spec.cpuCount,
     memoryMb = memoryMb ?: spec.memoryMb,
     diskAvailableMb = diskAvailableMb?.toLong() ?: spec.diskAvailableMb,
@@ -355,7 +316,6 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
       ),
       computation = Computation(
         engine = ComputationEngine(type = plan.engine),
-        workDir = "",
         serverPlan = artifacts.serverPlanRef,
         agentPlan = artifacts.agentPlanRef,
         sourceState = artifacts.stateRef,

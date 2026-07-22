@@ -92,7 +92,6 @@ class DriverValidationTest {
         ),
         computation = Computation(
             engine = ComputationEngine(type = ExecutionEngineType.KOTLIN),
-            workDir = "work",
             serverPlan = ArtifactReference(path = "plan.pb", checksum = ""),
             agentPlan = ArtifactReference(path = "plan.pb", checksum = ""),
             sourceState = null,
@@ -189,7 +188,6 @@ class DriverValidationTest {
         population = Population(name = "test/pop", cardinality = 1, version = VersionRange.of("1.*")),
         computation = Computation(
             engine = ComputationEngine(type = ExecutionEngineType.KOTLIN),
-            workDir = "work",
             serverPlan = ArtifactReference(path = "plan.pb", checksum = ""),
             agentPlan = ArtifactReference(path = "plan.pb", checksum = ""),
             sourceState = null,
@@ -204,8 +202,15 @@ class DriverValidationTest {
 
     @Test
     fun `creating task with valid explicit taskId returns 200`() = runTest {
-        val response = postTask(taskWithId("my-task_1.2"))
+        val response = postTask(taskWithId("my-task_1-2"))
         assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    @Test
+    fun `creating task with dotted taskId is rejected with 400`() = runTest {
+        // ids are dotless now — this closes '.'/'..' traversal by charset alone
+        val response = postTask(taskWithId("my.task"))
+        assertEquals(HttpStatusCode.BadRequest, response.status)
     }
 
     @Test
@@ -265,7 +270,6 @@ class DriverValidationTest {
         population = Population(name = "test/pop", cardinality = 1, version = VersionRange.of("1.*")),
         computation = Computation(
             engine = ComputationEngine(type = ExecutionEngineType.KOTLIN),
-            workDir = "work",
             serverPlan = ArtifactReference(path = "plan.pb", checksum = ""),
             agentPlan = ArtifactReference(path = "plan.pb", checksum = ""),
             sourceState = null,

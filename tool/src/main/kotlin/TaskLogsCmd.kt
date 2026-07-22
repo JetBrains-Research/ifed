@@ -7,6 +7,8 @@ import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
 import kotlinx.cli.default
+import org.jetbrains.ifed.driver.api.http.InvalidTaskIdException
+import org.jetbrains.ifed.driver.api.http.validateTaskId
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -44,8 +46,10 @@ class TaskLogsCmd : Subcommand("logs", "View agent logs for a federated task fro
     .withZone(ZoneId.systemDefault())
 
   override fun execute() {
-    if (!taskId.matches(Regex("[a-zA-Z0-9_\\-]+"))) {
-      System.err.println("Invalid task-id format. Only alphanumeric characters, hyphens, and underscores are allowed.")
+    try {
+      validateTaskId(taskId)
+    } catch (e: InvalidTaskIdException) {
+      System.err.println("Invalid task-id: ${e.message}")
       return
     }
 

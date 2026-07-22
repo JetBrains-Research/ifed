@@ -43,8 +43,8 @@ ifed task run my_task --input ./seed --output ./results
 # Don't block until completion
 ifed task run my_task --no-wait
 
-# Re-attach to an already-running task and wait for its result
-ifed task run my_task --server prod --resume <task-id> --output ./results
+# Re-attach to an already-running task (or create it with a fixed id) and wait for its result
+ifed task run my_task --server prod --task <task-id> --output ./results
 
 # Keep simulation temp files
 ifed task run my_task --no-cleanup
@@ -61,7 +61,7 @@ ifed task run my_task --cardinality 10 --iterations 5 --gpu true --runtime-versi
 - `--input <dir>` is passed to the plan's `init(dir)` callback at compile time. Without `--input`, `init` receives `None`.
 - `--output <dir>` is where the plan's `export(state, dir)` writes after the task completes. If the plan defines no `export`, the raw `result.state` blob lands in `--output` instead.
 
-`--resume <task-id>` attaches to a task that already exists on `--server` instead of creating a new one: it skips upload and creation, renders the same live panel until the task finishes, then downloads the result and runs `export`. The task directory is still required — its plan is compiled locally to run `export`. `--resume` needs `--server`; it has no meaning in simulation. Use it when an earlier `task run` (or `--no-wait`) detached before the task completed.
+`--task <task-id>` sets an explicit task id. If a task with that id already exists it is reused instead of created: upload and creation are skipped, the same live panel renders until the task finishes, then the result is downloaded and `export` runs. If no such task exists, the task is created with that id. Either way the task directory is required — its plan is compiled locally to run `export`. Use it to re-attach when an earlier `task run` (or `--no-wait`) detached before the task completed, or to make a run idempotent under a known id. Works on both `--server` and local simulation.
 
 ### Config overrides
 
@@ -125,6 +125,6 @@ GCP project is auto-detected from `gcloud config`. Override with `--project <id>
 ## See also
 
 - [Tasks: running](../tasks/running.md) — workflow for `task run`.
-- [Tasks: viewing results](../tasks/viewing-results.md) — `export`/`--output`, `status`, `--resume`.
+- [Tasks: viewing results](../tasks/viewing-results.md) — `export`/`--output`, `status`, `--task`.
 - [Tasks: troubleshooting](../tasks/troubleshooting.md) — interpreting `task status` errors.
 - [`ifed agent`](agent.md) — log sharing setup for `task logs`.

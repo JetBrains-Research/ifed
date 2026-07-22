@@ -30,4 +30,4 @@ To install from a different channel (e.g. `beta`) or pin a specific version, see
 ## See also
 
 - [Tasks: running](../tasks/running.md) — task-level workflow.
-- [Tasks: viewing results](../tasks/viewing-results.md) — `export`/`--output`, `status`, `--resume`.
+- [Tasks: viewing results](../tasks/viewing-results.md) — `export`/`--output`, `status`, `--task`.

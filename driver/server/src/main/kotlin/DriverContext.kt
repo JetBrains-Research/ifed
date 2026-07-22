@@ -13,6 +13,7 @@ data class DriverContext(
   val metricsUiUrl: String? = null,
   val storage: ArtifactStorageSpec,
   val accessTtl: Duration = Duration.ofMinutes(15),
+  val workDir: String = "",
 ) {
   init {
     LoggerFactory.getLogger(DriverContext::class.java).info("Initializing...")

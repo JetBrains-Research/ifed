@@ -39,6 +39,7 @@ class DriverCore(
   private val temporalUiUrl: String? = null,
   private val metricsUiUrl: String? = null,
   private val accessTtl: Duration = Duration.ofMinutes(15),
+  private val workDir: String = "",
 ) : DriverApi, AutoCloseable {
   companion object {
     private val log: Logger = LoggerFactory.getLogger(DriverCore::class.java)
@@ -67,6 +68,7 @@ class DriverCore(
 
   override suspend fun createTask(task: FederatedTask): FederatedTaskStatus {
     val explicitId = task.taskId ?: return startTask(task, workflowId = null) // today's auto-id path
+    validateTaskId(explicitId) // authoritative — reached by both the sim (in-process) and remote paths
     return try {
       startTask(task, workflowId = explicitId)
     } catch (e: WorkflowExecutionAlreadyStarted) {
@@ -80,7 +82,7 @@ class DriverCore(
   }
 
   private suspend fun startTask(task: FederatedTask, workflowId: String?): FederatedTaskStatus {
-    val wfTask = WorkflowTask.of(task, storageSpec, accessTtl)
+    val wfTask = WorkflowTask.of(task, storageSpec, accessTtl, workDir)
     val execution = WorkflowClient.start {
       val builder = WorkflowOptions.newBuilder()
         .setTaskQueue(DRIVER_TASK_QUEUE)

@@ -26,10 +26,10 @@ data class WorkflowTask(
   val metrics: MetricsSpec?,
 ) {
   companion object {
-    fun of(task: FederatedTask, storage: ArtifactStorageSpec, accessTtl: Duration) = WorkflowTask(
+    fun of(task: FederatedTask, storage: ArtifactStorageSpec, accessTtl: Duration, workDir: String) = WorkflowTask(
       task.population,
       task.computation.engine,
-      task.computation.workDir,
+      workDir,
       task.computation.serverPlan,
       task.computation.agentPlan,
       task.computation.sourceState,

@@ -13,12 +13,12 @@ DATASET_UNAVAILABLE  ENGINE_CRASH  NETWORK  TIMEOUT  OUT_OF_MEMORY
 SANDBOX_FAILURE  CHECKSUM_FAILED  INVALID_CONFIG  UNKNOWN
 ```
 
-Counts surface in `ifed task status` and `ifed task run` (including `--resume`).
+Counts surface in `ifed task status` and `ifed task run` (including `--task`).
 
-**Live progress.** `task run` (including `task run --resume`) renders a Mordant-framed live panel by default — iteration progress, agent counts, error counts. Force single-line carriage-return output with `--plain` (also automatic when stdout is not a TTY):
+**Live progress.** `task run` (including `task run --task`) renders a Mordant-framed live panel by default — iteration progress, agent counts, error counts. Force single-line carriage-return output with `--plain` (also automatic when stdout is not a TTY):
 
 ```bash
-ifed task run my_task --server prod --resume <task-id> --plain
+ifed task run my_task --server prod --task <task-id> --plain
 ```
 
 **Log streaming.** Forward task-scoped agent logs to Cloud Logging:

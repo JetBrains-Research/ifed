@@ -53,11 +53,11 @@ ifed task run my_task --server http://localhost:15004
 
 ## TUI vs `--plain`
 
-`ifed task run` (and `ifed task run --resume <task-id>`) renders a Mordant-framed live-updating panel showing iteration progress and aggregated error categories while it waits. When `--plain` is set, or the terminal is non-interactive, it falls back to single-line carriage-return output plus a compact error summary at the end.
+`ifed task run` (and `ifed task run --task <task-id>`) renders a Mordant-framed live-updating panel showing iteration progress and aggregated error categories while it waits. When `--plain` is set, or the terminal is non-interactive, it falls back to single-line carriage-return output plus a compact error summary at the end.
 
 ## See also
 
-- [Viewing results](viewing-results.md) — `export`/`--output`, `--resume`, `status`.
+- [Viewing results](viewing-results.md) — `export`/`--output`, `--task`, `status`.
 - [CLI: browse](../cli/browse.md) — check available agents before submitting.
 - [CLI: task](../cli/task.md) — every flag in detail.
 - [Troubleshooting](troubleshooting.md) — error categories and remediation.

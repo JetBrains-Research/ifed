@@ -12,7 +12,6 @@ import org.jetbrains.ifed.population.Population
 @NoArg
 data class Computation(
   val engine: ComputationEngine,
-  val workDir: String,
   val serverPlan: ArtifactReference,
   val agentPlan: ArtifactReference,
   val sourceState: ArtifactReference?,

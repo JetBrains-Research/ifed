@@ -234,7 +234,7 @@ in `FederatedTaskStatus.errors`. The CLI renders category counts in both TUI and
 
 ### CLI TUI
 
-`ifed task run` renders a Mordant-framed live-updating panel via `TaskRunningScreen` while it waits (unless `--no-wait`). `task run --resume <task-id>` attaches to an existing remote task (skips upload/create, compiles the local plan only for `export`) and waits on it — `TaskRunCmd.waitForTask` is the shared poll/download/export helper. When `--plain` is set OR the terminal is not interactive, the renderer falls back to single-line carriage-return output (historical behaviour) plus a compact error summary. The `--plain` flag is available on `task run` and `task status`.
+`ifed task run` renders a Mordant-framed live-updating panel via `TaskRunningScreen` while it waits (unless `--no-wait`). `task run --task <task-id>` reuses an existing task if one with that id exists (skips upload/create, compiles the local plan only for `export`) and waits on it, otherwise it creates the task with that id — `TaskRunCmd.waitForTask` is the shared poll/download/export helper. The create-or-reuse pre-check runs uniformly on both remote and local-sim environments via `RunEnvironment.findTask`. When `--plain` is set OR the terminal is not interactive, the renderer falls back to single-line carriage-return output (historical behaviour) plus a compact error summary. The `--plain` flag is available on `task run` and `task status`.
 
 ## Module Conventions
 

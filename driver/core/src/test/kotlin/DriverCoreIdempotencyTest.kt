@@ -19,6 +19,7 @@ import org.jetbrains.ifed.common.types.Requirements
 import org.jetbrains.ifed.driver.api.http.Computation
 import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
 import org.jetbrains.ifed.driver.api.http.FederatedTask
+import org.jetbrains.ifed.driver.api.http.InvalidTaskIdException
 import org.jetbrains.ifed.driver.api.temporal.Constants
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.temporal.WorkflowIteration
@@ -28,6 +29,7 @@ import org.jetbrains.ifed.population.VersionRange
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
 import java.nio.file.Path
@@ -63,7 +65,6 @@ class DriverCoreIdempotencyTest {
         population = Population(name = "test/pop", cardinality = 0, version = VersionRange.of("0.0.0")),
         computation = Computation(
             engine = ComputationEngine(),
-            workDir = "/tmp/federated",
             serverPlan = ArtifactReference("plan.pb", ""),
             agentPlan = ArtifactReference("agent_plan.pb", ""),
             sourceState = ArtifactReference("src", ""),
@@ -185,6 +186,15 @@ class DriverCoreIdempotencyTest {
             "second create must reuse the completed run, not start a new one",
         )
 
+        core.close()
+    }
+
+    @Test
+    fun `path-reserved explicit id is rejected by core before any run`(testEnv: TestWorkflowEnvironment) = runTest {
+        // uniform: DriverCore validates the id, so the sim (in-process) path rejects it exactly like the HTTP route
+        val core = makeCore(testEnv)
+        val thrown = runCatching { core.createTask(makeFederatedTask(taskId = "..")) }.exceptionOrNull()
+        assertTrue(thrown is InvalidTaskIdException, "expected InvalidTaskIdException, got: $thrown")
         core.close()
     }
 }
