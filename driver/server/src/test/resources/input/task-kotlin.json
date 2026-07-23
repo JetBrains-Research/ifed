@@ -19,7 +19,6 @@
     "engine": {
       "type": "KOTLIN"
     },
-    "workDir": "tmp",
     "serverPlan": {
       "path": "source/plan.jar",
       "checksum": ""
