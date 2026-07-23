@@ -24,9 +24,10 @@ data class WorkflowTask(
   val storage: ArtifactStorageSpec,
   val accessTtl: Duration,
   val metrics: MetricsSpec?,
+  val clientTaskId: String, // bare client id; the scoped workflow id must never leak into derived logical ids
 ) {
   companion object {
-    fun of(task: FederatedTask, storage: ArtifactStorageSpec, accessTtl: Duration, workDir: String) = WorkflowTask(
+    fun of(task: FederatedTask, storage: ArtifactStorageSpec, accessTtl: Duration, workDir: String, clientTaskId: String) = WorkflowTask(
       task.population,
       task.computation.engine,
       workDir,
@@ -38,6 +39,7 @@ data class WorkflowTask(
       storage,
       accessTtl,
       task.metrics,
+      clientTaskId,
     )
   }
 }

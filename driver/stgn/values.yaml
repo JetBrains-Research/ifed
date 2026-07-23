@@ -11,6 +11,7 @@ resources:
     memory: 1Gi
 env:
   PORT: "8000"
+  IFED_DRIVER_REQUIRE_PRINCIPAL: "true"
   IFED_TEMPORAL_ENDPOINT: temporal-frontend:7233
   IFED_TEMPORAL_UI_URL: https://stgn.ifed.jbf.app/temporal
   # Trackio Space the meter pushes to (TRACKIO_SPACE_ID) — for the metrics link ifed task run prints.

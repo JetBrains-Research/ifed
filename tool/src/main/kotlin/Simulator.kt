@@ -20,6 +20,7 @@ import org.jetbrains.ifed.assigner.core.DependencyConfig
 import org.jetbrains.ifed.assigner.core.DependencyRegistryOverStorage
 import org.jetbrains.ifed.assigner.service.assignerRoutes
 import org.jetbrains.ifed.common.server.createServer
+import org.jetbrains.ifed.driver.api.http.DEFAULT_PRINCIPAL
 import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
@@ -157,7 +158,7 @@ class Simulator(
   fun startHttpServer(port: Int, host: String = "127.0.0.1") = runBlocking {
     httpServer = createServer(port, host) {
       routing {
-        driverRoutes(driver)
+        driverRoutes(driver, requirePrincipal = false) // local sim is "local"-scoped; never 401
         assignerRoutes(assigner)
         executorCatalogRoutes(executor)
       }
@@ -167,9 +168,9 @@ class Simulator(
     log.info("HTTP server started on $host:$resolvedPort")
   }
 
-  override suspend fun createTask(task: FederatedTask): FederatedTaskStatus = driver.createTask(task)
-  override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus = driver.getTaskStatus(taskId)
-  override suspend fun abortTask(taskId: String, force: Boolean): FederatedTaskStatus = driver.abortTask(taskId, force)
+  override suspend fun createTask(task: FederatedTask): FederatedTaskStatus = driver.createTask(task, DEFAULT_PRINCIPAL)
+  override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus = driver.getTaskStatus(taskId, DEFAULT_PRINCIPAL)
+  override suspend fun abortTask(taskId: String, force: Boolean): FederatedTaskStatus = driver.abortTask(taskId, force, DEFAULT_PRINCIPAL)
   override suspend fun getUploads(targets: List<String>) = driver.getUploads(targets)
 
   override suspend fun catalog() = executor.catalog()

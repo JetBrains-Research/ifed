@@ -19,6 +19,7 @@ http:
         maxResponseBodySize: 4096
         authResponseHeaders:
           - X-Forwarded-User
+          - X-Auth-Request-Email
     auth-apikey:
       forwardAuth:
         address: {{env "IFED_AUTH_APIKEY_URL"}}

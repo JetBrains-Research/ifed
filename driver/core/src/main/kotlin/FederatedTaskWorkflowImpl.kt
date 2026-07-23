@@ -70,7 +70,7 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
 
   override fun execute(task: WorkflowTask): FederatedTaskResult {
     requireNotNull(task.storage) { "Storage must be configured by the server" }
-    val taskId = Workflow.getInfo().workflowId
+    val taskId = task.clientTaskId // bare id; the scoped workflow id must never leak into paths, agent-visible ids, or metrics
     val taskDir = Path.of(task.workDir, taskId)
     val tmpDir = taskDir.resolve("tmp")
     progress = IterationProgress(

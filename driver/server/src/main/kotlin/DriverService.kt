@@ -14,9 +14,10 @@ import org.jetbrains.ifed.common.server.validateLe
 import org.jetbrains.ifed.common.server.validateNe
 import org.jetbrains.ifed.common.worker.WorkerService
 import org.jetbrains.ifed.driver.api.http.AbortRequest
-import org.jetbrains.ifed.driver.api.http.DriverApi
+import org.jetbrains.ifed.driver.api.http.DEFAULT_PRINCIPAL
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.InvalidTaskIdException
+import org.jetbrains.ifed.driver.api.http.ScopedDriver
 import org.jetbrains.ifed.driver.api.http.validateTaskId
 import org.jetbrains.ifed.driver.api.temporal.Constants
 import org.jetbrains.ifed.driver.core.DriverCore
@@ -27,20 +28,41 @@ import org.slf4j.LoggerFactory
 
 private val log = LoggerFactory.getLogger("org.jetbrains.ifed.driver.service.DriverRoutes")
 
-fun Routing.driverRoutes(driver: DriverApi) {
+// Gateway-injected identity header; ingress-stripped upstream so a client can never forge it.
+private const val PRINCIPAL_HEADER = "X-Auth-Request-Email"
+
+// Resolves the caller principal; fail-closed (401) when required and none is present.
+private suspend fun RoutingContext.resolvePrincipal(requirePrincipal: Boolean): String? {
+  val principal = call.request.headers[PRINCIPAL_HEADER]?.trim()?.takeUnless { it.isBlank() }
+  if (requirePrincipal && principal == null) {
+    call.respond(HttpStatusCode.Unauthorized, "Missing authenticated principal")
+    return null
+  }
+  return principal ?: DEFAULT_PRINCIPAL
+}
+
+fun Routing.driverRoutes(driver: ScopedDriver, requirePrincipal: Boolean) {
   route("/driver/v1") {
     route("/tasks") {
       post {
         val spec = call.receive<FederatedTask>()
         validateTask(spec) ?: return@post
-        val status = driver.createTask(spec)
+        val principal = resolvePrincipal(requirePrincipal) ?: return@post
+        val status = driver.createTask(spec, principal)
         call.respond(status)
       }
       get("/{task-id}") {
         val taskId = call.parameters["task-id"]
         validateNe("task-id", taskId, null) ?: return@get
         try {
-          val status = driver.getTaskStatus(taskId!!)
+          validateTaskId(taskId!!) // reject malformed/oversized before it reaches Temporal
+        } catch (e: InvalidTaskIdException) {
+          call.respondText(text = e.message ?: "invalid taskId", status = HttpStatusCode.BadRequest)
+          return@get
+        }
+        val principal = resolvePrincipal(requirePrincipal) ?: return@get
+        try {
+          val status = driver.getTaskStatus(taskId!!, principal)
           call.respond(status)
         } catch (e: WorkflowNotFoundException) {
           log.debug("task {} not found: {}", taskId, e.message)
@@ -50,8 +72,15 @@ fun Routing.driverRoutes(driver: DriverApi) {
       post("/{task-id}:cancel") {
         val taskId = call.parameters["task-id"]
         validateNe("task-id", taskId, null) ?: return@post
+        try {
+          validateTaskId(taskId!!) // reject malformed/oversized before it reaches Temporal
+        } catch (e: InvalidTaskIdException) {
+          call.respondText(text = e.message ?: "invalid taskId", status = HttpStatusCode.BadRequest)
+          return@post
+        }
         val req = call.receive<AbortRequest>()
-        call.respond(driver.abortTask(taskId!!, req.force))
+        val principal = resolvePrincipal(requirePrincipal) ?: return@post
+        call.respond(driver.abortTask(taskId!!, req.force, principal))
       }
     }
     get("/uploads") {
@@ -128,9 +157,10 @@ class DriverService(ctx: DriverContext) : WorkerService(
   log = LoggerFactory.getLogger(DriverService::class.java)
 ) {
   private val core = DriverCore(client, ctx.storage, ctx.temporalUiUrl, ctx.metricsUiUrl, ctx.accessTtl, ctx.workDir)
+  private val requirePrincipal = ctx.requirePrincipal
 
   override fun Application.httpRoutes() {
-    routing { driverRoutes(core) }
+    routing { driverRoutes(core, requirePrincipal) }
   }
 
   override fun temporalJobs(worker: Worker) {

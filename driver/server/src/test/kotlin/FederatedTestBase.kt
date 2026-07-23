@@ -67,13 +67,15 @@ abstract class FederatedTestBase {
     driver = DriverService(
       DriverContext(
         temporalEndpoint = temporal.endpoint,
+        requirePrincipal = false,
         tls = tlsContext,
         storage = ArtifactStorageSpec.Gcs(
           bucketName = "test-bucket",
           projectId = "test-project",
           prefix = "",
           endpoint = gcs.endpoint
-        )
+        ),
+        workDir = "",
       )
     ).also { it.start() }
     executor = ExecutorService(

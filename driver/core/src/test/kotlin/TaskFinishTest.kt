@@ -72,6 +72,7 @@ class TaskFinishTest {
         metrics: MetricsSpec? = null,
         sourceState: String = "src",
         iterationCount: Long = 1,
+        clientTaskId: String = "finish-test",
     ) = WorkflowTask(
         population = Population(name = "pop", cardinality = 0, version = VersionRange.of("0.0.0")),
         engine = ComputationEngine(),
@@ -84,6 +85,7 @@ class TaskFinishTest {
         storage = ArtifactStorageSpec.Fs(rootDir = Path.of("")),
         accessTtl = Duration.ofMinutes(10),
         metrics = metrics,
+        clientTaskId = clientTaskId,
     )
 
     private fun registerCompletingIteration(worker: Worker) {
@@ -152,7 +154,7 @@ class TaskFinishTest {
         assertEquals(1, activity.finishCalls.size)
         activity.finishCalls.first().let {
             assertEquals("my-proj", it.project)
-            assertEquals(WorkflowStub.fromTyped(workflow).execution!!.workflowId, it.runName)
+            assertEquals(task.clientTaskId, it.runName) // runName is the bare client id, not the scoped workflow id
             assertEquals("trackio", it.backend)
         }
     }

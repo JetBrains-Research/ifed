@@ -30,6 +30,7 @@ import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.time.Duration
 import java.util.*
 
@@ -40,10 +41,20 @@ class DriverCore(
   private val metricsUiUrl: String? = null,
   private val accessTtl: Duration = Duration.ofMinutes(15),
   private val workDir: String,
-) : DriverApi, AutoCloseable {
+) : DriverApi, ScopedDriver, AutoCloseable {
   companion object {
     private val log: Logger = LoggerFactory.getLogger(DriverCore::class.java)
     private const val TASK_WORKFLOW_TYPE = "FederatedTaskWorkflow"
+    private const val OWNER_MEMO_KEY = "owner"
+
+    // Unforgeable prefix: validateTaskId is dotless, so a client can never inject "othertag.foo".
+    private fun tag(principal: String): String =
+      if (principal == DEFAULT_PRINCIPAL) DEFAULT_PRINCIPAL else sha256Hex(principal).take(32) // 128-bit
+    private fun scope(principal: String, id: String): String = "${tag(principal)}.$id"
+    private fun mintId(): String = UUID.randomUUID().toString().replace("-", "") // dashless → passes dotless charset
+    private fun sha256Hex(s: String): String =
+      MessageDigest.getInstance("SHA-256").digest(s.toByteArray(StandardCharsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
 
     // Trackio dashboard link for a task that opted into the trackio backend; space_id stays operator-only (never task input).
     // runName is the task id (trackio run name), so the link deep-links to this task's run, not the whole project.
@@ -66,40 +77,45 @@ class DriverCore(
     storage.close()
   }
 
-  override suspend fun createTask(task: FederatedTask): FederatedTaskStatus {
-    val explicitId = task.taskId ?: return startTask(task, workflowId = null) // today's auto-id path
-    validateTaskId(explicitId) // authoritative — reached by both the sim (in-process) and remote paths
+  // DriverApi wire-contract shims: no principal on the wire, so the local/in-process path is DEFAULT_PRINCIPAL-scoped.
+  override suspend fun createTask(task: FederatedTask): FederatedTaskStatus = createTask(task, DEFAULT_PRINCIPAL)
+  override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus = getTaskStatus(taskId, DEFAULT_PRINCIPAL)
+  override suspend fun abortTask(taskId: String, force: Boolean): FederatedTaskStatus = abortTask(taskId, force, DEFAULT_PRINCIPAL)
+
+  override suspend fun createTask(task: FederatedTask, principal: String): FederatedTaskStatus {
+    val clientId = task.taskId ?: mintId() // server-side dashless UUID, in-charset
+    validateTaskId(clientId) // authoritative — reached by both the sim (in-process) and remote paths
+    val wfId = scope(principal, clientId)
     return try {
-      startTask(task, workflowId = explicitId)
+      startTask(task, wfId, clientId, principal)
     } catch (e: WorkflowExecutionAlreadyStarted) {
-      log.info("Task {} already exists; reusing", explicitId)
-      getTaskStatus(explicitId).copy(reused = true)
+      log.info("Task {} already exists; reusing", clientId)
+      statusOf(wfId, clientId, principal).copy(reused = true)
     } catch (e: StatusRuntimeException) {
       if (e.status.code != Status.Code.ALREADY_EXISTS) throw e
-      log.info("Task {} already exists; reusing", explicitId)
-      getTaskStatus(explicitId).copy(reused = true)
+      log.info("Task {} already exists; reusing", clientId)
+      statusOf(wfId, clientId, principal).copy(reused = true)
     }
   }
 
-  private suspend fun startTask(task: FederatedTask, workflowId: String?): FederatedTaskStatus {
-    val wfTask = WorkflowTask.of(task, storageSpec, accessTtl, workDir)
+  private suspend fun startTask(task: FederatedTask, wfId: String, bareId: String, principal: String): FederatedTaskStatus {
+    val wfTask = WorkflowTask.of(task, storageSpec, accessTtl, workDir, clientTaskId = bareId)
     val execution = WorkflowClient.start {
       val builder = WorkflowOptions.newBuilder()
         .setTaskQueue(DRIVER_TASK_QUEUE)
         .setWorkflowExecutionTimeout(Duration.ofHours(24))
-      if (workflowId != null) {
-        builder.setWorkflowId(workflowId)
-          .setWorkflowIdReusePolicy(WorkflowIdReusePolicy.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE)
-      }
+        .setWorkflowId(wfId)
+        .setWorkflowIdReusePolicy(WorkflowIdReusePolicy.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE)
+        .setMemo(mapOf(OWNER_MEMO_KEY to principal))
       client.newWorkflowStub(FederatedTaskWorkflow::class.java, builder.build()).execute(wfTask)
     }
     val taskUrl = constructTaskUrl(execution.workflowId, execution.runId)
     return FederatedTaskStatus(
-      taskId = execution.workflowId,
+      taskId = bareId,
       result = null,
       error = null,
       taskUrl = taskUrl,
-      metricsUrl = metricsDashboardUrl(metricsUiUrl, task.metrics?.backend, task.metrics?.project, execution.workflowId),
+      metricsUrl = metricsDashboardUrl(metricsUiUrl, task.metrics?.backend, task.metrics?.project, bareId),
     )
   }
 
@@ -108,8 +124,8 @@ class DriverCore(
     e is WorkflowNotFoundException ||
       (e is StatusRuntimeException && e.status.code == Status.Code.NOT_FOUND)
 
-  private suspend fun describe(taskId: String): DescribeWorkflowExecutionResponse {
-    val task = WorkflowExecution.newBuilder().setWorkflowId(taskId).build()
+  private suspend fun describeScoped(scopedId: String): DescribeWorkflowExecutionResponse {
+    val task = WorkflowExecution.newBuilder().setWorkflowId(scopedId).build()
     val request = DescribeWorkflowExecutionRequest.newBuilder()
       .setNamespace(client.options.namespace)
       .setExecution(task)
@@ -117,37 +133,50 @@ class DriverCore(
     val service = client.workflowServiceStubs.blockingStub()
     return try {
       withContext(Dispatchers.IO) { service.describeWorkflowExecution(request) }
-    } catch (e: WorkflowNotFoundException) {
-      log.warn("Federated task with id $taskId not found: $e")
-      throw e
     } catch (e: StatusRuntimeException) {
       if (e.status.code != Status.Code.NOT_FOUND) throw e
       // Raw gRPC surfaces a missing workflow as NOT_FOUND; normalize to the SDK type callers catch.
-      log.warn("Federated task with id $taskId not found: $e")
+      log.debug("Federated task with id {} not found: {}", scopedId, e.message)
       throw WorkflowNotFoundException(task, TASK_WORKFLOW_TYPE, e)
     }
   }
 
-  override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus {
-    val description = describe(taskId)
+  // Belt-and-suspenders against a hash collision: a mismatched owner is reported as absent (uniform 404).
+  private fun assertOwner(scopedId: String, description: DescribeWorkflowExecutionResponse, principal: String) {
+    val payload = description.workflowExecutionInfo.memo.fieldsMap[OWNER_MEMO_KEY]
+    val owner = payload?.let { client.options.dataConverter.fromPayload(it, String::class.java, String::class.java) }
+    if (owner != principal) {
+      log.warn("Owner mismatch for task {}: reporting as not found", scopedId)
+      throw WorkflowNotFoundException(
+        WorkflowExecution.newBuilder().setWorkflowId(scopedId).build(), TASK_WORKFLOW_TYPE, RuntimeException("owner mismatch"),
+      )
+    }
+  }
+
+  override suspend fun getTaskStatus(taskId: String, principal: String): FederatedTaskStatus =
+    statusOf(scope(principal, taskId), taskId, principal)
+
+  private suspend fun statusOf(scopedId: String, bareId: String, principal: String): FederatedTaskStatus {
+    val description = describeScoped(scopedId)
+    assertOwner(scopedId, description, principal)
     val status = description.workflowExecutionInfo.status
-    log.debug("Workflow status for task {}: {}", taskId, status)
+    log.debug("Workflow status for task {}: {}", bareId, status)
     val runId = description.workflowExecutionInfo.execution.runId
-    val taskUrl = constructTaskUrl(taskId, runId)
+    val taskUrl = constructTaskUrl(scopedId, runId)
     // One stub reused for both progress and error-stats queries (two separate Temporal
     // RPCs underneath, but the stub itself is a lightweight client-side handle).
-    val workflowStub = client.newWorkflowStub(FederatedTaskWorkflow::class.java, taskId)
-    val progress = queryProgress(workflowStub, taskId)
-    val errors = queryErrorStats(workflowStub, taskId)
+    val workflowStub = client.newWorkflowStub(FederatedTaskWorkflow::class.java, scopedId)
+    val progress = queryProgress(workflowStub, bareId)
+    val errors = queryErrorStats(workflowStub, bareId)
     val draft = FederatedTaskStatus(
-      taskId = taskId, result = null, error = null, taskUrl = taskUrl, progress = progress, errors = errors,
+      taskId = bareId, result = null, error = null, taskUrl = taskUrl, progress = progress, errors = errors,
     )
     return when (status) {
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_CONTINUED_AS_NEW,
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING -> draft
 
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED -> {
-        val stub = client.newUntypedWorkflowStub(taskId)
+        val stub = client.newUntypedWorkflowStub(scopedId)
         try {
           val result = FederatedTaskResult(
             targetState = storage.readAccess(stub.getResult(FederatedTaskResult::class.java).targetState, accessTtl),
@@ -155,7 +184,7 @@ class DriverCore(
           )
           draft.copy(result = result)
         } catch (e: Exception) {
-          draft.copy(error = getResultError(taskId, e))
+          draft.copy(error = getResultError(bareId, e))
         }
       }
 
@@ -166,7 +195,7 @@ class DriverCore(
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_FAILED,
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_TIMED_OUT ->
         // getResult always throws for FAILED/TIMED_OUT; route the thrown failure detail into error.
-        draft.copy(error = failureDetail(taskId))
+        draft.copy(error = failureDetail(scopedId, bareId))
 
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_UNSPECIFIED,
       WorkflowExecutionStatus.UNRECOGNIZED -> {
@@ -177,11 +206,11 @@ class DriverCore(
   }
 
   // Called only for FAILED/TIMED_OUT, where getResult is guaranteed to throw; surfaces that failure.
-  private fun failureDetail(taskId: String): String = try {
-    client.newUntypedWorkflowStub(taskId).getResult(FederatedTaskResult::class.java)
+  private fun failureDetail(scopedId: String, bareId: String): String = try {
+    client.newUntypedWorkflowStub(scopedId).getResult(FederatedTaskResult::class.java)
     "Task ended in a failed state"
   } catch (e: Exception) {
-    getResultError(taskId, e)
+    getResultError(bareId, e)
   }
 
   private fun getResultError(taskId: String, e: Exception): String = when (e) {
@@ -196,21 +225,24 @@ class DriverCore(
     }
   }
 
-  override suspend fun abortTask(taskId: String, force: Boolean): FederatedTaskStatus {
+  override suspend fun abortTask(taskId: String, force: Boolean, principal: String): FederatedTaskStatus {
+    val scopedId = scope(principal, taskId)
+    val goneCancelled = FederatedTaskStatus(taskId = taskId, result = null, error = null, cancelled = true)
     // Type-guard: only a FederatedTaskWorkflow may be aborted via this endpoint.
-    val info = try {
-      describe(taskId).workflowExecutionInfo
+    val description = try {
+      describeScoped(scopedId)
     } catch (e: Throwable) {
       if (!isNotFound(e)) throw e
       // Idempotent: an absent task is already gone.
-      return FederatedTaskStatus(taskId = taskId, result = null, error = null, cancelled = true)
+      return goneCancelled
     }
-    if (info.type.name != TASK_WORKFLOW_TYPE) {
-      // A non-task id is reported as already-gone, never terminated, and is indistinguishable from an absent task (no oracle).
-      return FederatedTaskStatus(taskId = taskId, result = null, error = null, cancelled = true)
+    // Foreign owner is indistinguishable from an absent task (no oracle).
+    val ownerMatches = runCatching { assertOwner(scopedId, description, principal) }.isSuccess
+    if (!ownerMatches || description.workflowExecutionInfo.type.name != TASK_WORKFLOW_TYPE) {
+      return goneCancelled
     }
     withContext(Dispatchers.IO) {
-      val stub = client.newUntypedWorkflowStub(taskId)
+      val stub = client.newUntypedWorkflowStub(scopedId)
       try {
         if (force) stub.terminate("aborted by user") else stub.cancel()
       } catch (e: Throwable) {
@@ -219,10 +251,10 @@ class DriverCore(
       }
     }
     return try {
-      getTaskStatus(taskId)
+      statusOf(scopedId, taskId, principal)
     } catch (e: WorkflowNotFoundException) {
       log.debug("Task {} gone after abort; reporting cancelled: {}", taskId, e.message)
-      FederatedTaskStatus(taskId = taskId, result = null, error = null, cancelled = true)
+      goneCancelled
     }
   }
 

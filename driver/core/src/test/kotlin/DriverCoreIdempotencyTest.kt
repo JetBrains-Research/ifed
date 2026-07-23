@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.driver.core
 
+import io.temporal.client.WorkflowNotFoundException
 import io.temporal.testing.TestWorkflowEnvironment
 import io.temporal.testing.TestWorkflowExtension
 import io.temporal.worker.Worker
@@ -17,6 +18,7 @@ import org.jetbrains.ifed.common.types.AssignSeparationPolicy
 import org.jetbrains.ifed.common.types.ComputationPolicy
 import org.jetbrains.ifed.common.types.Requirements
 import org.jetbrains.ifed.driver.api.http.Computation
+import org.jetbrains.ifed.driver.api.http.DEFAULT_PRINCIPAL
 import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.InvalidTaskIdException
@@ -27,6 +29,7 @@ import org.jetbrains.ifed.engine.api.common.ComputationEngine
 import org.jetbrains.ifed.population.Population
 import org.jetbrains.ifed.population.VersionRange
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -196,6 +199,109 @@ class DriverCoreIdempotencyTest {
         val core = makeCore(testEnv)
         val thrown = runCatching { core.createTask(makeFederatedTask(taskId = "..")) }.exceptionOrNull()
         assertTrue(thrown is InvalidTaskIdException, "expected InvalidTaskIdException, got: $thrown")
+        core.close()
+    }
+
+    @Test
+    fun `isolation - principal B cannot read principal A's task with the same bare id`(
+        testEnv: TestWorkflowEnvironment,
+    ) = runTest {
+        startDriverWorker(testEnv, ::registerBlockingIteration)
+
+        val core = makeCore(testEnv)
+        val statusA = core.createTask(makeFederatedTask(taskId = "iso-foo"), "userA@x.com")
+        assertEquals("iso-foo", statusA.taskId, "A's returned taskId must be bare")
+
+        testEnv.sleep(Duration.ofSeconds(1))
+
+        // B looking up A's bare id must get WorkflowNotFoundException (uniform 404)
+        val ex = runCatching { core.getTaskStatus("iso-foo", "userB@x.com") }.exceptionOrNull()
+        assertTrue(ex is WorkflowNotFoundException, "expected WorkflowNotFoundException, got: $ex")
+
+        core.close()
+    }
+
+    @Test
+    fun `isolation - principal B creating same bare id as A gets a distinct fresh workflow`(
+        testEnv: TestWorkflowEnvironment,
+    ) = runTest {
+        startDriverWorker(testEnv, ::registerBlockingIteration)
+
+        val core = makeCore(testEnv)
+        val statusA = core.createTask(makeFederatedTask(taskId = "squat-foo"), "userA@x.com")
+        assertEquals("squat-foo", statusA.taskId)
+
+        testEnv.sleep(Duration.ofSeconds(1))
+
+        // B's create with the same bare id must be a fresh run, not a reuse of A's
+        val statusB = core.createTask(makeFederatedTask(taskId = "squat-foo"), "userB@x.com")
+        assertEquals("squat-foo", statusB.taskId, "B's returned taskId must also be the bare id")
+        assertEquals(false, statusB.reused, "B's create must not be flagged as a reuse of A's run")
+        assertNotEquals(statusA.taskUrl, statusB.taskUrl, "B must get a different workflow run than A")
+
+        core.close()
+    }
+
+    @Test
+    fun `bare-id returned - tag prefix never leaks into taskId and scoped principal can read its task`(
+        testEnv: TestWorkflowEnvironment,
+    ) = runTest {
+        startDriverWorker(testEnv, ::registerBlockingIteration)
+
+        val core = makeCore(testEnv)
+        val created = core.createTask(makeFederatedTask(taskId = "tagged-foo"), "user@example.com")
+
+        // Returned id must be bare (no dot, no hash prefix)
+        assertEquals("tagged-foo", created.taskId, "createTask must return bare id, not scoped wf id")
+        assertFalse(created.taskId.contains('.'), "bare taskId must not contain a dot")
+
+        testEnv.sleep(Duration.ofSeconds(1))
+
+        // Owner can look up their own task by bare id
+        val status = core.getTaskStatus("tagged-foo", "user@example.com")
+        assertEquals("tagged-foo", status.taskId, "getTaskStatus must return bare id")
+
+        core.close()
+    }
+
+    @Test
+    fun `auto-gen with principal - two creates produce different owner-scoped bare ids`(
+        testEnv: TestWorkflowEnvironment,
+    ) = runTest {
+        startDriverWorker(testEnv, ::registerBlockingIteration)
+
+        val core = makeCore(testEnv)
+        val first = core.createTask(makeFederatedTask(taskId = null), "owner@x.com")
+        val second = core.createTask(makeFederatedTask(taskId = null), "owner@x.com")
+
+        assertNotNull(first.taskId, "auto-gen id must not be null")
+        assertNotNull(second.taskId, "auto-gen id must not be null")
+        assertTrue(first.taskId.isNotBlank(), "auto-gen id must not be blank")
+        assertTrue(second.taskId.isNotBlank(), "auto-gen id must not be blank")
+        assertFalse(first.taskId.contains('.'), "auto-gen id must be bare (no dot)")
+        assertFalse(second.taskId.contains('.'), "auto-gen id must be bare (no dot)")
+        assertNotEquals(first.taskId, second.taskId, "each null-taskId create must mint a distinct id")
+        assertEquals(false, first.reused, "auto-gen create is never a reuse")
+        assertEquals(false, second.reused, "auto-gen create is never a reuse")
+
+        core.close()
+    }
+
+    @Test
+    fun `DEFAULT_PRINCIPAL round-trip - create and get with local scope return bare id`(
+        testEnv: TestWorkflowEnvironment,
+    ) = runTest {
+        startDriverWorker(testEnv, ::registerBlockingIteration)
+
+        val core = makeCore(testEnv)
+        val created = core.createTask(makeFederatedTask(taskId = "bar"), DEFAULT_PRINCIPAL)
+        assertEquals("bar", created.taskId, "createTask with DEFAULT_PRINCIPAL must return bare id")
+
+        testEnv.sleep(Duration.ofSeconds(1))
+
+        val status = core.getTaskStatus("bar", DEFAULT_PRINCIPAL)
+        assertEquals("bar", status.taskId, "getTaskStatus with DEFAULT_PRINCIPAL must return bare id")
+
         core.close()
     }
 }

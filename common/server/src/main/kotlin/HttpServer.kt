@@ -27,6 +27,12 @@ import java.util.*
 
 private val allowHeadersInLog = System.getenv("IFED_ALLOW_HEADERS_IN_LOG")?.toBoolean() ?: false
 
+// Identity headers must never appear in logs even when header logging is enabled.
+private fun redactIdentityHeaders(name: String, values: List<String>): String {
+  val lower = name.lowercase()
+  return if (lower.startsWith("x-auth-request-") || lower == "x-forwarded-user") "[redacted]" else values.toString()
+}
+
 private fun ApplicationCall.diagnosticContext(): String {
   val remote = request.local.remoteAddress
   val ct = request.contentType()
@@ -211,7 +217,7 @@ fun createServer(
         val httpMethod = call.request.httpMethod.value
         val uri = call.safeUri
         val headers = if (allowHeadersInLog) {
-          call.request.headers.entries().joinToString("; ") { (name, values) -> "$name: $values" }
+          call.request.headers.entries().joinToString("; ") { (name, values) -> "$name: ${redactIdentityHeaders(name, values)}" }
         } else {
           "not-allowed"
         }

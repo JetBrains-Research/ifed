@@ -10,6 +10,7 @@ import java.time.temporal.ChronoUnit
 fun main() {
   val ctx = DriverContext(
     temporalEndpoint = requireEnv("IFED_TEMPORAL_ENDPOINT"),
+    requirePrincipal = System.getenv("IFED_DRIVER_REQUIRE_PRINCIPAL")?.toBoolean() ?: false,
     port = requireEnv("PORT").toInt(),
     tls = TlsContext.fromEnv(),
     temporalUiUrl = System.getenv("IFED_TEMPORAL_UI_URL"),

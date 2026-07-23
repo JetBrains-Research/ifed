@@ -45,14 +45,14 @@ class DriverValidationTest {
         .registerModule(durationModule)
         .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
 
-    private val stubDriver = object : DriverApi {
-        override suspend fun createTask(task: FederatedTask): FederatedTaskStatus =
+    private val stubDriver = object : ScopedDriver {
+        override suspend fun createTask(task: FederatedTask, principal: String): FederatedTaskStatus =
             FederatedTaskStatus(taskId = "stub", result = null, error = null)
 
-        override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus =
+        override suspend fun getTaskStatus(taskId: String, principal: String): FederatedTaskStatus =
             FederatedTaskStatus(taskId = taskId, result = null, error = null)
 
-        override suspend fun abortTask(taskId: String, force: Boolean): FederatedTaskStatus =
+        override suspend fun abortTask(taskId: String, force: Boolean, principal: String): FederatedTaskStatus =
             FederatedTaskStatus(taskId = taskId, result = null, error = null, cancelled = true)
 
         override suspend fun getUploads(targets: List<String>): ArtifactUploadResponse =
@@ -72,7 +72,7 @@ class DriverValidationTest {
                     configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
                 }
             }
-            routing { driverRoutes(stubDriver) }
+            routing { driverRoutes(stubDriver, requirePrincipal = false) }
         }.start(wait = false)
         serverPort = runBlocking { server.engine.resolvedConnectors().first().port }
         client = HttpClient(CIO)
