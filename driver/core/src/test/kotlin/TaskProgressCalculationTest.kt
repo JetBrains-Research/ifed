@@ -34,6 +34,7 @@ class TaskProgressCalculationTest {
       WorkflowClientOptions.newBuilder().setNamespace("default").build(),
     ),
     storageSpec = ArtifactStorageSpec.Fs(rootDir = java.nio.file.Path.of("/tmp")),
+    workDir = "",
   )
 
   private fun toTaskProgress(p: IterationProgress) = driverCore.toTaskProgress(p)

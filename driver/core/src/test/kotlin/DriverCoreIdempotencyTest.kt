@@ -57,6 +57,7 @@ class DriverCoreIdempotencyTest {
             testEnv.workflowClient,
             ArtifactStorageSpec.Fs(rootDir = Path.of("/tmp")),
             temporalUiUrl = "http://temporal-ui",
+            workDir = "",
         )
 
     // Constructs a minimal FederatedTask; taskId drives idempotency.

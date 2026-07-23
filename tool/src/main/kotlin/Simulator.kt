@@ -99,7 +99,7 @@ class Simulator(
 
   private val agents: MutableList<AgentApi> = mutableListOf()
   private val storageSpec = ArtifactStorageSpec.Fs(workDir)
-  private val driver = DriverCore(workflowClient, storageSpec)
+  private val driver = DriverCore(workflowClient, storageSpec, workDir = "")
   private val dependencyStorage = System.getenv("IFED_DEPS_BASE_DIR")?.
     let { ArtifactStorageSpec.Fs(Path.of(it)) }
     ?: ArtifactStorageSpec.Http("https://packages.jetbrains.team/files/p/fed/fedor/ifed")

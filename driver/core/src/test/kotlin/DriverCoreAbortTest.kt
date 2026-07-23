@@ -52,7 +52,7 @@ class DriverCoreAbortTest {
         .build()
 
     private fun makeCore(testEnv: TestWorkflowEnvironment): DriverCore =
-        DriverCore(testEnv.workflowClient, ArtifactStorageSpec.Fs(rootDir = Path.of("/tmp")))
+        DriverCore(testEnv.workflowClient, ArtifactStorageSpec.Fs(rootDir = Path.of("/tmp")), workDir = "")
 
     private fun makeTask() = WorkflowTask(
         population = Population(name = "test/pop", cardinality = 0, version = VersionRange.of("0.0.0")),

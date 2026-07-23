@@ -39,7 +39,7 @@ class DriverCore(
   private val temporalUiUrl: String? = null,
   private val metricsUiUrl: String? = null,
   private val accessTtl: Duration = Duration.ofMinutes(15),
-  private val workDir: String = "",
+  private val workDir: String,
 ) : DriverApi, AutoCloseable {
   companion object {
     private val log: Logger = LoggerFactory.getLogger(DriverCore::class.java)
