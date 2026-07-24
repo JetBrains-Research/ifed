@@ -73,6 +73,8 @@ services:
     build:
       context: .
       dockerfile: executor/server/Dockerfile
+      args:
+        ARM: stub
       secrets:
         - netrc
     env_file:
@@ -132,6 +134,8 @@ services:
     build:
       context: .
       dockerfile: meter/server/Dockerfile
+      args:
+        ARM: stub
     env_file:
       - meter/server/config.docker.env
     volumes:
@@ -169,6 +173,8 @@ services:
     build:
       context: .
       dockerfile: agent/hive/Dockerfile
+      args:
+        ARM: stub
       secrets:
         - netrc
     env_file:
