@@ -171,6 +171,10 @@ services:
       dockerfile: agent/hive/Dockerfile
       secrets:
         - netrc
+    healthcheck:
+      test: [ "CMD-SHELL", "test -f /tmp/agent-hive-engines-ready" ]
+      start_period: 5s
+      start_interval: 1s
     env_file:
       - agent/hive/config.docker.env
     environment:

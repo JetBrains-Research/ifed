@@ -26,12 +26,14 @@ NC='\033[0m'
 # Parse args
 MODES=()
 FILTER=""
+FRESH=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     test|simulation|stgn|prod|docker) MODES+=("$1"); shift ;;
     --filter) FILTER="$2"; shift 2 ;;
+    --fresh) FRESH=true; shift ;;
     -h|--help)
-      echo "Usage: $0 [test] [simulation] [stgn] [prod] [docker] [--filter <pattern>]"
+      echo "Usage: $0 [test] [simulation] [stgn] [prod] [docker] [--filter <pattern>] [--fresh]"
       echo ""
       echo "Modes (default: test, simulation, stgn — 'prod' and 'docker' must be opted in):"
       echo "  test         Run ifed task play for each example"
@@ -42,6 +44,7 @@ while [[ $# -gt 0 ]]; do
       echo ""
       echo "Options:"
       echo "  --filter <pattern>  Only run examples matching pattern (e.g. 'kotlin' or 'pytorch-iris')"
+      echo "  --fresh             Force a full docker teardown before rebuild (default: reuse a healthy stack)"
       exit 0 ;;
     *) echo "Unknown arg: $1"; exit 1 ;;
   esac
@@ -251,6 +254,8 @@ run_remote() {
 # Docker compose lifecycle
 # ---------------------------------------------------------------------------
 DOCKER_UP=false
+# agent-hive, driver, assigner, executor, artifact-storage, temporal-server
+HEALTHY_MIN=6
 
 docker_start() {
   printf "  Starting docker compose...\n"
@@ -267,8 +272,13 @@ docker_start() {
     docker compose -p "$p" down --remove-orphans >/dev/null 2>&1 || true
   done
 
-  docker compose down --remove-orphans >/dev/null 2>&1 || true
-  sleep 2
+  # Reuse a healthy current stack (skip teardown) unless --fresh; up --build still rebuilds changed images.
+  local healthy_now
+  healthy_now=$(docker compose ps --format json 2>/dev/null | grep -c '"healthy"' || true)
+  if [[ "$FRESH" == "true" || "$healthy_now" -lt "$HEALTHY_MIN" ]]; then
+    docker compose down --remove-orphans >/dev/null 2>&1 || true
+    sleep 2
+  fi
   # Fail fast on a build failure — never fall through to the warmup loop, which would silently
   # start the last-built (stale) images and let a broken rebuild masquerade as a pass.
   if ! docker compose up --build -d >/tmp/ifed_compose_up.log 2>&1; then
@@ -284,8 +294,7 @@ docker_start() {
     local healthy
     healthy=$(docker compose ps --format json 2>/dev/null \
       | grep -c '"healthy"' || true)
-    # driver, assigner, executor, artifact-storage, temporal-server = 5 healthy services
-    if [[ "$healthy" -ge 5 ]]; then
+    if [[ "$healthy" -ge "$HEALTHY_MIN" ]]; then
       printf " ready\n"
       DOCKER_UP=true
       export IFED_STORAGE_TYPE=http

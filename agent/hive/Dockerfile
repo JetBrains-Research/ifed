@@ -1,15 +1,27 @@
 # check=skip=FromPlatformFlagConstDisallowed
-FROM --platform=linux/amd64 alpine:3 AS seccomp-x86
+FROM --platform=linux/amd64 alpine:3 AS seccomp-x86-amd64
 RUN apk add --no-cache gcc musl-dev linux-headers
 COPY engine/sandbox/isolation/linux/src/main/c/seccomp-exec.c /src/seccomp-exec.c
 RUN cc -O2 -static -o /seccomp-exec-x86_64 /src/seccomp-exec.c
 
-FROM --platform=linux/arm64 alpine:3 AS seccomp-arm
+# empty placeholder; an arm64 image never loads the x86_64 lib
+FROM alpine:3 AS seccomp-x86-arm64
+RUN : > /seccomp-exec-x86_64
+
+FROM seccomp-x86-${TARGETARCH} AS seccomp-x86
+
+FROM --platform=linux/arm64 alpine:3 AS seccomp-arm-arm64
 RUN apk add --no-cache gcc musl-dev linux-headers
 COPY engine/sandbox/isolation/linux/src/main/c/seccomp-exec.c /src/seccomp-exec.c
 RUN cc -O2 -static -o /seccomp-exec-aarch64 /src/seccomp-exec.c
 
-FROM --platform=linux/amd64 alpine:3 AS seccomp-lock-x86
+# empty placeholder; an amd64 image never loads the aarch64 lib
+FROM alpine:3 AS seccomp-arm-amd64
+RUN : > /seccomp-exec-aarch64
+
+FROM seccomp-arm-${TARGETARCH} AS seccomp-arm
+
+FROM --platform=linux/amd64 alpine:3 AS seccomp-lock-x86-amd64
 RUN apk add --no-cache gcc musl-dev linux-headers openjdk17-jdk
 COPY engine/sandbox/isolation/linux/src/main/c/seccomp-lock.c /src/seccomp-lock.c
 RUN cc -O2 -shared -fPIC -nostdlib \
@@ -17,7 +29,13 @@ RUN cc -O2 -shared -fPIC -nostdlib \
     -I/usr/lib/jvm/java-17-openjdk/include/linux \
     -o /libseccomp_lock-x86_64.so /src/seccomp-lock.c
 
-FROM --platform=linux/arm64 alpine:3 AS seccomp-lock-arm
+# empty placeholder; an arm64 image never loads the x86_64 lib
+FROM alpine:3 AS seccomp-lock-x86-arm64
+RUN : > /libseccomp_lock-x86_64.so
+
+FROM seccomp-lock-x86-${TARGETARCH} AS seccomp-lock-x86
+
+FROM --platform=linux/arm64 alpine:3 AS seccomp-lock-arm-arm64
 RUN apk add --no-cache gcc musl-dev linux-headers openjdk17-jdk
 COPY engine/sandbox/isolation/linux/src/main/c/seccomp-lock.c /src/seccomp-lock.c
 RUN cc -O2 -shared -fPIC -nostdlib \
@@ -25,20 +43,24 @@ RUN cc -O2 -shared -fPIC -nostdlib \
     -I/usr/lib/jvm/java-17-openjdk/include/linux \
     -o /libseccomp_lock-aarch64.so /src/seccomp-lock.c
 
+# empty placeholder; an amd64 image never loads the aarch64 lib
+FROM alpine:3 AS seccomp-lock-arm-amd64
+RUN : > /libseccomp_lock-aarch64.so
+
+FROM seccomp-lock-arm-${TARGETARCH} AS seccomp-lock-arm
+
 FROM gradle:9.1.0-jdk17 AS build
 RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ python3-pip curl ca-certificates && rm -rf /var/lib/apt/lists/*
-# Rust toolchain — the tokenizers FFI staticlib is built via cargo during the cmake build.
-RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.91.1
-ENV PATH="/root/.cargo/bin:${PATH}"
 # uv is needed to compile the bundled pytorch diagnostic plan (uv run ...).
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.11.31 /uv /uvx /bin/
+RUN --mount=type=cache,target=/root/.cache/pip,id=pip-cache \
+    pip install --break-system-packages --extra-index-url https://download.pytorch.org/whl/cpu torch==2.11.0 safetensors numpy packaging
 WORKDIR /workspace
 COPY . .
 COPY --from=seccomp-x86 /seccomp-exec-x86_64 engine/sandbox/isolation/linux/build/generated-resources/seccomp-exec-x86_64
 COPY --from=seccomp-arm /seccomp-exec-aarch64 engine/sandbox/isolation/linux/build/generated-resources/seccomp-exec-aarch64
 COPY --from=seccomp-lock-x86 /libseccomp_lock-x86_64.so engine/sandbox/isolation/linux/build/generated-resources/libseccomp_lock-x86_64.so
 COPY --from=seccomp-lock-arm /libseccomp_lock-aarch64.so engine/sandbox/isolation/linux/build/generated-resources/libseccomp_lock-aarch64.so
-RUN pip install --no-cache-dir --break-system-packages --extra-index-url https://download.pytorch.org/whl/cpu torch==2.11.0 safetensors numpy packaging
 # netrc secret authenticates uv to the private index when the diagnostic-plan
 # compile pulls the published ifed packages.
 RUN --mount=type=cache,id=gradle-agent-hive,target=/home/gradle/.gradle,sharing=locked \

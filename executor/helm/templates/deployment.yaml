@@ -18,6 +18,9 @@ spec:
         app: executor
     spec:
       serviceAccountName: executor
+      # Images are built and pushed single-arch (linux/amd64) by script/common/upgrade.sh.
+      nodeSelector:
+        kubernetes.io/arch: amd64
       containers:
         - name: executor
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
