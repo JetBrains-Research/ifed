@@ -3,6 +3,7 @@ package org.jetbrains.ifed.driver.core
 import io.mockk.slot
 import io.mockk.verify
 import io.temporal.client.WorkflowClient
+import io.temporal.client.WorkflowStub
 import io.temporal.testing.TestWorkflowEnvironment
 import io.temporal.testing.TestWorkflowExtension
 import io.temporal.worker.Worker
@@ -47,7 +48,7 @@ class FederatedTaskWorkflowTest {
     )
 
     val result = workflow.execute(task)
-    val w = task.clientTaskId // taskDir is derived from the bare client id, not the scoped workflow id
+    val w = workflowIdOf(workflow)
     assertEquals("/tmp/federated/$w/result.state", result.targetState.path)
 
     val captor = slot<WorkflowIteration>()
@@ -74,7 +75,7 @@ class FederatedTaskWorkflowTest {
     )
 
     val result = workflow.execute(task)
-    val w = task.clientTaskId // taskDir is derived from the bare client id, not the scoped workflow id
+    val w = workflowIdOf(workflow)
     assertEquals("/tmp/federated/$w/result.state", result.targetState.path)
     val capturedIterations = mutableListOf<WorkflowIteration>()
     verify(exactly = 2) { iterationMock.execute(capture(capturedIterations)) }
@@ -110,7 +111,7 @@ class FederatedTaskWorkflowTest {
     )
 
     val result = workflow.execute(task)
-    val w = task.clientTaskId // taskDir + init taskId are derived from the bare client id, not the scoped workflow id
+    val w = workflowIdOf(workflow)
     assertEquals("/tmp/federated/$w/result.state", result.targetState.path)
 
     val iterationCaptor = slot<WorkflowIteration>()
@@ -213,12 +214,15 @@ class FederatedTaskWorkflowTest {
     assertEquals(3L, progress.totalIterations)
   }
 
+  // taskDir, agent-visible ids and metrics runName all key off the Temporal-generated workflow id.
+  private fun workflowIdOf(workflow: FederatedTaskWorkflow): String =
+    requireNotNull(WorkflowStub.fromTyped(workflow).execution) { "workflow was not started" }.workflowId
+
   fun makeTask(
     sourceState: String? = null,
     iterationCount: Long = 1,
     population: String = "",
     serverPlan: String = "",
-    clientTaskId: String = "wf-test",
   ) = WorkflowTask(
     population = Population(
       name = population, cardinality = 0, version = VersionRange.of("0.0.0")
@@ -233,6 +237,5 @@ class FederatedTaskWorkflowTest {
     storage = ArtifactStorageSpec.Fs(rootDir = Path.of("")),
     accessTtl = Duration.ofMinutes(10),
     metrics = null,
-    clientTaskId = clientTaskId,
   )
 }

@@ -168,10 +168,13 @@ class Simulator(
     log.info("HTTP server started on $host:$resolvedPort")
   }
 
-  override suspend fun createTask(task: FederatedTask): FederatedTaskStatus = driver.createTask(task, DEFAULT_PRINCIPAL)
+  // DriverCore validates, so a spec rejected remotely is rejected in simulation too.
+  override suspend fun createTask(task: FederatedTask): FederatedTaskStatus =
+    driver.createTask(task, DEFAULT_PRINCIPAL)
+
   override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus = driver.getTaskStatus(taskId, DEFAULT_PRINCIPAL)
   override suspend fun abortTask(taskId: String, force: Boolean): FederatedTaskStatus = driver.abortTask(taskId, force, DEFAULT_PRINCIPAL)
-  override suspend fun getUploads(targets: List<String>) = driver.getUploads(targets)
+  override suspend fun getUploads(targets: List<String>) = driver.getUploads(targets, DEFAULT_PRINCIPAL)
 
   override suspend fun catalog() = executor.catalog()
 

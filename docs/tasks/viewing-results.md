@@ -43,7 +43,7 @@ Returns a snapshot of the task's progress (current iteration, errors-so-far, ter
 ifed task run my_task --server http://localhost:15004 --task <task-id> --output ./results
 ```
 
-If an earlier run detached before the task finished (it crashed, or you passed `--no-wait`), `--task` reuses the existing task by id, blocks until it terminates, then runs `export` into `./results`. It skips upload and task creation but still compiles the local plan to run `export`. If no task with that id exists yet, it creates one with that id instead. Renders the live TUI panel by default; `--plain` disables it. Works on both `--server` and local simulation.
+If an earlier run detached before the task finished (it crashed, or you passed `--no-wait`), `--task` attaches to the existing task by its server-assigned id, blocks until it terminates, then runs `export` into `./results`. It skips upload and task creation but still compiles the local plan to run `export`. Attach-only: if no such task exists, the command fails rather than creating one — pass an id printed by an earlier run. Renders the live TUI panel by default; `--plain` disables it. Works on both `--server` and local simulation.
 
 ## Logs from agents
 

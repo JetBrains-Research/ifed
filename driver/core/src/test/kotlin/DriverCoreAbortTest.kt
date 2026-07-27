@@ -21,20 +21,13 @@ import org.jetbrains.ifed.assigner.api.http.AgentProposalUpload
 import org.jetbrains.ifed.assigner.api.http.AgentSubmission
 import org.jetbrains.ifed.assigner.api.http.AgentTask
 import org.jetbrains.ifed.assigner.api.http.IterationErrorStats
-import org.jetbrains.ifed.common.types.AssignSeparationPolicy
-import org.jetbrains.ifed.common.types.ComputationPolicy
-import org.jetbrains.ifed.common.types.Requirements
-import org.jetbrains.ifed.driver.api.http.Computation
+import org.jetbrains.ifed.driver.api.http.DEFAULT_PRINCIPAL
 import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
-import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
 import org.jetbrains.ifed.driver.api.http.isFinished
 import org.jetbrains.ifed.driver.api.temporal.Constants
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.temporal.WorkflowIteration
-import org.jetbrains.ifed.engine.api.common.ComputationEngine
-import org.jetbrains.ifed.population.Population
-import org.jetbrains.ifed.population.VersionRange
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -52,7 +45,11 @@ class DriverCoreAbortTest {
         .build()
 
     private fun makeCore(testEnv: TestWorkflowEnvironment): DriverCore =
-        DriverCore(testEnv.workflowClient, ArtifactStorageSpec.Fs(rootDir = Path.of("/tmp")), workDir = "")
+        DriverCore(
+            testEnv.workflowClient,
+            ArtifactStorageSpec.Fs(rootDir = Path.of("/tmp")),
+            workDir = "",
+        )
 
     // Mirrors DriverCoreIdempotencyTest: starts a worker on DRIVER_TASK_QUEUE so core.createTask can dispatch.
     private fun startDriverWorker(testEnv: TestWorkflowEnvironment, registerIteration: (Worker) -> Unit) {
@@ -62,18 +59,15 @@ class DriverCoreAbortTest {
         testEnv.start()
     }
 
-    private fun makeFederatedTask(taskId: String? = null) = FederatedTask(
-        taskId = taskId,
-        population = Population(name = "test/pop", cardinality = 0, version = VersionRange.of("0.0.0")),
-        computation = Computation(
-            engine = ComputationEngine(),
-            serverPlan = ArtifactReference("plan.pb", ""),
-            agentPlan = ArtifactReference("agent_plan.pb", ""),
-            sourceState = ArtifactReference("src", ""),
-            policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0, null, 0), Requirements()),
-        ),
-        iterationCount = 1,
-    )
+    // DriverCore is principal-scoped only; these tests act as the local ("local") caller throughout.
+    private suspend fun DriverCore.createLocalTask(): FederatedTaskStatus =
+        createTask(federatedTask(DEFAULT_PRINCIPAL), DEFAULT_PRINCIPAL)
+
+    private suspend fun DriverCore.localStatus(taskId: String): FederatedTaskStatus =
+        getTaskStatus(taskId, DEFAULT_PRINCIPAL)
+
+    private suspend fun DriverCore.localAbort(taskId: String, force: Boolean): FederatedTaskStatus =
+        abortTask(taskId, force, DEFAULT_PRINCIPAL)
 
     // Registers a child iteration that sleeps so the parent stays RUNNING when we call abort.
     private fun registerSleepingIteration(worker: Worker) {
@@ -111,11 +105,11 @@ class DriverCoreAbortTest {
         taskId: String,
     ): FederatedTaskStatus {
         repeat(30) {
-            val status = core.getTaskStatus(taskId)
+            val status = core.localStatus(taskId)
             if (status.cancelled) return status
             testEnv.sleep(Duration.ofSeconds(1))
         }
-        val status = core.getTaskStatus(taskId)
+        val status = core.localStatus(taskId)
         assertTrue(status.cancelled, "task $taskId did not reach cancelled within the poll bound")
         return status
     }
@@ -125,15 +119,14 @@ class DriverCoreAbortTest {
         testEnv: TestWorkflowEnvironment,
         worker: Worker,
     ) = runTest {
-        // create through core so the scoped wf id matches what abortTask looks up
         startDriverWorker(testEnv, ::registerSleepingIteration)
 
         val core = makeCore(testEnv)
-        val created = core.createTask(makeFederatedTask(taskId = "abort-cancel"))
+        val created = core.createLocalTask()
         val taskId = created.taskId
         testEnv.sleep(Duration.ofSeconds(1))
 
-        core.abortTask(taskId, force = false)
+        core.localAbort(taskId, force = false)
         val status = pollUntilCancelled(core, testEnv, taskId)
 
         assertTrue(status.cancelled, "cancelled must be true after graceful cancel")
@@ -148,15 +141,14 @@ class DriverCoreAbortTest {
         testEnv: TestWorkflowEnvironment,
         worker: Worker,
     ) = runTest {
-        // create through core so the scoped wf id matches what abortTask looks up
         startDriverWorker(testEnv, ::registerSleepingIteration)
 
         val core = makeCore(testEnv)
-        val created = core.createTask(makeFederatedTask(taskId = "abort-terminate"))
+        val created = core.createLocalTask()
         val taskId = created.taskId
         testEnv.sleep(Duration.ofSeconds(1))
 
-        val status = core.abortTask(taskId, force = true)
+        val status = core.localAbort(taskId, force = true)
 
         assertTrue(status.cancelled, "cancelled must be true after force terminate")
         assertNull(status.result, "result must be null for a terminated task")
@@ -164,36 +156,40 @@ class DriverCoreAbortTest {
         core.close()
     }
 
-    // not-found idempotency: abortTask("nonexistent", force=*) must not throw.
+    // An absent task must 404, never claim it was cancelled (a lie about work that may still be running).
     @Test
-    fun `abortTask force=false on nonexistent workflow does not throw`(
+    fun `abortTask force=false on nonexistent workflow reports not found`(
         testEnv: TestWorkflowEnvironment,
         worker: Worker,
     ) = runTest {
         testEnv.start()
         val core = makeCore(testEnv)
 
-        // runCatching wraps the suspend call; asserting isSuccess means no exception propagated.
-        val result = runCatching { core.abortTask("workflow-that-never-existed", force = false) }
-        assertTrue(result.isSuccess, "abortTask must not throw for a missing workflow: ${result.exceptionOrNull()}")
+        val result = runCatching { core.localAbort("workflow-that-never-existed", force = false) }
+        assertTrue(
+            result.exceptionOrNull() is WorkflowNotFoundException,
+            "expected WorkflowNotFoundException, got: ${result.exceptionOrNull()}",
+        )
         core.close()
     }
 
     @Test
-    fun `abortTask force=true on nonexistent workflow does not throw`(
+    fun `abortTask force=true on nonexistent workflow reports not found`(
         testEnv: TestWorkflowEnvironment,
         worker: Worker,
     ) = runTest {
         testEnv.start()
         val core = makeCore(testEnv)
 
-        val result = runCatching { core.abortTask("workflow-that-never-existed", force = true) }
-        assertTrue(result.isSuccess, "abortTask must not throw for a missing workflow: ${result.exceptionOrNull()}")
+        val result = runCatching { core.localAbort("workflow-that-never-existed", force = true) }
+        assertTrue(
+            result.exceptionOrNull() is WorkflowNotFoundException,
+            "expected WorkflowNotFoundException, got: ${result.exceptionOrNull()}",
+        )
         core.close()
     }
 
-    // Confirms the exception type for missing workflows is WorkflowNotFoundException —
-    // verifying the catch in DriverCore targets the right class.
+    // Pins the exception type the DriverCore catch and the route's 404 mapping both key off.
     @Test
     fun `getTaskStatus on nonexistent workflow throws WorkflowNotFoundException`(
         testEnv: TestWorkflowEnvironment,
@@ -202,7 +198,7 @@ class DriverCoreAbortTest {
         testEnv.start()
         val core = makeCore(testEnv)
 
-        val result = runCatching { core.getTaskStatus("workflow-that-never-existed") }
+        val result = runCatching { core.localStatus("workflow-that-never-existed") }
         assertTrue(result.exceptionOrNull() is WorkflowNotFoundException,
             "Expected WorkflowNotFoundException but got: ${result.exceptionOrNull()}")
         core.close()
@@ -213,20 +209,19 @@ class DriverCoreAbortTest {
         testEnv: TestWorkflowEnvironment,
         worker: Worker,
     ) = runTest {
-        // create through core so double-abort also finds the same scoped id
         startDriverWorker(testEnv, ::registerSleepingIteration)
 
         val core = makeCore(testEnv)
-        val created = core.createTask(makeFederatedTask(taskId = "abort-double"))
+        val created = core.createLocalTask()
         val taskId = created.taskId
         testEnv.sleep(Duration.ofSeconds(1))
 
-        core.abortTask(taskId, force = false)
+        core.localAbort(taskId, force = false)
         val first = pollUntilCancelled(core, testEnv, taskId)
         assertTrue(first.cancelled, "first abort must cancel the task")
 
         // Second call on a closed workflow must not propagate WorkflowNotFoundException.
-        core.abortTask(taskId, force = false)
+        core.localAbort(taskId, force = false)
         core.close()
     }
 
@@ -235,15 +230,14 @@ class DriverCoreAbortTest {
         testEnv: TestWorkflowEnvironment,
         worker: Worker,
     ) = runTest {
-        // create through core so getTaskStatus uses the matching scoped id
         startDriverWorker(testEnv, ::registerSleepingIteration)
 
         val core = makeCore(testEnv)
-        val created = core.createTask(makeFederatedTask(taskId = "abort-running-status"))
+        val created = core.createLocalTask()
         val taskId = created.taskId
         testEnv.sleep(Duration.ofSeconds(1))
 
-        val status = core.getTaskStatus(taskId)
+        val status = core.localStatus(taskId)
 
         assertFalse(status.cancelled, "running task must report cancelled=false")
         assertNull(status.result)
@@ -252,7 +246,7 @@ class DriverCoreAbortTest {
     }
 
     @Test
-    fun `abortTask on a non-task workflow returns cancelled without terminating it`(
+    fun `abortTask on a non-task workflow reports not found without terminating it`(
         testEnv: TestWorkflowEnvironment,
         worker: Worker,
     ) = runTest {
@@ -269,11 +263,10 @@ class DriverCoreAbortTest {
 
         val core = makeCore(testEnv)
 
-        // Wrong-type id must be indistinguishable from an absent one: cancelled=true, no throw.
-        val status = core.abortTask(dummyId, force = false)
-        assertTrue(status.cancelled, "non-task workflow must report cancelled=true without throwing")
+        // Wrong-type id must be indistinguishable from an absent one: 404, and never "cancelled".
+        val thrown = runCatching { core.localAbort(dummyId, force = false) }.exceptionOrNull()
+        assertTrue(thrown is WorkflowNotFoundException, "expected WorkflowNotFoundException, got: $thrown")
 
-        // Scoped lookup misses the raw-id dummy → abort is a no-op → the dummy stays running.
         val describe = testEnv.workflowServiceStubs.blockingStub().describeWorkflowExecution(
             DescribeWorkflowExecutionRequest.newBuilder()
                 .setNamespace(testEnv.workflowClient.options.namespace)
@@ -283,7 +276,7 @@ class DriverCoreAbortTest {
         assertTrue(
             describe.workflowExecutionInfo.status ==
                 WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING,
-            "the dummy workflow must still be RUNNING (scoped lookup missed it, abort was a no-op)",
+            "the dummy workflow must still be RUNNING (the type guard refused the abort)",
         )
         core.close()
     }

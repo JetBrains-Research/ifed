@@ -149,7 +149,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
   private val task by option(
     ArgType.String,
     fullName = "task",
-    description = "explicit task id — reuse if it exists, else create",
+    description = "attach to an existing task by its server-assigned id (never creates)",
   )
 
   // task.yaml overrides: each flag, when set, takes precedence over the corresponding task.yaml field.
@@ -205,22 +205,25 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
       }
       Runtime.getRuntime().addShutdownHook(shutdownHook)
       try {
-        val explicitId = task
+        val attachId = task
         env.start()
-        val existing = explicitId?.let { env.findTask(it) }
-        if (existing != null) {
+        if (attachId != null) {
+          // Attach-only: ids are server-assigned, so an unknown id is an error, never a create.
+          val existing = env.findTask(attachId) ?: error(
+            "No task '$attachId' on ${env.name}. Task ids are assigned by the server: pass one returned by an earlier run."
+          )
           screen.toolPhase("Compiling")
           plan.compile()
-          controller.currentTaskId = explicitId
-          screen.taskCreated(explicitId, existing.taskUrl, existing.metricsUrl, reused = true)
+          controller.currentTaskId = attachId
+          screen.taskCreated(attachId, existing.taskUrl, existing.metricsUrl, reused = true)
           val outDir = output ?: runDir.resolve("result").toString()
-          waitForTask(explicitId, env.driver, outDir, storageOverride, screen, controller, plan)
+          waitForTask(attachId, env.driver, outDir, storageOverride, screen, controller, plan)
         } else {
           screen.toolPhase("Validating")
           plan.validate(env.executor, env.name)
           screen.toolPhase("Compiling")
           val planArtifacts = plan.compile(taskSpec.init)
-          val federatedTask = makeTask(taskSpec, plan, planArtifacts, env, screen, explicitId)
+          val federatedTask = makeTask(taskSpec, plan, planArtifacts, env, screen)
           runTask(env.driver, federatedTask, env.wait, plan, screen, controller)
         }
       } finally {
@@ -251,7 +254,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
   private suspend fun runTask(driver: DriverApi, task: FederatedTask, wait: Boolean, plan: TaskPlan, screen: TaskRunningScreen, controller: TaskAbortController) {
     val status = driver.createTask(task)
     controller.currentTaskId = status.taskId
-    screen.taskCreated(status.taskId, status.taskUrl, status.metricsUrl, reused = status.reused)
+    screen.taskCreated(status.taskId, status.taskUrl, status.metricsUrl)
     if (wait) {
       val outDir = output ?: runDir.resolve("result").toString()
       waitForTask(status.taskId, driver, outDir, storageOverride, screen, controller, plan)
@@ -285,7 +288,6 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     planArtifacts: PlanArtifacts,
     env: RunEnvironment,
     screen: TaskRunningScreen,
-    explicitId: String?,
   ): FederatedTask {
     val datasetFields = plan.datasetFields()
     log.debug("Extracted dataset fields from federate function: {}", datasetFields)
@@ -308,7 +310,6 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
 
     val artifacts = uploadArtifacts(env.driver, planArtifacts, plan.filename, planArtifacts.initialState, screen)
     return FederatedTask(
-      taskId = explicitId,
       population = Population(
         name = taskSpec.population,
         cardinality = taskSpec.cardinality,

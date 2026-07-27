@@ -5,6 +5,11 @@ http:
       headers:
         customRequestHeaders:
           X-Forwarded-Proto: "{{env "IFED_FORWARDED_PROTO"}}"
+    # Clear any client-supplied identity before forwardAuth, so isolation never depends on the auth service overwriting it.
+    strip-identity:
+      headers:
+        customRequestHeaders:
+          X-Auth-Request-Email: ""
     auth-forward:
       forwardAuth:
         address: {{env "IFED_AUTH_FORWARD_URL"}}
@@ -96,6 +101,7 @@ http:
       entryPoints: [ web ]
 {{- if ne (env "IFED_AUTH_DISABLED") "true" }}
       middlewares:
+        - strip-identity
         - auth-bearer
 {{- end }}
 

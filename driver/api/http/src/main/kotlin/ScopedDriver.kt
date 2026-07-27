@@ -8,5 +8,5 @@ interface ScopedDriver {
   suspend fun createTask(task: FederatedTask, principal: String): FederatedTaskStatus
   suspend fun getTaskStatus(taskId: String, principal: String): FederatedTaskStatus
   suspend fun abortTask(taskId: String, force: Boolean, principal: String): FederatedTaskStatus
-  suspend fun getUploads(targets: List<String>): ArtifactUploadResponse
+  suspend fun getUploads(targets: List<String>, principal: String): ArtifactUploadResponse
 }

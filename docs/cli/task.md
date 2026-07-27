@@ -43,7 +43,7 @@ ifed task run my_task --input ./seed --output ./results
 # Don't block until completion
 ifed task run my_task --no-wait
 
-# Re-attach to an already-running task (or create it with a fixed id) and wait for its result
+# Re-attach to an already-running task by its server-assigned id and wait for its result
 ifed task run my_task --server prod --task <task-id> --output ./results
 
 # Keep simulation temp files
@@ -61,7 +61,7 @@ ifed task run my_task --cardinality 10 --iterations 5 --gpu true --runtime-versi
 - `--input <dir>` is passed to the plan's `init(dir)` callback at compile time. Without `--input`, `init` receives `None`.
 - `--output <dir>` is where the plan's `export(state, dir)` writes after the task completes. If the plan defines no `export`, the raw `result.state` blob lands in `--output` instead.
 
-`--task <task-id>` sets an explicit task id. If a task with that id already exists it is reused instead of created: upload and creation are skipped, the same live panel renders until the task finishes, then the result is downloaded and `export` runs. If no such task exists, the task is created with that id. Either way the task directory is required — its plan is compiled locally to run `export`. Use it to re-attach when an earlier `task run` (or `--no-wait`) detached before the task completed, or to make a run idempotent under a known id. Works on both `--server` and local simulation.
+`--task <task-id>` attaches to an existing task; it never creates one. Task ids are assigned by the server — take the id printed by an earlier `task run` (or by `task status`). Upload and creation are skipped, the same live panel renders until the task finishes, then the result is downloaded and `export` runs. If no task with that id exists (or it belongs to someone else), the command fails. The task directory is still required — its plan is compiled locally to run `export`. Use it to re-attach when an earlier `task run` (or `--no-wait`) detached before the task completed. Works on both `--server` and local simulation.
 
 ### Config overrides
 

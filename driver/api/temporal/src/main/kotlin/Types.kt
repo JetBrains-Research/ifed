@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.driver.api.temporal
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.common.std.NoArg
@@ -11,7 +12,9 @@ import org.jetbrains.ifed.engine.api.common.ComputationEngine
 import org.jetbrains.ifed.population.Population
 import java.time.Duration
 
+// ignoreUnknown: removing a field must stay replay-safe for histories that still carry it.
 @NoArg
+@JsonIgnoreProperties(ignoreUnknown = true)
 data class WorkflowTask(
   val population: Population,
   val engine: ComputationEngine,
@@ -24,10 +27,9 @@ data class WorkflowTask(
   val storage: ArtifactStorageSpec,
   val accessTtl: Duration,
   val metrics: MetricsSpec?,
-  val clientTaskId: String, // bare client id; the scoped workflow id must never leak into derived logical ids
 ) {
   companion object {
-    fun of(task: FederatedTask, storage: ArtifactStorageSpec, accessTtl: Duration, workDir: String, clientTaskId: String) = WorkflowTask(
+    fun of(task: FederatedTask, storage: ArtifactStorageSpec, accessTtl: Duration, workDir: String) = WorkflowTask(
       task.population,
       task.computation.engine,
       workDir,
@@ -39,12 +41,12 @@ data class WorkflowTask(
       storage,
       accessTtl,
       task.metrics,
-      clientTaskId,
     )
   }
 }
 
 @NoArg
+@JsonIgnoreProperties(ignoreUnknown = true)
 data class WorkflowComputation(
   val engine: ComputationEngine,
   val workDir: String,
@@ -55,6 +57,7 @@ data class WorkflowComputation(
 )
 
 @NoArg
+@JsonIgnoreProperties(ignoreUnknown = true)
 data class WorkflowIteration(
   val taskId: String,
   val iterationNumber: Long,
@@ -67,6 +70,7 @@ data class WorkflowIteration(
 )
 
 @NoArg
+@JsonIgnoreProperties(ignoreUnknown = true)
 data class IterationProgress(
   val iteration: Long,
   val totalIterations: Long,

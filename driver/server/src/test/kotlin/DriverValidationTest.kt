@@ -55,12 +55,16 @@ class DriverValidationTest {
         override suspend fun abortTask(taskId: String, force: Boolean, principal: String): FederatedTaskStatus =
             FederatedTaskStatus(taskId = taskId, result = null, error = null, cancelled = true)
 
-        override suspend fun getUploads(targets: List<String>): ArtifactUploadResponse =
+        override suspend fun getUploads(targets: List<String>, principal: String): ArtifactUploadResponse =
             ArtifactUploadResponse(
                 storage = ArtifactStorageSpec.Fs(rootDir = java.nio.file.Path.of("/tmp")),
                 uploads = emptyMap(),
             )
     }
+
+    // Client-supplied refs must sit under the caller's own upload prefix and carry a checksum.
+    private fun ownedRef(name: String): ArtifactReference =
+        ArtifactReference(path = "${uploadPrefix(DEFAULT_PRINCIPAL)}u1/$name", checksum = "cs")
 
     @BeforeAll
     fun setUp() {
@@ -92,8 +96,8 @@ class DriverValidationTest {
         ),
         computation = Computation(
             engine = ComputationEngine(type = ExecutionEngineType.KOTLIN),
-            serverPlan = ArtifactReference(path = "plan.pb", checksum = ""),
-            agentPlan = ArtifactReference(path = "plan.pb", checksum = ""),
+            serverPlan = ownedRef("plan.pb"),
+            agentPlan = ownedRef("plan.pb"),
             sourceState = null,
             policy = ComputationPolicy(
                 dataAvailability = emptyList(),
@@ -183,104 +187,56 @@ class DriverValidationTest {
         assertEquals(HttpStatusCode.BadRequest, response.status)
     }
 
-    private fun taskWithId(id: String): FederatedTask = FederatedTask(
-        taskId = id,
-        population = Population(name = "test/pop", cardinality = 1, version = VersionRange.of("1.*")),
-        computation = Computation(
-            engine = ComputationEngine(type = ExecutionEngineType.KOTLIN),
-            serverPlan = ArtifactReference(path = "plan.pb", checksum = ""),
-            agentPlan = ArtifactReference(path = "plan.pb", checksum = ""),
-            sourceState = null,
-            policy = ComputationPolicy(
-                dataAvailability = emptyList(),
-                assignSeparation = AssignSeparationPolicy(iterationDelta = 0, separationGroupKey = null, separationBaseIndex = 0),
-                require = Requirements(),
-            ),
-        ),
-        iterationCount = 1,
-    )
+    private fun taskWithArtifacts(serverPlan: ArtifactReference, sourceState: ArtifactReference?): FederatedTask =
+        validTask().let {
+            it.copy(computation = it.computation.copy(serverPlan = serverPlan, sourceState = sourceState))
+        }
 
     @Test
-    fun `creating task with valid explicit taskId returns 200`() = runTest {
-        val response = postTask(taskWithId("my-task_1-2"))
+    fun `creating task with a foreign upload prefix is rejected with 400`() = runTest {
+        // Cross-tenant artifact grab: another principal's upload namespace must not be addressable.
+        val foreign = ArtifactReference(path = "${uploadPrefix("victim@x.com")}u1/plan.pb", checksum = "cs")
+        val response = postTask(taskWithArtifacts(foreign, null))
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `creating task with an unprefixed artifact path is rejected with 400`() = runTest {
+        val response = postTask(taskWithArtifacts(ArtifactReference(path = "plan.pb", checksum = "cs"), null))
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `creating task with an empty artifact checksum is rejected with 400`() = runTest {
+        // An empty checksum makes the artifact read unverified, so it must never reach the executor.
+        val unverified = ArtifactReference(path = "${uploadPrefix(DEFAULT_PRINCIPAL)}u1/plan.pb", checksum = "")
+        val response = postTask(taskWithArtifacts(unverified, null))
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `creating task with a foreign sourceState is rejected with 400`() = runTest {
+        val foreignState = ArtifactReference(path = "${uploadPrefix("victim@x.com")}u1/result.state", checksum = "cs")
+        val response = postTask(taskWithArtifacts(ownedRef("plan.pb"), foreignState))
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `creating task with an owned sourceState returns 200`() = runTest {
+        val response = postTask(taskWithArtifacts(ownedRef("plan.pb"), ownedRef("result.state")))
         assertEquals(HttpStatusCode.OK, response.status)
     }
 
-    @Test
-    fun `creating task with dotted taskId is rejected with 400`() = runTest {
-        // ids are dotless now — this closes '.'/'..' traversal by charset alone
-        val response = postTask(taskWithId("my.task"))
-        assertEquals(HttpStatusCode.BadRequest, response.status)
-    }
-
-    @Test
-    fun `creating task with null taskId returns 200`() = runTest {
-        // Sanity: omitting taskId (null) must not trip the charset validator.
-        val response = postTask(validTask())
-        assertEquals(HttpStatusCode.OK, response.status)
-    }
-
-    @Test
-    fun `creating task with taskId containing slash is rejected with 400`() = runTest {
-        val response = postTask(taskWithId("a/b"))
-        assertEquals(HttpStatusCode.BadRequest, response.status)
-    }
-
-    @Test
-    fun `creating task with taskId containing space is rejected with 400`() = runTest {
-        val response = postTask(taskWithId("a b"))
-        assertEquals(HttpStatusCode.BadRequest, response.status)
-    }
-
-    @Test
-    fun `creating task with blank taskId is rejected with 400`() = runTest {
-        // Blank string matches no alphanumeric chars so charset regex rejects it.
-        val response = postTask(taskWithId("   "))
-        assertEquals(HttpStatusCode.BadRequest, response.status)
-    }
-
-    @Test
-    fun `creating task with taskId longer than 256 chars is rejected with 400`() = runTest {
-        val response = postTask(taskWithId("a".repeat(257)))
-        assertEquals(HttpStatusCode.BadRequest, response.status)
-    }
-
-    @Test
-    fun `creating task with taskId exactly 256 chars returns 200`() = runTest {
-        // Boundary: 256-char id must be accepted (length limit is inclusive).
-        val response = postTask(taskWithId("a".repeat(256)))
-        assertEquals(HttpStatusCode.OK, response.status)
-    }
-
-    @Test
-    fun `creating task with dot taskId is rejected with 400`() = runTest {
-        // "." is path-reserved — must not reach Temporal / work-dir composition.
-        val response = postTask(taskWithId("."))
-        assertEquals(HttpStatusCode.BadRequest, response.status)
-    }
-
-    @Test
-    fun `creating task with dotdot taskId is rejected with 400`() = runTest {
-        // ".." would traverse when composed into a downstream work-dir path.
-        val response = postTask(taskWithId(".."))
-        assertEquals(HttpStatusCode.BadRequest, response.status)
-    }
-
-    private fun taskWithSeparation(iterationDelta: Long, separationBaseIndex: Long): FederatedTask = FederatedTask(
-        population = Population(name = "test/pop", cardinality = 1, version = VersionRange.of("1.*")),
-        computation = Computation(
-            engine = ComputationEngine(type = ExecutionEngineType.KOTLIN),
-            serverPlan = ArtifactReference(path = "plan.pb", checksum = ""),
-            agentPlan = ArtifactReference(path = "plan.pb", checksum = ""),
-            sourceState = null,
-            policy = ComputationPolicy(
-                dataAvailability = emptyList(),
-                assignSeparation = AssignSeparationPolicy(iterationDelta, null, separationBaseIndex),
-                require = Requirements(),
-            ),
-        ),
-        iterationCount = 1,
-    )
+    private fun taskWithSeparation(iterationDelta: Long, separationBaseIndex: Long): FederatedTask =
+        validTask().let {
+            it.copy(
+                computation = it.computation.copy(
+                    policy = it.computation.policy.copy(
+                        assignSeparation = AssignSeparationPolicy(iterationDelta, null, separationBaseIndex),
+                    ),
+                ),
+            )
+        }
 
     @Test
     fun `creating task with negative separationBaseIndex is rejected with 400`() = runTest {
@@ -298,5 +254,39 @@ class DriverValidationTest {
     fun `creating task with non-negative separation values returns 200`() = runTest {
         val response = postTask(taskWithSeparation(iterationDelta = 3, separationBaseIndex = 10))
         assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    // --- iterationCount upper bound ---
+
+    @Test
+    fun `creating task with iterationCount exactly at max returns 200`() = runTest {
+        val response = postTask(validTask().copy(iterationCount = 100_000L))
+        assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    @Test
+    fun `creating task with iterationCount above max is rejected with 400`() = runTest {
+        val response = postTask(validTask().copy(iterationCount = 100_001L))
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    // --- population.cardinality upper bound ---
+
+    @Test
+    fun `creating task with cardinality exactly at max returns 200`() = runTest {
+        val task = validTask().let {
+            it.copy(population = it.population.copy(cardinality = 100_000))
+        }
+        val response = postTask(task)
+        assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    @Test
+    fun `creating task with cardinality above max is rejected with 400`() = runTest {
+        val task = validTask().let {
+            it.copy(population = it.population.copy(cardinality = 100_001))
+        }
+        val response = postTask(task)
+        assertEquals(HttpStatusCode.BadRequest, response.status)
     }
 }

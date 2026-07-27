@@ -154,64 +154,66 @@ class AgentRuntime(
       return
     }
     coroutineScope {
-      assignment.tasks
-        .map { task -> resolveDatasets(task.policy.dataAvailability).let { task to it } }
-        .filter { (task, versions) -> filterByPolicy(task, versions) }
-        .forEach { (task, versions) ->
-          log.info("Executing task ${task.taskId} for agent ${assignment.agentId}")
-          val datasetSlice = task.policy.dataAvailability
-            .mapNotNull { policy -> policy.slice?.let { policy.dataset to it } }
-            .toMap()
-          launch {
-            withTaskMdc(assignment.agentId, task) {
-              val executed = try {
-                executeTask(task, assignment.agentId, versions, datasetSlice)
+      // Reserved within this round: history.append happens later, so the batch must not self-approve twice.
+      val acceptedIndexByGroup = mutableMapOf<String, Long>()
+      for (task in assignment.tasks) {
+        val versions = resolveDatasets(task.policy.dataAvailability)
+        if (!filterByPolicy(task, versions, acceptedIndexByGroup)) continue
+        acceptedIndexByGroup.merge(task.separationGroup(), task.separationIndex(), ::maxOf)
+        log.info("Executing task ${task.taskId} for agent ${assignment.agentId}")
+        val datasetSlice = task.policy.dataAvailability
+          .mapNotNull { policy -> policy.slice?.let { policy.dataset to it } }
+          .toMap()
+        launch {
+          withTaskMdc(assignment.agentId, task) {
+            val executed = try {
+              executeTask(task, assignment.agentId, versions, datasetSlice)
+            } catch (e: CancellationException) {
+              throw e
+            } catch (e: Exception) {
+              val category = ErrorClassifier.classify(e)
+              log.warn("Failed to execute task ${task.taskId} [category=$category]: ", e)
+              recordFailure(task, assignment.agentId, ErrorPhase.FEDERATE, category)
+              return@withTaskMdc
+            }
+
+            val reviewed = try {
+              proposeResult(executed, assignment.agentId)
+            } catch (e: CancellationException) {
+              executed.path.deleteIfExists()
+              throw e
+            } catch (e: Exception) {
+              val category = ErrorClassifier.classify(e)
+              log.warn("Failed to propose task ${executed.task.taskId} [category=$category]: ", e)
+              recordFailure(executed.task, assignment.agentId, ErrorPhase.PROPOSE, category)
+              executed.path.deleteIfExists()
+              return@withTaskMdc
+            }
+
+            try {
+              val submitted = try {
+                submitResult(reviewed, assignment.agentId)
               } catch (e: CancellationException) {
                 throw e
+              } catch (e: UploadFailedException) {
+                val category = ErrorClassifier.classify(e.cause ?: e)
+                log.warn("Failed to upload task ${reviewed.task.taskId} [category=$category]: ", e)
+                recordFailure(reviewed.task, assignment.agentId, ErrorPhase.UPLOAD, category)
+                return@withTaskMdc
               } catch (e: Exception) {
                 val category = ErrorClassifier.classify(e)
-                log.warn("Failed to execute task ${task.taskId} [category=$category]: ", e)
-                recordFailure(task, assignment.agentId, ErrorPhase.FEDERATE, category)
+                log.warn("Failed to submit task ${reviewed.task.taskId} [category=$category]: ", e)
+                recordFailure(reviewed.task, assignment.agentId, ErrorPhase.SUBMIT, category)
                 return@withTaskMdc
               }
-
-              val reviewed = try {
-                proposeResult(executed, assignment.agentId)
-              } catch (e: CancellationException) {
-                executed.path.deleteIfExists()
-                throw e
-              } catch (e: Exception) {
-                val category = ErrorClassifier.classify(e)
-                log.warn("Failed to propose task ${executed.task.taskId} [category=$category]: ", e)
-                recordFailure(executed.task, assignment.agentId, ErrorPhase.PROPOSE, category)
-                executed.path.deleteIfExists()
-                return@withTaskMdc
-              }
-
-              try {
-                val submitted = try {
-                  submitResult(reviewed, assignment.agentId)
-                } catch (e: CancellationException) {
-                  throw e
-                } catch (e: UploadFailedException) {
-                  val category = ErrorClassifier.classify(e.cause ?: e)
-                  log.warn("Failed to upload task ${reviewed.task.taskId} [category=$category]: ", e)
-                  recordFailure(reviewed.task, assignment.agentId, ErrorPhase.UPLOAD, category)
-                  return@withTaskMdc
-                } catch (e: Exception) {
-                  val category = ErrorClassifier.classify(e)
-                  log.warn("Failed to submit task ${reviewed.task.taskId} [category=$category]: ", e)
-                  recordFailure(reviewed.task, assignment.agentId, ErrorPhase.SUBMIT, category)
-                  return@withTaskMdc
-                }
-                submitted?.let { updateHistory(submitted) }
-              } finally {
-                executed.path.deleteIfExists()
-                executed.path.parent?.toFile()?.delete()
-              }
+              submitted?.let { updateHistory(submitted) }
+            } finally {
+              executed.path.deleteIfExists()
+              executed.path.parent?.toFile()?.delete()
             }
           }
         }
+      }
     }
 
     log.debug("Round completed, re-entering long-poll")
@@ -253,7 +255,11 @@ class AgentRuntime(
     }
   }
 
-  private suspend fun filterByPolicy(task: AgentTask, resolvedVersions: Map<String, List<String>>): Boolean {
+  private suspend fun filterByPolicy(
+    task: AgentTask,
+    resolvedVersions: Map<String, List<String>>,
+    acceptedIndexByGroup: Map<String, Long>,
+  ): Boolean {
     if (history.hasFailure(task.iterationId)) {
       log.debug(
         "Skipping task ${task.taskId} (iteration ${task.iterationId}) due to previous failure"
@@ -280,7 +286,10 @@ class AgentRuntime(
     val sep = task.policy.assignSeparation
     val group = task.separationGroup()
     val current = task.separationIndex()
-    val last = history.lastIndexForGroup(group)
+    // Highest index already committed for this group: persisted history, plus anything reserved this round.
+    val persisted = history.lastIndexForGroup(group)
+    val reserved = acceptedIndexByGroup[group]
+    val last = if (persisted == null || reserved == null) persisted ?: reserved else maxOf(persisted, reserved)
     if (last != null && last + sep.iterationDelta >= current) {
       log.debug(
         "Skipping task {} due to assignSeparation policy: group={}, iterationDelta={}, last={}, current={}",

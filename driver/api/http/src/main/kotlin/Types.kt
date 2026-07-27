@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.driver.api.http
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.TaskErrorStats
@@ -20,7 +21,6 @@ data class Computation(
 
 @NoArg
 data class FederatedTask(
-  val taskId: String? = null, // null → auto-generate; set → idempotent create-or-reuse
   val population: Population,
   val computation: Computation,
   val iterationCount: Long,
@@ -51,7 +51,6 @@ data class FederatedTaskStatus(
   val progress: TaskProgress? = null,
   val errors: TaskErrorStats? = null,
   val cancelled: Boolean = false, // why: wire-compat with older drivers that omit the field
-  val reused: Boolean = false, // true when create-with-explicit-id returned a pre-existing task
 )
 
 @NoArg
@@ -66,13 +65,16 @@ fun TaskProgress.displayLine(): String {
   return "iteration ${currentIteration}/${totalIterations} ${phase}$subs ${percentage}%"
 }
 
+// ignoreUnknown: workflow output payloads, so removing a field must stay replay-safe.
 @NoArg
+@JsonIgnoreProperties(ignoreUnknown = true)
 data class FederatedTaskResult(
   val storage: ArtifactStorageSpec,
   val targetState: ArtifactReference,
 )
 
 @NoArg
+@JsonIgnoreProperties(ignoreUnknown = true)
 data class FederatedIterationResult(
   val targetState: ArtifactReference,
 )

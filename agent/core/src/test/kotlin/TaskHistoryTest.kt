@@ -337,8 +337,8 @@ class TaskHistoryTest {
   }
 
   @Test
-  fun `lastIndexForGroup returns the last-written index for a group`(@TempDir tempDir: Path) = runTest {
-    // last-write-wins: append 5 then 3 → returns 3 (the assign guard keeps real indices monotonic)
+  fun `lastIndexForGroup keeps the highest index for a group`(@TempDir tempDir: Path) = runTest {
+    // monotonic watermark: append 5 then 3 → still 5, so a concurrent out-of-order write cannot skip the window
     createHistory(tempDir).use { history ->
       history.append(
         TaskEvent(
@@ -361,7 +361,7 @@ class TaskHistoryTest {
         )
       )
 
-      assertEquals(3, history.lastIndexForGroup("task-1"))
+      assertEquals(5, history.lastIndexForGroup("task-1"))
     }
   }
 

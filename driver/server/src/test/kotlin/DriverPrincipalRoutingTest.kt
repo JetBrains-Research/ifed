@@ -40,6 +40,10 @@ class DriverPrincipalRoutingTest {
     // Captures the last principal passed to each op so we can assert the header → principal contract.
     private val capturedCreatePrincipal = AtomicReference<String?>()
     private val capturedGetPrincipal = AtomicReference<String?>()
+    private val capturedUploadsPrincipal = AtomicReference<String?>()
+
+    // The principal is the gateway-supplied email.
+    private val principalEmail = "alice@example.com"
 
     private val capturingDriver = object : ScopedDriver {
         override suspend fun createTask(task: FederatedTask, principal: String): FederatedTaskStatus {
@@ -55,11 +59,13 @@ class DriverPrincipalRoutingTest {
         override suspend fun abortTask(taskId: String, force: Boolean, principal: String): FederatedTaskStatus =
             FederatedTaskStatus(taskId = taskId, result = null, error = null, cancelled = true)
 
-        override suspend fun getUploads(targets: List<String>): ArtifactUploadResponse =
-            ArtifactUploadResponse(
+        override suspend fun getUploads(targets: List<String>, principal: String): ArtifactUploadResponse {
+            capturedUploadsPrincipal.set(principal)
+            return ArtifactUploadResponse(
                 storage = ArtifactStorageSpec.Fs(rootDir = java.nio.file.Path.of("/tmp")),
                 uploads = emptyMap(),
             )
+        }
     }
 
     // Two embedded servers: one fail-closed (requirePrincipal=true), one flag-off (requirePrincipal=false).
@@ -102,7 +108,8 @@ class DriverPrincipalRoutingTest {
         openServer.stop(gracePeriodMillis = 0, timeoutMillis = 0)
     }
 
-    private fun validTask(): FederatedTask = FederatedTask(
+    // Artifacts must sit under the posting principal's own upload prefix to pass validation.
+    private fun validTask(principal: String): FederatedTask = FederatedTask(
         population = Population(
             name = "test/pop",
             cardinality = 1,
@@ -110,8 +117,8 @@ class DriverPrincipalRoutingTest {
         ),
         computation = Computation(
             engine = ComputationEngine(type = ExecutionEngineType.KOTLIN),
-            serverPlan = ArtifactReference(path = "plan.pb", checksum = ""),
-            agentPlan = ArtifactReference(path = "plan.pb", checksum = ""),
+            serverPlan = ArtifactReference(path = "${uploadPrefix(principal)}u1/plan.pb", checksum = "cs"),
+            agentPlan = ArtifactReference(path = "${uploadPrefix(principal)}u1/plan.pb", checksum = "cs"),
             sourceState = null,
             policy = ComputationPolicy(
                 dataAvailability = emptyList(),
@@ -125,7 +132,7 @@ class DriverPrincipalRoutingTest {
     private suspend fun postTask(port: Int, principal: String? = null): HttpResponse =
         client.post("http://localhost:$port/driver/v1/tasks") {
             contentType(ContentType.Application.Json)
-            setBody(mapper.writeValueAsBytes(validTask()))
+            setBody(mapper.writeValueAsBytes(validTask(principal ?: DEFAULT_PRINCIPAL)))
             if (principal != null) header("X-Auth-Request-Email", principal)
         }
 
@@ -146,7 +153,7 @@ class DriverPrincipalRoutingTest {
     fun `requirePrincipal=true and blank header returns 401 on POST tasks`() = runTest {
         val response = client.post("http://localhost:$strictPort/driver/v1/tasks") {
             contentType(ContentType.Application.Json)
-            setBody(mapper.writeValueAsBytes(validTask()))
+            setBody(mapper.writeValueAsBytes(validTask(DEFAULT_PRINCIPAL)))
             header("X-Auth-Request-Email", "   ")
         }
         assertEquals(HttpStatusCode.Unauthorized, response.status)
@@ -163,17 +170,17 @@ class DriverPrincipalRoutingTest {
     @Test
     fun `requirePrincipal=true and header present routes createTask with that principal`() = runTest {
         capturedCreatePrincipal.set(null)
-        val response = postTask(strictPort, principal = "alice@x")
+        val response = postTask(strictPort, principal = principalEmail)
         assertEquals(HttpStatusCode.OK, response.status)
-        assertEquals("alice@x", capturedCreatePrincipal.get())
+        assertEquals(principalEmail, capturedCreatePrincipal.get())
     }
 
     @Test
     fun `requirePrincipal=true and header present routes getTaskStatus with that principal`() = runTest {
         capturedGetPrincipal.set(null)
-        val response = getTaskStatus(strictPort, "task-99", principal = "alice@x")
+        val response = getTaskStatus(strictPort, "task-99", principal = principalEmail)
         assertEquals(HttpStatusCode.OK, response.status)
-        assertEquals("alice@x", capturedGetPrincipal.get())
+        assertEquals(principalEmail, capturedGetPrincipal.get())
     }
 
     // --- flag-off DEFAULT_PRINCIPAL fallback ---
@@ -190,5 +197,61 @@ class DriverPrincipalRoutingTest {
     fun `requirePrincipal=false and no header does not return 401`() = runTest {
         val response = postTask(openPort, principal = null)
         assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    // --- uploads is task-scoped too: it must resolve a principal, not bypass the gate ---
+
+    @Test
+    fun `requirePrincipal=true and no header returns 401 on GET uploads`() = runTest {
+        val response = client.get("http://localhost:$strictPort/driver/v1/uploads?target=plan.pb")
+        assertEquals(HttpStatusCode.Unauthorized, response.status)
+    }
+
+    @Test
+    fun `requirePrincipal=true and header present routes getUploads with that principal`() = runTest {
+        capturedUploadsPrincipal.set(null)
+        val response = client.get("http://localhost:$strictPort/driver/v1/uploads?target=plan.pb") {
+            header("X-Auth-Request-Email", principalEmail)
+        }
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals(principalEmail, capturedUploadsPrincipal.get())
+    }
+
+    // --- sentinel principal ("local") must never be claimable by a caller ---
+
+    @Test
+    fun `requirePrincipal=true and header is DEFAULT_PRINCIPAL returns 401 on POST tasks`() = runTest {
+        val response = client.post("http://localhost:$strictPort/driver/v1/tasks") {
+            contentType(ContentType.Application.Json)
+            setBody(mapper.writeValueAsBytes(validTask(DEFAULT_PRINCIPAL)))
+            header("X-Auth-Request-Email", DEFAULT_PRINCIPAL)
+        }
+        assertEquals(HttpStatusCode.Unauthorized, response.status)
+    }
+
+    @Test
+    fun `requirePrincipal=false and header is DEFAULT_PRINCIPAL returns 401 on POST tasks`() = runTest {
+        val response = client.post("http://localhost:$openPort/driver/v1/tasks") {
+            contentType(ContentType.Application.Json)
+            setBody(mapper.writeValueAsBytes(validTask(DEFAULT_PRINCIPAL)))
+            header("X-Auth-Request-Email", DEFAULT_PRINCIPAL)
+        }
+        assertEquals(HttpStatusCode.Unauthorized, response.status)
+    }
+
+    @Test
+    fun `requirePrincipal=false and no header returns 200 and uses DEFAULT_PRINCIPAL`() = runTest {
+        capturedCreatePrincipal.set(null)
+        val response = postTask(openPort, principal = null)
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals(DEFAULT_PRINCIPAL, capturedCreatePrincipal.get())
+    }
+
+    @Test
+    fun `requirePrincipal=false and header is DEFAULT_PRINCIPAL returns 401 on GET task status`() = runTest {
+        val response = client.get("http://localhost:$openPort/driver/v1/tasks/some-task") {
+            header("X-Auth-Request-Email", DEFAULT_PRINCIPAL)
+        }
+        assertEquals(HttpStatusCode.Unauthorized, response.status)
     }
 }
