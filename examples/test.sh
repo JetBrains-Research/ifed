@@ -254,8 +254,18 @@ run_remote() {
 # Docker compose lifecycle
 # ---------------------------------------------------------------------------
 DOCKER_UP=false
-# agent-hive, driver, assigner, executor, artifact-storage, temporal-server
-HEALTHY_MIN=6
+# Services that must be healthy before tasks run — checked BY NAME, since a plain count of
+# healthy containers can be satisfied without the ones the examples actually depend on.
+REQUIRED_HEALTHY=(driver assigner executor artifact-storage temporal-server agent-hive)
+
+# 0 iff every REQUIRED_HEALTHY service reports healthy (compose emits one JSON object per line).
+required_healthy() {
+  local json svc
+  json=$(docker compose ps --format json 2>/dev/null) || return 1
+  for svc in "${REQUIRED_HEALTHY[@]}"; do
+    echo "$json" | grep "\"Service\":\"$svc\"" | grep -q '"Health":"healthy"' || return 1
+  done
+}
 
 docker_start() {
   printf "  Starting docker compose...\n"
@@ -273,9 +283,7 @@ docker_start() {
   done
 
   # Reuse a healthy current stack (skip teardown) unless --fresh; up --build still rebuilds changed images.
-  local healthy_now
-  healthy_now=$(docker compose ps --format json 2>/dev/null | grep -c '"healthy"' || true)
-  if [[ "$FRESH" == "true" || "$healthy_now" -lt "$HEALTHY_MIN" ]]; then
+  if [[ "$FRESH" == "true" ]] || ! required_healthy; then
     docker compose down --remove-orphans >/dev/null 2>&1 || true
     sleep 2
   fi
@@ -291,10 +299,7 @@ docker_start() {
   # cold start of the full stack (build + JVM + temporal DB init) can exceed 3min under load
   local deadline=$(($(date +%s) + 420))
   while [[ $(date +%s) -lt $deadline ]]; do
-    local healthy
-    healthy=$(docker compose ps --format json 2>/dev/null \
-      | grep -c '"healthy"' || true)
-    if [[ "$healthy" -ge "$HEALTHY_MIN" ]]; then
+    if required_healthy; then
       printf " ready\n"
       DOCKER_UP=true
       export IFED_STORAGE_TYPE=http
