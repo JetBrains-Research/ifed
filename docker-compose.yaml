@@ -74,7 +74,8 @@ services:
       context: .
       dockerfile: executor/server/Dockerfile
       args:
-        ARM: stub
+        ARM: ${IFED_ARM_BUILD:-real}
+        X86: ${IFED_X86_BUILD:-real}
       secrets:
         - netrc
     env_file:
@@ -135,7 +136,8 @@ services:
       context: .
       dockerfile: meter/server/Dockerfile
       args:
-        ARM: stub
+        ARM: ${IFED_ARM_BUILD:-real}
+        X86: ${IFED_X86_BUILD:-real}
     env_file:
       - meter/server/config.docker.env
     volumes:
@@ -174,7 +176,8 @@ services:
       context: .
       dockerfile: agent/hive/Dockerfile
       args:
-        ARM: stub
+        ARM: ${IFED_ARM_BUILD:-real}
+        X86: ${IFED_X86_BUILD:-real}
       secrets:
         - netrc
     env_file:

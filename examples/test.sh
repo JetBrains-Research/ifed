@@ -259,6 +259,12 @@ docker_start() {
   printf "  Starting docker compose...\n"
   cd "$REPO_ROOT"
 
+  # Skip the QEMU-emulated foreign-arch build stages; build only the host-native arch (deploy builds all).
+  case "$(uname -m)" in
+    x86_64) export IFED_ARM_BUILD=stub ;;
+    arm64|aarch64) export IFED_X86_BUILD=stub ;;
+  esac
+
   # Singleton local env: the stack uses fixed host ports + shared names, so only one IFED compose
   # stack can run at a time. Stop any OTHER running IFED stack (e.g. a sibling worktree) first.
   local self="${COMPOSE_PROJECT_NAME:-$(basename "$REPO_ROOT" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')}"

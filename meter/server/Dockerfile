@@ -1,6 +1,7 @@
 # check=skip=FromPlatformFlagConstDisallowed
 ARG ARM=real
-FROM --platform=linux/amd64 ubuntu:noble AS bridge-x86
+ARG X86=real
+FROM --platform=linux/amd64 ubuntu:noble AS bridge-x86-real
 RUN apt-get update -qq -o Acquire::Retries=3 && apt-get install -y -qq -o Acquire::Retries=3 g++ python3-dev openjdk-17-jdk-headless
 COPY meter/server/src/main/cpp /src
 RUN g++ -O2 -shared -fPIC -std=c++17 \
@@ -10,6 +11,12 @@ RUN g++ -O2 -shared -fPIC -std=c++17 \
     -o /libmeter_bridge-linux-x86_64.so \
     /src/meter_jni_bridge.cpp /src/python_embed.cpp \
     $(python3-config --ldflags --embed)
+
+# empty placeholder; an arm64 container never loads the x86_64 lib
+FROM ubuntu:noble AS bridge-x86-stub
+RUN : > /libmeter_bridge-linux-x86_64.so
+
+FROM bridge-x86-${X86} AS bridge-x86
 
 FROM --platform=linux/arm64 ubuntu:noble AS bridge-arm-real
 RUN apt-get update -qq -o Acquire::Retries=3 && apt-get install -y -qq -o Acquire::Retries=3 g++ python3-dev openjdk-17-jdk-headless

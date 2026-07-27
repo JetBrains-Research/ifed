@@ -1,9 +1,16 @@
 # check=skip=FromPlatformFlagConstDisallowed
 ARG ARM=real
-FROM --platform=linux/amd64 alpine:3 AS seccomp-x86
+ARG X86=real
+FROM --platform=linux/amd64 alpine:3 AS seccomp-x86-real
 RUN apk add --no-cache gcc musl-dev linux-headers
 COPY engine/sandbox/isolation/linux/src/main/c/seccomp-exec.c /src/seccomp-exec.c
 RUN cc -O2 -static -o /seccomp-exec-x86_64 /src/seccomp-exec.c
+
+# empty placeholder; an arm64 container never loads the x86_64 lib
+FROM alpine:3 AS seccomp-x86-stub
+RUN : > /seccomp-exec-x86_64
+
+FROM seccomp-x86-${X86} AS seccomp-x86
 
 FROM --platform=linux/arm64 alpine:3 AS seccomp-arm-real
 RUN apk add --no-cache gcc musl-dev linux-headers
@@ -16,13 +23,19 @@ RUN : > /seccomp-exec-aarch64
 
 FROM seccomp-arm-${ARM} AS seccomp-arm
 
-FROM --platform=linux/amd64 alpine:3 AS seccomp-lock-x86
+FROM --platform=linux/amd64 alpine:3 AS seccomp-lock-x86-real
 RUN apk add --no-cache gcc musl-dev linux-headers openjdk17-jdk
 COPY engine/sandbox/isolation/linux/src/main/c/seccomp-lock.c /src/seccomp-lock.c
 RUN cc -O2 -shared -fPIC -nostdlib \
     -I/usr/lib/jvm/java-17-openjdk/include \
     -I/usr/lib/jvm/java-17-openjdk/include/linux \
     -o /libseccomp_lock-x86_64.so /src/seccomp-lock.c
+
+# empty placeholder; an arm64 container never loads the x86_64 lib
+FROM alpine:3 AS seccomp-lock-x86-stub
+RUN : > /libseccomp_lock-x86_64.so
+
+FROM seccomp-lock-x86-${X86} AS seccomp-lock-x86
 
 FROM --platform=linux/arm64 alpine:3 AS seccomp-lock-arm-real
 RUN apk add --no-cache gcc musl-dev linux-headers openjdk17-jdk
