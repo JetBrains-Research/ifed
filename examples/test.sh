@@ -254,16 +254,12 @@ run_remote() {
 # Docker compose lifecycle
 # ---------------------------------------------------------------------------
 DOCKER_UP=false
+# agent-hive, driver, assigner, executor, artifact-storage, temporal-server
+HEALTHY_MIN=6
 
 docker_start() {
   printf "  Starting docker compose...\n"
   cd "$REPO_ROOT"
-
-  # Skip the QEMU-emulated foreign-arch build stages; build only the host-native arch (deploy builds all).
-  case "$(uname -m)" in
-    x86_64) export IFED_ARM_BUILD=stub ;;
-    arm64|aarch64) export IFED_X86_BUILD=stub ;;
-  esac
 
   # Singleton local env: the stack uses fixed host ports + shared names, so only one IFED compose
   # stack can run at a time. Stop any OTHER running IFED stack (e.g. a sibling worktree) first.
@@ -279,7 +275,7 @@ docker_start() {
   # Reuse a healthy current stack (skip teardown) unless --fresh; up --build still rebuilds changed images.
   local healthy_now
   healthy_now=$(docker compose ps --format json 2>/dev/null | grep -c '"healthy"' || true)
-  if [[ "$FRESH" == "true" || "$healthy_now" -lt 5 ]]; then
+  if [[ "$FRESH" == "true" || "$healthy_now" -lt "$HEALTHY_MIN" ]]; then
     docker compose down --remove-orphans >/dev/null 2>&1 || true
     sleep 2
   fi
@@ -298,8 +294,7 @@ docker_start() {
     local healthy
     healthy=$(docker compose ps --format json 2>/dev/null \
       | grep -c '"healthy"' || true)
-    # driver, assigner, executor, artifact-storage, temporal-server = 5 healthy services
-    if [[ "$healthy" -ge 5 ]]; then
+    if [[ "$healthy" -ge "$HEALTHY_MIN" ]]; then
       printf " ready\n"
       DOCKER_UP=true
       export IFED_STORAGE_TYPE=http

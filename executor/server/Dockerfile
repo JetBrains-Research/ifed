@@ -1,29 +1,27 @@
 # check=skip=FromPlatformFlagConstDisallowed
-ARG ARM=real
-ARG X86=real
-FROM --platform=linux/amd64 alpine:3 AS seccomp-x86-real
+FROM --platform=linux/amd64 alpine:3 AS seccomp-x86-amd64
 RUN apk add --no-cache gcc musl-dev linux-headers
 COPY engine/sandbox/isolation/linux/src/main/c/seccomp-exec.c /src/seccomp-exec.c
 RUN cc -O2 -static -o /seccomp-exec-x86_64 /src/seccomp-exec.c
 
-# empty placeholder; an arm64 container never loads the x86_64 lib
-FROM alpine:3 AS seccomp-x86-stub
+# empty placeholder; an arm64 image never loads the x86_64 lib
+FROM alpine:3 AS seccomp-x86-arm64
 RUN : > /seccomp-exec-x86_64
 
-FROM seccomp-x86-${X86} AS seccomp-x86
+FROM seccomp-x86-${TARGETARCH} AS seccomp-x86
 
-FROM --platform=linux/arm64 alpine:3 AS seccomp-arm-real
+FROM --platform=linux/arm64 alpine:3 AS seccomp-arm-arm64
 RUN apk add --no-cache gcc musl-dev linux-headers
 COPY engine/sandbox/isolation/linux/src/main/c/seccomp-exec.c /src/seccomp-exec.c
 RUN cc -O2 -static -o /seccomp-exec-aarch64 /src/seccomp-exec.c
 
-# empty placeholder; a single-arch x86 container never loads the aarch64 lib
-FROM alpine:3 AS seccomp-arm-stub
+# empty placeholder; an amd64 image never loads the aarch64 lib
+FROM alpine:3 AS seccomp-arm-amd64
 RUN : > /seccomp-exec-aarch64
 
-FROM seccomp-arm-${ARM} AS seccomp-arm
+FROM seccomp-arm-${TARGETARCH} AS seccomp-arm
 
-FROM --platform=linux/amd64 alpine:3 AS seccomp-lock-x86-real
+FROM --platform=linux/amd64 alpine:3 AS seccomp-lock-x86-amd64
 RUN apk add --no-cache gcc musl-dev linux-headers openjdk17-jdk
 COPY engine/sandbox/isolation/linux/src/main/c/seccomp-lock.c /src/seccomp-lock.c
 RUN cc -O2 -shared -fPIC -nostdlib \
@@ -31,13 +29,13 @@ RUN cc -O2 -shared -fPIC -nostdlib \
     -I/usr/lib/jvm/java-17-openjdk/include/linux \
     -o /libseccomp_lock-x86_64.so /src/seccomp-lock.c
 
-# empty placeholder; an arm64 container never loads the x86_64 lib
-FROM alpine:3 AS seccomp-lock-x86-stub
+# empty placeholder; an arm64 image never loads the x86_64 lib
+FROM alpine:3 AS seccomp-lock-x86-arm64
 RUN : > /libseccomp_lock-x86_64.so
 
-FROM seccomp-lock-x86-${X86} AS seccomp-lock-x86
+FROM seccomp-lock-x86-${TARGETARCH} AS seccomp-lock-x86
 
-FROM --platform=linux/arm64 alpine:3 AS seccomp-lock-arm-real
+FROM --platform=linux/arm64 alpine:3 AS seccomp-lock-arm-arm64
 RUN apk add --no-cache gcc musl-dev linux-headers openjdk17-jdk
 COPY engine/sandbox/isolation/linux/src/main/c/seccomp-lock.c /src/seccomp-lock.c
 RUN cc -O2 -shared -fPIC -nostdlib \
@@ -45,13 +43,13 @@ RUN cc -O2 -shared -fPIC -nostdlib \
     -I/usr/lib/jvm/java-17-openjdk/include/linux \
     -o /libseccomp_lock-aarch64.so /src/seccomp-lock.c
 
-# empty placeholder; a single-arch x86 container never loads the aarch64 lib
-FROM alpine:3 AS seccomp-lock-arm-stub
+# empty placeholder; an amd64 image never loads the aarch64 lib
+FROM alpine:3 AS seccomp-lock-arm-amd64
 RUN : > /libseccomp_lock-aarch64.so
 
-FROM seccomp-lock-arm-${ARM} AS seccomp-lock-arm
+FROM seccomp-lock-arm-${TARGETARCH} AS seccomp-lock-arm
 
-FROM --platform=linux/amd64 ubuntu:noble AS bridge-x86-real
+FROM --platform=linux/amd64 ubuntu:noble AS bridge-x86-amd64
 RUN apt-get update -qq && apt-get install -y -qq g++ python3-dev openjdk-17-jdk-headless > /dev/null 2>&1
 COPY engine/pytorch/server/src/main/cpp /src
 RUN g++ -O2 -shared -fPIC -std=c++17 \
@@ -62,13 +60,13 @@ RUN g++ -O2 -shared -fPIC -std=c++17 \
     /src/jni_bridge.cpp /src/python_embed.cpp \
     $(python3-config --ldflags --embed)
 
-# empty placeholder; an arm64 container never loads the x86_64 lib
-FROM ubuntu:noble AS bridge-x86-stub
+# empty placeholder; an arm64 image never loads the x86_64 lib
+FROM ubuntu:noble AS bridge-x86-arm64
 RUN : > /libpytorch_bridge-linux-x86_64.so
 
-FROM bridge-x86-${X86} AS bridge-x86
+FROM bridge-x86-${TARGETARCH} AS bridge-x86
 
-FROM --platform=linux/arm64 ubuntu:noble AS bridge-arm-real
+FROM --platform=linux/arm64 ubuntu:noble AS bridge-arm-arm64
 RUN apt-get update -qq && apt-get install -y -qq g++ python3-dev openjdk-17-jdk-headless > /dev/null 2>&1
 COPY engine/pytorch/server/src/main/cpp /src
 RUN g++ -O2 -shared -fPIC -std=c++17 \
@@ -79,11 +77,11 @@ RUN g++ -O2 -shared -fPIC -std=c++17 \
     /src/jni_bridge.cpp /src/python_embed.cpp \
     $(python3-config --ldflags --embed)
 
-# empty placeholder; a single-arch x86 container never loads the aarch64 lib
-FROM ubuntu:noble AS bridge-arm-stub
+# empty placeholder; an amd64 image never loads the aarch64 lib
+FROM ubuntu:noble AS bridge-arm-amd64
 RUN : > /libpytorch_bridge-linux-aarch64.so
 
-FROM bridge-arm-${ARM} AS bridge-arm
+FROM bridge-arm-${TARGETARCH} AS bridge-arm
 
 FROM gradle:9.1.0-jdk17 AS build
 WORKDIR /workspace

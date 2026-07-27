@@ -1,7 +1,5 @@
 # check=skip=FromPlatformFlagConstDisallowed
-ARG ARM=real
-ARG X86=real
-FROM --platform=linux/amd64 ubuntu:noble AS bridge-x86-real
+FROM --platform=linux/amd64 ubuntu:noble AS bridge-x86-amd64
 RUN apt-get update -qq -o Acquire::Retries=3 && apt-get install -y -qq -o Acquire::Retries=3 g++ python3-dev openjdk-17-jdk-headless
 COPY meter/server/src/main/cpp /src
 RUN g++ -O2 -shared -fPIC -std=c++17 \
@@ -12,13 +10,13 @@ RUN g++ -O2 -shared -fPIC -std=c++17 \
     /src/meter_jni_bridge.cpp /src/python_embed.cpp \
     $(python3-config --ldflags --embed)
 
-# empty placeholder; an arm64 container never loads the x86_64 lib
-FROM ubuntu:noble AS bridge-x86-stub
+# empty placeholder; an arm64 image never loads the x86_64 lib
+FROM ubuntu:noble AS bridge-x86-arm64
 RUN : > /libmeter_bridge-linux-x86_64.so
 
-FROM bridge-x86-${X86} AS bridge-x86
+FROM bridge-x86-${TARGETARCH} AS bridge-x86
 
-FROM --platform=linux/arm64 ubuntu:noble AS bridge-arm-real
+FROM --platform=linux/arm64 ubuntu:noble AS bridge-arm-arm64
 RUN apt-get update -qq -o Acquire::Retries=3 && apt-get install -y -qq -o Acquire::Retries=3 g++ python3-dev openjdk-17-jdk-headless
 COPY meter/server/src/main/cpp /src
 RUN g++ -O2 -shared -fPIC -std=c++17 \
@@ -29,11 +27,11 @@ RUN g++ -O2 -shared -fPIC -std=c++17 \
     /src/meter_jni_bridge.cpp /src/python_embed.cpp \
     $(python3-config --ldflags --embed)
 
-# empty placeholder; a single-arch x86 container never loads the aarch64 lib
-FROM ubuntu:noble AS bridge-arm-stub
+# empty placeholder; an amd64 image never loads the aarch64 lib
+FROM ubuntu:noble AS bridge-arm-amd64
 RUN : > /libmeter_bridge-linux-aarch64.so
 
-FROM bridge-arm-${ARM} AS bridge-arm
+FROM bridge-arm-${TARGETARCH} AS bridge-arm
 
 FROM gradle:9.1.0-jdk17 AS build
 WORKDIR /workspace

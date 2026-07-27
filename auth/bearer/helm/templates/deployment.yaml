@@ -16,6 +16,9 @@ spec:
         app: oauth-bearer
     spec:
       serviceAccountName: oauth-bearer
+      # Images are built and pushed single-arch (linux/amd64) by script/common/upgrade.sh.
+      nodeSelector:
+        kubernetes.io/arch: amd64
       containers:
         - name: oauth-bearer
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"

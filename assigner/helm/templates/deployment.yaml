@@ -18,6 +18,9 @@ spec:
         app: assigner
     spec:
       serviceAccountName: assigner
+      # Images are built and pushed single-arch (linux/amd64) by script/common/upgrade.sh.
+      nodeSelector:
+        kubernetes.io/arch: amd64
       containers:
         - name: assigner
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
