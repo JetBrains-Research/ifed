@@ -65,7 +65,6 @@ class DriverValidationTest {
         override suspend fun createIteration(taskId: String, spec: FederatedIterationSpec): FederatedIterationStatus =
             FederatedIterationStatus(
                 iterationNumber = spec.afterIteration + 1,
-                iterationId = "stub-iteration-id",
                 storage = ArtifactStorageSpec.Fs(rootDir = java.nio.file.Path.of("/tmp")),
                 sourceChecksum = spec.sourceState.checksum,
             )
@@ -76,7 +75,6 @@ class DriverValidationTest {
         override suspend fun getIteration(taskId: String, iterationNumber: Long): FederatedIterationStatus =
             FederatedIterationStatus(
                 iterationNumber = iterationNumber,
-                iterationId = "stub-iteration-id",
                 storage = ArtifactStorageSpec.Fs(rootDir = java.nio.file.Path.of("/tmp")),
                 sourceChecksum = "stub-source-checksum",
             )
@@ -84,7 +82,6 @@ class DriverValidationTest {
         override suspend fun cancelIteration(taskId: String, iterationNumber: Long): FederatedIterationStatus =
             FederatedIterationStatus(
                 iterationNumber = iterationNumber,
-                iterationId = "stub-iteration-id",
                 storage = ArtifactStorageSpec.Fs(rootDir = java.nio.file.Path.of("/tmp")),
                 sourceChecksum = "stub-source-checksum",
             )

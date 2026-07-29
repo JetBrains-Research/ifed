@@ -64,7 +64,6 @@ data class FederatedIterationSpec(
 @NoArg
 data class FederatedIterationStatus(
   val iterationNumber: Long,
-  val iterationId: String, // workflow id of the iteration child; a debugging handle
   val storage: ArtifactStorageSpec,
   val sourceChecksum: String, // checksum of the accepted spec's sourceState; "" before the iteration is recorded
   val targetState: ArtifactReference? = null, // set iff this iteration completed successfully

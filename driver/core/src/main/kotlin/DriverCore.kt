@@ -293,7 +293,7 @@ class DriverCore(
   // A just-accepted iteration has no record yet, hence no accepted checksum; report it as in flight rather than the previous one.
   private fun attached(cursor: IterationCursor, n: Long): IterationRecord =
     cursor.latest?.takeIf { it.iterationNumber == n }
-      ?: IterationRecord(n, iterationId = "", sourceChecksum = "", targetState = null, error = null)
+      ?: IterationRecord(n, sourceChecksum = "", targetState = null, error = null)
 
   private fun notFound(taskId: String, message: String): WorkflowNotFoundException {
     val execution = WorkflowExecution.newBuilder().setWorkflowId(taskId).build()
@@ -304,7 +304,6 @@ class DriverCore(
   // The only record -> HTTP mapping: the internal storage spec never leaves the driver.
   private suspend fun sign(record: IterationRecord) = FederatedIterationStatus(
     iterationNumber = record.iterationNumber,
-    iterationId = record.iterationId,
     storage = storage.accessStorage,
     sourceChecksum = record.sourceChecksum,
     targetState = record.targetState?.let { storage.readAccess(it, accessTtl) },

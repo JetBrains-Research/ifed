@@ -31,7 +31,6 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
   )
 
   private class StartedIteration(
-    val iterationId: String,
     val result: Promise<FederatedIterationResult>,
     val scope: CancellationScope,
   )
@@ -164,9 +163,7 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
         iterationScope = started.scope
         // A cancel that landed before the child existed had no scope to act on.
         if (iterationCancelled) started.scope.cancel("cancelled by client")
-        records.add(
-          IterationRecord(n, started.iterationId, input.sourceState.checksum, targetState = null, error = null)
-        )
+        records.add(IterationRecord(n, input.sourceState.checksum, targetState = null, error = null))
         var result: FederatedIterationResult? = null
         var error: String? = null
         try {
@@ -176,8 +173,7 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
         } catch (e: CanceledFailure) {
           error = containIterationFailure(e, n, taskId)
         }
-        records[records.lastIndex] =
-          IterationRecord(n, started.iterationId, input.sourceState.checksum, result?.targetState, error)
+        records[records.lastIndex] = IterationRecord(n, input.sourceState.checksum, result?.targetState, error)
         completedIteration = n
         if (result != null) currentState = result.targetState
         iterationScope = null
@@ -288,15 +284,12 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
       metrics = task.metrics,
     )
     var promise: Promise<FederatedIterationResult>? = null
-    var iterationId = ""
     // The child gets its own scope so one iteration can be cancelled without cancelling the session.
     val scope = Workflow.newCancellationScope(Runnable {
       promise = Async.function({ it: WorkflowIteration -> iterationWorkflow.execute(it) }, iteration)
-      // Resolves once the child has started, so the id is always real.
-      iterationId = Workflow.getWorkflowExecution(iterationWorkflow).get().workflowId
     })
     scope.run()
-    return StartedIteration(iterationId, promise!!, scope)
+    return StartedIteration(promise!!, scope)
   }
 
   private fun finishMetrics(task: WorkflowTask, taskId: String) {

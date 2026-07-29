@@ -63,7 +63,6 @@ class ClientDrivenSerializationTest {
     fun `FederatedIterationStatus round-trips through a no-Kotlin-module ObjectMapper`() {
         val status = FederatedIterationStatus(
             iterationNumber = 1L,
-            iterationId = "wf-abc-123",
             storage = ArtifactStorageSpec.Fs(rootDir = Path.of("/tmp")),
             sourceChecksum = "src-csum",
             targetState = ArtifactReference("iterations/1/result.state", "csum"),
@@ -72,7 +71,6 @@ class ClientDrivenSerializationTest {
         val json = roundtrip(status)
         val restored = deserialize<FederatedIterationStatus>(json)
         assertEquals(status.iterationNumber, restored.iterationNumber)
-        assertEquals(status.iterationId, restored.iterationId)
         assertEquals(status.sourceChecksum, restored.sourceChecksum)
         assertEquals(status.targetState?.path, restored.targetState?.path)
         assertNull(restored.error)
@@ -87,7 +85,6 @@ class ClientDrivenSerializationTest {
             completedIteration = 1L,
             latest = IterationRecord(
                 iterationNumber = 1L,
-                iterationId = "wf-iter-1",
                 sourceChecksum = "src-csum",
                 targetState = null,
                 error = null,

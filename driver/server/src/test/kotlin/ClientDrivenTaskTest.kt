@@ -220,7 +220,7 @@ class ClientDrivenTaskTest : FederatedTestBase() {
   }
 
   @Test
-  fun `listIterations returns both iterations in order with distinct ids, getIteration agrees`() = runTest(timeout = 3.minutes) {
+  fun `listIterations returns both iterations in order, getIteration agrees`() = runTest(timeout = 3.minutes) {
     val client = DriverClient("http://localhost:${driver.port()}")
     val taskSpec = prepareClientDrivenTask(client)
     val taskId = client.createTask(taskSpec).taskId
@@ -237,10 +237,6 @@ class ClientDrivenTaskTest : FederatedTestBase() {
     assertEquals(2, list.size)
     assertEquals(1L, list[0].iterationNumber)
     assertEquals(2L, list[1].iterationNumber)
-    // Iteration ids must be non-empty and differ.
-    assertTrue(list[0].iterationId.isNotEmpty())
-    assertTrue(list[1].iterationId.isNotEmpty())
-    assertTrue(list[0].iterationId != list[1].iterationId) { "Iteration ids must be distinct" }
 
     val get1 = client.getIteration(taskId, 1L)
     assertEquals(1L, get1.iterationNumber)
@@ -303,12 +299,17 @@ class ClientDrivenTaskTest : FederatedTestBase() {
     )
     assertEquals(1L, started.iterationNumber)
 
-    // Poll until iteration 1 is at least in-flight (created with a non-empty iterationId).
+    // Poll until iteration 1's record exists, i.e. the child has been started.
     var maxWait = 50
-    var iter = started
-    while (iter.iterationId.isEmpty() && maxWait-- > 0) {
+    while (maxWait-- > 0) {
       pause(200)
-      iter = client.getIteration(taskId, 1L)
+      val started1 = try {
+        client.getIteration(taskId, 1L)
+        true
+      } catch (e: DriverClientException) {
+        if (e.status == HttpStatusCode.NotFound) false else throw e
+      }
+      if (started1) break
     }
 
     // Cancel iteration 1.

@@ -57,7 +57,6 @@ capped at 24 h of wall clock and is then reclaimed — see [Session lifetime](#s
 ```json
 {
   "iterationNumber": 3,
-  "iterationId": "a1b2c3d4-...",
   "storage": { "type": "Http", "endpoint": "..." },
   "sourceChecksum": "<sha256>",
   "targetState": { "path": "...", "checksum": "..." },
@@ -66,8 +65,7 @@ capped at 24 h of wall clock and is then reclaimed — see [Session lifetime](#s
 ```
 
 `targetState` is set iff the iteration completed successfully; `error` is set iff it failed. While
-the iteration is in flight both are `null`. `iterationId` is the workflow id of the iteration child —
-a debugging handle for correlating with driver logs and the Temporal UI.
+the iteration is in flight both are `null`.
 
 `sourceChecksum` echoes the checksum of the `sourceState` that this iteration actually ran with, taken
 from the spec the server accepted for that number — the caller's oracle for
@@ -199,7 +197,7 @@ managed task's status. Only iteration *creation* and *cancellation* are client-d
 managed task ignores those signals.
 
 `GET /driver/v1/tasks/{id}` omits `iteration.targetState` for a **managed** task: `iterationNumber`,
-`iterationId`, `error` and `storage` are reported, but intermediate states are not handed out and
+`error` and `storage` are reported, but intermediate states are not handed out and
 signing them on every poll would be pointless work. A managed task's authoritative output is
 `FederatedTaskStatus.result`. The dedicated iteration endpoints still sign what they return.
 

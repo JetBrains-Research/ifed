@@ -784,43 +784,6 @@ class ClientDrivenTaskWorkflowTest {
         future.get()
     }
 
-    // --- iterations 1 and 2 have different iterationIds ---
-
-    @Test
-    fun `iteration 1 and iteration 2 report different iterationIds`(
-        testEnv: TestWorkflowEnvironment,
-        worker: Worker,
-        workflow: FederatedTaskWorkflow,
-    ) = runTest {
-        mockFederatedIterationWorkflow(worker)
-        testEnv.start()
-
-        WorkflowClient.execute<FederatedTaskResult> { workflow.execute(makeClientDrivenTask()) }
-
-        testEnv.sleep(Duration.ofSeconds(1))
-        workflow.requestIteration(makeSpec(afterIteration = 0, statePath = "state-a.pb"))
-        testEnv.sleep(Duration.ofSeconds(2))
-
-        val history1 = workflow.getIterationHistory(1, 1)
-        assertEquals(1, history1.size)
-        val idIteration1 = history1[0].iterationId
-        assertTrue(idIteration1.isNotEmpty()) { "iterationId for iteration 1 must not be empty" }
-
-        workflow.requestIteration(makeSpec(afterIteration = 1, statePath = "state-b.pb"))
-        testEnv.sleep(Duration.ofSeconds(2))
-
-        val history2 = workflow.getIterationHistory(2, 1)
-        assertEquals(1, history2.size)
-        val idIteration2 = history2[0].iterationId
-        assertTrue(idIteration2.isNotEmpty()) { "iterationId for iteration 2 must not be empty" }
-
-        assertTrue(idIteration1 != idIteration2) {
-            "iteration 1 and 2 must have different iterationIds; both are '$idIteration1'"
-        }
-
-        WorkflowStub.fromTyped(workflow).cancel()
-    }
-
     // --- window: between signal and child-record being appended, cursor shows the expected state ---
 
     @Test
@@ -849,7 +812,6 @@ class ClientDrivenTaskWorkflowTest {
         assertEquals(1L, cursor.latest!!.iterationNumber)
         assertNull(cursor.latest!!.targetState) { "targetState must be null for an in-flight iteration" }
         assertNull(cursor.latest!!.error) { "error must be null for an in-flight iteration" }
-        assertTrue(cursor.latest!!.iterationId.isNotEmpty()) { "iterationId must be non-empty once record is appended" }
 
         WorkflowStub.fromTyped(workflow).cancel()
     }

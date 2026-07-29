@@ -76,7 +76,6 @@ data class IterationProgress(
 @NoArg
 data class IterationRecord(
   val iterationNumber: Long,
-  val iterationId: String, // workflow id of the iteration child; a debugging handle
   val sourceChecksum: String, // from the accepted spec, so a caller can tell whose spec ran
   val targetState: ArtifactReference?, // null = still running, or failed
   val error: String?, // null = not failed
