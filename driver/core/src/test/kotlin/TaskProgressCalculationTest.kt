@@ -259,36 +259,15 @@ class TaskProgressCalculationTest {
     }
   }
 
-  // --- totalIterations == 0 (client-driven, indeterminate) ---
+  // --- totalIterations == 0 (client-driven, indeterminate): early return always gives 0 ---
 
   @Test
-  fun `toTaskProgress with totalIterations 0 returns percentage 0 for INIT`() {
-    val result = toTaskProgress(iterationProgress(phase = IterationPhase.INIT, iteration = 0, total = 0))
-    assertEquals(0, result.percentage)
-  }
-
-  @Test
-  fun `toTaskProgress with totalIterations 0 returns percentage 0 for PREPARE`() {
-    val result = toTaskProgress(iterationProgress(phase = IterationPhase.PREPARE, iteration = 1, total = 0))
-    assertEquals(0, result.percentage)
-  }
-
-  @Test
-  fun `toTaskProgress with totalIterations 0 returns percentage 0 for FEDERATE`() {
-    val result = toTaskProgress(iterationProgress(phase = IterationPhase.FEDERATE, iteration = 1, total = 0, submRec = 5, submExp = 10))
-    assertEquals(0, result.percentage)
-  }
-
-  @Test
-  fun `toTaskProgress with totalIterations 0 returns percentage 0 for AGGREGATE`() {
-    val result = toTaskProgress(iterationProgress(phase = IterationPhase.AGGREGATE, iteration = 1, total = 0))
-    assertEquals(0, result.percentage)
-  }
-
-  @Test
-  fun `toTaskProgress with totalIterations 0 returns percentage 0 for FINALIZE`() {
-    val result = toTaskProgress(iterationProgress(phase = IterationPhase.FINALIZE, iteration = 1, total = 0))
-    assertEquals(0, result.percentage)
+  fun `toTaskProgress with totalIterations 0 returns percentage 0 for all phases`() {
+    // The early return fires before phase arithmetic, so phase does not matter.
+    for (phase in IterationPhase.entries) {
+      val result = toTaskProgress(iterationProgress(phase = phase, iteration = 1, total = 0))
+      assertEquals(0, result.percentage) { "phase=$phase" }
+    }
   }
 
   @Test

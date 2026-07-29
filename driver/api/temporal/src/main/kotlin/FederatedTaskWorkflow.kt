@@ -7,9 +7,7 @@ import io.temporal.workflow.WorkflowMethod
 import org.jetbrains.ifed.assigner.api.http.IterationErrorStats
 import org.jetbrains.ifed.assigner.api.http.TaskErrorStats
 import org.jetbrains.ifed.driver.api.http.FederatedIterationSpec
-import org.jetbrains.ifed.driver.api.http.FederatedIterationStatus
 import org.jetbrains.ifed.driver.api.http.FederatedTaskResult
-import org.jetbrains.ifed.driver.api.http.IterationCursor
 
 @WorkflowInterface
 interface FederatedTaskWorkflow {
@@ -38,5 +36,5 @@ interface FederatedTaskWorkflow {
   fun getIterationCursor(): IterationCursor
 
   @QueryMethod
-  fun getIterationHistory(from: Long, limit: Int): List<FederatedIterationStatus>
+  fun getIterationHistory(from: Long, limit: Int): List<IterationRecord>
 }

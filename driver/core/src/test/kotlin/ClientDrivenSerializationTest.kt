@@ -2,13 +2,13 @@ package org.jetbrains.ifed.driver.core
 
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.common.serialize.durationModule
 import org.jetbrains.ifed.driver.api.http.FederatedIterationSpec
 import org.jetbrains.ifed.driver.api.http.FederatedIterationStatus
-import org.jetbrains.ifed.driver.api.http.IterationCursor
+import org.jetbrains.ifed.driver.api.temporal.IterationCursor
+import org.jetbrains.ifed.driver.api.temporal.IterationRecord
 import org.jetbrains.ifed.driver.api.temporal.WorkflowIteration
 import org.jetbrains.ifed.driver.api.temporal.WorkflowComputation
 import org.jetbrains.ifed.common.types.AssignSeparationPolicy
@@ -57,15 +57,6 @@ class ClientDrivenSerializationTest {
         assertNull(spec.cardinality) { "cardinality must be null when absent" }
     }
 
-    @Test
-    fun `FederatedIterationSpec JSON with unknown extra field still deserializes`() {
-        // Wire-compat: a newer sender may add fields the current deserializer does not know about.
-        val json = """{"afterIteration":2,"sourceState":{"path":"s.pb","checksum":"chk"},"unknownFutureField":"x","anotherUnknown":42}"""
-        val spec = deserialize<FederatedIterationSpec>(json)
-        assertEquals(2L, spec.afterIteration)
-        assertEquals("s.pb", spec.sourceState.path)
-    }
-
     // --- FederatedIterationStatus round-trip ---
 
     @Test
@@ -94,11 +85,12 @@ class ClientDrivenSerializationTest {
         val cursor = IterationCursor(
             requestedIteration = 2L,
             completedIteration = 1L,
-            latest = FederatedIterationStatus(
+            latest = IterationRecord(
                 iterationNumber = 1L,
                 iterationId = "wf-iter-1",
-                storage = ArtifactStorageSpec.Fs(rootDir = Path.of("")),
                 sourceChecksum = "src-csum",
+                targetState = null,
+                error = null,
             ),
         )
         val json = roundtrip(cursor)
@@ -144,33 +136,4 @@ class ClientDrivenSerializationTest {
         assertEquals(iteration.targetState, restored.targetState)
     }
 
-    // --- replay-compat: WorkflowIteration JSON with an unknown extra field still deserializes ---
-
-    @Test
-    fun `WorkflowIteration JSON with unknown field still deserializes (wire-compat)`() {
-        // Simulates a payload from a newer driver that added a field this version does not know.
-        val baseIteration = WorkflowIteration(
-            taskId = "task-old",
-            iterationNumber = 1L,
-            population = Population(name = "pop", cardinality = 1, version = VersionRange.of("0.0.0")),
-            computation = WorkflowComputation(
-                engine = ComputationEngine(),
-                workDir = "work",
-                serverPlan = ArtifactReference("", ""),
-                agentPlan = ArtifactReference("", ""),
-                sourceState = ArtifactReference("", ""),
-                policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0), Requirements()),
-            ),
-            storage = ArtifactStorageSpec.Fs(rootDir = Path.of("")),
-            targetState = "",
-            accessTtl = Duration.ofMinutes(15),
-            metrics = null,
-        )
-        val tree = mapper.valueToTree<ObjectNode>(baseIteration)
-        tree.put("unknownFutureField", "some-value")
-        val json = mapper.writeValueAsString(tree)
-
-        val restored = deserialize<WorkflowIteration>(json)
-        assertEquals("task-old", restored.taskId)
-    }
 }

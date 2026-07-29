@@ -72,3 +72,21 @@ data class IterationProgress(
   val submissionsReceived: Int,
   val submissionsExpected: Int,
 )
+
+@NoArg
+data class IterationRecord(
+  val iterationNumber: Long,
+  val iterationId: String, // workflow id of the iteration child; a debugging handle
+  val sourceChecksum: String, // from the accepted spec, so a caller can tell whose spec ran
+  val targetState: ArtifactReference?, // null = still running, or failed
+  val error: String?, // null = not failed
+)
+
+fun IterationRecord.isFinished() = targetState != null || error != null
+
+@NoArg
+data class IterationCursor(
+  val requestedIteration: Long,
+  val completedIteration: Long,
+  val latest: IterationRecord?, // null before the first iteration
+)

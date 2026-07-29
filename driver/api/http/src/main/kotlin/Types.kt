@@ -73,13 +73,6 @@ data class FederatedIterationStatus(
 
 fun FederatedIterationStatus.isFinished() = targetState != null || error != null
 
-@NoArg
-data class IterationCursor(
-  val requestedIteration: Long,
-  val completedIteration: Long,
-  val latest: FederatedIterationStatus? = null, // unsigned; null before the first iteration
-)
-
 class IterationConflictException(message: String) : RuntimeException(message)
 
 @NoArg

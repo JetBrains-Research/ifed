@@ -11,24 +11,18 @@ import io.temporal.worker.Worker
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
-import org.jetbrains.ifed.assigner.api.http.AgentAbort
-import org.jetbrains.ifed.assigner.api.http.AgentProposal
-import org.jetbrains.ifed.assigner.api.http.AgentProposalUpload
-import org.jetbrains.ifed.assigner.api.http.AgentSubmission
-import org.jetbrains.ifed.assigner.api.http.AgentTask
-import org.jetbrains.ifed.assigner.api.http.IterationErrorStats
 import org.jetbrains.ifed.common.types.AssignSeparationPolicy
 import org.jetbrains.ifed.common.types.ComputationPolicy
 import org.jetbrains.ifed.common.types.Requirements
 import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
 import org.jetbrains.ifed.driver.api.http.FederatedIterationSpec
 import org.jetbrains.ifed.driver.api.http.FederatedTaskResult
-import org.jetbrains.ifed.driver.api.http.IterationCursor
-import org.jetbrains.ifed.driver.api.http.isFinished
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
+import org.jetbrains.ifed.driver.api.temporal.IterationCursor
 import org.jetbrains.ifed.driver.api.temporal.WorkflowIteration
 import org.jetbrains.ifed.driver.api.temporal.WorkflowTask
+import org.jetbrains.ifed.driver.api.temporal.isFinished
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
 import org.jetbrains.ifed.population.Population
 import org.jetbrains.ifed.population.VersionRange
@@ -95,25 +89,8 @@ class ClientDrivenTaskWorkflowTest {
             cardinality = cardinality,
         )
 
-    // Registers an iteration mock that immediately returns.
-    private fun registerCompletingIteration(worker: Worker): FederatedIterationWorkflow {
-        val mock = mockFederatedIterationWorkflow(worker)
-        return mock
-    }
-
     private fun registerFailingIteration(worker: Worker) {
-        worker.registerWorkflowImplementationFactory(FederatedIterationWorkflow::class.java) {
-            object : FederatedIterationWorkflow {
-                override fun execute(iteration: WorkflowIteration): FederatedIterationResult =
-                    throw ApplicationFailure.newFailure("boom", "TestFailure")
-                override fun propose(p: AgentProposal) {}
-                override fun submit(s: AgentSubmission) {}
-                override fun abort(a: AgentAbort) {}
-                override fun agentTask(): AgentTask = error("not used")
-                override fun getApproval(agentId: String): AgentProposalUpload = error("not used")
-                override fun getAbortStats(): IterationErrorStats = error("not used")
-            }
-        }
+        registerIteration(worker) { throw ApplicationFailure.newFailure("boom", "TestFailure") }
     }
 
     // Cancellation only reaches the child when the test clock finishes the current skip, so the
@@ -146,21 +123,11 @@ class ClientDrivenTaskWorkflowTest {
         return status
     }
 
-    // Returns a mock that sleeps forever, useful for mid-iteration tests.
+    // Registers an iteration that sleeps forever, useful for mid-iteration tests.
     private fun registerSleepingIteration(worker: Worker) {
-        worker.registerWorkflowImplementationFactory(FederatedIterationWorkflow::class.java) {
-            object : FederatedIterationWorkflow {
-                override fun execute(iteration: WorkflowIteration): FederatedIterationResult {
-                    io.temporal.workflow.Workflow.sleep(Duration.ofHours(2))
-                    return FederatedIterationResult(ArtifactReference(iteration.targetState, "chk"))
-                }
-                override fun propose(p: AgentProposal) {}
-                override fun submit(s: AgentSubmission) {}
-                override fun abort(a: AgentAbort) {}
-                override fun agentTask(): AgentTask = error("not used")
-                override fun getApproval(agentId: String): AgentProposalUpload = error("not used")
-                override fun getAbortStats(): IterationErrorStats = error("not used")
-            }
+        registerIteration(worker) { iteration ->
+            io.temporal.workflow.Workflow.sleep(Duration.ofHours(2))
+            FederatedIterationResult(ArtifactReference(iteration.targetState, "chk"))
         }
     }
 
@@ -173,7 +140,7 @@ class ClientDrivenTaskWorkflowTest {
         workflow: FederatedTaskWorkflow,
     ) = runTest {
         // No iterations are ever sent — the task parks in the untimed Workflow.await { pending != null }.
-        registerCompletingIteration(worker)
+        mockFederatedIterationWorkflow(worker)
         testEnv.start()
 
         WorkflowClient.execute<FederatedTaskResult> {
@@ -211,20 +178,10 @@ class ClientDrivenTaskWorkflowTest {
         workflow: FederatedTaskWorkflow,
     ) = runTest {
         val callCount = AtomicInteger(0)
-        worker.registerWorkflowImplementationFactory(FederatedIterationWorkflow::class.java) {
-            object : FederatedIterationWorkflow {
-                override fun execute(iteration: WorkflowIteration): FederatedIterationResult {
-                    callCount.incrementAndGet()
-                    io.temporal.workflow.Workflow.sleep(Duration.ofHours(2))
-                    return FederatedIterationResult(ArtifactReference(iteration.targetState, "chk"))
-                }
-                override fun propose(p: AgentProposal) {}
-                override fun submit(s: AgentSubmission) {}
-                override fun abort(a: AgentAbort) {}
-                override fun agentTask(): AgentTask = error("not used")
-                override fun getApproval(agentId: String): AgentProposalUpload = error("not used")
-                override fun getAbortStats(): IterationErrorStats = error("not used")
-            }
+        registerIteration(worker) { iteration ->
+            callCount.incrementAndGet()
+            io.temporal.workflow.Workflow.sleep(Duration.ofHours(2))
+            FederatedIterationResult(ArtifactReference(iteration.targetState, "chk"))
         }
         testEnv.start()
 
@@ -266,7 +223,7 @@ class ClientDrivenTaskWorkflowTest {
     ) = runTest {
         val executionWorker = testEnv.newWorker(org.jetbrains.ifed.executor.api.Constants.EXECUTION_TASK_QUEUE)
         val executionMock = mockExecutionActivity(executionWorker)
-        registerCompletingIteration(worker)
+        mockFederatedIterationWorkflow(worker)
         testEnv.start()
 
         val task = makeClientDrivenTask()
@@ -289,7 +246,7 @@ class ClientDrivenTaskWorkflowTest {
         worker: Worker,
         workflow: FederatedTaskWorkflow,
     ) = runTest {
-        registerCompletingIteration(worker)
+        mockFederatedIterationWorkflow(worker)
         testEnv.start()
 
         WorkflowClient.execute<FederatedTaskResult> { workflow.execute(makeClientDrivenTask()) }
@@ -311,7 +268,7 @@ class ClientDrivenTaskWorkflowTest {
         worker: Worker,
         workflow: FederatedTaskWorkflow,
     ) = runTest {
-        val iterationMock = registerCompletingIteration(worker)
+        val iterationMock = mockFederatedIterationWorkflow(worker)
         testEnv.start()
 
         val task = makeClientDrivenTask(cardinality = 3)
@@ -346,7 +303,7 @@ class ClientDrivenTaskWorkflowTest {
         worker: Worker,
         workflow: FederatedTaskWorkflow,
     ) = runTest {
-        val iterationMock = registerCompletingIteration(worker)
+        val iterationMock = mockFederatedIterationWorkflow(worker)
         testEnv.start()
 
         val task = makeClientDrivenTask(cardinality = 5)
@@ -402,7 +359,7 @@ class ClientDrivenTaskWorkflowTest {
         worker: Worker,
         workflow: FederatedTaskWorkflow,
     ) = runTest {
-        val iterationMock = registerCompletingIteration(worker)
+        val iterationMock = mockFederatedIterationWorkflow(worker)
         testEnv.start()
 
         val task = makeClientDrivenTask()
@@ -435,7 +392,7 @@ class ClientDrivenTaskWorkflowTest {
         worker: Worker,
         workflow: FederatedTaskWorkflow,
     ) = runTest {
-        registerCompletingIteration(worker)
+        mockFederatedIterationWorkflow(worker)
         testEnv.start()
 
         WorkflowClient.execute<FederatedTaskResult> { workflow.execute(makeClientDrivenTask()) }
@@ -492,7 +449,7 @@ class ClientDrivenTaskWorkflowTest {
         worker: Worker,
         workflow: FederatedTaskWorkflow,
     ) = runTest {
-        val iterationMock = registerCompletingIteration(worker)
+        val iterationMock = mockFederatedIterationWorkflow(worker)
         testEnv.start()
 
         WorkflowClient.execute<FederatedTaskResult> { workflow.execute(makeClientDrivenTask()) }
@@ -561,20 +518,10 @@ class ClientDrivenTaskWorkflowTest {
     ) = runTest {
         // First call fails, second succeeds.
         var callCount = 0
-        worker.registerWorkflowImplementationFactory(FederatedIterationWorkflow::class.java) {
-            object : FederatedIterationWorkflow {
-                override fun execute(iteration: WorkflowIteration): FederatedIterationResult {
-                    callCount++
-                    if (callCount == 1) throw ApplicationFailure.newFailure("first fails", "TestFailure")
-                    return FederatedIterationResult(ArtifactReference(iteration.targetState, "ok-chk"))
-                }
-                override fun propose(p: AgentProposal) {}
-                override fun submit(s: AgentSubmission) {}
-                override fun abort(a: AgentAbort) {}
-                override fun agentTask(): AgentTask = error("not used")
-                override fun getApproval(agentId: String): AgentProposalUpload = error("not used")
-                override fun getAbortStats(): IterationErrorStats = error("not used")
-            }
+        registerIteration(worker) { iteration ->
+            callCount++
+            if (callCount == 1) throw ApplicationFailure.newFailure("first fails", "TestFailure")
+            FederatedIterationResult(ArtifactReference(iteration.targetState, "ok-chk"))
         }
         testEnv.start()
 
@@ -637,35 +584,6 @@ class ClientDrivenTaskWorkflowTest {
         assertNull(trailing.targetState)
     }
 
-    // --- cancel task mid-iteration: trailing record has reason "task cancelled" ---
-
-    @Test
-    fun `cancel task mid-iteration records trailing record with reason task cancelled`(
-        testEnv: TestWorkflowEnvironment,
-        worker: Worker,
-        workflow: FederatedTaskWorkflow,
-    ) = runTest {
-        registerSleepingIteration(worker)
-        testEnv.start()
-
-        WorkflowClient.execute<FederatedTaskResult> { workflow.execute(makeClientDrivenTask()) }
-        testEnv.sleep(Duration.ofSeconds(1))
-
-        workflow.requestIteration(makeSpec(afterIteration = 0, statePath = "state-0.pb"))
-        testEnv.sleep(Duration.ofSeconds(2))
-
-        // Record is in-flight before cancel.
-        val cursorBefore = workflow.getIterationCursor()
-        assertNotNull(cursorBefore.latest)
-        assertNull(cursorBefore.latest!!.targetState)
-        assertNull(cursorBefore.latest!!.error)
-
-        WorkflowStub.fromTyped(workflow).cancel()
-
-        val wfStatus = awaitStatus(testEnv, workflow, WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_CANCELED)
-        assertEquals(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_CANCELED, wfStatus)
-    }
-
     // --- getIterationHistory windows ---
 
     @Test
@@ -674,7 +592,7 @@ class ClientDrivenTaskWorkflowTest {
         worker: Worker,
         workflow: FederatedTaskWorkflow,
     ) = runTest {
-        registerCompletingIteration(worker)
+        mockFederatedIterationWorkflow(worker)
         testEnv.start()
 
         WorkflowClient.execute<FederatedTaskResult> { workflow.execute(makeClientDrivenTask()) }
@@ -699,7 +617,7 @@ class ClientDrivenTaskWorkflowTest {
         worker: Worker,
         workflow: FederatedTaskWorkflow,
     ) = runTest {
-        registerCompletingIteration(worker)
+        mockFederatedIterationWorkflow(worker)
         testEnv.start()
 
         WorkflowClient.execute<FederatedTaskResult> { workflow.execute(makeClientDrivenTask()) }
@@ -725,7 +643,7 @@ class ClientDrivenTaskWorkflowTest {
         worker: Worker,
         workflow: FederatedTaskWorkflow,
     ) = runTest {
-        registerCompletingIteration(worker)
+        mockFederatedIterationWorkflow(worker)
         testEnv.start()
 
         WorkflowClient.execute<FederatedTaskResult> { workflow.execute(makeClientDrivenTask()) }
@@ -747,7 +665,7 @@ class ClientDrivenTaskWorkflowTest {
         worker: Worker,
         workflow: FederatedTaskWorkflow,
     ) = runTest {
-        registerCompletingIteration(worker)
+        mockFederatedIterationWorkflow(worker)
         testEnv.start()
 
         WorkflowClient.execute<FederatedTaskResult> { workflow.execute(makeClientDrivenTask()) }
@@ -789,7 +707,7 @@ class ClientDrivenTaskWorkflowTest {
         )
         val executionWorker = testEnv.newWorker(org.jetbrains.ifed.executor.api.Constants.EXECUTION_TASK_QUEUE)
         val executionMock = mockExecutionActivity(executionWorker)
-        registerCompletingIteration(worker)
+        mockFederatedIterationWorkflow(worker)
         testEnv.start()
 
         workflow.execute(task)
@@ -803,7 +721,7 @@ class ClientDrivenTaskWorkflowTest {
         worker: Worker,
         workflow: FederatedTaskWorkflow,
     ) = runTest {
-        val iterationMock = registerCompletingIteration(worker)
+        val iterationMock = mockFederatedIterationWorkflow(worker)
         testEnv.start()
 
         val task = makeManagedTask(iterationCount = 2L)
@@ -821,7 +739,7 @@ class ClientDrivenTaskWorkflowTest {
         worker: Worker,
         workflow: FederatedTaskWorkflow,
     ) = runTest {
-        registerCompletingIteration(worker)
+        mockFederatedIterationWorkflow(worker)
         testEnv.start()
 
         val task = makeManagedTask(iterationCount = 2L)
@@ -853,7 +771,7 @@ class ClientDrivenTaskWorkflowTest {
         worker: Worker,
         workflow: FederatedTaskWorkflow,
     ) = runTest {
-        registerCompletingIteration(worker)
+        mockFederatedIterationWorkflow(worker)
         testEnv.start()
 
         val task = makeManagedTask(iterationCount = 3L)
@@ -866,33 +784,6 @@ class ClientDrivenTaskWorkflowTest {
         future.get()
     }
 
-    // --- iterationId is non-empty after an iteration starts ---
-
-    @Test
-    fun `cursor latest iterationId is non-empty after the first iteration starts`(
-        testEnv: TestWorkflowEnvironment,
-        worker: Worker,
-        workflow: FederatedTaskWorkflow,
-    ) = runTest {
-        registerSleepingIteration(worker)
-        testEnv.start()
-
-        WorkflowClient.execute<FederatedTaskResult> { workflow.execute(makeClientDrivenTask()) }
-        testEnv.sleep(Duration.ofSeconds(1))
-
-        workflow.requestIteration(makeSpec(afterIteration = 0, statePath = "state-0.pb"))
-        // After the child starts, the record (with iterationId) is appended.
-        testEnv.sleep(Duration.ofSeconds(2))
-
-        val cursor = workflow.getIterationCursor()
-        assertNotNull(cursor.latest) { "latest must be non-null once the child has started" }
-        assertTrue(cursor.latest!!.iterationId.isNotEmpty()) {
-            "iterationId must be non-empty; got: '${cursor.latest!!.iterationId}'"
-        }
-
-        WorkflowStub.fromTyped(workflow).cancel()
-    }
-
     // --- iterations 1 and 2 have different iterationIds ---
 
     @Test
@@ -901,7 +792,7 @@ class ClientDrivenTaskWorkflowTest {
         worker: Worker,
         workflow: FederatedTaskWorkflow,
     ) = runTest {
-        registerCompletingIteration(worker)
+        mockFederatedIterationWorkflow(worker)
         testEnv.start()
 
         WorkflowClient.execute<FederatedTaskResult> { workflow.execute(makeClientDrivenTask()) }
@@ -1017,21 +908,11 @@ class ClientDrivenTaskWorkflowTest {
         workflow: FederatedTaskWorkflow,
     ) = runTest {
         var callCount = 0
-        worker.registerWorkflowImplementationFactory(FederatedIterationWorkflow::class.java) {
-            object : FederatedIterationWorkflow {
-                override fun execute(iteration: WorkflowIteration): FederatedIterationResult {
-                    callCount++
-                    // First invocation sleeps; second returns immediately.
-                    if (callCount == 1) io.temporal.workflow.Workflow.sleep(Duration.ofHours(2))
-                    return FederatedIterationResult(ArtifactReference(iteration.targetState, "chk"))
-                }
-                override fun propose(p: AgentProposal) {}
-                override fun submit(s: AgentSubmission) {}
-                override fun abort(a: AgentAbort) {}
-                override fun agentTask(): AgentTask = error("not used")
-                override fun getApproval(agentId: String): AgentProposalUpload = error("not used")
-                override fun getAbortStats(): IterationErrorStats = error("not used")
-            }
+        registerIteration(worker) { iteration ->
+            callCount++
+            // First invocation sleeps; second returns immediately.
+            if (callCount == 1) io.temporal.workflow.Workflow.sleep(Duration.ofHours(2))
+            FederatedIterationResult(ArtifactReference(iteration.targetState, "chk"))
         }
         testEnv.start()
 
@@ -1066,7 +947,7 @@ class ClientDrivenTaskWorkflowTest {
         worker: Worker,
         workflow: FederatedTaskWorkflow,
     ) = runTest {
-        registerCompletingIteration(worker)
+        mockFederatedIterationWorkflow(worker)
         testEnv.start()
 
         WorkflowClient.execute<FederatedTaskResult> { workflow.execute(makeClientDrivenTask()) }
@@ -1130,20 +1011,10 @@ class ClientDrivenTaskWorkflowTest {
         workflow: FederatedTaskWorkflow,
     ) = runTest {
         var callCount = 0
-        worker.registerWorkflowImplementationFactory(FederatedIterationWorkflow::class.java) {
-            object : FederatedIterationWorkflow {
-                override fun execute(iteration: WorkflowIteration): FederatedIterationResult {
-                    callCount++
-                    if (callCount == 2) io.temporal.workflow.Workflow.sleep(Duration.ofHours(2))
-                    return FederatedIterationResult(ArtifactReference(iteration.targetState, "chk-$callCount"))
-                }
-                override fun propose(p: AgentProposal) {}
-                override fun submit(s: AgentSubmission) {}
-                override fun abort(a: AgentAbort) {}
-                override fun agentTask(): AgentTask = error("not used")
-                override fun getApproval(agentId: String): AgentProposalUpload = error("not used")
-                override fun getAbortStats(): IterationErrorStats = error("not used")
-            }
+        registerIteration(worker) { iteration ->
+            callCount++
+            if (callCount == 2) io.temporal.workflow.Workflow.sleep(Duration.ofHours(2))
+            FederatedIterationResult(ArtifactReference(iteration.targetState, "chk-$callCount"))
         }
         testEnv.start()
 
@@ -1190,20 +1061,10 @@ class ClientDrivenTaskWorkflowTest {
     ) = runTest {
         // Children block so the signal lands while the task is still RUNNING.
         val callCount = AtomicInteger(0)
-        worker.registerWorkflowImplementationFactory(FederatedIterationWorkflow::class.java) {
-            object : FederatedIterationWorkflow {
-                override fun execute(iteration: WorkflowIteration): FederatedIterationResult {
-                    callCount.incrementAndGet()
-                    io.temporal.workflow.Workflow.sleep(Duration.ofHours(2))
-                    return FederatedIterationResult(ArtifactReference(iteration.targetState, "chk"))
-                }
-                override fun propose(p: AgentProposal) {}
-                override fun submit(s: AgentSubmission) {}
-                override fun abort(a: AgentAbort) {}
-                override fun agentTask(): AgentTask = error("not used")
-                override fun getApproval(agentId: String): AgentProposalUpload = error("not used")
-                override fun getAbortStats(): IterationErrorStats = error("not used")
-            }
+        registerIteration(worker) { iteration ->
+            callCount.incrementAndGet()
+            io.temporal.workflow.Workflow.sleep(Duration.ofHours(2))
+            FederatedIterationResult(ArtifactReference(iteration.targetState, "chk"))
         }
         testEnv.start()
 

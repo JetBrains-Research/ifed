@@ -10,30 +10,19 @@ import io.temporal.workflow.ChildWorkflowOptions
 import io.temporal.workflow.Promise
 import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.ErrorCategory
 import org.jetbrains.ifed.assigner.api.http.ErrorPhase
 import org.jetbrains.ifed.assigner.api.http.IterationErrorStats
 import org.jetbrains.ifed.assigner.api.http.TaskErrorStats
 import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
 import org.jetbrains.ifed.driver.api.http.FederatedIterationSpec
-import org.jetbrains.ifed.driver.api.http.FederatedIterationStatus
 import org.jetbrains.ifed.driver.api.http.FederatedTaskResult
-import org.jetbrains.ifed.driver.api.http.IterationCursor
 import org.jetbrains.ifed.driver.api.http.IterationPhase
 import org.jetbrains.ifed.driver.api.temporal.*
 import org.jetbrains.ifed.executor.api.InitArgs
 import org.jetbrains.ifed.meter.api.temporal.FinishArgs
 import java.nio.file.Path
 import java.time.Duration
-
-internal data class IterationRecord(
-  val iterationNumber: Long,
-  val iterationId: String,
-  val sourceChecksum: String, // from the accepted spec, so a caller can tell whose spec ran
-  val targetState: ArtifactReference?, // null = still running, or failed
-  val error: String?, // null = not failed
-)
 
 class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
   private class IterationInput(
@@ -66,9 +55,8 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
   private var completedIteration = 0L
   private var pending: FederatedIterationSpec? = null
   private val records = mutableListOf<IterationRecord>()
-  private var taskStorage: ArtifactStorageSpec? = null
   private var iterationScope: CancellationScope? = null
-  private var cancelledIteration = 0L // 0 = the in-flight iteration was not cancelled by the client
+  private var iterationCancelled = false
 
   override fun getProgress(): IterationProgress = progress
 
@@ -131,29 +119,15 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
       )
       return
     }
-    cancelledIteration = iterationNumber
+    iterationCancelled = true
     // Cancels only the child's own scope, so the session itself keeps running.
     iterationScope?.cancel("cancelled by client")
   }
 
-  override fun getIterationCursor() = IterationCursor(
-    requestedIteration,
-    completedIteration,
-    records.lastOrNull()?.let { statusOf(it) },
-  )
+  override fun getIterationCursor() = IterationCursor(requestedIteration, completedIteration, records.lastOrNull())
 
-  override fun getIterationHistory(from: Long, limit: Int): List<FederatedIterationStatus> =
-    records.filter { it.iterationNumber >= from }
-      .take(limit.coerceAtLeast(0))
-      .mapNotNull { statusOf(it) }
-
-  // Unsigned: a query handler cannot sign. Null while execute() has not set the storage yet.
-  private fun statusOf(record: IterationRecord): FederatedIterationStatus? {
-    val storage = taskStorage ?: return null
-    return FederatedIterationStatus(
-      record.iterationNumber, record.iterationId, storage, record.sourceChecksum, record.targetState, record.error,
-    )
-  }
+  override fun getIterationHistory(from: Long, limit: Int): List<IterationRecord> =
+    records.filter { it.iterationNumber >= from }.take(limit.coerceAtLeast(0))
 
   override fun execute(task: WorkflowTask): FederatedTaskResult {
     requireNotNull(task.storage) { "Storage must be configured by the server" }
@@ -161,7 +135,6 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
     val taskDir = Path.of(task.workDir, taskId)
     val tmpDir = taskDir.resolve("tmp")
     val iterations = tmpDir.resolve("iterations")
-    taskStorage = task.storage
     clientDriven = task.iterationCount == 0L
     progress = IterationProgress(
       iteration = 0,
@@ -190,7 +163,7 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
         val started = runIteration(task, taskId, taskDir, iterations, n, input)
         iterationScope = started.scope
         // A cancel that landed before the child existed had no scope to act on.
-        if (cancelledIteration == n) started.scope.cancel("cancelled by client")
+        if (iterationCancelled) started.scope.cancel("cancelled by client")
         records.add(
           IterationRecord(n, started.iterationId, input.sourceState.checksum, targetState = null, error = null)
         )
@@ -208,7 +181,7 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
         completedIteration = n
         if (result != null) currentState = result.targetState
         iterationScope = null
-        cancelledIteration = 0
+        iterationCancelled = false
         log.info("Iteration completed: index=$n, task=$taskId")
       }
 
@@ -229,7 +202,7 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
 
   // A client cancel is contained as a finished iteration; everything else keeps the propagate-or-record split.
   private fun containIterationFailure(e: TemporalFailure, n: Long, taskId: String): String {
-    if (clientDriven && cancelledIteration == n) {
+    if (iterationCancelled) {
       log.warn("Iteration cancelled by client: n={}, task={}", n, taskId)
       return "cancelled by client"
     }

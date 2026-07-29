@@ -25,7 +25,9 @@ import org.jetbrains.ifed.assigner.api.http.TaskErrorStats
 import org.jetbrains.ifed.driver.api.http.*
 import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.DRIVER_TASK_QUEUE
 import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
+import org.jetbrains.ifed.driver.api.temporal.IterationCursor
 import org.jetbrains.ifed.driver.api.temporal.IterationProgress
+import org.jetbrains.ifed.driver.api.temporal.IterationRecord
 import org.jetbrains.ifed.driver.api.temporal.WorkflowTask
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -128,7 +130,7 @@ class DriverCore(
     val iteration = when {
       latest == null -> null
       clientDriven -> sign(latest)
-      else -> latest.copy(targetState = null, storage = storage.accessStorage)
+      else -> sign(latest.copy(targetState = null))
     }
     val draft = FederatedTaskStatus(
       taskId = taskId, result = null, error = null, taskUrl = taskUrl, progress = progress, errors = errors,
@@ -283,15 +285,15 @@ class DriverCore(
   private suspend fun queryCursor(stub: FederatedTaskWorkflow): IterationCursor =
     withContext(Dispatchers.IO) { stub.getIterationCursor() }
 
-  private suspend fun historyEntry(stub: FederatedTaskWorkflow, taskId: String, n: Long): FederatedIterationStatus =
+  private suspend fun historyEntry(stub: FederatedTaskWorkflow, taskId: String, n: Long): IterationRecord =
     withContext(Dispatchers.IO) { stub.getIterationHistory(n, 1) }
       .firstOrNull { it.iterationNumber == n }
       ?: throw notFound(taskId, "Iteration $n of federated task $taskId not found")
 
   // A just-accepted iteration has no record yet, hence no accepted checksum; report it as in flight rather than the previous one.
-  private fun attached(cursor: IterationCursor, n: Long): FederatedIterationStatus =
+  private fun attached(cursor: IterationCursor, n: Long): IterationRecord =
     cursor.latest?.takeIf { it.iterationNumber == n }
-      ?: FederatedIterationStatus(n, iterationId = "", storage = storageSpec, sourceChecksum = "")
+      ?: IterationRecord(n, iterationId = "", sourceChecksum = "", targetState = null, error = null)
 
   private fun notFound(taskId: String, message: String): WorkflowNotFoundException {
     val execution = WorkflowExecution.newBuilder().setWorkflowId(taskId).build()
@@ -299,9 +301,14 @@ class DriverCore(
     return WorkflowNotFoundException(execution, TASK_WORKFLOW_TYPE, cause)
   }
 
-  private suspend fun sign(status: FederatedIterationStatus) = status.copy(
-    targetState = status.targetState?.let { storage.readAccess(it, accessTtl) },
+  // The only record -> HTTP mapping: the internal storage spec never leaves the driver.
+  private suspend fun sign(record: IterationRecord) = FederatedIterationStatus(
+    iterationNumber = record.iterationNumber,
+    iterationId = record.iterationId,
     storage = storage.accessStorage,
+    sourceChecksum = record.sourceChecksum,
+    targetState = record.targetState?.let { storage.readAccess(it, accessTtl) },
+    error = record.error,
   )
 
   private fun queryIterationCursor(stub: FederatedTaskWorkflow, taskId: String): IterationCursor? {

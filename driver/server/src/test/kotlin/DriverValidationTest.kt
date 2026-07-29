@@ -265,6 +265,26 @@ class DriverValidationTest {
         }
     }
 
+    // Spins up a one-shot Netty server with the standard Jackson config, runs the block, then stops it.
+    private suspend fun withDriver(driver: DriverApi, block: suspend (baseUrl: String) -> Unit) {
+        val s = embeddedServer(Netty, port = 0) {
+            install(ContentNegotiation) {
+                jackson {
+                    registerKotlinModule()
+                    registerModule(durationModule)
+                    configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+                }
+            }
+            routing { driverRoutes(driver) }
+        }.start(wait = false)
+        val port = runBlocking { s.engine.resolvedConnectors().first().port }
+        try {
+            block("http://localhost:$port")
+        } finally {
+            s.stop(gracePeriodMillis = 0, timeoutMillis = 0)
+        }
+    }
+
     @Test
     fun `iteration afterIteration minus 1 is rejected with 400`() = runTest {
         val spec = validIterationSpec().copy(afterIteration = -1L)
@@ -332,26 +352,12 @@ class DriverValidationTest {
             override suspend fun createIteration(taskId: String, spec: FederatedIterationSpec): FederatedIterationStatus =
                 throw IterationConflictException("race condition")
         }
-        val conflictServer = embeddedServer(Netty, port = 0) {
-            install(ContentNegotiation) {
-                jackson {
-                    registerKotlinModule()
-                    registerModule(durationModule)
-                    configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
-                }
-            }
-            routing { driverRoutes(conflictDriver) }
-        }.start(wait = false)
-        val conflictPort = runBlocking { conflictServer.engine.resolvedConnectors().first().port }
-        try {
-            val url = "http://localhost:$conflictPort/driver/v1/tasks/any/iterations"
-            val response = client.post(url) {
+        withDriver(conflictDriver) { baseUrl ->
+            val response = client.post("$baseUrl/driver/v1/tasks/any/iterations") {
                 contentType(ContentType.Application.Json)
                 setBody(mapper.writeValueAsBytes(validIterationSpec()))
             }
             assertEquals(HttpStatusCode.Conflict, response.status)
-        } finally {
-            conflictServer.stop(gracePeriodMillis = 0, timeoutMillis = 0)
         }
     }
 
@@ -359,34 +365,19 @@ class DriverValidationTest {
     fun `WorkflowNotFoundException from driver stub maps to 404 on iteration create`() = runTest {
         val notFoundDriver = object : DriverApi by stubDriver {
             override suspend fun createIteration(taskId: String, spec: FederatedIterationSpec): FederatedIterationStatus {
-                val ex = io.temporal.client.WorkflowNotFoundException(
+                throw io.temporal.client.WorkflowNotFoundException(
                     io.temporal.api.common.v1.WorkflowExecution.newBuilder().setWorkflowId(taskId).build(),
                     "FederatedTaskWorkflow",
                     RuntimeException("not found"),
                 )
-                throw ex
             }
         }
-        val nfServer = embeddedServer(Netty, port = 0) {
-            install(ContentNegotiation) {
-                jackson {
-                    registerKotlinModule()
-                    registerModule(durationModule)
-                    configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
-                }
-            }
-            routing { driverRoutes(notFoundDriver) }
-        }.start(wait = false)
-        val nfPort = runBlocking { nfServer.engine.resolvedConnectors().first().port }
-        try {
-            val url = "http://localhost:$nfPort/driver/v1/tasks/missing-task/iterations"
-            val response = client.post(url) {
+        withDriver(notFoundDriver) { baseUrl ->
+            val response = client.post("$baseUrl/driver/v1/tasks/missing-task/iterations") {
                 contentType(ContentType.Application.Json)
                 setBody(mapper.writeValueAsBytes(validIterationSpec()))
             }
             assertEquals(HttpStatusCode.NotFound, response.status)
-        } finally {
-            nfServer.stop(gracePeriodMillis = 0, timeoutMillis = 0)
         }
     }
 
@@ -462,23 +453,9 @@ class DriverValidationTest {
                 )
             }
         }
-        val nfServer = embeddedServer(Netty, port = 0) {
-            install(ContentNegotiation) {
-                jackson {
-                    registerKotlinModule()
-                    registerModule(durationModule)
-                    configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
-                }
-            }
-            routing { driverRoutes(notFoundDriver) }
-        }.start(wait = false)
-        val nfPort = runBlocking { nfServer.engine.resolvedConnectors().first().port }
-        try {
-            val url = "http://localhost:$nfPort/driver/v1/tasks/task-1/iterations/1"
-            val response = client.get(url)
+        withDriver(notFoundDriver) { baseUrl ->
+            val response = client.get("$baseUrl/driver/v1/tasks/task-1/iterations/1")
             assertEquals(HttpStatusCode.NotFound, response.status)
-        } finally {
-            nfServer.stop(gracePeriodMillis = 0, timeoutMillis = 0)
         }
     }
 
@@ -512,22 +489,9 @@ class DriverValidationTest {
                 )
             }
         }
-        val nfServer = embeddedServer(Netty, port = 0) {
-            install(ContentNegotiation) {
-                jackson {
-                    registerKotlinModule()
-                    registerModule(durationModule)
-                    configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
-                }
-            }
-            routing { driverRoutes(notFoundDriver) }
-        }.start(wait = false)
-        val nfPort = runBlocking { nfServer.engine.resolvedConnectors().first().port }
-        try {
-            val response = client.post("http://localhost:$nfPort/driver/v1/tasks/task-1/iterations/1:cancel")
+        withDriver(notFoundDriver) { baseUrl ->
+            val response = client.post("$baseUrl/driver/v1/tasks/task-1/iterations/1:cancel")
             assertEquals(HttpStatusCode.NotFound, response.status)
-        } finally {
-            nfServer.stop(gracePeriodMillis = 0, timeoutMillis = 0)
         }
     }
 

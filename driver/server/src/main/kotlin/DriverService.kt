@@ -56,61 +56,39 @@ fun Routing.driverRoutes(driver: DriverApi) {
       }
       route("/{task-id}/iterations") {
         post {
-          val taskId = call.parameters["task-id"]
-          validateNe("task-id", taskId, null) ?: return@post
           val spec = call.receive<FederatedIterationSpec>()
           validateIteration(spec) ?: return@post
-          try {
-            val status = driver.createIteration(taskId!!, spec)
-            call.response.header(HttpHeaders.Location, "/driver/v1/tasks/$taskId/iterations/${status.iterationNumber}")
-            call.respond(status)
-          } catch (e: WorkflowNotFoundException) {
-            log.debug("task {} not found: {}", taskId, e.message)
-            notFound("Federated task with id $taskId not found")
-          } catch (e: IterationConflictException) {
-            log.debug("iteration request conflict on task {}: {}", taskId, e.message)
-            call.respond(HttpStatusCode.Conflict, e.message ?: "Iteration request conflict")
+          reportingNotFound("Federated task with id $taskId not found") {
+            try {
+              val status = driver.createIteration(taskId, spec)
+              call.response.header(HttpHeaders.Location, "/driver/v1/tasks/$taskId/iterations/${status.iterationNumber}")
+              call.respond(status)
+            } catch (e: IterationConflictException) {
+              log.debug("iteration request conflict on task {}: {}", taskId, e.message)
+              call.respond(HttpStatusCode.Conflict, e.message ?: "Iteration request conflict")
+            }
           }
         }
         get {
-          val taskId = call.parameters["task-id"]
-          validateNe("task-id", taskId, null) ?: return@get
           val from = call.request.queryParameters["from"]?.toLongOrNull() ?: 1L
           val limit = call.request.queryParameters["limit"]?.toIntOrNull() ?: ITERATION_PAGE_DEFAULT
           validateGe("from", from, 1L) ?: return@get
           validateGe("limit", limit, 1) ?: return@get
           validateLe("limit", limit, MAX_ITERATION_PAGE) ?: return@get
-          try {
-            call.respond(driver.listIterations(taskId!!, from, limit))
-          } catch (e: WorkflowNotFoundException) {
-            log.debug("task {} not found: {}", taskId, e.message)
-            notFound("Federated task with id $taskId not found")
+          reportingNotFound("Federated task with id $taskId not found") {
+            call.respond(driver.listIterations(taskId, from, limit))
           }
         }
         get("/{iteration}") {
-          val taskId = call.parameters["task-id"]
-          validateNe("task-id", taskId, null) ?: return@get
-          val iteration = call.parameters["iteration"]?.toLongOrNull()
-          validateNe("iteration", iteration, null) ?: return@get
-          validateGe("iteration", iteration!!, 1L) ?: return@get
-          try {
-            call.respond(driver.getIteration(taskId!!, iteration))
-          } catch (e: WorkflowNotFoundException) {
-            log.debug("iteration {} of task {} not found: {}", iteration, taskId, e.message)
-            notFound("Iteration $iteration of federated task $taskId not found")
+          val iteration = iterationNumber() ?: return@get
+          reportingNotFound("Iteration $iteration of federated task $taskId not found") {
+            call.respond(driver.getIteration(taskId, iteration))
           }
         }
         post("/{iteration}:cancel") {
-          val taskId = call.parameters["task-id"]
-          validateNe("task-id", taskId, null) ?: return@post
-          val iteration = call.parameters["iteration"]?.toLongOrNull()
-          validateNe("iteration", iteration, null) ?: return@post
-          validateGe("iteration", iteration!!, 1L) ?: return@post
-          try {
-            call.respond(driver.cancelIteration(taskId!!, iteration))
-          } catch (e: WorkflowNotFoundException) {
-            log.debug("iteration {} of task {} not found: {}", iteration, taskId, e.message)
-            notFound("Iteration $iteration of federated task $taskId not found")
+          val iteration = iterationNumber() ?: return@post
+          reportingNotFound("Iteration $iteration of federated task $taskId not found") {
+            call.respond(driver.cancelIteration(taskId, iteration))
           }
         }
       }
@@ -131,6 +109,30 @@ private const val MAX_SLICE = 10_000_000
 private const val ITERATION_PAGE_DEFAULT = 100
 private const val MAX_ITERATION_PAGE = 1000
 private const val MAX_ITERATION_CARDINALITY = 10_000
+
+// Ktor cannot match a nested route without the segment, so the parameter is always present.
+private val RoutingContext.taskId: String
+  get() = call.parameters["task-id"] ?: error("task-id route parameter is missing")
+
+// Ktor matches any {iteration} segment, so a non-numeric one is rejected here.
+private suspend fun RoutingContext.iterationNumber(): Long? {
+  val iteration = call.parameters["iteration"]?.toLongOrNull()
+  if (iteration == null) {
+    validateNe("iteration", iteration, null)
+    return null
+  }
+  validateGe("iteration", iteration, 1L) ?: return null
+  return iteration
+}
+
+private suspend fun RoutingContext.reportingNotFound(message: String, body: suspend () -> Unit) {
+  try {
+    body()
+  } catch (e: WorkflowNotFoundException) {
+    log.debug("{}: {}", message, e.message)
+    notFound(message)
+  }
+}
 
 private suspend fun RoutingContext.validateTask(task: FederatedTask): Unit? {
   validateGe("iterationCount", task.iterationCount, 0) ?: return null
