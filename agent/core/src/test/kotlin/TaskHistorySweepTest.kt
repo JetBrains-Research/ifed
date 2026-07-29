@@ -26,7 +26,7 @@ class TaskHistorySweepTest {
   @Test
   fun `sweep with size retention does not wipe history under a live writer`(@TempDir tempDir: Path) = runTest {
     val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(datastoreDir = tempDir))
-    val retention = RetentionPolicy(maxSizeBytes = 1)
+    val retention = RetentionPolicy(maxSizeBytes = 0) // 0 keeps the old delete-everything-at-close behaviour; a positive cap now always spares the newest file
     val history = TaskHistoryStorage(storage, retention)
     history.append(TaskEvent(taskId = "task-1", iterationNumber = 1, iterationId = "iter-1", type = TaskEventType.SUCCESS))
     history.append(TaskEvent(taskId = "task-1", iterationNumber = 2, iterationId = "iter-2", type = TaskEventType.FAILURE))

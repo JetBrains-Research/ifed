@@ -445,18 +445,22 @@ class ChronicleQueueDatasetWriter internal constructor(
     }
     val filesToDelete = mutableSetOf<Path>()
     if (maxSize != null) {
+      // a positive cap keeps the newest file, so retention never empties the dataset
+      val keepNewest = guardLast || maxSize > 0
       var totalSize = fileAttrs.sumOf { it.second.size() }
       for ((file, attrs) in fileAttrs) {
         if (totalSize <= maxSize) break
-        if (guardLast && file == last) break
+        if (keepNewest && file == last) break
         totalSize -= attrs.size()
         filesToDelete.add(file)
       }
     }
     if (maxAge != null) {
+      // a positive bound keeps the newest file, so retention never empties the dataset
+      val keepNewest = guardLast || maxAge.isPositive()
       val cutoffTime = System.currentTimeMillis() - maxAge.inWholeMilliseconds
       for ((file, attrs) in fileAttrs) {
-        if (guardLast && file == last) continue
+        if (keepNewest && file == last) continue
         val creationTime =
           attrs.creationTime().toMillis().let { if (it == 0L) attrs.lastModifiedTime().toMillis() else it }
         val cycleEndTime = creationTime + rollCycleLengthInMillis

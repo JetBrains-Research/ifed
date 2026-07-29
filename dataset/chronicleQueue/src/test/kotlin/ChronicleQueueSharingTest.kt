@@ -17,6 +17,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 class ChronicleQueueSharingTest {
   @TempDir
@@ -28,8 +29,8 @@ class ChronicleQueueSharingTest {
     val m = DatasetIdentity("TestHistorySweepSizeRetention", "v1")
     val versionDir = tempDir.resolve(m.name).resolve(m.version)
 
-    // maxSizeBytes=1 makes shrink(guardLast = false) delete the live .cq4 file unless the purge is suppressed
-    val writer = storage.openToWrite(DatasetMetadata(m, RetentionPolicy(maxSizeBytes = 1), emptyMap()))
+    // maxSizeBytes=0 makes shrink(guardLast = false) delete the live .cq4 file unless the purge is suppressed
+    val writer = storage.openToWrite(DatasetMetadata(m, RetentionPolicy(maxSizeBytes = 0), emptyMap()))
     writer.write(DatasetRecord(mapOf("event" to "one")))
     val reader = storage.openToRead(m)
 
@@ -39,6 +40,44 @@ class ChronicleQueueSharingTest {
     assertTrue(versionDir.exists())
     assertTrue(versionDir.listDirectoryEntries("*.cq4").isNotEmpty())
     assertTrue(versionDir.resolve(".meta").exists())
+    assertEquals(listOf("one"), reader.iterate().toList().map { it.fields["event"] })
+  }
+
+  @Test
+  fun `positive size cap smaller than one queue file keeps the newest record`() = runTest {
+    val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir))
+    val m = DatasetIdentity("TestPositiveSizeCap", "v1")
+    val versionDir = tempDir.resolve(m.name).resolve(m.version)
+
+    // a positive cap, however small, always keeps the newest .cq4 rather than deleting everything
+    val writer = storage.openToWrite(DatasetMetadata(m, RetentionPolicy(maxSizeBytes = 1000), emptyMap()))
+    writer.write(DatasetRecord(mapOf("event" to "one")))
+    writer.close()
+
+    assertTrue(versionDir.exists())
+    assertTrue(versionDir.listDirectoryEntries("*.cq4").isNotEmpty())
+    assertTrue(versionDir.resolve(".meta").exists())
+
+    val reader = storage.openToRead(m)
+    assertEquals(listOf("one"), reader.iterate().toList().map { it.fields["event"] })
+  }
+
+  @Test
+  fun `positive age bound keeps the newest file even when expired`() = runTest {
+    val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir))
+    val m = DatasetIdentity("TestPositiveAgeBound", "v1")
+    val versionDir = tempDir.resolve(m.name).resolve(m.version)
+
+    // 1.seconds selects the SECONDLY roll cycle; a positive bound always keeps the newest .cq4
+    val writer = storage.openToWrite(DatasetMetadata(m, RetentionPolicy(maxAge = 1.seconds), emptyMap()))
+    writer.write(DatasetRecord(mapOf("event" to "one")))
+    Thread.sleep(2500) // lets the only file's 1000ms cycle fall past the age cutoff before it closes
+    writer.close()
+
+    assertTrue(versionDir.exists())
+    assertTrue(versionDir.listDirectoryEntries("*.cq4").isNotEmpty())
+
+    val reader = storage.openToRead(m)
     assertEquals(listOf("one"), reader.iterate().toList().map { it.fields["event"] })
   }
 
