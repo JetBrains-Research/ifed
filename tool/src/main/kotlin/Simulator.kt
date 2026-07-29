@@ -21,6 +21,7 @@ import org.jetbrains.ifed.assigner.core.DependencyRegistryOverStorage
 import org.jetbrains.ifed.assigner.service.assignerRoutes
 import org.jetbrains.ifed.common.server.createServer
 import org.jetbrains.ifed.driver.api.http.DriverApi
+import org.jetbrains.ifed.driver.api.http.FederatedIterationSpec
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
 import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.DRIVER_TASK_QUEUE
@@ -171,6 +172,10 @@ class Simulator(
   override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus = driver.getTaskStatus(taskId)
   override suspend fun abortTask(taskId: String, force: Boolean): FederatedTaskStatus = driver.abortTask(taskId, force)
   override suspend fun getUploads(targets: List<String>) = driver.getUploads(targets)
+  override suspend fun createIteration(taskId: String, spec: FederatedIterationSpec) = driver.createIteration(taskId, spec)
+  override suspend fun listIterations(taskId: String, from: Long, limit: Int) = driver.listIterations(taskId, from, limit)
+  override suspend fun getIteration(taskId: String, iterationNumber: Long) = driver.getIteration(taskId, iterationNumber)
+  override suspend fun cancelIteration(taskId: String, iterationNumber: Long) = driver.cancelIteration(taskId, iterationNumber)
 
   override suspend fun catalog() = executor.catalog()
 

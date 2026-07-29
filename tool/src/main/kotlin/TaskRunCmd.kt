@@ -212,6 +212,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
           env.start()
           controller.currentTaskId = resumeId
           screen.taskCreated(resumeId, taskUrl = null)
+          requireManagedTask(env.driver, resumeId)
           val outDir = output ?: runDir.resolve("result").toString()
           waitForTask(resumeId, env.driver, outDir, storageOverride, screen, controller, plan)
         } else {
@@ -232,6 +233,16 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     }
   }
 
+
+  // A client-driven session has no iteration loop for the CLI to follow to completion.
+  private suspend fun requireManagedTask(driver: DriverApi, taskId: String) {
+    val progress = driver.getTaskStatus(taskId).progress ?: return
+    if (progress.totalIterations > 0) return
+    error(
+      "Task $taskId is client-driven (iterationCount = 0); --resume cannot follow it. " +
+        "Drive its iterations through POST /driver/v1/tasks/$taskId/iterations."
+    )
+  }
 
   private fun makeEnv(taskDir: Path): RunEnvironment {
     target?.let { return ExternalEnvironment(it.driver, it.executor, !noWait) }
@@ -289,6 +300,10 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     env: RunEnvironment,
     screen: TaskRunningScreen,
   ): FederatedTask {
+    require(taskSpec.iterations >= 1) {
+      "iterations must be at least 1, got ${taskSpec.iterations}. Client-driven tasks (iterationCount = 0) " +
+        "are created and stepped through the driver HTTP API (POST /driver/v1/tasks{,/{id}/iterations})."
+    }
     val datasetFields = plan.datasetFields()
     log.debug("Extracted dataset fields from federate function: {}", datasetFields)
     val dataAvailabilityPolicies = when {

@@ -12,10 +12,13 @@ import org.jetbrains.ifed.common.server.validateGe
 import org.jetbrains.ifed.common.server.validateGt
 import org.jetbrains.ifed.common.server.validateLe
 import org.jetbrains.ifed.common.server.validateNe
+import org.jetbrains.ifed.common.server.validateThat
 import org.jetbrains.ifed.common.worker.WorkerService
 import org.jetbrains.ifed.driver.api.http.AbortRequest
 import org.jetbrains.ifed.driver.api.http.DriverApi
+import org.jetbrains.ifed.driver.api.http.FederatedIterationSpec
 import org.jetbrains.ifed.driver.api.http.FederatedTask
+import org.jetbrains.ifed.driver.api.http.IterationConflictException
 import org.jetbrains.ifed.driver.api.temporal.Constants
 import org.jetbrains.ifed.driver.core.DriverCore
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
@@ -51,6 +54,66 @@ fun Routing.driverRoutes(driver: DriverApi) {
         val req = call.receive<AbortRequest>()
         call.respond(driver.abortTask(taskId!!, req.force))
       }
+      route("/{task-id}/iterations") {
+        post {
+          val taskId = call.parameters["task-id"]
+          validateNe("task-id", taskId, null) ?: return@post
+          val spec = call.receive<FederatedIterationSpec>()
+          validateIteration(spec) ?: return@post
+          try {
+            val status = driver.createIteration(taskId!!, spec)
+            call.response.header(HttpHeaders.Location, "/driver/v1/tasks/$taskId/iterations/${status.iterationNumber}")
+            call.respond(status)
+          } catch (e: WorkflowNotFoundException) {
+            log.debug("task {} not found: {}", taskId, e.message)
+            notFound("Federated task with id $taskId not found")
+          } catch (e: IterationConflictException) {
+            log.debug("iteration request conflict on task {}: {}", taskId, e.message)
+            call.respond(HttpStatusCode.Conflict, e.message ?: "Iteration request conflict")
+          }
+        }
+        get {
+          val taskId = call.parameters["task-id"]
+          validateNe("task-id", taskId, null) ?: return@get
+          val from = call.request.queryParameters["from"]?.toLongOrNull() ?: 1L
+          val limit = call.request.queryParameters["limit"]?.toIntOrNull() ?: ITERATION_PAGE_DEFAULT
+          validateGe("from", from, 1L) ?: return@get
+          validateGe("limit", limit, 1) ?: return@get
+          validateLe("limit", limit, MAX_ITERATION_PAGE) ?: return@get
+          try {
+            call.respond(driver.listIterations(taskId!!, from, limit))
+          } catch (e: WorkflowNotFoundException) {
+            log.debug("task {} not found: {}", taskId, e.message)
+            notFound("Federated task with id $taskId not found")
+          }
+        }
+        get("/{iteration}") {
+          val taskId = call.parameters["task-id"]
+          validateNe("task-id", taskId, null) ?: return@get
+          val iteration = call.parameters["iteration"]?.toLongOrNull()
+          validateNe("iteration", iteration, null) ?: return@get
+          validateGe("iteration", iteration!!, 1L) ?: return@get
+          try {
+            call.respond(driver.getIteration(taskId!!, iteration))
+          } catch (e: WorkflowNotFoundException) {
+            log.debug("iteration {} of task {} not found: {}", iteration, taskId, e.message)
+            notFound("Iteration $iteration of federated task $taskId not found")
+          }
+        }
+        post("/{iteration}:cancel") {
+          val taskId = call.parameters["task-id"]
+          validateNe("task-id", taskId, null) ?: return@post
+          val iteration = call.parameters["iteration"]?.toLongOrNull()
+          validateNe("iteration", iteration, null) ?: return@post
+          validateGe("iteration", iteration!!, 1L) ?: return@post
+          try {
+            call.respond(driver.cancelIteration(taskId!!, iteration))
+          } catch (e: WorkflowNotFoundException) {
+            log.debug("iteration {} of task {} not found: {}", iteration, taskId, e.message)
+            notFound("Iteration $iteration of federated task $taskId not found")
+          }
+        }
+      }
     }
     get("/uploads") {
       val targets = call.parameters.getAll("target")
@@ -65,9 +128,18 @@ fun Routing.driverRoutes(driver: DriverApi) {
 }
 
 private const val MAX_SLICE = 10_000_000
+private const val ITERATION_PAGE_DEFAULT = 100
+private const val MAX_ITERATION_PAGE = 1000
+private const val MAX_ITERATION_CARDINALITY = 10_000
 
 private suspend fun RoutingContext.validateTask(task: FederatedTask): Unit? {
-  validateGt("iterationCount", task.iterationCount, 0) ?: return null
+  validateGe("iterationCount", task.iterationCount, 0) ?: return null
+  // Scoped to the client-driven branch: a managed task legitimately seeds its own state.
+  if (task.iterationCount == 0L) {
+    validateThat("computation.sourceState", "must be absent for client-driven tasks") {
+      task.computation.sourceState == null
+    } ?: return null
+  }
   task.population.apply {
     validateNe("population.name", name, "") ?: return null
     validateGt("population.cardinality.min", cardinality, 0) ?: return null
@@ -82,6 +154,21 @@ private suspend fun RoutingContext.validateTask(task: FederatedTask): Unit? {
   }
   task.computation.policy.require.runtimeVersion?.let {
     validateVersionRange("policy.require.runtime-version", it) ?: return null
+  }
+  return Unit
+}
+
+private suspend fun RoutingContext.validateIteration(spec: FederatedIterationSpec): Unit? {
+  validateGe("afterIteration", spec.afterIteration, 0L) ?: return null
+  validateNe("sourceState.path", spec.sourceState.path, "") ?: return null
+  validateThat("sourceState.path", "must be a relative path without '..'") {
+    !spec.sourceState.path.contains("..") && !spec.sourceState.path.startsWith("/")
+  } ?: return null
+  // An empty checksum makes agents skip verification.
+  validateNe("sourceState.checksum", spec.sourceState.checksum, "") ?: return null
+  spec.cardinality?.let {
+    validateGe("cardinality", it, 1) ?: return null
+    validateLe("cardinality (max $MAX_ITERATION_CARDINALITY)", it, MAX_ITERATION_CARDINALITY) ?: return null
   }
   return Unit
 }

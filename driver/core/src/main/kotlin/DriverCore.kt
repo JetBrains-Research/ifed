@@ -13,6 +13,9 @@ import io.temporal.client.WorkflowOptions
 import io.temporal.failure.ApplicationFailure
 import io.temporal.failure.ChildWorkflowFailure
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
@@ -41,6 +44,7 @@ class DriverCore(
   companion object {
     private val log: Logger = LoggerFactory.getLogger(DriverCore::class.java)
     private const val TASK_WORKFLOW_TYPE = "FederatedTaskWorkflow"
+    internal const val TERMINATED_ERROR = "Task was terminated by the server, not cancelled by a caller"
 
     // Trackio dashboard link for a task that opted into the trackio backend; space_id stays operator-only (never task input).
     // runName is the task id (trackio run name), so the link deep-links to this task's run, not the whole project.
@@ -118,8 +122,17 @@ class DriverCore(
     val workflowStub = client.newWorkflowStub(FederatedTaskWorkflow::class.java, taskId)
     val progress = queryProgress(workflowStub, taskId)
     val errors = queryErrorStats(workflowStub, taskId)
+    val latest = queryIterationCursor(workflowStub, taskId)?.latest
+    val clientDriven = progress?.totalIterations == 0L
+    // A managed task's client has no business fetching intermediate states, and signing is a per-poll cost.
+    val iteration = when {
+      latest == null -> null
+      clientDriven -> sign(latest)
+      else -> latest.copy(targetState = null, storage = storage.accessStorage)
+    }
     val draft = FederatedTaskStatus(
       taskId = taskId, result = null, error = null, taskUrl = taskUrl, progress = progress, errors = errors,
+      iteration = iteration,
     )
     return when (status) {
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_CONTINUED_AS_NEW,
@@ -139,8 +152,10 @@ class DriverCore(
       }
 
       // Cancelled/terminated: no getResult (it throws for a closed-by-cancel workflow).
-      WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_CANCELED,
-      WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_TERMINATED -> draft.copy(cancelled = true)
+      WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_CANCELED -> draft.copy(cancelled = true)
+
+      WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_TERMINATED ->
+        draft.copy(cancelled = true, error = TERMINATED_ERROR)
 
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_FAILED,
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_TIMED_OUT ->
@@ -219,6 +234,85 @@ class DriverCore(
     )
   }
 
+  // Decided entirely before signalling, so the outcome never depends on signal/query ordering.
+  override suspend fun createIteration(taskId: String, spec: FederatedIterationSpec): FederatedIterationStatus {
+    val stub = taskWorkflowStub(taskId)
+    val after = spec.afterIteration
+    val cursor = queryCursor(stub)
+    if (after > cursor.completedIteration) {
+      throw IterationConflictException(
+        "Iteration precondition is ahead of the task: afterIteration=$after, completedIteration=${cursor.completedIteration}"
+      )
+    }
+    val n = after + 1
+    if (after < cursor.completedIteration) return sign(historyEntry(stub, taskId, n))
+    if (cursor.requestedIteration > cursor.completedIteration) return sign(attached(cursor, n))
+    withContext(Dispatchers.IO) { stub.requestIteration(spec) }
+    val accepted = queryCursor(stub)
+    if (accepted.requestedIteration != n) {
+      throw IterationConflictException(
+        "Iteration request lost a race: afterIteration=$after, requestedIteration=${accepted.requestedIteration}"
+      )
+    }
+    return sign(attached(accepted, n))
+  }
+
+  override suspend fun listIterations(taskId: String, from: Long, limit: Int): List<FederatedIterationStatus> {
+    val stub = taskWorkflowStub(taskId)
+    val entries = withContext(Dispatchers.IO) { stub.getIterationHistory(from, limit) }
+    return coroutineScope { entries.map { async { sign(it) } }.awaitAll() }
+  }
+
+  override suspend fun getIteration(taskId: String, iterationNumber: Long): FederatedIterationStatus {
+    val stub = taskWorkflowStub(taskId)
+    return sign(historyEntry(stub, taskId, iterationNumber))
+  }
+
+  override suspend fun cancelIteration(taskId: String, iterationNumber: Long): FederatedIterationStatus {
+    val stub = taskWorkflowStub(taskId)
+    withContext(Dispatchers.IO) { stub.cancelIteration(iterationNumber) }
+    return sign(historyEntry(stub, taskId, iterationNumber))
+  }
+
+  private suspend fun taskWorkflowStub(taskId: String): FederatedTaskWorkflow {
+    val info = describe(taskId).workflowExecutionInfo
+    if (info.type.name != TASK_WORKFLOW_TYPE) throw notFound(taskId, "Federated task with id $taskId not found")
+    return client.newWorkflowStub(FederatedTaskWorkflow::class.java, taskId)
+  }
+
+  private suspend fun queryCursor(stub: FederatedTaskWorkflow): IterationCursor =
+    withContext(Dispatchers.IO) { stub.getIterationCursor() }
+
+  private suspend fun historyEntry(stub: FederatedTaskWorkflow, taskId: String, n: Long): FederatedIterationStatus =
+    withContext(Dispatchers.IO) { stub.getIterationHistory(n, 1) }
+      .firstOrNull { it.iterationNumber == n }
+      ?: throw notFound(taskId, "Iteration $n of federated task $taskId not found")
+
+  // A just-accepted iteration has no record yet, hence no accepted checksum; report it as in flight rather than the previous one.
+  private fun attached(cursor: IterationCursor, n: Long): FederatedIterationStatus =
+    cursor.latest?.takeIf { it.iterationNumber == n }
+      ?: FederatedIterationStatus(n, iterationId = "", storage = storageSpec, sourceChecksum = "")
+
+  private fun notFound(taskId: String, message: String): WorkflowNotFoundException {
+    val execution = WorkflowExecution.newBuilder().setWorkflowId(taskId).build()
+    val cause = StatusRuntimeException(Status.NOT_FOUND.withDescription(message))
+    return WorkflowNotFoundException(execution, TASK_WORKFLOW_TYPE, cause)
+  }
+
+  private suspend fun sign(status: FederatedIterationStatus) = status.copy(
+    targetState = status.targetState?.let { storage.readAccess(it, accessTtl) },
+    storage = storage.accessStorage,
+  )
+
+  private fun queryIterationCursor(stub: FederatedTaskWorkflow, taskId: String): IterationCursor? {
+    return try {
+      stub.getIterationCursor()
+    } catch (e: Exception) {
+      log.debug("Failed to query iteration cursor for task {}: {}", taskId, e.message)
+      null
+    }
+  }
+
   private fun queryProgress(stub: FederatedTaskWorkflow, taskId: String): TaskProgress? {
     return try {
       val progress = stub.getProgress()
@@ -241,6 +335,15 @@ class DriverCore(
   internal fun toTaskProgress(p: IterationProgress): TaskProgress {
     val phase = p.phase
     val total = p.totalIterations
+    // Indeterminate total (client-driven session): no denominator, so no percentage.
+    if (total <= 0) return TaskProgress(
+      currentIteration = p.iteration,
+      totalIterations = total,
+      phase = phase,
+      submissionsReceived = p.submissionsReceived,
+      submissionsExpected = p.submissionsExpected,
+      percentage = 0,
+    )
     // Per-iteration weight budget = 5: PREPARE start at 0, FEDERATE start at 1 (after
     // PREPARE), FEDERATE complete at 3 (1 + 2 for federate work), AGGREGATE start at 3.5,
     // FINALIZE start at 4, iteration end at 5. Plus 1 for INIT. Cumulative within phase

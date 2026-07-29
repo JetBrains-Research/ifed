@@ -15,8 +15,11 @@ import org.jetbrains.ifed.common.serialize.durationModule
 import org.jetbrains.ifed.driver.api.http.AbortRequest
 import org.jetbrains.ifed.driver.api.http.ArtifactUploadResponse
 import org.jetbrains.ifed.driver.api.http.DriverApi
+import org.jetbrains.ifed.driver.api.http.FederatedIterationSpec
+import org.jetbrains.ifed.driver.api.http.FederatedIterationStatus
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
+import org.jetbrains.ifed.driver.api.http.IterationConflictException
 
 class DriverClient(
   private val endpoint: String
@@ -67,6 +70,39 @@ class DriverClient(
     val response = client.get("$endpoint/driver/v1/uploads") {
       applyAuth()
       targets.forEach { parameter("target", it) }
+    }
+    return response.bodyOrThrow()
+  }
+
+  override suspend fun createIteration(taskId: String, spec: FederatedIterationSpec): FederatedIterationStatus {
+    val response = client.post("$endpoint/driver/v1/tasks/$taskId/iterations") {
+      applyAuth()
+      contentType(ContentType.Application.Json)
+      setBody(spec)
+    }
+    if (response.status == HttpStatusCode.Conflict) throw IterationConflictException(response.bodyAsText())
+    return response.bodyOrThrow()
+  }
+
+  override suspend fun listIterations(taskId: String, from: Long, limit: Int): List<FederatedIterationStatus> {
+    val response = client.get("$endpoint/driver/v1/tasks/$taskId/iterations") {
+      applyAuth()
+      parameter("from", from)
+      parameter("limit", limit)
+    }
+    return response.bodyOrThrow()
+  }
+
+  override suspend fun getIteration(taskId: String, iterationNumber: Long): FederatedIterationStatus {
+    val response = client.get("$endpoint/driver/v1/tasks/$taskId/iterations/$iterationNumber") {
+      applyAuth()
+    }
+    return response.bodyOrThrow()
+  }
+
+  override suspend fun cancelIteration(taskId: String, iterationNumber: Long): FederatedIterationStatus {
+    val response = client.post("$endpoint/driver/v1/tasks/$taskId/iterations/$iterationNumber:cancel") {
+      applyAuth()
     }
     return response.bodyOrThrow()
   }

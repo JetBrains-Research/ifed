@@ -28,6 +28,7 @@ import org.jetbrains.ifed.population.Population
 import org.jetbrains.ifed.population.VersionRange
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
@@ -59,6 +60,33 @@ class DriverValidationTest {
             ArtifactUploadResponse(
                 storage = ArtifactStorageSpec.Fs(rootDir = java.nio.file.Path.of("/tmp")),
                 uploads = emptyMap(),
+            )
+
+        override suspend fun createIteration(taskId: String, spec: FederatedIterationSpec): FederatedIterationStatus =
+            FederatedIterationStatus(
+                iterationNumber = spec.afterIteration + 1,
+                iterationId = "stub-iteration-id",
+                storage = ArtifactStorageSpec.Fs(rootDir = java.nio.file.Path.of("/tmp")),
+                sourceChecksum = spec.sourceState.checksum,
+            )
+
+        override suspend fun listIterations(taskId: String, from: Long, limit: Int): List<FederatedIterationStatus> =
+            emptyList()
+
+        override suspend fun getIteration(taskId: String, iterationNumber: Long): FederatedIterationStatus =
+            FederatedIterationStatus(
+                iterationNumber = iterationNumber,
+                iterationId = "stub-iteration-id",
+                storage = ArtifactStorageSpec.Fs(rootDir = java.nio.file.Path.of("/tmp")),
+                sourceChecksum = "stub-source-checksum",
+            )
+
+        override suspend fun cancelIteration(taskId: String, iterationNumber: Long): FederatedIterationStatus =
+            FederatedIterationStatus(
+                iterationNumber = iterationNumber,
+                iterationId = "stub-iteration-id",
+                storage = ArtifactStorageSpec.Fs(rootDir = java.nio.file.Path.of("/tmp")),
+                sourceChecksum = "stub-source-checksum",
             )
     }
 
@@ -182,5 +210,332 @@ class DriverValidationTest {
         // "2..1" is another malformed spec that must not reach the workflow layer.
         val response = postTask(validTask(runtimeVersion = "2..1"))
         assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    // --- iterationCount validation ---
+
+    @Test
+    fun `POST task with iterationCount 0 is accepted`() = runTest {
+        val task = validTask().copy(iterationCount = 0L)
+        val response = postTask(task)
+        assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    @Test
+    fun `POST task with iterationCount minus 1 is rejected with 400`() = runTest {
+        val task = validTask().copy(iterationCount = -1L)
+        val response = postTask(task)
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `POST task with iterationCount 0 and non-null sourceState is rejected with 400`() = runTest {
+        val task = validTask().copy(
+            iterationCount = 0L,
+            computation = validTask().computation.copy(sourceState = ArtifactReference("state.pb", "chk")),
+        )
+        val response = postTask(task)
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        val body = response.bodyAsText()
+        assertTrue(body.contains("computation.sourceState"), "400 body must name computation.sourceState; got: $body")
+    }
+
+    @Test
+    fun `POST task with iterationCount 2 and non-null sourceState is accepted`() = runTest {
+        val task = validTask().copy(
+            iterationCount = 2L,
+            computation = validTask().computation.copy(sourceState = ArtifactReference("state.pb", "chk")),
+        )
+        val response = postTask(task)
+        assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    // --- iteration-create validation ---
+
+    private fun validIterationSpec() = FederatedIterationSpec(
+        afterIteration = 0L,
+        sourceState = ArtifactReference(path = "valid/path.pb", checksum = "abc123"),
+    )
+
+    private suspend fun postIteration(taskId: String, spec: FederatedIterationSpec): HttpResponse {
+        val url = "http://localhost:$serverPort/driver/v1/tasks/$taskId/iterations"
+        return client.post(url) {
+            contentType(ContentType.Application.Json)
+            setBody(mapper.writeValueAsBytes(spec))
+        }
+    }
+
+    @Test
+    fun `iteration afterIteration minus 1 is rejected with 400`() = runTest {
+        val spec = validIterationSpec().copy(afterIteration = -1L)
+        val response = postIteration("task-1", spec)
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `iteration empty sourceState path is rejected with 400`() = runTest {
+        val spec = validIterationSpec().copy(sourceState = ArtifactReference(path = "", checksum = "chk"))
+        val response = postIteration("task-1", spec)
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `iteration sourceState path containing dot-dot is rejected with 400`() = runTest {
+        val spec = validIterationSpec().copy(sourceState = ArtifactReference(path = "../evil/path", checksum = "chk"))
+        val response = postIteration("task-1", spec)
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `iteration sourceState path starting with slash is rejected with 400`() = runTest {
+        val spec = validIterationSpec().copy(sourceState = ArtifactReference(path = "/absolute/path", checksum = "chk"))
+        val response = postIteration("task-1", spec)
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `iteration empty sourceState checksum is rejected with 400`() = runTest {
+        val spec = validIterationSpec().copy(sourceState = ArtifactReference(path = "valid/path.pb", checksum = ""))
+        val response = postIteration("task-1", spec)
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `iteration cardinality 0 is rejected with 400`() = runTest {
+        val spec = validIterationSpec().copy(cardinality = 0)
+        val response = postIteration("task-1", spec)
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `iteration with all optionals omitted is accepted`() = runTest {
+        val spec = FederatedIterationSpec(
+            afterIteration = 0L,
+            sourceState = ArtifactReference(path = "valid/path.pb", checksum = "abc123"),
+        )
+        val response = postIteration("task-1", spec)
+        assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    @Test
+    fun `iteration cardinality 1 is accepted`() = runTest {
+        val spec = validIterationSpec().copy(cardinality = 1)
+        val response = postIteration("task-1", spec)
+        assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    // --- IterationConflictException → 409 ---
+
+    @Test
+    fun `IterationConflictException from driver stub maps to 409`() = runTest {
+        val conflictDriver = object : DriverApi by stubDriver {
+            override suspend fun createIteration(taskId: String, spec: FederatedIterationSpec): FederatedIterationStatus =
+                throw IterationConflictException("race condition")
+        }
+        val conflictServer = embeddedServer(Netty, port = 0) {
+            install(ContentNegotiation) {
+                jackson {
+                    registerKotlinModule()
+                    registerModule(durationModule)
+                    configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+                }
+            }
+            routing { driverRoutes(conflictDriver) }
+        }.start(wait = false)
+        val conflictPort = runBlocking { conflictServer.engine.resolvedConnectors().first().port }
+        try {
+            val url = "http://localhost:$conflictPort/driver/v1/tasks/any/iterations"
+            val response = client.post(url) {
+                contentType(ContentType.Application.Json)
+                setBody(mapper.writeValueAsBytes(validIterationSpec()))
+            }
+            assertEquals(HttpStatusCode.Conflict, response.status)
+        } finally {
+            conflictServer.stop(gracePeriodMillis = 0, timeoutMillis = 0)
+        }
+    }
+
+    @Test
+    fun `WorkflowNotFoundException from driver stub maps to 404 on iteration create`() = runTest {
+        val notFoundDriver = object : DriverApi by stubDriver {
+            override suspend fun createIteration(taskId: String, spec: FederatedIterationSpec): FederatedIterationStatus {
+                val ex = io.temporal.client.WorkflowNotFoundException(
+                    io.temporal.api.common.v1.WorkflowExecution.newBuilder().setWorkflowId(taskId).build(),
+                    "FederatedTaskWorkflow",
+                    RuntimeException("not found"),
+                )
+                throw ex
+            }
+        }
+        val nfServer = embeddedServer(Netty, port = 0) {
+            install(ContentNegotiation) {
+                jackson {
+                    registerKotlinModule()
+                    registerModule(durationModule)
+                    configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+                }
+            }
+            routing { driverRoutes(notFoundDriver) }
+        }.start(wait = false)
+        val nfPort = runBlocking { nfServer.engine.resolvedConnectors().first().port }
+        try {
+            val url = "http://localhost:$nfPort/driver/v1/tasks/missing-task/iterations"
+            val response = client.post(url) {
+                contentType(ContentType.Application.Json)
+                setBody(mapper.writeValueAsBytes(validIterationSpec()))
+            }
+            assertEquals(HttpStatusCode.NotFound, response.status)
+        } finally {
+            nfServer.stop(gracePeriodMillis = 0, timeoutMillis = 0)
+        }
+    }
+
+    @Test
+    fun `successful iteration create returns 200 with Location header`() = runTest {
+        val spec = validIterationSpec()
+        val response = postIteration("my-task", spec)
+        assertEquals(HttpStatusCode.OK, response.status)
+        val location = response.headers[HttpHeaders.Location]
+        assertTrue(location != null && location.contains("/driver/v1/tasks/my-task/iterations/")) {
+            "Location header must point at the iteration; got: $location"
+        }
+    }
+
+    // --- GET .../iterations query-param validation ---
+
+    private suspend fun getIterations(taskId: String, params: String = ""): HttpResponse {
+        val url = "http://localhost:$serverPort/driver/v1/tasks/$taskId/iterations$params"
+        return client.get(url)
+    }
+
+    @Test
+    fun `GET iterations from 0 is rejected with 400`() = runTest {
+        val response = getIterations("task-1", "?from=0")
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `GET iterations limit 0 is rejected with 400`() = runTest {
+        val response = getIterations("task-1", "?limit=0")
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `GET iterations limit 1001 is rejected with 400`() = runTest {
+        val response = getIterations("task-1", "?limit=1001")
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `GET iterations with no params uses defaults and returns 200`() = runTest {
+        val response = getIterations("task-1")
+        assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    // --- GET .../iterations/{n} validation ---
+
+    private suspend fun getIteration(taskId: String, n: String): HttpResponse {
+        val url = "http://localhost:$serverPort/driver/v1/tasks/$taskId/iterations/$n"
+        return client.get(url)
+    }
+
+    @Test
+    fun `GET iteration with n 0 is rejected with 400`() = runTest {
+        val response = getIteration("task-1", "0")
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `GET iteration with non-numeric segment is rejected with 400`() = runTest {
+        val response = getIteration("task-1", "abc")
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `GET iteration WorkflowNotFoundException maps to 404`() = runTest {
+        val notFoundDriver = object : DriverApi by stubDriver {
+            override suspend fun getIteration(taskId: String, iterationNumber: Long): FederatedIterationStatus {
+                throw io.temporal.client.WorkflowNotFoundException(
+                    io.temporal.api.common.v1.WorkflowExecution.newBuilder().setWorkflowId(taskId).build(),
+                    "FederatedTaskWorkflow",
+                    RuntimeException("not found"),
+                )
+            }
+        }
+        val nfServer = embeddedServer(Netty, port = 0) {
+            install(ContentNegotiation) {
+                jackson {
+                    registerKotlinModule()
+                    registerModule(durationModule)
+                    configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+                }
+            }
+            routing { driverRoutes(notFoundDriver) }
+        }.start(wait = false)
+        val nfPort = runBlocking { nfServer.engine.resolvedConnectors().first().port }
+        try {
+            val url = "http://localhost:$nfPort/driver/v1/tasks/task-1/iterations/1"
+            val response = client.get(url)
+            assertEquals(HttpStatusCode.NotFound, response.status)
+        } finally {
+            nfServer.stop(gracePeriodMillis = 0, timeoutMillis = 0)
+        }
+    }
+
+    // --- POST .../iterations/{n}:cancel validation ---
+
+    private suspend fun postCancelIteration(taskId: String, iteration: String): HttpResponse {
+        val url = "http://localhost:$serverPort/driver/v1/tasks/$taskId/iterations/$iteration:cancel"
+        return client.post(url)
+    }
+
+    @Test
+    fun `cancel iteration with n 0 is rejected with 400`() = runTest {
+        val response = postCancelIteration("task-1", "0")
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `cancel iteration with non-numeric segment is rejected with 400`() = runTest {
+        val response = postCancelIteration("task-1", "abc")
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `cancel iteration WorkflowNotFoundException maps to 404`() = runTest {
+        val notFoundDriver = object : DriverApi by stubDriver {
+            override suspend fun cancelIteration(taskId: String, iterationNumber: Long): FederatedIterationStatus {
+                throw io.temporal.client.WorkflowNotFoundException(
+                    io.temporal.api.common.v1.WorkflowExecution.newBuilder().setWorkflowId(taskId).build(),
+                    "FederatedTaskWorkflow",
+                    RuntimeException("not found"),
+                )
+            }
+        }
+        val nfServer = embeddedServer(Netty, port = 0) {
+            install(ContentNegotiation) {
+                jackson {
+                    registerKotlinModule()
+                    registerModule(durationModule)
+                    configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+                }
+            }
+            routing { driverRoutes(notFoundDriver) }
+        }.start(wait = false)
+        val nfPort = runBlocking { nfServer.engine.resolvedConnectors().first().port }
+        try {
+            val response = client.post("http://localhost:$nfPort/driver/v1/tasks/task-1/iterations/1:cancel")
+            assertEquals(HttpStatusCode.NotFound, response.status)
+        } finally {
+            nfServer.stop(gracePeriodMillis = 0, timeoutMillis = 0)
+        }
+    }
+
+    @Test
+    fun `cancel iteration success returns stub status`() = runTest {
+        val response = postCancelIteration("task-1", "5")
+        assertEquals(HttpStatusCode.OK, response.status)
+        val body = mapper.readTree(response.bodyAsText())
+        assertEquals(5L, body.get("iterationNumber").asLong()) { "stub echoes back iterationNumber 5" }
     }
 }

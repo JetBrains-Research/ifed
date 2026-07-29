@@ -19,5 +19,6 @@ dependencies {
   testImplementation(libs.bundles.jackson)
   testImplementation(project(":meter:core"))
   testImplementation(project(":artifactStorage:factory"))
+  testImplementation(project(":common:serialize"))
   testRuntimeOnly(libs.junitPlatformLauncher)
 }

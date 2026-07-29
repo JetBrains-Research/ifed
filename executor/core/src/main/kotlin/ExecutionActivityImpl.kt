@@ -15,6 +15,8 @@ import org.jetbrains.ifed.engine.api.server.*
 import org.jetbrains.ifed.executor.api.*
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
+import java.io.File
+import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
 
@@ -224,11 +226,10 @@ class ExecutionActivityImpl(
     }
   }
 
-  private fun createTmpDir(prefix: String) = tmpDir.resolve(prefix).toFile().apply {
-    if (exists()) {
-      deleteRecursivelyNoFollow(toPath())
-    }
-
-    require(mkdirs())
+  // Unique leaf: overlapping invocations of the same task+phase must not wipe each other's scratch.
+  private fun createTmpDir(prefix: String): File {
+    val parent = tmpDir.resolve(prefix)
+    Files.createDirectories(parent)
+    return Files.createTempDirectory(parent, "run-").toFile()
   }
 }

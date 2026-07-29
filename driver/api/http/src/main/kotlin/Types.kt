@@ -51,7 +51,36 @@ data class FederatedTaskStatus(
   val progress: TaskProgress? = null,
   val errors: TaskErrorStats? = null,
   val cancelled: Boolean = false, // why: wire-compat with older drivers that omit the field
+  val iteration: FederatedIterationStatus? = null,
 )
+
+@NoArg
+data class FederatedIterationSpec(
+  val afterIteration: Long, // compare-and-set precondition; 0 creates iteration 1
+  val sourceState: ArtifactReference,
+  val cardinality: Int? = null, // null = the task's cardinality
+)
+
+@NoArg
+data class FederatedIterationStatus(
+  val iterationNumber: Long,
+  val iterationId: String, // workflow id of the iteration child; a debugging handle
+  val storage: ArtifactStorageSpec,
+  val sourceChecksum: String, // checksum of the accepted spec's sourceState; "" before the iteration is recorded
+  val targetState: ArtifactReference? = null, // set iff this iteration completed successfully
+  val error: String? = null, // set iff this iteration failed
+)
+
+fun FederatedIterationStatus.isFinished() = targetState != null || error != null
+
+@NoArg
+data class IterationCursor(
+  val requestedIteration: Long,
+  val completedIteration: Long,
+  val latest: FederatedIterationStatus? = null, // unsigned; null before the first iteration
+)
+
+class IterationConflictException(message: String) : RuntimeException(message)
 
 @NoArg
 data class AbortRequest(
@@ -62,7 +91,8 @@ fun FederatedTaskStatus.isFinished() = this.result != null || this.error != null
 
 fun TaskProgress.displayLine(): String {
   val subs = if (phase == IterationPhase.FEDERATE) " [${submissionsReceived}/${submissionsExpected}]" else ""
-  return "iteration ${currentIteration}/${totalIterations} ${phase}$subs ${percentage}%"
+  val total = if (totalIterations <= 0) "?" else totalIterations.toString()
+  return "iteration ${currentIteration}/$total ${phase}$subs ${percentage}%"
 }
 
 @NoArg
