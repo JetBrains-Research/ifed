@@ -64,6 +64,13 @@ internal class QueueHandle(
   }
 }
 
+// a dataset with nothing readable holds no queue, so the reader needs no state
+private object EmptyDatasetReader : DatasetReader {
+  override suspend fun count(): Long = 0L
+  override suspend fun iterate(): Sequence<DatasetRecord> = emptySequence()
+  override fun close() {}
+}
+
 class ChronicleQueueDatasetStorage(private val ctx: ChronicleQueueDatasetStorageContext) : DatasetStorage {
   companion object {
     private val log: Logger = LoggerFactory.getLogger(ChronicleQueueDatasetStorage::class.java)
@@ -86,11 +93,14 @@ class ChronicleQueueDatasetStorage(private val ctx: ChronicleQueueDatasetStorage
 
   override fun openToRead(id: DatasetIdentity): DatasetReader {
     val path = ctx.datastoreDir.resolve(id.name).resolve(id.version)
-    if (!path.exists()) {
-      log.debug("Dataset '{}' version '{}' not found at {}", id.name, id.version, path)
+    // the listing and the acquire belong to the path lock; queuesLock is only ever taken inside it
+    val handle = pathLock(path).withLock {
+      if (!path.exists() || path.listDirectoryEntries("*.cq4").isEmpty()) {
+        log.debug("Dataset '{}' version '{}' has nothing to read at {}", id.name, id.version, path)
+        return EmptyDatasetReader
+      }
+      acquireForRead(path)
     }
-
-    val handle = pathLock(path).withLock { acquireForRead(path) }
     return try {
       ChronicleQueueDatasetReader(handle)
     } catch (e: Throwable) {

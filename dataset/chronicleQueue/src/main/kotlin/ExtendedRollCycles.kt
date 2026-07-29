@@ -2,6 +2,7 @@ package org.jetbrains.ifed.dataset.chronicleQueue
 
 import net.openhft.chronicle.queue.RollCycle
 import net.openhft.chronicle.queue.RollCycle.MAX_INDEX_COUNT
+import net.openhft.chronicle.queue.RollCycles
 import net.openhft.chronicle.queue.rollcycles.RollCycleArithmetic
 
 enum class ExtendedRollCycles(
@@ -15,6 +16,15 @@ enum class ExtendedRollCycles(
 
   private val arithmetic: RollCycleArithmetic = RollCycleArithmetic.of(indexCount, indexSpacing)
   private val maxMessagesPerCycle: Long = arithmetic.maxMessagesPerCycle()
+
+  init {
+    // Chronicle recovers a cycle by matching queue file names against RollCycles.all(), which excludes
+    // this enum, so a format no stock cycle shares makes every dataset written with it unreadable
+    require(RollCycles.all().any { it.format() == format }) {
+      "Roll cycle $name uses format '$format', which no entry of RollCycles.all() shares: " +
+        "queue files written with it cannot be read back once metadata.cq4t is gone"
+    }
+  }
 
   override fun maxMessagesPerCycle() = maxMessagesPerCycle
   override fun format() = format

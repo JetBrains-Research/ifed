@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentLinkedQueue
-import kotlin.io.path.createDirectories
+import kotlin.io.path.deleteIfExists
 import kotlin.io.path.exists
 import kotlin.io.path.listDirectoryEntries
 import kotlin.test.assertEquals
@@ -130,12 +130,15 @@ class ChronicleQueueSharingTest {
     val m = DatasetIdentity("TestPendingPurge", "v1")
     val versionDir = tempDir.resolve(m.name).resolve(m.version)
 
-    val writer = storage.openToWrite(DatasetMetadata(m, RetentionPolicy(), emptyMap()))
+    // maxSizeBytes=0 makes the pending purge delete every file once it runs
+    val writer = storage.openToWrite(DatasetMetadata(m, RetentionPolicy(maxSizeBytes = 0), emptyMap()))
+    writer.write(DatasetRecord(mapOf("event" to "one"))) // gives openToRead a real .cq4 to share, not EmptyDatasetReader
     val reader = storage.openToRead(m) // shares the writer's queue entry
 
     writer.close() // not the last handle: its purge is only recorded, not run
 
     assertTrue(versionDir.exists())
+    assertTrue(versionDir.listDirectoryEntries("*.cq4").isNotEmpty())
 
     reader.close() // last handle: runs the writer's recorded purge
 
@@ -147,14 +150,18 @@ class ChronicleQueueSharingTest {
     val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir))
     val m = DatasetIdentity("TestReaderFirst", "v1")
     val versionDir = tempDir.resolve(m.name).resolve(m.version)
-    versionDir.createDirectories() // pre-existing, otherwise-virgin version dir, as list() would surface
 
-    val reader = storage.openToRead(m) // no writer yet: acquires the read-only entry for the path
-    val writer = storage.openToWrite(DatasetMetadata(m, RetentionPolicy(), emptyMap()))
-    writer.close()
+    val seed = storage.openToWrite(DatasetMetadata(m, RetentionPolicy(), emptyMap()))
+    seed.write(DatasetRecord(mapOf("event" to "one")))
+    seed.close() // nothing to purge: the .cq4 file survives and gives the reader a real entry to acquire
+
+    val reader = storage.openToRead(m) // .cq4 already exists: acquires a real read-only entry, not EmptyDatasetReader
+
+    // maxSizeBytes=0 makes this transient writer's purge delete everything if it were ever allowed to run
+    storage.openToWrite(DatasetMetadata(m, RetentionPolicy(maxSizeBytes = 0), emptyMap())).close()
 
     assertTrue(versionDir.exists())
-    reader.close()
+    assertEquals(listOf("one"), reader.iterate().toList().map { it.fields["event"] })
   }
 
   @Test
@@ -185,6 +192,7 @@ class ChronicleQueueSharingTest {
     val metadata = DatasetMetadata(m, RetentionPolicy(), emptyMap())
 
     val writer = storage.openToWrite(metadata)
+    writer.write(DatasetRecord(mapOf("event" to "seed"))) // gives the reader a real .cq4 to share
     val reader = storage.openToRead(m) // shares the writer's queue entry
 
     reader.close()
@@ -194,7 +202,8 @@ class ChronicleQueueSharingTest {
     writer.close()
 
     val newReader = storage.openToRead(m)
-    assertEquals(listOf("one"), newReader.iterate().toList().map { it.fields["event"] })
+    val records = newReader.iterate().toList().map { it.fields["event"] }
+    assertEquals(listOf("seed", "one"), records)
   }
 
   @Test
@@ -310,7 +319,8 @@ class ChronicleQueueSharingTest {
     val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir))
     val m = DatasetIdentity("TestQueueCountShared", "v1")
 
-    storage.openToWrite(DatasetMetadata(m, RetentionPolicy(), emptyMap()))
+    val writer = storage.openToWrite(DatasetMetadata(m, RetentionPolicy(), emptyMap()))
+    writer.write(DatasetRecord(mapOf("event" to "one"))) // gives the reader a real .cq4 to share
     storage.openToRead(m)
 
     assertEquals(1, storage.openQueueCount())
@@ -320,10 +330,12 @@ class ChronicleQueueSharingTest {
   fun `reader then writer on one path use two rival queue instances`() = runTest {
     val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir))
     val m = DatasetIdentity("TestQueueCountRival", "v1")
-    val versionDir = tempDir.resolve(m.name).resolve(m.version)
-    versionDir.createDirectories() // pre-existing, otherwise-virgin version dir, as list() would surface
 
-    storage.openToRead(m) // no writer yet: acquires the read-only entry for the path
+    val seed = storage.openToWrite(DatasetMetadata(m, RetentionPolicy(), emptyMap()))
+    seed.write(DatasetRecord(mapOf("event" to "one")))
+    seed.close()
+
+    storage.openToRead(m) // .cq4 already exists: acquires a real read-only entry, not EmptyDatasetReader
     storage.openToWrite(DatasetMetadata(m, RetentionPolicy(), emptyMap()))
 
     assertEquals(2, storage.openQueueCount())
@@ -404,5 +416,63 @@ class ChronicleQueueSharingTest {
 
     assertEquals(listOf("one", "two"), first)
     assertEquals(listOf("one", "two"), second)
+  }
+
+  @Test
+  fun `openToRead on a missing dataset creates no directory`() = runTest {
+    val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir))
+    val m = DatasetIdentity("TestNeverWritten", "v1")
+    val versionDir = tempDir.resolve(m.name).resolve(m.version)
+
+    val reader = storage.openToRead(m)
+
+    assertEquals(0L, reader.count())
+    assertEquals(emptyList(), reader.iterate().toList())
+    assertFalse(versionDir.exists())
+  }
+
+  @Test
+  fun `declared dataset with no records reads as empty without caching a queue`() = runTest {
+    val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir))
+    val m = DatasetIdentity("TestDeclaredEmpty", "v1")
+    storage.openToWrite(DatasetMetadata(m, RetentionPolicy(), emptyMap())) // creates the dir and .meta, no .cq4 yet
+
+    val reader = storage.openToRead(m)
+
+    assertEquals(0L, reader.count())
+    assertEquals(1, storage.openQueueCount()) // only the writer's entry: the reader got EmptyDatasetReader
+  }
+
+  @Test
+  fun `queue files without meta are still readable`() = runTest {
+    val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir))
+    val m = DatasetIdentity("TestLostMeta", "v1")
+    val versionDir = tempDir.resolve(m.name).resolve(m.version)
+
+    val writer = storage.openToWrite(DatasetMetadata(m, RetentionPolicy(), emptyMap()))
+    writer.write(DatasetRecord(mapOf("event" to "one")))
+    writer.close()
+
+    versionDir.resolve(".meta").deleteIfExists() // the read path must not depend on .meta at all
+
+    val reader = storage.openToRead(m)
+    assertEquals(listOf("one"), reader.iterate().toList().map { it.fields["event"] })
+  }
+
+  @Test
+  fun `dataset stays readable after metadata cq4t is lost`() = runTest {
+    val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir))
+    val m = DatasetIdentity("TestLostRollCycleIndex", "v1")
+    val versionDir = tempDir.resolve(m.name).resolve(m.version)
+
+    // maxAge=1.seconds selects the SECONDLY cycle, naming .cq4 files differently from the default
+    val writer = storage.openToWrite(DatasetMetadata(m, RetentionPolicy(maxAge = 1.seconds), emptyMap()))
+    writer.write(DatasetRecord(mapOf("event" to "one")))
+    writer.close() // a positive maxAge always keeps the newest .cq4, so the record survives
+
+    versionDir.resolve("metadata.cq4t").deleteIfExists() // guards our dependency on Chronicle's filename inference
+
+    val reader = storage.openToRead(m)
+    assertEquals(listOf("one"), reader.iterate().toList().map { it.fields["event"] })
   }
 }
