@@ -350,25 +350,29 @@ class DriverCore(
       submissionsExpected = p.submissionsExpected,
       percentage = 0,
     )
-    // Per-iteration weight budget = 5: PREPARE start at 0, FEDERATE start at 1 (after
-    // PREPARE), FEDERATE complete at 3 (1 + 2 for federate work), AGGREGATE start at 3.5,
-    // FINALIZE start at 4, iteration end at 5. Plus 1 for INIT. Cumulative within phase
-    // means each phase boundary advances the bar — fixes the dead PREPARE→FEDERATE jump.
-    val totalWeight = 1.0 + total * 5.0
-    val completedIterations = if (phase == IterationPhase.INIT) 0L else p.iteration - 1
-    val currentPhaseWeight = when (phase) {
-      IterationPhase.INIT -> 0.0
-      IterationPhase.PREPARE -> 0.0
-      IterationPhase.FEDERATE -> {
-        // 1.0 cumulative for entering FEDERATE (PREPARE done) + up to 2.0 for submissions.
-        1.0 + (if (p.submissionsExpected > 0) 2.0 * p.submissionsReceived / p.submissionsExpected else 0.0)
-      }
-      IterationPhase.AGGREGATE -> 3.5
-      IterationPhase.FINALIZE -> if (p.iteration == total) 5.0 else 4.0
+    // Equal-weight units, so one agent submission moves the bar exactly as far as one
+    // server stage does: each iteration is 3 server stages (PREPARE, AGGREGATE, FINALIZE)
+    // plus one unit per expected submission, and INIT is one unit for the whole task.
+    // Weights are cumulative within an iteration. Assumes a managed task, whose every
+    // iteration shares the task cardinality the parent workflow reports — a client-driven
+    // session may vary cardinality per iteration, but it returned above with no percentage.
+    val cardinality = p.submissionsExpected.coerceAtLeast(0).toLong()
+    val unitsPerIteration = 3L + cardinality
+    val totalUnits = 1L + total * unitsPerIteration
+    val completedIterations = if (phase == IterationPhase.INIT) 0L else (p.iteration - 1).coerceAtLeast(0)
+    val phaseUnits = when (phase) {
+      IterationPhase.INIT -> 0L
+      IterationPhase.PREPARE -> 0L
+      // 1 unit for PREPARE being done, then one per submission in.
+      IterationPhase.FEDERATE -> 1L + p.submissionsReceived.coerceIn(0, cardinality.toInt())
+      IterationPhase.AGGREGATE -> 1L + cardinality
+      // The last iteration's FINALIZE has no completion signal to follow, so it claims the
+      // iteration's remaining unit to land on 100%.
+      IterationPhase.FINALIZE -> if (p.iteration == total) unitsPerIteration else 2L + cardinality
     }
-    val pastInit = if (phase != IterationPhase.INIT) 1.0 else 0.0
-    val currentWeight = pastInit + completedIterations * 5.0 + currentPhaseWeight
-    val percentage = if (totalWeight > 0) (currentWeight / totalWeight * 100).toInt().coerceIn(0, 100) else 0
+    val pastInit = if (phase != IterationPhase.INIT) 1L else 0L
+    val currentUnits = pastInit + completedIterations * unitsPerIteration + phaseUnits
+    val percentage = if (totalUnits > 0) (currentUnits * 100 / totalUnits).toInt().coerceIn(0, 100) else 0
     return TaskProgress(
       currentIteration = p.iteration,
       totalIterations = p.totalIterations,
