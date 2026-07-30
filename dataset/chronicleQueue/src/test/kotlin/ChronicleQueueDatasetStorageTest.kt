@@ -219,7 +219,7 @@ class ChronicleQueueDatasetStorageTest {
   fun `should apply size-based retention`() = runTest {
     val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir, retentionFrequency = 2))
     val m = DatasetIdentity("TestQueueSizeRetention", "1")
-    val retentionPolicy = RetentionPolicy(maxSizeBytes = 1)
+    val retentionPolicy = RetentionPolicy(maxSizeBytes = 0)
     val writer = storage.openToWrite(DatasetMetadata(m, retentionPolicy, emptyMap()))
     writer.write(DatasetRecord(mapOf("data" to "first")))
     Thread.sleep(1000)
@@ -335,8 +335,8 @@ class ChronicleQueueDatasetStorageTest {
     val datasetDir = tempDir.resolve(m.name)
     val versionDir = datasetDir.resolve(m.version)
 
-    // maxSizeBytes=1 ensures shrink deletes all but the last file; purge on close deletes all
-    val writer = storage.openToWrite(DatasetMetadata(m, RetentionPolicy(maxSizeBytes = 1), emptyMap()))
+    // maxSizeBytes=0 keeps deleting the last file too, unlike a positive cap; purge on close deletes all
+    val writer = storage.openToWrite(DatasetMetadata(m, RetentionPolicy(maxSizeBytes = 0), emptyMap()))
     writer.write(DatasetRecord(mapOf("data" to "first")))
     assertTrue(versionDir.listDirectoryEntries("*.cq4").isNotEmpty())
 
