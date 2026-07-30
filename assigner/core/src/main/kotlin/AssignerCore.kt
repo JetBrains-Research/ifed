@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.assigner.core
 
+import io.temporal.api.enums.v1.WorkflowExecutionStatus
 import io.temporal.client.WorkflowClient
 import io.temporal.client.WorkflowStub
 import kotlinx.coroutines.Dispatchers
@@ -77,15 +78,33 @@ class AssignerCore(
     }
 
     val iteration = client.newWorkflowStub(FederatedIterationWorkflow::class.java, proposal.iterationId)
-    val description = WorkflowStub.fromTyped(iteration).describe()
-    val assignable = description.typedSearchAttributes.get(SearchAttrs.ASSIGNABLE)
-    if (assignable == false) {
-      log.debug("Rejection: iteration ${proposal.iterationId} is not assignable anymore")
+    val description = try {
+      WorkflowStub.fromTyped(iteration).describe()
+    } catch (e: Exception) {
+      log.debug("Rejection: cannot describe iteration ${proposal.iterationId}", e)
       return AgentProposalDecision(proposal, null)
     }
 
-    iteration.propose(proposal)
-    val rawApproval = iteration.getApproval(proposal.agentId)
+    val status = description.status
+    if (status != WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING) {
+      log.debug("Rejection: iteration ${proposal.iterationId} is not running anymore: $status")
+      return AgentProposalDecision(proposal, null)
+    }
+
+    // Unset until the iteration finishes preparing, so require an explicit true rather than not-false.
+    val assignable = description.typedSearchAttributes.get(SearchAttrs.ASSIGNABLE)
+    if (assignable != true) {
+      log.debug("Rejection: iteration ${proposal.iterationId} is not accepting proposals: assignable=$assignable")
+      return AgentProposalDecision(proposal, null)
+    }
+
+    val rawApproval = try {
+      iteration.propose(proposal)
+      iteration.getApproval(proposal.agentId)
+    } catch (e: Exception) {
+      log.debug("Rejection: iteration ${proposal.iterationId} did not accept the proposal by agent ${proposal.agentId}", e)
+      return AgentProposalDecision(proposal, null)
+    }
     val approval = withContext(Dispatchers.IO) {
       createArtifactStorage(rawApproval.storage).use { storage ->
         AgentProposalUpload(
@@ -134,12 +153,7 @@ class AssignerCore(
   }
 
   override suspend fun abort(batch: AgentAbortBatch) {
-    // SECURITY: /task:abort is intentionally unauthenticated at the gateway so agents
-    // can report failures even before full provisioning. Defense is entirely in the server-side
-    // caps (batch=500, distinctIterations=20, idLen=128, gzip=2MB, per-iteration=1000) and the
-    // content schema — a 9-variant ErrorCategory enum with no free-form text. Client-supplied
-    // agentId/iterationId are therefore trusted only to the extent that report stats are
-    // advisory (operators should not treat them as audit-grade).
+    // agentId/iterationId are client-supplied and unverified, so error stats are advisory, not audit-grade.
     if (batch.entries.isEmpty()) return
     for (entry in batch.entries) {
       try {

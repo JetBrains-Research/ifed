@@ -35,6 +35,7 @@ import org.jetbrains.ifed.driver.api.temporal.WorkflowTask
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
 import org.jetbrains.ifed.population.Population
 import org.jetbrains.ifed.population.VersionRange
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -157,7 +158,11 @@ class DriverCoreAbortTest {
 
         assertTrue(status.cancelled, "cancelled must be true after force terminate")
         assertNull(status.result, "result must be null for a terminated task")
-        assertNull(status.error, "error must be null for a terminated task")
+        assertEquals(
+            DriverCore.TERMINATED_ERROR, status.error,
+            "a terminated task must report that it was terminated, not cancelled by a caller",
+        )
+        assertTrue(status.isFinished(), "isFinished() must still be true when terminated")
         core.close()
     }
 

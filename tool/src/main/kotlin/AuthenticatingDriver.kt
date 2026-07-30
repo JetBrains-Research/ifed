@@ -3,6 +3,8 @@ package org.jetbrains.ifed.tool
 import io.ktor.http.*
 import org.jetbrains.ifed.driver.api.http.ArtifactUploadResponse
 import org.jetbrains.ifed.driver.api.http.DriverApi
+import org.jetbrains.ifed.driver.api.http.FederatedIterationSpec
+import org.jetbrains.ifed.driver.api.http.FederatedIterationStatus
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
 import org.jetbrains.ifed.driver.client.DriverClient
@@ -26,6 +28,22 @@ class AuthenticatingDriver(
 
   override suspend fun getUploads(targets: List<String>): ArtifactUploadResponse {
     return withAuth { it.getUploads(targets) }
+  }
+
+  override suspend fun createIteration(taskId: String, spec: FederatedIterationSpec): FederatedIterationStatus {
+    return withAuth { it.createIteration(taskId, spec) }
+  }
+
+  override suspend fun listIterations(taskId: String, from: Long, limit: Int): List<FederatedIterationStatus> {
+    return withAuth { it.listIterations(taskId, from, limit) }
+  }
+
+  override suspend fun getIteration(taskId: String, iterationNumber: Long): FederatedIterationStatus {
+    return withAuth { it.getIteration(taskId, iterationNumber) }
+  }
+
+  override suspend fun cancelIteration(taskId: String, iterationNumber: Long): FederatedIterationStatus {
+    return withAuth { it.cancelIteration(taskId, iterationNumber) }
   }
 
   private suspend fun <T> withAuth(action: suspend (DriverApi) -> T): T {

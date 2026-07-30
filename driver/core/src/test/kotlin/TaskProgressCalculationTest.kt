@@ -5,6 +5,8 @@ import io.temporal.client.WorkflowClientOptions
 import io.temporal.serviceclient.WorkflowServiceStubs
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.driver.api.http.IterationPhase
+import org.jetbrains.ifed.driver.api.http.TaskProgress
+import org.jetbrains.ifed.driver.api.http.displayLine
 import org.jetbrains.ifed.driver.api.temporal.IterationProgress
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -255,6 +257,55 @@ class TaskProgressCalculationTest {
       assertTrue(percentages[i] <= percentages[i + 1],
         "Expected percentage to be non-decreasing but got ${percentages[i]} > ${percentages[i + 1]} at phase ${phases[i]}")
     }
+  }
+
+  // --- totalIterations == 0 (client-driven, indeterminate): early return always gives 0 ---
+
+  @Test
+  fun `toTaskProgress with totalIterations 0 returns percentage 0 for all phases`() {
+    // The early return fires before phase arithmetic, so phase does not matter.
+    for (phase in IterationPhase.entries) {
+      val result = toTaskProgress(iterationProgress(phase = phase, iteration = 1, total = 0))
+      assertEquals(0, result.percentage) { "phase=$phase" }
+    }
+  }
+
+  @Test
+  fun `toTaskProgress with totalIterations 0 preserves currentIteration and phase`() {
+    val result = toTaskProgress(iterationProgress(phase = IterationPhase.FEDERATE, iteration = 3, total = 0, submRec = 2, submExp = 5))
+    assertEquals(3L, result.currentIteration)
+    assertEquals(IterationPhase.FEDERATE, result.phase)
+    assertEquals(0L, result.totalIterations)
+  }
+
+  // --- displayLine: renders ? when totalIterations == 0 ---
+
+  @Test
+  fun `displayLine renders question mark for unknown total`() {
+    val progress = TaskProgress(
+      currentIteration = 3,
+      totalIterations = 0,
+      phase = IterationPhase.PREPARE,
+      submissionsReceived = 0,
+      submissionsExpected = 0,
+      percentage = 0,
+    )
+    val line = progress.displayLine()
+    assertTrue(line.contains("3/?")) { "displayLine must render 3/? for unknown total; got: $line" }
+  }
+
+  @Test
+  fun `displayLine renders known total when totalIterations is positive`() {
+    val progress = TaskProgress(
+      currentIteration = 2,
+      totalIterations = 5,
+      phase = IterationPhase.PREPARE,
+      submissionsReceived = 0,
+      submissionsExpected = 0,
+      percentage = 42,
+    )
+    val line = progress.displayLine()
+    assertTrue(line.contains("2/5")) { "displayLine must render 2/5 for known total; got: $line" }
   }
 
   private fun iterationProgress(

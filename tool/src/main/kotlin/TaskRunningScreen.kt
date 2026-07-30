@@ -309,6 +309,8 @@ class TaskRunningScreen(
       else -> ""
     }
     val overallPct = computeOverallPercentage()
+    // Client-driven session: the total is unknown, so there is no percentage to compute.
+    val indeterminate = progress != null && progress.totalIterations <= 0
 
     val activityLeft = buildString {
       if (progress == null) {
@@ -316,9 +318,10 @@ class TaskRunningScreen(
         append(statusMark).append(label)
       } else {
         val phaseLabel = colorizePhase(progress.phase)
+        val total = if (indeterminate) "?" else progress.totalIterations.toString()
         append(statusMark)
         append("Iteration ")
-        append(TextStyles.bold("${progress.currentIteration}/${progress.totalIterations}"))
+        append(TextStyles.bold("${progress.currentIteration}/$total"))
         append("  ")
         append(phaseLabel)
         if (progress.phase == IterationPhase.FEDERATE) {
@@ -326,14 +329,15 @@ class TaskRunningScreen(
         }
       }
     }
-    val activityRight = "$overallPct%"
+    val activityRight = if (indeterminate) "?" else "$overallPct%"
     val visibleLeft = ANSI_REGEX.replace(activityLeft, "").length
     val gap = (targetWidth - visibleLeft - activityRight.length).coerceAtLeast(2)
     val activityLine = activityLeft + " ".repeat(gap) + activityRight
 
     // Bar fills the full content width and is shown from the start — tool phases
     // (compile/start-env/upload) advance it discretely before workflow progress arrives.
-    return activityLine + "\n" + renderProgressBar(overallPct, targetWidth)
+    val bar = if (indeterminate) TextColors.gray("━".repeat(targetWidth)) else renderProgressBar(overallPct, targetWidth)
+    return activityLine + "\n" + bar
   }
 
   /**
