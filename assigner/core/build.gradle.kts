@@ -16,5 +16,6 @@ dependencies {
   testRuntimeOnly(libs.junitPlatformLauncher)
   testImplementation(libs.kotlinCoroutinesTest)
   testImplementation(libs.mockk)
+  testImplementation(libs.temporalTesting)
   testImplementation(kotlin("test"))
 }

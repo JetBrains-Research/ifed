@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.assigner.core
 
+import io.temporal.api.enums.v1.WorkflowExecutionStatus
 import io.temporal.client.WorkflowClient
 import io.temporal.client.WorkflowStub
 import kotlinx.coroutines.Dispatchers
@@ -77,15 +78,32 @@ class AssignerCore(
     }
 
     val iteration = client.newWorkflowStub(FederatedIterationWorkflow::class.java, proposal.iterationId)
-    val description = WorkflowStub.fromTyped(iteration).describe()
+    val description = try {
+      WorkflowStub.fromTyped(iteration).describe()
+    } catch (e: Exception) {
+      log.debug("Rejection: cannot describe iteration ${proposal.iterationId}", e)
+      return AgentProposalDecision(proposal, null)
+    }
+
+    val status = description.status
+    if (status != WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING) {
+      log.debug("Rejection: iteration ${proposal.iterationId} is not running anymore: $status")
+      return AgentProposalDecision(proposal, null)
+    }
+
     val assignable = description.typedSearchAttributes.get(SearchAttrs.ASSIGNABLE)
     if (assignable == false) {
       log.debug("Rejection: iteration ${proposal.iterationId} is not assignable anymore")
       return AgentProposalDecision(proposal, null)
     }
 
-    iteration.propose(proposal)
-    val rawApproval = iteration.getApproval(proposal.agentId)
+    val rawApproval = try {
+      iteration.propose(proposal)
+      iteration.getApproval(proposal.agentId)
+    } catch (e: Exception) {
+      log.debug("Rejection: iteration ${proposal.iterationId} did not accept the proposal by agent ${proposal.agentId}", e)
+      return AgentProposalDecision(proposal, null)
+    }
     val approval = withContext(Dispatchers.IO) {
       createArtifactStorage(rawApproval.storage).use { storage ->
         AgentProposalUpload(
