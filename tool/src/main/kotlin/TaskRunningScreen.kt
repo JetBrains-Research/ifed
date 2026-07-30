@@ -203,15 +203,13 @@ class TaskRunningScreen(
     tickerHandle?.cancel(false)
   }
 
-  /** Suspends the live ticker so the abort confirm-prompt can own the terminal. Reversible via [resume]. */
+  /**
+   * Suspends the live ticker so the abort confirm-prompt can own the terminal. One-way: every
+   * prompt outcome ends the local wait, and repainting after the prompt would clear upward from
+   * the wrong row (the prompt and the echoed reply moved the cursor since the last frame).
+   */
   fun pause() = synchronized(lock) {
     paused = true
-  }
-
-  /** Resumes the live ticker and repaints once immediately. */
-  fun resume() = synchronized(lock) {
-    paused = false
-    if (!done && taskId != null) refresh(final = false)
   }
 
   /**

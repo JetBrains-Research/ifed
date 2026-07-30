@@ -20,12 +20,13 @@ sealed interface AbortEvent {
 }
 
 /** What the shell should do in response to a confirm-prompt event. */
-enum class AbortAction { RESUME, CANCEL, EXIT_LOCAL }
+enum class AbortAction { CANCEL, EXIT_LOCAL }
 
 /** Pure event -> action — no I/O, no side effects. */
 fun decideAbort(event: AbortEvent): AbortAction = when (event) {
   AbortEvent.ConfirmYes -> AbortAction.CANCEL
-  AbortEvent.ConfirmNo -> AbortAction.RESUME
+  // Declining aborts nothing but still ends the local wait — Ctrl+C asked to stop watching.
+  AbortEvent.ConfirmNo -> AbortAction.EXIT_LOCAL
   AbortEvent.CtrlC -> AbortAction.EXIT_LOCAL
 }
 
@@ -106,11 +107,7 @@ class TaskAbortController(
     val event = readConfirm()
     when (decideAbort(event)) {
       AbortAction.CANCEL -> abort(driver, taskId)
-      AbortAction.RESUME -> {
-        consumePress()
-        screen.resume()
-      }
-      // 2nd Ctrl+C while confirming: leave the task running, exit locally.
+      // Declined, or a 2nd Ctrl+C: leave the task running, exit locally.
       AbortAction.EXIT_LOCAL -> {
         println("\nTo re-attach: ifed task run <task-dir> --resume $taskId")
         throw CliExit(130)
