@@ -91,9 +91,10 @@ class AssignerCore(
       return AgentProposalDecision(proposal, null)
     }
 
+    // Unset until the iteration finishes preparing, so require an explicit true rather than not-false.
     val assignable = description.typedSearchAttributes.get(SearchAttrs.ASSIGNABLE)
-    if (assignable == false) {
-      log.debug("Rejection: iteration ${proposal.iterationId} is not assignable anymore")
+    if (assignable != true) {
+      log.debug("Rejection: iteration ${proposal.iterationId} is not accepting proposals: assignable=$assignable")
       return AgentProposalDecision(proposal, null)
     }
 
@@ -152,12 +153,7 @@ class AssignerCore(
   }
 
   override suspend fun abort(batch: AgentAbortBatch) {
-    // SECURITY: /task:abort is intentionally unauthenticated at the gateway so agents
-    // can report failures even before full provisioning. Defense is entirely in the server-side
-    // caps (batch=500, distinctIterations=20, idLen=128, gzip=2MB, per-iteration=1000) and the
-    // content schema — a 9-variant ErrorCategory enum with no free-form text. Client-supplied
-    // agentId/iterationId are therefore trusted only to the extent that report stats are
-    // advisory (operators should not treat them as audit-grade).
+    // agentId/iterationId are client-supplied and unverified, so error stats are advisory, not audit-grade.
     if (batch.entries.isEmpty()) return
     for (entry in batch.entries) {
       try {
