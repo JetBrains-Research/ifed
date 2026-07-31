@@ -133,7 +133,7 @@ return them as extra Dict keys for `loss()` to read.
 ifed task play .
 
 # Full simulation with hive agents (compiles plan, runs Temporal workflow)
-ifed task run .
+ifed task run . --server simulation
 ```
 
 ## Extending

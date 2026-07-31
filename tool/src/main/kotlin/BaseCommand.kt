@@ -3,6 +3,7 @@ package org.jetbrains.ifed.tool
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
+import kotlinx.cli.default
 import org.jetbrains.ifed.assigner.api.http.AssignerFleetApi
 import org.jetbrains.ifed.assigner.client.AssignerFleetClient
 import org.jetbrains.ifed.driver.api.http.DriverApi
@@ -15,11 +16,9 @@ abstract class BaseCommand(name: String, description: String) : Subcommand(name,
     fullName = "server",
     shortName = "s",
     description = serverOptionHelp()
-  )
+  ).default(DEFAULT_SERVER)
 
-  protected val target: ServerTarget by lazy {
-    resolveServer(requireNotNull(serverEndpoint) { "Server endpoint is required (--server)" })
-  }
+  protected val target: ServerTarget by lazy { resolveServer(serverEndpoint) }
 
   val driver: DriverApi by lazy {
     AuthenticatingDriver(DriverClient(target.driver))

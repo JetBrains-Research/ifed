@@ -66,7 +66,7 @@ class AssignerFleetClient(
       filter.gpu?.let { parameters.append("gpu", it.toString()) }
       filter.os?.let { parameters.append("os", it) }
       filter.arch?.let { parameters.append("arch", it) }
-      filter.dataset?.let { parameters.append("dataset", it) }
+      filter.datasets?.forEach { parameters.append("dataset", it) }
     }.buildString()
     log.debug("GET {}", url)
     val response = client.get(url)

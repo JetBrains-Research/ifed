@@ -15,16 +15,18 @@ Compiles the plan and runs it in a single process. PyTorch runs the plan's `__ma
 ## Local simulation
 
 ```bash
-ifed task run <task>
+ifed task run <task> --server simulation
 ```
 
 Spins up an embedded Temporal server, the IFED services (driver, assigner, executor, artifact storage), and the agents from `simulation.yaml`. The full pipeline runs locally — orchestration, artifact transfer, agent assignment, training. Useful for end-to-end validation.
+
+`--server` defaults to `prod`, so omitting it submits a real task to production. Simulation must be asked for by name.
 
 Common flags:
 
 ```bash
 ifed task run my_task --no-wait        # don't block until completion
-ifed task run my_task --no-cleanup     # keep temp files for debugging
+ifed task run my_task --no-cleanup     # keep simulation temp files for debugging
 ifed task run my_task --output ./results  # run the plan's export() into ./results
 ifed task run my_task --plain          # disable TUI, single-line carriage-return output
 ```
@@ -36,7 +38,8 @@ Anything your plan code writes to stdout during simulation appears in your termi
 ## Remote server
 
 ```bash
-ifed task run <task> --server prod
+ifed task run <task>              # prod, the default server
+ifed task run <task> --server stgn
 ```
 
 Submits the task to a remote IFED server where real (non-simulated) agents participate with their actual private data. `prod` and `stgn` are built-in aliases; any HTTPS URL also works.

@@ -22,14 +22,14 @@ The two engines share the lifecycle but differ in API surface.
 Every task has two YAML files. References:
 
 - [task.yaml](task-yaml.md) — population, iterations, datasets, version, hardware. Used by the real task.
-- [simulation.yaml](simulation-yaml.md) — what data the simulated agents have, how it splits. Used only when running locally.
+- [simulation.yaml](simulation-yaml.md) — what data the simulated agents have, how it splits. Used only by `--server simulation`.
 - [Data sources](data-sources.md) — choose between inline values, parquet, safetensors, IFED native datastore.
 
 ## Development loop
 
 Test, run, inspect, adjust, repeat.
 
-- [Running tasks](running.md) — `ifed task play` (single iteration), `ifed task run` (full task), `--server` (real cluster).
+- [Running tasks](running.md) — `ifed task play` (single iteration), `ifed task run --server simulation` (full task, local stack), `ifed task run` (real cluster; `--server` defaults to `prod`).
 - [Viewing results](viewing-results.md) — `export`/`--output`, `--resume`, `status`.
 - [Troubleshooting](troubleshooting.md) — every error category with the most likely fix.
 

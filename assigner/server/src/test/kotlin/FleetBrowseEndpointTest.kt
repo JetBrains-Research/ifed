@@ -131,6 +131,46 @@ class FleetBrowseEndpointTest {
         assertEquals(1, snap.replicasTotal)
     }
 
+    // ---- dataset selector validation ---------------------------------------
+
+    @Test
+    fun `dataset selector is accepted with and without a version pin`() = runTest {
+        assertEquals(HttpStatusCode.OK, browse("local" to "true", "dataset" to "Iris").status)
+        assertEquals(HttpStatusCode.OK, browse("local" to "true", "dataset" to "Iris:v1").status)
+    }
+
+    @Test
+    fun `dataset selector with no name returns 400`() = runTest {
+        assertEquals(HttpStatusCode.BadRequest, browse("local" to "true", "dataset" to ":v1").status)
+    }
+
+    @Test
+    fun `dataset selector with an empty version returns 400`() = runTest {
+        assertEquals(HttpStatusCode.BadRequest, browse("local" to "true", "dataset" to "Iris:").status)
+    }
+
+    @Test
+    fun `an over-long dataset selector returns 400`() = runTest {
+        val tooLong = "D".repeat(MAX_DATASET_SELECTOR_LEN + 1)
+        assertEquals(HttpStatusCode.BadRequest, browse("local" to "true", "dataset" to tooLong).status)
+    }
+
+    @Test
+    fun `repeated dataset params are all accepted`() = runTest {
+        assertEquals(
+            HttpStatusCode.OK,
+            browse("local" to "true", "dataset" to "Iris", "dataset" to "Labels:v1").status,
+        )
+    }
+
+    @Test
+    fun `one malformed selector among several returns 400`() = runTest {
+        assertEquals(
+            HttpStatusCode.BadRequest,
+            browse("local" to "true", "dataset" to "Iris", "dataset" to ":v1").status,
+        )
+    }
+
     // ---- population validation: disallowed characters ----------------------
 
     @Test

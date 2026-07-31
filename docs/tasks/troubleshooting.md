@@ -45,7 +45,7 @@ For platform-side internals, see [error reporting](../dev/error-reporting.md).
 
 **Remediation.**
 
-- Verify the server URL passed to `--server` is reachable.
+- Verify the server `--server` selected is reachable — check that it is the one you meant, since it defaults to `prod`.
 - Check the agent's outbound DNS / firewall rules.
 - For deployed envs, check service health via the API gateway.
 

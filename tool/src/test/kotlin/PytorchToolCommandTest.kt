@@ -43,7 +43,7 @@ class PytorchToolCommandTest {
 
     ifed("task play $taskDir")
 
-    ifed("task run $taskDir")
+    ifed("task run $taskDir --server simulation")
     val runDir = taskDir.resolve("runs").toFile().listFiles()?.first { it.isDirectory }!!
     val stateFile = runDir.resolve("result").listFiles()?.first { it.name.endsWith(".state") }!!
     assertTrue(stateFile.length() > 0)
@@ -68,7 +68,7 @@ class PytorchToolCommandTest {
         )
     )
 
-    val out = ifed("task run $taskDir").output()
+    val out = ifed("task run $taskDir --server simulation").output()
     assertContains(out, "user-trace-forward-plain", message = "plain forward() trace must appear; output: $out")
     assertContains(out, "#user-trace-forward-hash", message = "#-prefixed forward() trace must appear; output: $out")
     assertFalse(out.contains("\"severity\""), "logback JSON must not leak to user terminal; output: $out")
@@ -107,11 +107,11 @@ class PytorchToolCommandTest {
     val port = Regex("http://localhost:(\\d+)").find(server.output())!!.groupValues[1]
     val agent1Capture = OutputCapture()
     val agent2Capture = OutputCapture()
-    ifed("agent http://localhost:$port $store", join = false, capture = agent1Capture).also {
+    ifed("agent $store --server http://localhost:$port", join = false, capture = agent1Capture).also {
       tracked(it)
       it.awaitOutput("Agent started", timeoutMs = 60_000)
     }
-    ifed("agent http://localhost:$port $store", join = false, capture = agent2Capture).also {
+    ifed("agent $store --server http://localhost:$port", join = false, capture = agent2Capture).also {
       tracked(it)
       it.awaitOutput("Agent started", timeoutMs = 60_000)
     }
@@ -146,7 +146,7 @@ class PytorchToolCommandTest {
     )
 
     val resultDir = tmpDir.resolve("run-result")
-    ifed("task run $taskDir --output $resultDir")
+    ifed("task run $taskDir --server simulation --output $resultDir")
 
     assertTrue(resultDir.resolve("exported.json").exists(), "export() output must land in --output dir")
     assertFalse(resultDir.resolve("result.state").exists(), "raw result.state must be removed once export() converted it")

@@ -40,6 +40,8 @@ See [ports](../dev/ports.md).
 
 ## Running tasks
 
+`--server` defaults to `prod`, so always pass it explicitly when targeting the local stack.
+
 Direct service ports bypass the API gateway and auth — simplest path for local development:
 
 ```bash
@@ -54,6 +56,13 @@ Through the API gateway (exercises auth):
 IFED_STORAGE_TYPE=http IFED_STORAGE_HTTP_ENDPOINT=http://localhost:15003 \
   java -jar tool/build/libs/tool-*-all.jar task run examples/pytorch-iris-classification \
     --server http://localhost:15080
+```
+
+The `docker` alias is shorthand for that: gateway on 15080 plus HTTP artifact storage on 15003, so both env vars fall away. It is dev-only, so set `IFED_DEV_MODE=1`:
+
+```bash
+IFED_DEV_MODE=1 java -jar tool/build/libs/tool-*-all.jar \
+  task run examples/pytorch-iris-classification --server docker
 ```
 
 On first use through the gateway, the tool gets a 401 from the bearer middleware, triggers Google device flow (one-time browser prompt to sign in with your JetBrains account), caches the token to `~/.ifed/credentials.json`, and retries. Subsequent runs reuse the cached token.

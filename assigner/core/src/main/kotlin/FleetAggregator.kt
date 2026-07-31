@@ -1,10 +1,12 @@
 package org.jetbrains.ifed.assigner.core
 
+import org.jetbrains.ifed.assigner.api.http.DatasetDescriptor
 import org.jetbrains.ifed.assigner.api.http.FleetFilter
 import org.jetbrains.ifed.assigner.api.http.FleetSnapshot
 import org.jetbrains.ifed.assigner.api.http.MAX_DATASET_KEYS
 import org.jetbrains.ifed.assigner.api.http.datasetKey
 import org.jetbrains.ifed.assigner.api.http.splitDatasetKey
+import org.jetbrains.ifed.assigner.api.http.validateDatasetSelector
 import org.jetbrains.ifed.common.types.CapabilityMatcher
 import org.jetbrains.ifed.common.types.Requirements
 import org.jetbrains.ifed.population.VersionRange
@@ -25,12 +27,18 @@ object FleetAggregator {
       engineVersion = filter.engineVersion,
     )
 
+    // Selector with no version pin matches any version of that dataset; multiple selectors AND.
+    val selectors = filter.datasets.orEmpty()
+      .onEach { validateDatasetSelector(it) }
+      .map { splitDatasetKey(it) }
+
     val matched = agents.filter { agent ->
       val populationMatch = normalizedPopulation == null || normalizedPopulation in agent.populations
       val versionMatch = versionRange == null || versionRange.contains(agent.version)
       val runtimeVersionMatch = runtimeVersionRange == null || runtimeVersionRange.contains(agent.runtimeVersion)
       val capabilityMatch = CapabilityMatcher.matches(agent.capabilities, requirements, filter.engine)
-      populationMatch && versionMatch && runtimeVersionMatch && capabilityMatch
+      val datasetMatch = selectors.all { sel -> agent.datasets.any { it.matches(sel) } }
+      populationMatch && versionMatch && runtimeVersionMatch && capabilityMatch && datasetMatch
     }
 
     val byPopulation = mutableMapOf<String, Int>()
@@ -42,8 +50,6 @@ object FleetAggregator {
     val byDataset = mutableMapOf<String, Int>()
     // Per-key tally of reported field maps; the schema is the one a majority of agents share (anti-poisoning).
     val schemaVotes = mutableMapOf<String, MutableMap<Map<String, String>, Int>>()
-
-    val describe = filter.dataset?.let { splitDatasetKey(it) }
 
     for (agent in matched) {
       byPopulation.bump(agent.population)
@@ -60,8 +66,8 @@ object FleetAggregator {
       for (descriptor in agent.datasets) {
         val key = datasetKey(descriptor.name, descriptor.version)
         byDataset.bump(key)
-        if (describe != null && descriptor.name == describe.first &&
-          (describe.second == null || descriptor.version == describe.second)) {
+        // Schemas are scoped to the selected datasets: asking about one is what makes it described.
+        if (selectors.any { descriptor.matches(it) }) {
           val votes = schemaVotes.getOrPut(key) { mutableMapOf() }
           votes[descriptor.fields] = (votes[descriptor.fields] ?: 0) + 1
         }
@@ -143,4 +149,8 @@ object FleetAggregator {
     if (size <= MAX_DATASET_KEYS) this
     else entries.sortedWith(compareByDescending(weight).thenBy { it.key })
       .take(MAX_DATASET_KEYS).associate { it.key to it.value }
+
+  // An unpinned selector (version == null) matches every version of that dataset.
+  private fun DatasetDescriptor.matches(selector: Pair<String, String?>): Boolean =
+    name == selector.first && (selector.second == null || version == selector.second)
 }

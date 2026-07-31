@@ -5,7 +5,7 @@
 Instant stats over the agents a server can assign **right now**. Use it before submitting a task to check that enough matching agents are connected — and how they break down by population, version, engine, GPU, and OS.
 
 ```bash
-ifed browse prod
+ifed browse
 ```
 
 `browse` counts **available (idle) agents only**. Agents currently mid-task are not in the assigner's registry and are not counted, so the totals are a floor on capacity, not a census of every agent that exists.
@@ -13,31 +13,44 @@ ifed browse prod
 ## Usage
 
 ```bash
-# All available agents on a remote server (`prod` / `stgn` are built-in aliases; any URL also works)
-ifed browse prod
-ifed browse stgn
-ifed browse http://localhost:15005
+# All available agents on production (the default server)
+ifed browse
+
+# Another server: `stgn` is a built-in alias; any URL also works
+ifed browse --server stgn
+ifed browse --server http://localhost:15005
 
 # Narrow to a population subtree
-ifed browse prod --population /jetbrains/nightly
+ifed browse --population /jetbrains/nightly
 
 # Agents that can run PyTorch, on a GPU, on Linux
-ifed browse prod --engine pytorch --gpu --os linux
+ifed browse --engine pytorch --gpu --os linux
 
 # Agents in a version range
-ifed browse prod --version 1.4.*
+ifed browse --version 1.4.*
 
 # Agents running a specific PyTorch bridge build (set membership), in a runtime range
-ifed browse prod --engine pytorch:9f3a1c,pytorch:a2b4 --runtime-version 2.*
+ifed browse --engine pytorch:9f3a1c,pytorch:a2b4 --runtime-version 2.*
+
+# Agents holding a dataset — any version, then one pinned version
+ifed browse --dataset Iris
+ifed browse --dataset Iris:aabbccdd11223344
+
+# Agents holding BOTH datasets
+ifed browse --dataset Iris --dataset Labels
+
+# Add each selected dataset's schema below the tables, as a table or as plan code
+ifed browse --dataset Iris --describe plain
+ifed browse --dataset Iris --describe pytorch
 ```
 
-The first argument is the server endpoint (positional, required). Filters are optional and combine with AND.
+Every argument is optional. Without `--server`, `browse` targets production. Filters combine with AND.
 
 ## Flags
 
-| Argument/option | Description                                                                 |
+| Option          | Description                                                                 |
 |-----------------|-----------------------------------------------------------------------------|
-| `server`        | Server endpoint (positional, required). `prod` / `stgn` alias to the hosted clusters; any URL works. |
+| `--server`, `-s` | Server endpoint, default `prod`. `prod` / `stgn` alias to the hosted clusters; any URL works. `simulation` is not accepted — it only exists for [`ifed task run`](task.md#task-run). |
 | `--population`  | Population to scope to. Hierarchical — `/jetbrains` matches `/jetbrains/nightly`, expanded the same way the assigner matches. |
 | `--version`     | Version range spec: exact (`1.4.0`), wildcard (`1.4.*`), open (`1.2.3..`), or closed range (`1.2.3..1.5.0`). |
 | `--engine`      | Engine the agent can run: `pytorch` or `kotlin`. Pin a PyTorch bridge build by appending its id — `pytorch:9f3a1c` — and comma-separate for a set: `pytorch:9f3a1c,pytorch:a2b4` (an agent matches if its bridge is any of them). |
@@ -45,6 +58,8 @@ The first argument is the server endpoint (positional, required). Filters are op
 | `--gpu`         | Require a GPU.                                                              |
 | `--os`          | Operating system, e.g. `linux`, `darwin`.                                  |
 | `--arch`        | CPU architecture, e.g. `x86_64`, `aarch64`.                                |
+| `--dataset`     | Only agents holding this dataset: `Name` matches any version, `Name:version` pins one. Repeatable — an agent must hold every one you name. |
+| `--describe`    | Also print each selected dataset's schema, below the tables: `plain`, `kotlin`, or `pytorch`. Requires at least one `--dataset`. |
 
 The filter fields mirror agent matching in [`task.yaml`](../tasks/task-yaml.md) — a `browse` that returns agents is a quick proxy for "a task with these requirements would find someone to run on."
 
@@ -102,8 +117,9 @@ warning: reached only 1/3 replicas — counts may be undercounted
 
 ## Limitations
 
-- **No `--dataset` filter.** Agents do not report their dataset inventory to the assigner today, so you can't yet ask "who has dataset X". Filter by population/version/engine/hardware instead.
 - **Idle agents only**, as above — counts move as agents pick up and finish work.
+- **Dataset versions are opaque.** An agent reports its own version token, so `--dataset Name:version` is an exact string match; there is no range syntax as there is for `--version`.
+- **Schemas are majority-voted.** When agents disagree about a dataset's fields, `--describe` reports the schema most of the matching agents share.
 
 ## See also
 

@@ -94,7 +94,7 @@ across 2 simulated agents (~75 records each). The `Iris` dataset declares its sc
 ifed task play .
 
 # Simulation with hive agents
-ifed task run .
+ifed task run . --server simulation
 ```
 
 ## See also

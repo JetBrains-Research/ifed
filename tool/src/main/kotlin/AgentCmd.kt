@@ -4,6 +4,7 @@ import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
 import kotlinx.cli.default
+import kotlinx.cli.required
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.agent.factory.AgentConfig
@@ -19,11 +20,14 @@ import kotlin.io.path.isDirectory
 
 @OptIn(ExperimentalCli::class)
 class AgentCmd : Subcommand("agent", "Start IFED agent") {
-  private val server by argument(
+  // No default: joining a fleet is the agent's whole purpose, so which fleet must be said out
+  // loud rather than defaulting a laptop into production.
+  private val server by option(
     ArgType.String,
     fullName = "server",
+    shortName = "s",
     description = serverOptionHelp(),
-  )
+  ).required()
 
   private val store by argument(
     ArgType.String,
@@ -90,6 +94,12 @@ class AgentCmd : Subcommand("agent", "Start IFED agent") {
     }
 
     val storeFile = File(store)
+    // The server used to be the first positional; point that muscle memory at --server
+    // instead of failing with "no such file: stgn".
+    require(storeFile.exists() || !looksLikeServer(store)) {
+      "'$store' looks like a server, not a datastore. The server is now an option: " +
+        "ifed agent <store> --server $store"
+    }
     val isYaml = storeFile.isFile && (storeFile.extension == "yaml" || storeFile.extension == "yml")
     var tmpDatastore: Path? = null
 

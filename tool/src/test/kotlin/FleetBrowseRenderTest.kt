@@ -332,7 +332,7 @@ class FleetBrowseRenderTest {
     @Test
     fun `renderDescribe shows field names in rows`() {
         val snap = snapWithSchemas(mapOf("Iris:v1" to mapOf("sepal_length" to "float32", "species" to "int32")))
-        val all = renderDescribe("Iris", FleetFilter(), snap).joinToString("\n")
+        val all = renderDescribe("Iris", snap).joinToString("\n")
         assertContains(all, "sepal_length")
         assertContains(all, "species")
     }
@@ -340,7 +340,7 @@ class FleetBrowseRenderTest {
     @Test
     fun `renderDescribe type column shows describe form not raw canonical`() {
         val snap = snapWithSchemas(mapOf("Iris:v1" to mapOf("x" to "float32")))
-        val all = renderDescribe("Iris", FleetFilter(), snap).joinToString("\n")
+        val all = renderDescribe("Iris", snap).joinToString("\n")
         assertContains(all, "Float(32)")
     }
 
@@ -352,7 +352,7 @@ class FleetBrowseRenderTest {
                 "Train:v2" to mapOf("x" to "float32"),
             )
         )
-        val all = renderDescribe("Train", FleetFilter(), snap).joinToString("\n")
+        val all = renderDescribe("Train", snap).joinToString("\n")
         assertContains(all, "v1")
         assertContains(all, "v2")
     }
@@ -365,7 +365,7 @@ class FleetBrowseRenderTest {
                 "Train:v2" to mapOf("x" to "int32"),
             )
         )
-        val lines = renderDescribe("Train", FleetFilter(), snap)
+        val lines = renderDescribe("Train", snap)
         val xRows = lines.filter { it.contains("│") && it.contains("x") }
         assertEquals(2, xRows.size, "type-drift on field x should produce two separate rows")
     }
@@ -378,7 +378,7 @@ class FleetBrowseRenderTest {
                 "Train:v2" to mapOf("zeta" to "int64"),
             )
         )
-        val all = renderDescribe("Train:v1", FleetFilter(), snap).joinToString("\n")
+        val all = renderDescribe("Train:v1", snap).joinToString("\n")
         assertContains(all, "x")
         assertFalse(all.contains("zeta"), "pinned to v1 should not show v2 field zeta")
     }
@@ -387,7 +387,7 @@ class FleetBrowseRenderTest {
     fun `renderDescribe zero-match throws with filter-aware error`() {
         val snap = snapWithSchemas(emptyMap())
         val ex = assertThrows<IllegalStateException> {
-            renderDescribe("Train", FleetFilter(), snap)
+            renderDescribe("Train", snap)
         }
         assertContains(ex.message ?: "", "Train")
     }
@@ -395,7 +395,7 @@ class FleetBrowseRenderTest {
     @Test
     fun `renderDescribe corner cell uses dataset name`() {
         val snap = snapWithSchemas(mapOf("Iris:v1" to mapOf("x" to "float32")))
-        val lines = renderDescribe("Iris", FleetFilter(), snap)
+        val lines = renderDescribe("Iris", snap)
         // Corner cell (header row) must contain the dataset name
         val headerRow = lines.drop(1).first { it.contains("│") }
         assertContains(headerRow, "Iris")
@@ -406,21 +406,21 @@ class FleetBrowseRenderTest {
     @Test
     fun `renderSnippet pytorch scalar int32 renders Integer with bits=32`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("label" to "int32")))
-        val out = renderSnippet("MyData:v1", snap, SnippetTarget.PYTORCH).joinToString("\n")
+        val out = renderSnippet("MyData:v1", snap, DescribeFormat.PYTORCH).joinToString("\n")
         assertContains(out, "Integer(bits=32)")
     }
 
     @Test
     fun `renderSnippet pytorch scalar float32 renders Float with bits=32`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("x" to "float32")))
-        val out = renderSnippet("MyData:v1", snap, SnippetTarget.PYTORCH).joinToString("\n")
+        val out = renderSnippet("MyData:v1", snap, DescribeFormat.PYTORCH).joinToString("\n")
         assertContains(out, "Float(bits=32)")
     }
 
     @Test
     fun `renderSnippet pytorch bool renders Boolean without bits`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("flag" to "bool")))
-        val out = renderSnippet("MyData:v1", snap, SnippetTarget.PYTORCH).joinToString("\n")
+        val out = renderSnippet("MyData:v1", snap, DescribeFormat.PYTORCH).joinToString("\n")
         assertContains(out, "Boolean()")
         assertFalse(out.contains("bits="), "Boolean should have no bits=")
     }
@@ -428,7 +428,7 @@ class FleetBrowseRenderTest {
     @Test
     fun `renderSnippet pytorch string renders String without bits`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("text" to "string")))
-        val out = renderSnippet("MyData:v1", snap, SnippetTarget.PYTORCH).joinToString("\n")
+        val out = renderSnippet("MyData:v1", snap, DescribeFormat.PYTORCH).joinToString("\n")
         assertContains(out, "String()")
         assertFalse(out.contains("bits="), "String should have no bits=")
     }
@@ -436,35 +436,35 @@ class FleetBrowseRenderTest {
     @Test
     fun `renderSnippet pytorch tensor float32 3x32x32 renders positional shape plus bits`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("img" to "float32[3,32,32]")))
-        val out = renderSnippet("MyData:v1", snap, SnippetTarget.PYTORCH).joinToString("\n")
+        val out = renderSnippet("MyData:v1", snap, DescribeFormat.PYTORCH).joinToString("\n")
         assertContains(out, "Float(3, 32, 32, bits=32)")
     }
 
     @Test
     fun `renderSnippet pytorch int8 renders Integer bits=8`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("b" to "int8")))
-        val out = renderSnippet("MyData:v1", snap, SnippetTarget.PYTORCH).joinToString("\n")
+        val out = renderSnippet("MyData:v1", snap, DescribeFormat.PYTORCH).joinToString("\n")
         assertContains(out, "Integer(bits=8)")
     }
 
     @Test
     fun `renderSnippet pytorch int64 renders Integer bits=64 for categorical`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("cat" to "int64")))
-        val out = renderSnippet("MyData:v1", snap, SnippetTarget.PYTORCH).joinToString("\n")
+        val out = renderSnippet("MyData:v1", snap, DescribeFormat.PYTORCH).joinToString("\n")
         assertContains(out, "Integer(bits=64)")
     }
 
     @Test
     fun `renderSnippet pytorch float16 renders Float bits=16`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("h" to "float16")))
-        val out = renderSnippet("MyData:v1", snap, SnippetTarget.PYTORCH).joinToString("\n")
+        val out = renderSnippet("MyData:v1", snap, DescribeFormat.PYTORCH).joinToString("\n")
         assertContains(out, "Float(bits=16)")
     }
 
     @Test
     fun `renderSnippet pytorch bfloat16 renders comment placeholder not Float bits=16`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("bf" to "bfloat16")))
-        val out = renderSnippet("MyData:v1", snap, SnippetTarget.PYTORCH).joinToString("\n")
+        val out = renderSnippet("MyData:v1", snap, DescribeFormat.PYTORCH).joinToString("\n")
         assertContains(out, "# bf: bfloat16 has no PyTorch SDK descriptor")
         assertFalse(out.contains("Float(bits=16)"), "bfloat16 must not collapse to Float(bits=16)")
     }
@@ -472,21 +472,21 @@ class FleetBrowseRenderTest {
     @Test
     fun `renderSnippet pytorch uint8 renders Integer bits=8`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("u" to "uint8")))
-        val out = renderSnippet("MyData:v1", snap, SnippetTarget.PYTORCH).joinToString("\n")
+        val out = renderSnippet("MyData:v1", snap, DescribeFormat.PYTORCH).joinToString("\n")
         assertContains(out, "Integer(bits=8)")
     }
 
     @Test
     fun `renderSnippet pytorch class header uses dataset name`() {
         val snap = snapWithSchemas(mapOf("Iris:v1" to mapOf("x" to "float32")))
-        val out = renderSnippet("Iris:v1", snap, SnippetTarget.PYTORCH).joinToString("\n")
+        val out = renderSnippet("Iris:v1", snap, DescribeFormat.PYTORCH).joinToString("\n")
         assertContains(out, "class Iris(ifed.Dataset):")
     }
 
     @Test
     fun `renderSnippet pytorch zero match throws`() {
         val snap = snapWithSchemas(emptyMap())
-        assertThrows<IllegalStateException> { renderSnippet("Missing:v1", snap, SnippetTarget.PYTORCH) }
+        assertThrows<IllegalStateException> { renderSnippet("Missing:v1", snap, DescribeFormat.PYTORCH) }
     }
 
     @Test
@@ -497,7 +497,7 @@ class FleetBrowseRenderTest {
                 "Train:v2" to mapOf("x" to "float32"),
             )
         )
-        assertThrows<IllegalArgumentException> { renderSnippet("Train", snap, SnippetTarget.PYTORCH) }
+        assertThrows<IllegalArgumentException> { renderSnippet("Train", snap, DescribeFormat.PYTORCH) }
     }
 
     // ---- renderSnippet kotlin ------------------------------------------------
@@ -505,98 +505,98 @@ class FleetBrowseRenderTest {
     @Test
     fun `renderSnippet kotlin int8 maps to Byte`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("b" to "int8")))
-        val out = renderSnippet("MyData:v1", snap, SnippetTarget.KOTLIN).joinToString("\n")
+        val out = renderSnippet("MyData:v1", snap, DescribeFormat.KOTLIN).joinToString("\n")
         assertContains(out, "Byte")
     }
 
     @Test
     fun `renderSnippet kotlin int16 maps to Short`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("s" to "int16")))
-        val out = renderSnippet("MyData:v1", snap, SnippetTarget.KOTLIN).joinToString("\n")
+        val out = renderSnippet("MyData:v1", snap, DescribeFormat.KOTLIN).joinToString("\n")
         assertContains(out, "Short")
     }
 
     @Test
     fun `renderSnippet kotlin int32 maps to Int`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("i" to "int32")))
-        val out = renderSnippet("MyData:v1", snap, SnippetTarget.KOTLIN).joinToString("\n")
+        val out = renderSnippet("MyData:v1", snap, DescribeFormat.KOTLIN).joinToString("\n")
         assertContains(out, ": Int,")
     }
 
     @Test
     fun `renderSnippet kotlin int64 maps to Long`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("l" to "int64")))
-        val out = renderSnippet("MyData:v1", snap, SnippetTarget.KOTLIN).joinToString("\n")
+        val out = renderSnippet("MyData:v1", snap, DescribeFormat.KOTLIN).joinToString("\n")
         assertContains(out, "Long")
     }
 
     @Test
     fun `renderSnippet kotlin float32 maps to Float`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("f" to "float32")))
-        val out = renderSnippet("MyData:v1", snap, SnippetTarget.KOTLIN).joinToString("\n")
+        val out = renderSnippet("MyData:v1", snap, DescribeFormat.KOTLIN).joinToString("\n")
         assertContains(out, ": Float,")
     }
 
     @Test
     fun `renderSnippet kotlin float64 maps to Double`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("d" to "float64")))
-        val out = renderSnippet("MyData:v1", snap, SnippetTarget.KOTLIN).joinToString("\n")
+        val out = renderSnippet("MyData:v1", snap, DescribeFormat.KOTLIN).joinToString("\n")
         assertContains(out, "Double")
     }
 
     @Test
     fun `renderSnippet kotlin float16 maps to Float`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("h" to "float16")))
-        val out = renderSnippet("MyData:v1", snap, SnippetTarget.KOTLIN).joinToString("\n")
+        val out = renderSnippet("MyData:v1", snap, DescribeFormat.KOTLIN).joinToString("\n")
         assertContains(out, ": Float,")
     }
 
     @Test
     fun `renderSnippet kotlin bfloat16 maps to Float`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("bf" to "bfloat16")))
-        val out = renderSnippet("MyData:v1", snap, SnippetTarget.KOTLIN).joinToString("\n")
+        val out = renderSnippet("MyData:v1", snap, DescribeFormat.KOTLIN).joinToString("\n")
         assertContains(out, ": Float,")
     }
 
     @Test
     fun `renderSnippet kotlin bool maps to Boolean`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("flag" to "bool")))
-        val out = renderSnippet("MyData:v1", snap, SnippetTarget.KOTLIN).joinToString("\n")
+        val out = renderSnippet("MyData:v1", snap, DescribeFormat.KOTLIN).joinToString("\n")
         assertContains(out, "Boolean")
     }
 
     @Test
     fun `renderSnippet kotlin string maps to String`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("text" to "string")))
-        val out = renderSnippet("MyData:v1", snap, SnippetTarget.KOTLIN).joinToString("\n")
+        val out = renderSnippet("MyData:v1", snap, DescribeFormat.KOTLIN).joinToString("\n")
         assertContains(out, ": String,")
     }
 
     @Test
     fun `renderSnippet kotlin float tensor maps to List Float`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("img" to "float32[3,32,32]")))
-        val out = renderSnippet("MyData:v1", snap, SnippetTarget.KOTLIN).joinToString("\n")
+        val out = renderSnippet("MyData:v1", snap, DescribeFormat.KOTLIN).joinToString("\n")
         assertContains(out, "List<Float>")
     }
 
     @Test
     fun `renderSnippet kotlin int tensor maps to List Int`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("ids" to "int32[10]")))
-        val out = renderSnippet("MyData:v1", snap, SnippetTarget.KOTLIN).joinToString("\n")
+        val out = renderSnippet("MyData:v1", snap, DescribeFormat.KOTLIN).joinToString("\n")
         assertContains(out, "List<Int>")
     }
 
     @Test
     fun `renderSnippet kotlin class header uses data class Name Record form`() {
         val snap = snapWithSchemas(mapOf("Iris:v1" to mapOf("x" to "float32")))
-        val out = renderSnippet("Iris:v1", snap, SnippetTarget.KOTLIN).joinToString("\n")
+        val out = renderSnippet("Iris:v1", snap, DescribeFormat.KOTLIN).joinToString("\n")
         assertContains(out, "data class IrisRecord(")
     }
 
     @Test
     fun `renderSnippet kotlin uint8 maps to Int`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("u" to "uint8")))
-        val out = renderSnippet("MyData:v1", snap, SnippetTarget.KOTLIN).joinToString("\n")
+        val out = renderSnippet("MyData:v1", snap, DescribeFormat.KOTLIN).joinToString("\n")
         assertContains(out, ": Int,")
     }
 
@@ -605,31 +605,31 @@ class FleetBrowseRenderTest {
     @Test
     fun `renderSnippet pytorch rejects field name containing a space`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("bad name" to "int32")))
-        assertThrows<IllegalArgumentException> { renderSnippet("MyData:v1", snap, SnippetTarget.PYTORCH) }
+        assertThrows<IllegalArgumentException> { renderSnippet("MyData:v1", snap, DescribeFormat.PYTORCH) }
     }
 
     @Test
     fun `renderSnippet pytorch rejects field name containing an equals sign`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("x = __import__('os')" to "int32")))
-        assertThrows<IllegalArgumentException> { renderSnippet("MyData:v1", snap, SnippetTarget.PYTORCH) }
+        assertThrows<IllegalArgumentException> { renderSnippet("MyData:v1", snap, DescribeFormat.PYTORCH) }
     }
 
     @Test
     fun `renderSnippet kotlin rejects field name containing a newline`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("x\nval y" to "int32")))
-        assertThrows<IllegalArgumentException> { renderSnippet("MyData:v1", snap, SnippetTarget.KOTLIN) }
+        assertThrows<IllegalArgumentException> { renderSnippet("MyData:v1", snap, DescribeFormat.KOTLIN) }
     }
 
     @Test
     fun `renderSnippet kotlin rejects field name with a dot`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("a.b" to "int32")))
-        assertThrows<IllegalArgumentException> { renderSnippet("MyData:v1", snap, SnippetTarget.KOTLIN) }
+        assertThrows<IllegalArgumentException> { renderSnippet("MyData:v1", snap, DescribeFormat.KOTLIN) }
     }
 
     @Test
     fun `renderSnippet pytorch unrecognized type value renders placeholder not raw string`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("feature" to "__import__('os').system")))
-        val out = renderSnippet("MyData:v1", snap, SnippetTarget.PYTORCH).joinToString("\n")
+        val out = renderSnippet("MyData:v1", snap, DescribeFormat.PYTORCH).joinToString("\n")
         assertFalse(out.contains("__import__"), "raw type value must never reach the snippet source")
         assertContains(out, "# feature:")
     }
@@ -637,7 +637,7 @@ class FleetBrowseRenderTest {
     @Test
     fun `renderSnippet kotlin unrecognized type value renders comment not raw string`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("feature" to "__import__('os').system")))
-        val out = renderSnippet("MyData:v1", snap, SnippetTarget.KOTLIN).joinToString("\n")
+        val out = renderSnippet("MyData:v1", snap, DescribeFormat.KOTLIN).joinToString("\n")
         assertFalse(out.contains("__import__"), "raw type value must never reach the snippet source")
         assertContains(out, "// feature:")
     }
@@ -647,14 +647,14 @@ class FleetBrowseRenderTest {
     @Test
     fun `renderDescribe bfloat16 shows BFloat16 distinctly`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("bf" to "bfloat16")))
-        val all = renderDescribe("MyData", FleetFilter(), snap).joinToString("\n")
+        val all = renderDescribe("MyData", snap).joinToString("\n")
         assertContains(all, "BFloat16")
     }
 
     @Test
     fun `renderDescribe float16 stays Float-16 distinct from bfloat16`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("h" to "float16")))
-        val all = renderDescribe("MyData", FleetFilter(), snap).joinToString("\n")
+        val all = renderDescribe("MyData", snap).joinToString("\n")
         assertContains(all, "Float(16)")
         assertFalse(all.contains("BFloat16"), "float16 must not render as BFloat16")
     }
@@ -662,14 +662,14 @@ class FleetBrowseRenderTest {
     @Test
     fun `renderSnippet kotlin float16 carries lossy flag`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("h" to "float16")))
-        val out = renderSnippet("MyData:v1", snap, SnippetTarget.KOTLIN).joinToString("\n")
+        val out = renderSnippet("MyData:v1", snap, DescribeFormat.KOTLIN).joinToString("\n")
         assertContains(out, "// float16")
     }
 
     @Test
     fun `renderSnippet kotlin tensor carries flattened flag`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("img" to "float32[3,32,32]")))
-        val out = renderSnippet("MyData:v1", snap, SnippetTarget.KOTLIN).joinToString("\n")
+        val out = renderSnippet("MyData:v1", snap, DescribeFormat.KOTLIN).joinToString("\n")
         assertContains(out, "// [3,32,32] flattened")
     }
 
@@ -691,7 +691,7 @@ class FleetBrowseRenderTest {
         val snap = snapWithSchemas(
             mapOf("Iris:v1" to mapOf("a" to "float32", "b" to "int32", "c" to "bool"))
         )
-        val lines = renderDescribe("Iris", FleetFilter(), snap)
+        val lines = renderDescribe("Iris", snap)
         val midRules = lines.count { it.startsWith("├") }
         assertEquals(1, midRules, "Describe table should be flat: one mid rule, got $midRules in:\n${lines.joinToString("\n")}")
     }
@@ -711,6 +711,6 @@ class FleetBrowseRenderTest {
     fun `renderSnippet kotlin tolerates malformed tensor dims without throwing`() {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("x" to "float32[abc]")))
         // parseCanonical falls back instead of NumberFormatException.
-        renderSnippet("MyData:v1", snap, SnippetTarget.KOTLIN)
+        renderSnippet("MyData:v1", snap, DescribeFormat.KOTLIN)
     }
 }

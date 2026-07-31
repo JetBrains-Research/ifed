@@ -89,7 +89,7 @@ across 2 agents.
 
 ```bash
 ifed task play .
-ifed task run .
+ifed task run . --server simulation
 ```
 
 ## See also

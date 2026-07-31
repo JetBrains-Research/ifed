@@ -222,6 +222,7 @@ fun Routing.assignerRoutes(assigner: AssignerApi) {
         val engineVersion = params["engineVersion"]?.csvOrNull()
         params["version"]?.let { VersionRange.of(it) } // validate for throwing side-effect
         params["runtimeVersion"]?.let { VersionRange.of(it) } // validate for throwing side-effect
+        val datasets = params.getAll("dataset")?.onEach { validateDatasetSelector(it) }?.takeIf { it.isNotEmpty() }
         FleetFilter(
           population = population,
           version = params["version"],
@@ -231,7 +232,7 @@ fun Routing.assignerRoutes(assigner: AssignerApi) {
           gpu = params["gpu"]?.toBooleanStrictOrNull(),
           os = params["os"],
           arch = params["arch"],
-          dataset = params["dataset"],
+          datasets = datasets,
         )
       } catch (e: IllegalArgumentException) {
         call.respond(HttpStatusCode.BadRequest, e.message ?: "bad request")

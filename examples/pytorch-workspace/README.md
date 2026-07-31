@@ -25,8 +25,8 @@ The single `.venv` is created at the workspace root by `uv`.
 Point `--workspace` at the workspace root; the task directory is a member inside it:
 
 ```bash
-ifed task run task-a --workspace .
-ifed task run task-b --workspace .
+ifed task run task-a --workspace . --server simulation
+ifed task run task-b --workspace . --server simulation
 ```
 
 `--workspace` makes IFED locate `.venv` at the workspace root, run `uv sync

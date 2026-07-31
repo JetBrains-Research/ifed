@@ -35,9 +35,18 @@ private val REMOTE_ALIASES: Map<String, ServerTarget> = mapOf(
   "prod" to ServerTarget.uniform("https://ifed.jbf.app"),
 )
 
+// Production is the environment users work against, so every command targets it unless told otherwise.
+const val DEFAULT_SERVER = "prod"
+
+// Not a ServerTarget: it makes `task run` spawn a local stack instead of talking to one.
+const val SIMULATION = "simulation"
+
 fun isDevMode(): Boolean = System.getenv("IFED_DEV_MODE") == "1"
 
 fun resolveServer(server: String, devMode: Boolean = isDevMode()): ServerTarget {
+  require(server != SIMULATION) {
+    "'$SIMULATION' runs a local stack and is only supported by 'ifed task run'"
+  }
   REMOTE_ALIASES[server]?.let { return it }
   DEV_ALIASES[server]?.let {
     require(devMode) { "'$server' is a dev-only server alias; set IFED_DEV_MODE=1 to use it" }
@@ -46,6 +55,17 @@ fun resolveServer(server: String, devMode: Boolean = isDevMode()): ServerTarget 
   return ServerTarget.uniform(server)
 }
 
-fun serverOptionHelp(devMode: Boolean = isDevMode()): String =
-  if (devMode) "IFED server: dev, docker, stgn, prod, or a URL"
-  else "IFED server: stgn, prod, or a URL"
+// Distinguishes a stray server argument from a datastore path, for commands that took the
+// server positionally before it became an option.
+fun looksLikeServer(value: String): Boolean =
+  value in REMOTE_ALIASES || value in DEV_ALIASES ||
+    value.startsWith("http://") || value.startsWith("https://")
+
+fun serverOptionHelp(devMode: Boolean = isDevMode(), simulation: Boolean = false): String {
+  val aliases = buildList {
+    if (simulation) add(SIMULATION)
+    if (devMode) addAll(DEV_ALIASES.keys)
+    addAll(REMOTE_ALIASES.keys)
+  }
+  return "IFED server: ${aliases.joinToString(", ")}, or a URL"
+}

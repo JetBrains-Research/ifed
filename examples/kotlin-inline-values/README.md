@@ -76,7 +76,7 @@ This example uses Option B (separate specs) for asymmetric distribution.
 
 ```bash
 ifed task play .
-ifed task run .
+ifed task run . --server simulation
 ```
 
 ## See also

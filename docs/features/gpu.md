@@ -17,7 +17,7 @@ gpu: true       # force GPU (CUDA on Linux, MPS on macOS); fail if unavailable
 On a Linux agent, opt into the CUDA-enabled libtorch variant:
 
 ```bash
-IFED_ALLOW_PYTORCH_CUDA=true ifed agent http://localhost:8080 ./my-store
+ifed agent ./my-store --server http://localhost:8080 --with-cuda
 ```
 
 The flag is read once at agent startup. macOS Apple Silicon detects MPS automatically — the standard libtorch download includes MPS support.

@@ -119,7 +119,7 @@ run_one() {
 
   case "$mode" in
     test)  timeout --foreground "$t" ifed task play . >"$outfile" 2>&1 && status="PASS" || status="FAIL" ;;
-    simulation) timeout --foreground "$t" ifed task run . --plain >"$outfile" 2>&1 || true
+    simulation) timeout --foreground "$t" ifed task run . --server simulation --plain >"$outfile" 2>&1 || true
       # Success marker in plain mode is the `Result: <path>` line printed after the
       # task finishes and the result state is downloaded. Only emitted on success.
       if grep -q "^Result: " "$outfile" 2>/dev/null; then status="PASS"

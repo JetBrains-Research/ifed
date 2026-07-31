@@ -113,7 +113,7 @@ curl -L -o iris.parquet 'https://huggingface.co/datasets/hitorilabs/iris/resolve
 
 # Then run
 ifed task play .
-ifed task run .
+ifed task run . --server simulation
 ```
 
 ## See also

@@ -71,7 +71,7 @@ IFED (Intelligent Federated Execution Driver) orchestrates federated computation
 - **Executor** (`executor/`) — Temporal activities for init/prepare/aggregate/finalize; delegates to engine factories
 - **Engine** (`engine/`) — Computation backends behind `ServerEngine`/`AgentEngine` interfaces
 - **Agent** (`agent/`) — `AgentRuntime` (task execution loop) and `AgentHive` (multi-agent spawner)
-- **Tool** (`tool/`) — CLI (`ifed task {kotlin,pytorch,run,play,status,logs}`, `ifed data {new,store,list,info,read}`)
+- **Tool** (`tool/`) — CLI (`ifed task {kotlin,pytorch,run,play,status,logs}`, `ifed data {new,store,list,info,read}`, `ifed {agent,browse,server,upgrade}`)
 
 ### Temporal Workflow Hierarchy
 
@@ -231,6 +231,18 @@ countsByCategory + distinctAgentIds). The iteration signals its parent
 stats must be read off the iteration workflow directly, not the parent. The task workflow merges
 per-iteration stats into `TaskErrorStats`, exposed via the `getErrorStats` query and surfaced
 in `FederatedTaskStatus.errors`. The CLI renders category counts in both TUI and `--plain` modes.
+
+### CLI server selection
+
+`ServerAliases.kt` owns target resolution. `DEFAULT_SERVER = "prod"`, so every command with a
+`-s`/`--server` option (`BaseCommand` subclasses, `BrowseCmd`, `AgentCmd`, `TaskRunCmd`) targets
+`https://ifed.jbf.app` when the option is omitted. `browse` and `agent` take the server as an
+option, not a positional; `agent`'s only positional is the datastore path. `stgn` is the other
+remote alias; `dev`/`docker` point at a local stack and `resolveServer` rejects them unless
+`IFED_DEV_MODE=1`. `SIMULATION = "simulation"` is not a `ServerTarget`: `TaskRunCmd` maps it to a
+null target and builds a `SimulationEnvironment` instead, and `resolveServer` rejects it with
+`'simulation' runs a local stack and is only supported by 'ifed task run'`. `--resume` requires a
+remote target. Scaffolded projects wire `simulate` to `ifed task run . --server simulation`.
 
 ### CLI TUI
 

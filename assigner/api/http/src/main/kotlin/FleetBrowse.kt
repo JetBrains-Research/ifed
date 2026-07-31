@@ -13,7 +13,9 @@ data class FleetFilter(
   val gpu: Boolean? = null,
   val os: String? = null,
   val arch: String? = null,
-  val dataset: String? = null,      // describe selector "Name" or "Name:version"
+  // Selectors "Name" or "Name:version", ANDed: an agent must hold every one of them. Also scopes
+  // `schemas` to the selected datasets, so describing and filtering are one concept.
+  val datasets: List<String>? = null,
 )
 
 // Single source of truth for joining a dataset name + version (matches the user-facing selector char).
@@ -29,6 +31,21 @@ fun splitDatasetKey(key: String): Pair<String, String?> =
   if (DATASET_KEY_SEPARATOR in key) key.substringBefore(DATASET_KEY_SEPARATOR) to key.substringAfter(DATASET_KEY_SEPARATOR)
   else key to null
 
+const val MAX_DATASET_SELECTOR_LEN = 256
+
+// Both selector-shaped browse params go through this, so a malformed one is a 400 rather than a
+// silently empty result.
+fun validateDatasetSelector(selector: String) {
+  require(selector.length <= MAX_DATASET_SELECTOR_LEN) {
+    "dataset selector must be at most $MAX_DATASET_SELECTOR_LEN chars, got ${selector.length}"
+  }
+  val (name, version) = splitDatasetKey(selector)
+  require(name.isNotBlank()) { "dataset selector must name a dataset, got '$selector'" }
+  require(version == null || version.isNotBlank()) {
+    "dataset selector version must not be empty after '$DATASET_KEY_SEPARATOR', got '$selector'"
+  }
+}
+
 @NoArg
 data class FleetSnapshot(
   val totalAvailable: Int,
@@ -41,7 +58,7 @@ data class FleetSnapshot(
   val byGpu: Map<String, Int>,      // keys "yes" / "no"
   val byOs: Map<String, Int>,
   val byDataset: Map<String, Int>,  // key "name:version", always present
-  val schemas: Map<String, Map<String, String>>, // key "name:version" -> field -> type; only when filter.dataset != null
+  val schemas: Map<String, Map<String, String>>, // key "name:version" -> field -> type; only for filter.datasets
 )
 
 interface AssignerFleetApi {

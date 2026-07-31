@@ -86,7 +86,7 @@ Both are split across 2 agents (2 records each).
 
 ```bash
 ifed task play .
-ifed task run .
+ifed task run . --server simulation
 ```
 
 ## See also

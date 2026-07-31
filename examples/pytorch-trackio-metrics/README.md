@@ -83,7 +83,7 @@ metrics:
 
 ```bash
 # Local simulation (fetches the Iris parquet; metrics backend is stdout locally):
-ifed task run .
+ifed task run . --server simulation
 
 # Against a Trackio-configured deployment — prints a "Metrics:" dashboard URL:
 ifed task run . --server stgn

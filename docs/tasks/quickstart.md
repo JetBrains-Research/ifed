@@ -2,7 +2,9 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Tasks](README.md) / Quickstart
 
-Five-minute tour: install the CLI, scaffold a task, run it in simulation. Two parallel paths follow — pick the one that matches your engine.
+Install the CLI, scaffold a task, run it in simulation. Two parallel paths follow — pick the one that matches your engine.
+
+`ifed task run` targets production unless told otherwise. Everything below stays local: `ifed task play` needs no server, and `ifed task run --server simulation` runs the whole stack on your machine.
 
 ## Install
 
@@ -80,7 +82,7 @@ ifed task play my_task     # runs plan.py's __main__ (play mode) in eager mode
 ### Run in simulation
 
 ```bash
-ifed task run my_task      # spins up local Temporal + agents
+ifed task run my_task --server simulation   # spins up local Temporal + agents
 ```
 
 ### Next steps
@@ -148,7 +150,7 @@ ifed task play my_task     # compiles Plan.kt and runs test()
 ### Run in simulation
 
 ```bash
-ifed task run my_task
+ifed task run my_task --server simulation
 ```
 
 ### Next steps

@@ -86,7 +86,7 @@ When running in sandbox mode:
 ifed task play .
 
 # Simulation — requires GPU hardware on the machine
-ifed task run .
+ifed task run . --server simulation
 ```
 
 > **Note**: `ifed task play` runs the plan's `__main__` block directly in Python,

@@ -35,7 +35,7 @@ def source(self, data: Reviews) -> Dict[str, torch.Tensor]:
 
 ```bash
 ifed task play .
-ifed task run .
+ifed task run . --server simulation
 ```
 
 ## See also

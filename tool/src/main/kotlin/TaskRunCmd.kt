@@ -104,8 +104,8 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     ArgType.String,
     fullName = "server",
     shortName = "s",
-    description = serverOptionHelp(),
-  )
+    description = serverOptionHelp(simulation = true),
+  ).default(DEFAULT_SERVER)
 
   private val workspace by option(
     ArgType.String,
@@ -149,7 +149,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
   private val resume by option(
     ArgType.String,
     fullName = "resume",
-    description = "attach to an existing task by id and wait for its result instead of creating a new one (requires --server)",
+    description = "attach to an existing task by id and wait for its result instead of creating a new one (needs a remote --server)",
   )
 
   // task.yaml overrides: each flag, when set, takes precedence over the corresponding task.yaml field.
@@ -172,7 +172,8 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
 
   private val runId = UUID.randomUUID().toString().take(7)
   private val runDir by lazy { Path.of(taskDirPath, "runs", runId) }
-  private val target by lazy { server?.let { resolveServer(it) } }
+  // null target == run the whole stack locally; every other value resolves to a remote.
+  private val target by lazy { if (server == SIMULATION) null else resolveServer(server) }
   private val storageOverride by lazy { parseStorageFromEnv() ?: target?.storage }
   // Grafana rides the same gateway as the server; only uniform targets (stgn/prod/docker/URL) route /grafana.
   private val grafanaUrl by lazy {
@@ -193,7 +194,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     println("Logs: ${runDir.resolve("ifed.log")}")
     // Print upfront on its own line — not lazily, which would land mid "Uploading artifacts..." phase line.
     storageOverride?.let { println("${YELLOW}Artifact storage: $it${RESET}") }
-    if (server == null && plan.simulationHint.isNotEmpty()) println("$YELLOW${plan.simulationHint}$RESET")
+    if (server == SIMULATION && plan.simulationHint.isNotEmpty()) println("$YELLOW${plan.simulationHint}$RESET")
     TaskRunningScreen(plain = plain, grafanaUrl = grafanaUrl).use { screen ->
       val env = makeEnv(taskDir)
       val controller = TaskAbortController(screen)
@@ -246,7 +247,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
 
   private fun makeEnv(taskDir: Path): RunEnvironment {
     target?.let { return ExternalEnvironment(it.driver, it.executor, !noWait) }
-    require(resume == null) { "--resume requires --server" }
+    require(resume == null) { "--resume needs a remote server; it cannot attach to a --server $SIMULATION run" }
     return SimulationEnvironment(
       taskDir.resolve("simulation.yaml"),
       runDir,

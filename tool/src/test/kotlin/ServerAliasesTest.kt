@@ -57,4 +57,43 @@ class ServerAliasesTest {
     assertTrue(serverOptionHelp(devMode = true).contains("dev, docker"))
     assertFalse(serverOptionHelp(devMode = false).contains("docker"))
   }
+
+  // Production is the environment users actually work against, so an omitted --server must
+  // land there rather than on a local stack or staging.
+  @Test
+  fun `the default server is prod`() {
+    assertEquals("prod", DEFAULT_SERVER)
+    val t = resolveServer(DEFAULT_SERVER, devMode = false)
+    assertEquals("https://ifed.jbf.app", t.driver)
+  }
+
+  @Test
+  fun `simulation is not a resolvable remote and says which command takes it`() {
+    val e = assertFailsWith<IllegalArgumentException> { resolveServer(SIMULATION, devMode = true) }
+    assertTrue(e.message!!.contains("task run"), "message must point at the command: ${e.message}")
+  }
+
+  // `ifed agent` took the server positionally before it became an option; a stray alias in
+  // the store slot must be recognised rather than reported as a missing file.
+  @Test
+  fun `looksLikeServer spots aliases and urls but not store paths`() {
+    assertTrue(looksLikeServer("prod"))
+    assertTrue(looksLikeServer("stgn"))
+    assertTrue(looksLikeServer("docker"))
+    assertTrue(looksLikeServer("http://localhost:8080"))
+    assertTrue(looksLikeServer("https://ifed.jbf.app"))
+    assertFalse(looksLikeServer("./my-store"))
+    assertFalse(looksLikeServer("datasets.yaml"))
+    assertFalse(looksLikeServer("/var/data/store"))
+    // A directory that merely starts with an alias name is still a path.
+    assertFalse(looksLikeServer("prod-store"))
+  }
+
+  @Test
+  fun `simulation is offered only where it is supported`() {
+    assertTrue(serverOptionHelp(devMode = false, simulation = true).contains(SIMULATION))
+    assertFalse(serverOptionHelp(devMode = false).contains(SIMULATION))
+    // Guard against the help advertising a value resolveServer would reject.
+    assertFalse(serverOptionHelp(devMode = true).contains(SIMULATION))
+  }
 }

@@ -24,7 +24,7 @@ See the [trigger example](../../../examples/trigger/prepare/server.py) — its `
 
 ```bash
 ifed task run my_task --output ./results
-ifed task run my_task --server http://localhost:15004 --resume <task-id> --output ./results
+ifed task run my_task --resume <task-id> --output ./results
 ```
 
 Both paths have the local plan (the task directory is always passed), so both run `export`. After the run, `./results` holds whatever `export` produced (`stats.json` above) — or the raw `result.state` blob if the plan defines no `export`.
@@ -32,7 +32,8 @@ Both paths have the local plan (the task directory is always passed), so both ru
 ## Status during the run
 
 ```bash
-ifed task status <task-id> --server http://localhost:15004
+ifed task status <task-id>                   # prod, the default server
+ifed task status <task-id> --server stgn
 ```
 
 Returns a snapshot of the task's progress (current iteration, errors-so-far, terminal state). Use `--plain` for one-line output suitable for scripting.
@@ -40,10 +41,10 @@ Returns a snapshot of the task's progress (current iteration, errors-so-far, ter
 ## Re-attach to a detached task
 
 ```bash
-ifed task run my_task --server http://localhost:15004 --resume <task-id> --output ./results
+ifed task run my_task --resume <task-id> --output ./results
 ```
 
-If an earlier run detached before the task finished (it crashed, or you passed `--no-wait`), `--resume` attaches to the existing task by id, blocks until it terminates, then runs `export` into `./results`. It skips upload and task creation but still compiles the local plan to run `export`. Renders the live TUI panel by default; `--plain` disables it. `--resume` requires `--server`.
+If an earlier run detached before the task finished (it crashed, or you passed `--no-wait`), `--resume` attaches to the existing task by id, blocks until it terminates, then runs `export` into `./results`. It skips upload and task creation but still compiles the local plan to run `export`. Renders the live TUI panel by default; `--plain` disables it. `--resume` needs a remote server — `--server simulation` is rejected, since a simulated stack lives only as long as the run that started it.
 
 ## Logs from agents
 
