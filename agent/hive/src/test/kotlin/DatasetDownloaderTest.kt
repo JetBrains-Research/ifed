@@ -5,6 +5,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.extension.RegisterExtension
 import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayInputStream
 import java.io.IOException
@@ -25,9 +26,18 @@ import kotlin.test.assertTrue
  */
 class DatasetDownloaderTest {
 
+  @JvmField
+  @RegisterExtension
+  val diagnostics = DownloadDiagnostics()
+
   private var httpServer: HttpServer? = null
   private var port: Int = 0
   private val defaultValidator = DatasetDownloader.hostValidator
+
+  /** Every download goes through here so a failure reports its URL and cache state. */
+  private fun download(url: String): Path = DownloadDiagnostics.tracked(url) {
+    DatasetDownloader.downloadDataset(url)
+  }
 
   @BeforeEach
   fun startServer() {
@@ -36,6 +46,7 @@ class DatasetDownloaderTest {
     port = server.address.port
     httpServer = server
     server.start()
+    DownloadDiagnostics.serverStarted(port)
   }
 
   @AfterEach
@@ -46,6 +57,7 @@ class DatasetDownloaderTest {
   }
 
   private fun registerHandler(path: String, content: ByteArray) {
+    DownloadDiagnostics.contextRegistered(path)
     httpServer!!.createContext(path) { exchange ->
       exchange.responseHeaders.add("Content-Type", "application/octet-stream")
       exchange.sendResponseHeaders(200, content.size.toLong())
@@ -61,7 +73,7 @@ class DatasetDownloaderTest {
     registerHandler("/file.safetensors", fileContent)
     val url = "http://localhost:$port/file.safetensors"
 
-    val result = DatasetDownloader.downloadDataset(url)
+    val result = download(url)
 
     assertTrue(Files.exists(result), "Cached file should exist at $result")
     val downloaded = Files.readAllBytes(result)
@@ -74,7 +86,7 @@ class DatasetDownloaderTest {
     registerHandler("/model.safetensors", content)
     val url = "http://localhost:$port/model.safetensors"
 
-    val result = DatasetDownloader.downloadDataset(url)
+    val result = download(url)
 
     assertTrue(
       result.fileName.toString().endsWith(".safetensors"),
@@ -88,8 +100,8 @@ class DatasetDownloaderTest {
     registerHandler("/cached.safetensors", content)
     val url = "http://localhost:$port/cached.safetensors"
 
-    val firstPath = DatasetDownloader.downloadDataset(url)
-    val secondPath = DatasetDownloader.downloadDataset(url)
+    val firstPath = download(url)
+    val secondPath = download(url)
 
     assertEquals(firstPath, secondPath, "Both calls should return the same cache path")
   }
@@ -100,14 +112,14 @@ class DatasetDownloaderTest {
     registerHandler("/once.safetensors", content)
     val url = "http://localhost:$port/once.safetensors"
 
-    val firstPath = DatasetDownloader.downloadDataset(url)
+    val firstPath = download(url)
     val modifiedBefore = Files.getLastModifiedTime(firstPath)
 
     // Stop the server — any re-download attempt would fail
     httpServer!!.stop(0)
     httpServer = null
 
-    val secondPath = DatasetDownloader.downloadDataset(url)
+    val secondPath = download(url)
 
     assertEquals(modifiedBefore, Files.getLastModifiedTime(secondPath), "Cached file should not be re-written")
   }
@@ -122,8 +134,8 @@ class DatasetDownloaderTest {
     val url1 = "http://localhost:$port/fileA.safetensors"
     val url2 = "http://localhost:$port/fileB.safetensors"
 
-    val path1 = DatasetDownloader.downloadDataset(url1)
-    val path2 = DatasetDownloader.downloadDataset(url2)
+    val path1 = download(url1)
+    val path2 = download(url2)
 
     assertTrue(path1 != path2, "Different URLs should produce different cache entries")
   }
@@ -134,7 +146,7 @@ class DatasetDownloaderTest {
     registerHandler("/noext", content)
     val url = "http://localhost:$port/noext"
 
-    val result = DatasetDownloader.downloadDataset(url)
+    val result = download(url)
 
     val fileName = result.fileName.toString()
     assertTrue(!fileName.contains('.'), "Expected no extension in cache file name, got: $fileName")
@@ -146,7 +158,7 @@ class DatasetDownloaderTest {
     val uniqueUrl = "http://localhost:1/nonexistent-${System.nanoTime()}.safetensors"
 
     org.junit.jupiter.api.assertThrows<Exception> {
-      DatasetDownloader.downloadDataset(uniqueUrl)
+      download(uniqueUrl)
     }
   }
 
@@ -158,7 +170,7 @@ class DatasetDownloaderTest {
     val url = "http://localhost:$port/any-${System.nanoTime()}.bin"
 
     assertThrows<SecurityException> {
-      DatasetDownloader.downloadDataset(url)
+      download(url)
     }
   }
 
@@ -170,7 +182,7 @@ class DatasetDownloaderTest {
     val url = "http://10.0.0.1/file-${System.nanoTime()}.bin"
 
     assertThrows<SecurityException> {
-      DatasetDownloader.downloadDataset(url)
+      download(url)
     }
   }
 
@@ -188,7 +200,7 @@ class DatasetDownloaderTest {
 
     // The initial request to localhost itself is blocked before any redirect is followed.
     assertThrows<SecurityException> {
-      DatasetDownloader.downloadDataset(url)
+      download(url)
     }
   }
 
@@ -206,7 +218,7 @@ class DatasetDownloaderTest {
     }
     val url = "http://localhost:$port$redirectPath"
 
-    val result = DatasetDownloader.downloadDataset(url)
+    val result = download(url)
 
     assertTrue(Files.exists(result))
     assertEquals(finalContent.toList(), Files.readAllBytes(result).toList())
@@ -224,7 +236,7 @@ class DatasetDownloaderTest {
     val url = "http://localhost:$port$redirectPath"
 
     val ex = assertThrows<IOException> {
-      DatasetDownloader.downloadDataset(url)
+      download(url)
     }
     assertTrue(ex.message!!.contains("Too many redirects"))
   }
@@ -236,7 +248,7 @@ class DatasetDownloaderTest {
     val url = "ftp://example.com/file-${System.nanoTime()}.bin"
 
     assertThrows<IllegalArgumentException> {
-      DatasetDownloader.downloadDataset(url)
+      download(url)
     }
   }
 

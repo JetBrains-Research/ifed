@@ -45,16 +45,21 @@ object DatasetDownloader {
    * Uses a SHA-256 hash of the URL as the cache key.
    * Returns the path to the cached file, skipping download if already present.
    */
+  /** The cache entry a URL maps to, whether or not it has been downloaded yet. */
+  internal fun cachePathFor(url: String): Path {
+    val hash = sha256(url)
+    val rawExtension = url.substringAfterLast('.', "").substringBefore('?').take(20)
+    val extension = if (EXTENSION_PATTERN.matches(rawExtension)) rawExtension else ""
+    return cacheDir.resolve(if (extension.isNotEmpty()) "$hash.$extension" else hash)
+  }
+
   fun downloadDataset(url: String): Path {
     val scheme = URI(url).scheme?.lowercase()
     require(scheme == "http" || scheme == "https" || scheme == "gs") {
       "Only http, https and gs URLs are supported, got: $scheme"
     }
-    val hash = sha256(url)
-    val rawExtension = url.substringAfterLast('.', "").substringBefore('?').take(20)
-    val extension = if (EXTENSION_PATTERN.matches(rawExtension)) rawExtension else ""
-    val fileName = if (extension.isNotEmpty()) "$hash.$extension" else hash
-    val cachedPath = cacheDir.resolve(fileName)
+    val cachedPath = cachePathFor(url)
+    val fileName = cachedPath.fileName.toString()
 
     if (Files.exists(cachedPath)) {
       log.info("Using cached dataset: {}", cachedPath)
