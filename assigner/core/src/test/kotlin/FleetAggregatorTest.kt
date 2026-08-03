@@ -597,6 +597,33 @@ class FleetAggregatorTest {
     }
 
     @Test
+    fun `describeAll describes every dataset without narrowing the agents`() {
+        val a = makeAgent(population = "us/east", datasets = listOf(DatasetDescriptor("Iris", "v1", mapOf("x" to "float32"))))
+        val b = makeAgent(population = "eu/west", datasets = listOf(DatasetDescriptor("Labels", "v1", mapOf("y" to "int32"))))
+        val snap = FleetAggregator.localSnapshot(listOf(a, b), FleetFilter(describeAll = true))
+        assertEquals(2, snap.totalAvailable)
+        assertEquals(mapOf("x" to "float32"), snap.schemas["Iris:v1"])
+        assertEquals(mapOf("y" to "int32"), snap.schemas["Labels:v1"])
+    }
+
+    @Test
+    fun `describeAll still respects the other filters`() {
+        val a = makeAgent(population = "us/east", datasets = listOf(DatasetDescriptor("Iris", "v1", mapOf("x" to "float32"))))
+        val b = makeAgent(population = "eu/west", datasets = listOf(DatasetDescriptor("Labels", "v1", mapOf("y" to "int32"))))
+        val snap = FleetAggregator.localSnapshot(listOf(a, b), FleetFilter(population = "us/east", describeAll = true))
+        assertEquals(1, snap.totalAvailable)
+        assertTrue(snap.schemas.containsKey("Iris:v1"))
+        assertFalse(snap.schemas.containsKey("Labels:v1"), "excluded agents' schemas must not leak")
+    }
+
+    @Test
+    fun `schemas stay empty when neither a selector nor describeAll is given`() {
+        val agent = makeAgent(datasets = listOf(DatasetDescriptor("Iris", "v1", mapOf("x" to "float32"))))
+        val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter())
+        assertTrue(snap.schemas.isEmpty(), "schemas are opt-in; they must not ride along on every browse")
+    }
+
+    @Test
     fun `an unselected dataset is counted but not described`() {
         val agent = makeAgent(
             datasets = listOf(

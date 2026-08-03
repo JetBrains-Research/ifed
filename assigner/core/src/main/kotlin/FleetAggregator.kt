@@ -66,8 +66,8 @@ object FleetAggregator {
       for (descriptor in agent.datasets) {
         val key = datasetKey(descriptor.name, descriptor.version)
         byDataset.bump(key)
-        // Schemas are scoped to the selected datasets: asking about one is what makes it described.
-        if (selectors.any { descriptor.matches(it) }) {
+        // Schemas are scoped to what was asked about: named selectors, or everything on request.
+        if (filter.describeAll || selectors.any { descriptor.matches(it) }) {
           val votes = schemaVotes.getOrPut(key) { mutableMapOf() }
           votes[descriptor.fields] = (votes[descriptor.fields] ?: 0) + 1
         }

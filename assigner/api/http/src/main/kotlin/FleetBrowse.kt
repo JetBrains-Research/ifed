@@ -16,6 +16,9 @@ data class FleetFilter(
   // Selectors "Name" or "Name:version", ANDed: an agent must hold every one of them. Also scopes
   // `schemas` to the selected datasets, so describing and filtering are one concept.
   val datasets: List<String>? = null,
+  // Describe every dataset the matched agents hold. Opt-in, not the default: schemas are far
+  // larger than the counts, and no caller that only wants the breakdown should pay for them.
+  val describeAll: Boolean = false,
 )
 
 // Single source of truth for joining a dataset name + version (matches the user-facing selector char).

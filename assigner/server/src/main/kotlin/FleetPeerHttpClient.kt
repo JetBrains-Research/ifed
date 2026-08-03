@@ -49,6 +49,7 @@ class FleetPeerHttpClient : FleetPeerClient, AutoCloseable {
       filter.os?.let { parameters.append("os", it) }
       filter.arch?.let { parameters.append("arch", it) }
       filter.datasets?.forEach { parameters.append("dataset", it) }
+      if (filter.describeAll) parameters.append("describeAll", "true")
     }.buildString()
     val response = client.get(url)
     if (!response.status.isSuccess()) {

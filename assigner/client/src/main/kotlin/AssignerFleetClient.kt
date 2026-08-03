@@ -67,6 +67,7 @@ class AssignerFleetClient(
       filter.os?.let { parameters.append("os", it) }
       filter.arch?.let { parameters.append("arch", it) }
       filter.datasets?.forEach { parameters.append("dataset", it) }
+      if (filter.describeAll) parameters.append("describeAll", "true")
     }.buildString()
     log.debug("GET {}", url)
     val response = client.get(url)
