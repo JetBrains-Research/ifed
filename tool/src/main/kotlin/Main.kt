@@ -50,7 +50,7 @@ fun run(args: Array<String>) {
   // Skip the "new version available" banner when the user is already running
   // upgrade — printing it there is noise.
   if (args.firstOrNull() != "upgrade") checkForUpdate()
-  val effectiveArgs = args.ifEmpty { arrayOf("--help") }
+  val effectiveArgs = withDescribeDefault(args.ifEmpty { arrayOf("--help") })
   if (effectiveArgs.firstOrNull() == "completions") {
     Completions.run(effectiveArgs.drop(1))
     return

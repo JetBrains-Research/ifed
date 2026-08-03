@@ -233,6 +233,7 @@ fun Routing.assignerRoutes(assigner: AssignerApi) {
           os = params["os"],
           arch = params["arch"],
           datasets = datasets,
+          describeAll = params["describeAll"]?.toBooleanStrictOrNull() ?: false,
         )
       } catch (e: IllegalArgumentException) {
         call.respond(HttpStatusCode.BadRequest, e.message ?: "bad request")

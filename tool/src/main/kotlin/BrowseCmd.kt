@@ -36,7 +36,7 @@ class BrowseCmd : Subcommand("browse", "Browse available agents and datasets by 
   private val describe by option(
     ArgType.String,
     fullName = "describe",
-    description = "Also print the selected datasets' schema: ${DescribeFormat.values}",
+    description = "Also print schemas (all datasets unless --dataset narrows): ${DescribeFormat.values}; bare --describe means ${DescribeFormat.DEFAULT.name.lowercase()}",
   )
 
   override fun execute() = runBlocking {
@@ -51,9 +51,6 @@ class BrowseCmd : Subcommand("browse", "Browse available agents and datasets by 
     val format = describe?.let {
       DescribeFormat.parse(it) ?: error("Invalid --describe value '$it'. Valid values: ${DescribeFormat.values}")
     }
-    // Schemas only come back for datasets you asked about, so there is nothing to describe without one.
-    require(format == null || datasets.isNotEmpty()) { "--describe requires at least one --dataset" }
-
     val assigner = AuthenticatingAssigner(AssignerFleetClient(resolveServer(server).assigner))
     val filter = FleetFilter(
       population = population,
@@ -65,6 +62,8 @@ class BrowseCmd : Subcommand("browse", "Browse available agents and datasets by 
       os = os,
       arch = arch,
       datasets = datasets.ifEmpty { null },
+      // No selector means describe whatever the fleet has, rather than nothing.
+      describeAll = format != null && datasets.isEmpty(),
     )
     val snapshot = assigner.browse(filter)
     // Bold only on a real terminal so piped/redirected output stays plain.
@@ -81,7 +80,26 @@ enum class DescribeFormat {
   PLAIN, KOTLIN, PYTORCH;
 
   companion object {
+    val DEFAULT = PLAIN
+
     fun parse(value: String): DescribeFormat? = entries.firstOrNull { it.name.equals(value, ignoreCase = true) }
     val values: String get() = entries.joinToString(" | ") { it.name.lowercase() }
   }
+}
+
+/**
+ * Expands a bare `--describe` to `--describe plain`. kotlinx-cli has no optional-value options, so
+ * the default is applied to the argument list before parsing rather than by the option itself.
+ */
+fun withDescribeDefault(args: Array<String>): Array<String> {
+  if (args.firstOrNull() != "browse") return args
+  val out = mutableListOf<String>()
+  args.forEachIndexed { i, arg ->
+    out += arg
+    if (arg == "--describe") {
+      val next = args.getOrNull(i + 1)
+      if (next == null || next.startsWith("-")) out += DescribeFormat.DEFAULT.name.lowercase()
+    }
+  }
+  return out.toTypedArray()
 }

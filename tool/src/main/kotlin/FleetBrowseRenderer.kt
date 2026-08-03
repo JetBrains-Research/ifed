@@ -71,17 +71,34 @@ private fun resolveSchemas(selector: String, snap: FleetSnapshot): ResolvedSchem
   return ResolvedSchemas(name, matching)
 }
 
-/** One section per selected dataset, appended below the breakdown tables. */
+/**
+ * One section per selected dataset, appended below the breakdown tables. With no selector, every
+ * dataset the fleet reported is described, one section per distinct name.
+ */
 fun renderDescribeSections(
   selectors: List<String>,
   format: DescribeFormat,
   snap: FleetSnapshot,
   bold: (String) -> String = { it },
-): List<String> = selectors.flatMap { selector ->
-  listOf("") + when (format) {
-    DescribeFormat.PLAIN -> renderDescribe(selector, snap, bold)
-    DescribeFormat.KOTLIN -> renderSnippet(selector, snap, DescribeFormat.KOTLIN)
-    DescribeFormat.PYTORCH -> renderSnippet(selector, snap, DescribeFormat.PYTORCH)
+): List<String> {
+  val targets = selectors.ifEmpty {
+    snap.schemas.keys.map { splitDatasetKey(it).first }.distinct().sorted()
+  }
+  // Schemas absent while datasets are present means the server did not honour the request —
+  // most likely one that predates --describe. Say so rather than printing nothing.
+  if (targets.isEmpty()) {
+    return listOf(
+      "",
+      if (snap.byDataset.isEmpty()) "No datasets reported by the matching agents."
+      else "Server returned no schemas; it may predate --describe support.",
+    )
+  }
+  return targets.flatMap { selector ->
+    listOf("") + when (format) {
+      DescribeFormat.PLAIN -> renderDescribe(selector, snap, bold)
+      DescribeFormat.KOTLIN -> renderSnippet(selector, snap, DescribeFormat.KOTLIN)
+      DescribeFormat.PYTORCH -> renderSnippet(selector, snap, DescribeFormat.PYTORCH)
+    }
   }
 }
 
