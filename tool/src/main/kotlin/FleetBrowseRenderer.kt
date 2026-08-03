@@ -71,9 +71,22 @@ private fun resolveSchemas(selector: String, snap: FleetSnapshot): ResolvedSchem
   return ResolvedSchemas(name, matching)
 }
 
+/** One section per selected dataset, appended below the breakdown tables. */
+fun renderDescribeSections(
+  selectors: List<String>,
+  format: DescribeFormat,
+  snap: FleetSnapshot,
+  bold: (String) -> String = { it },
+): List<String> = selectors.flatMap { selector ->
+  listOf("") + when (format) {
+    DescribeFormat.PLAIN -> renderDescribe(selector, snap, bold)
+    DescribeFormat.KOTLIN -> renderSnippet(selector, snap, DescribeFormat.KOTLIN)
+    DescribeFormat.PYTORCH -> renderSnippet(selector, snap, DescribeFormat.PYTORCH)
+  }
+}
+
 fun renderDescribe(
   selector: String,
-  filter: FleetFilter,
   snap: FleetSnapshot,
   bold: (String) -> String = { it },
 ): List<String> {
@@ -94,27 +107,24 @@ fun renderDescribe(
   val rows = versionsByFieldType.entries
     .sortedWith(compareBy<Map.Entry<FieldType, MutableList<String>>> { it.key.field }.thenBy { it.key.type })
     .map { e -> listOf(e.key.field, e.key.type, e.value.sorted().joinToString(", ")) }
-  val lines = mutableListOf<String>()
-  val summary = filterSummary(filter)
-  if (summary.isNotEmpty()) lines.add("filter: $summary")
-  lines.addAll(renderTable(name, listOf("", "Type", "Versions"), listOf(rows), emptySet(), bold))
-  appendReplicaWarning(snap, lines)
-  return lines
+  // The filter line is printed once by renderFleet above this section.
+  return renderTable(name, listOf("", "Type", "Versions"), listOf(rows), emptySet(), bold)
 }
 
 fun renderSnippet(
   selector: String,
   snap: FleetSnapshot,
-  target: SnippetTarget,
+  target: DescribeFormat,
 ): List<String> {
   val (name, matching) = resolveSchemas(selector, snap)
   require(matching.size == 1) {
-    "dataset $name has multiple versions; pin one with --describe $name:<version>"
+    "dataset $name has multiple versions; pin one with --dataset $name:<version>"
   }
   val fields = matching.values.single()
   return when (target) {
-    SnippetTarget.PYTORCH -> snippetPytorch(name, fields)
-    SnippetTarget.KOTLIN -> snippetKotlin(name, fields)
+    DescribeFormat.PYTORCH -> snippetPytorch(name, fields)
+    DescribeFormat.KOTLIN -> snippetKotlin(name, fields)
+    DescribeFormat.PLAIN -> error("plain is rendered by renderDescribe")
   }
 }
 
@@ -237,6 +247,7 @@ private fun filterSummary(filter: FleetFilter): String {
     filter.gpu?.let { add("gpu=$it") }
     filter.os?.let { add("os=$it") }
     filter.arch?.let { add("arch=$it") }
+    filter.datasets?.forEach { add("dataset=$it") }
   }
   return parts.joinToString(" ")
 }

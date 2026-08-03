@@ -5,6 +5,8 @@ import com.github.ajalt.mordant.terminal.Terminal
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
+import kotlinx.cli.default
+import kotlinx.cli.multiple
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.assigner.api.http.FleetFilter
 import org.jetbrains.ifed.assigner.client.AssignerFleetClient
@@ -13,7 +15,12 @@ import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 
 @OptIn(ExperimentalCli::class)
 class BrowseCmd : Subcommand("browse", "Browse available agents and datasets by criteria") {
-  private val server by argument(ArgType.String, fullName = "server", description = serverOptionHelp())
+  private val server by option(
+    ArgType.String,
+    fullName = "server",
+    shortName = "s",
+    description = serverOptionHelp(),
+  ).default(DEFAULT_SERVER)
   private val population by option(ArgType.String, fullName = "population", description = "Population (hierarchical)")
   private val version by option(ArgType.String, fullName = "version", description = "Version range spec (e.g. 1.4.*)")
   private val engine by option(ArgType.String, fullName = "engine", description = "Engine: pytorch | kotlin; pin a pytorch bridge as pytorch:<id>, comma-separate for a set")
@@ -21,15 +28,15 @@ class BrowseCmd : Subcommand("browse", "Browse available agents and datasets by 
   private val gpu by option(ArgType.Boolean, fullName = "gpu", description = "Require GPU")
   private val os by option(ArgType.String, fullName = "os", description = "Operating system (e.g. linux)")
   private val arch by option(ArgType.String, fullName = "arch", description = "Architecture (e.g. x86_64)")
+  private val datasets by option(
+    ArgType.String,
+    fullName = "dataset",
+    description = "Only agents holding this dataset: Name[:version]. Repeatable; all must be held",
+  ).multiple()
   private val describe by option(
     ArgType.String,
     fullName = "describe",
-    description = "Describe one dataset: Name[:version]",
-  )
-  private val snippet by option(
-    ArgType.String,
-    fullName = "snippet",
-    description = "Render the described schema as a code snippet: pytorch or kotlin",
+    description = "Also print the selected datasets' schema: ${DescribeFormat.values}",
   )
 
   override fun execute() = runBlocking {
@@ -41,14 +48,11 @@ class BrowseCmd : Subcommand("browse", "Browse available agents and datasets by 
     }
     val engineVersions = engineTokens?.mapNotNull { it.substringAfter(":", "").ifBlank { null } }?.takeIf { it.isNotEmpty() }
     require(engineVersions == null || engineType == ExecutionEngineType.PYTORCH) { "a bridge id (pytorch:<id>) is only valid with engine pytorch" }
-    val snippetTarget = snippet?.let {
-      try {
-        SnippetTarget.valueOf(it.uppercase())
-      } catch (_: IllegalArgumentException) {
-        error("Invalid --snippet value '$it'. Valid values: ${SnippetTarget.entries.joinToString(", ") { t -> t.name.lowercase() }}")
-      }
+    val format = describe?.let {
+      DescribeFormat.parse(it) ?: error("Invalid --describe value '$it'. Valid values: ${DescribeFormat.values}")
     }
-    require(snippetTarget == null || describe != null) { "--snippet requires --describe" }
+    // Schemas only come back for datasets you asked about, so there is nothing to describe without one.
+    require(format == null || datasets.isNotEmpty()) { "--describe requires at least one --dataset" }
 
     val assigner = AuthenticatingAssigner(AssignerFleetClient(resolveServer(server).assigner))
     val filter = FleetFilter(
@@ -60,21 +64,24 @@ class BrowseCmd : Subcommand("browse", "Browse available agents and datasets by 
       gpu = gpu,
       os = os,
       arch = arch,
-      dataset = describe,
+      datasets = datasets.ifEmpty { null },
     )
     val snapshot = assigner.browse(filter)
     // Bold only on a real terminal so piped/redirected output stays plain.
     val bold: (String) -> String =
       if (Terminal().terminalInfo.interactive) { s -> TextStyles.bold(s) } else { s -> s }
 
-    val selector = describe
-    val lines = when {
-      selector == null -> renderFleet(filter, snapshot, bold)
-      snippetTarget != null -> renderSnippet(selector, snapshot, snippetTarget)
-      else -> renderDescribe(selector, filter, snapshot, bold)
-    }
+    val lines = renderFleet(filter, snapshot, bold) +
+      if (format == null) emptyList() else renderDescribeSections(datasets, format, snapshot, bold)
     lines.forEach(::println)
   }
 }
 
-enum class SnippetTarget { PYTORCH, KOTLIN }
+enum class DescribeFormat {
+  PLAIN, KOTLIN, PYTORCH;
+
+  companion object {
+    fun parse(value: String): DescribeFormat? = entries.firstOrNull { it.name.equals(value, ignoreCase = true) }
+    val values: String get() = entries.joinToString(" | ") { it.name.lowercase() }
+  }
+}

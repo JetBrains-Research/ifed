@@ -99,7 +99,7 @@ Raw Iris data is filtered at training time inside `source()`:
 
 ```bash
 ifed task play .
-ifed task run .
+ifed task run . --server simulation
 ```
 
 ## See also

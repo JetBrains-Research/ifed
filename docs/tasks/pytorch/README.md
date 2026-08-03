@@ -16,7 +16,7 @@ The scaffolded `my_task/` directory contains:
 |---|---|
 | `plan.py` | One `FederatedModel` subclass (with `source`, `forward`, `loss`, `load`, `dump`) plus server callbacks (`init`, `prepare`, `aggregate`, `finalize`) and `Dataset` subclasses. |
 | `task.yaml` | Task config — iterations, agent population, dataset declarations, GPU requirements. |
-| `simulation.yaml` | Per-agent dataset bindings used by `ifed task run` to feed simulated agents. |
+| `simulation.yaml` | Per-agent dataset bindings used by `ifed task run --server simulation` to feed simulated agents. |
 | `pyproject.toml` | Python deps for `plan.py` — catalog packages plus any extras you add. See [dependencies](dependencies.md). |
 | `type` | Engine marker — contains `PYTORCH`. Drives engine routing in the CLI. |
 

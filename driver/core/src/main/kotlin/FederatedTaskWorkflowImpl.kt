@@ -64,12 +64,18 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
       log.debug("Dropping stale progress signal: expected iteration={}, got={}", this.progress.iteration, progress.iteration)
       return
     }
-    if (progress.submissionsReceived < 0 || progress.submissionsExpected < 0 ||
-      (progress.submissionsExpected > 0 && progress.submissionsReceived > progress.submissionsExpected)) {
-      log.debug("Dropping invalid progress signal: submissionsReceived={}, submissionsExpected={}", progress.submissionsReceived, progress.submissionsExpected)
+    if (progress.submissionsReceived < 0) {
+      log.debug("Dropping invalid progress signal: submissionsReceived={}", progress.submissionsReceived)
       return
     }
-    this.progress = progress.copy(totalIterations = this.progress.totalIterations)
+    // Cardinality and total come from the task spec, not the child, so the percentage
+    // denominator stays constant for the whole task.
+    val expected = this.progress.submissionsExpected
+    this.progress = progress.copy(
+      totalIterations = this.progress.totalIterations,
+      submissionsExpected = expected,
+      submissionsReceived = if (expected > 0) progress.submissionsReceived.coerceAtMost(expected) else progress.submissionsReceived,
+    )
   }
 
   override fun reportIterationAborts(stats: IterationErrorStats) {
@@ -140,7 +146,7 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
       totalIterations = task.iterationCount,
       phase = IterationPhase.INIT,
       submissionsReceived = 0,
-      submissionsExpected = 0,
+      submissionsExpected = task.population.cardinality,
     )
     var currentState: ArtifactReference? =
       if (clientDriven) null else getInitState(task, taskId, tmpDir)
@@ -150,14 +156,16 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
         val input = nextInput(task, currentState) ?: break
         val n = completedIteration + 1
         log.info("Iteration start: index=$n, task=$taskId")
-        // Reset phase + submission counters so percentage doesn't briefly spike to
+        // Reset phase + submission counter so percentage doesn't briefly spike to
         // the previous iteration's FINALIZE weight before the new iteration's
         // PREPARE signal arrives (which would make the bar jump up then back down).
+        // submissionsExpected tracks this iteration's cardinality (a client-driven spec
+        // may override the task's), so it is the counter's and the bar's denominator.
         progress = progress.copy(
           iteration = n,
           phase = IterationPhase.PREPARE,
           submissionsReceived = 0,
-          submissionsExpected = 0,
+          submissionsExpected = input.cardinality,
         )
         val started = runIteration(task, taskId, taskDir, iterations, n, input)
         iterationScope = started.scope

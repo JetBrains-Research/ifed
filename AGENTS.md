@@ -68,7 +68,7 @@ IFED (Intelligent Federated Execution Driver) orchestrates federated computation
 - **Executor** (`executor/`) — Temporal activities for init/prepare/aggregate/finalize; delegates to engine factories
 - **Engine** (`engine/`) — Computation backends behind `ServerEngine`/`AgentEngine` interfaces
 - **Agent** (`agent/`) — `AgentRuntime` (task execution loop) and `AgentHive` (multi-agent spawner)
-- **Tool** (`tool/`) — CLI (`ifed task {new,run,test,status,wait,view}`, `ifed data {spec,set,list,info,read}`)
+- **Tool** (`tool/`) — CLI (`ifed task {kotlin,pytorch,run,play,status,logs}`, `ifed data {new,store,list,info,read}`, `ifed {agent,browse,server,upgrade}`)
 
 ### Temporal Workflow Hierarchy
 
@@ -225,9 +225,21 @@ stats must be read off the iteration workflow directly, not the parent. The task
 per-iteration stats into `TaskErrorStats`, exposed via the `getErrorStats` query and surfaced
 in `FederatedTaskStatus.errors`. The CLI renders category counts in both TUI and `--plain` modes.
 
+### CLI server selection
+
+`ServerAliases.kt` owns target resolution. `DEFAULT_SERVER = "prod"`, so every command with a
+`-s`/`--server` option (`BaseCommand` subclasses, `BrowseCmd`, `AgentCmd`, `TaskRunCmd`) targets
+`https://ifed.jbf.app` when the option is omitted. `browse` and `agent` take the server as an
+option, not a positional; `agent`'s only positional is the datastore path. `stgn` is the other
+remote alias; `dev`/`docker` point at a local stack and `resolveServer` rejects them unless
+`IFED_DEV_MODE=1`. `SIMULATION = "simulation"` is not a `ServerTarget`: `TaskRunCmd` maps it to a
+null target and builds a `SimulationEnvironment` instead, and `resolveServer` rejects it with
+`'simulation' runs a local stack and is only supported by 'ifed task run'`. `--resume` requires a
+remote target. Scaffolded projects wire `simulate` to `ifed task run . --server simulation`.
+
 ### CLI TUI
 
-`ifed task wait` and `ifed task run` (when `--wait=true`) render a Mordant-framed live-updating panel via `TaskRunningScreen`. When `--plain` is set OR the terminal is not interactive, the renderer falls back to single-line carriage-return output (historical behaviour) plus a compact error summary. The `--plain` flag is available on `task run`, `task wait`, and `task status`.
+`ifed task run` renders a Mordant-framed live-updating panel via `TaskRunningScreen` while it waits (unless `--no-wait`). `task run --resume <task-id>` attaches to an existing remote task (skips upload/create, compiles the local plan only for `export`) and waits on it — `TaskRunCmd.waitForTask` is the shared poll/download/export helper. When `--plain` is set OR the terminal is not interactive, the renderer falls back to single-line carriage-return output (historical behaviour) plus a compact error summary. The `--plain` flag is available on `task run` and `task status`.
 
 ## Module Conventions
 

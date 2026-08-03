@@ -22,6 +22,8 @@ ifed server --debug
 
 The server prints its URL on startup. Press Ctrl+C to stop. Without `--work-dir`, a temp directory is used and cleaned up on exit.
 
+`ifed server` is long-lived: you point real `ifed agent` processes and `ifed task run --server <url>` at it. To run a task and its agents together in one shot with no standing server, use `ifed task run --server simulation` instead.
+
 ## Flags
 
 | Option       | Default  | Description                               |
@@ -32,6 +34,6 @@ The server prints its URL on startup. Press Ctrl+C to stop. Without `--work-dir`
 
 ## See also
 
-- [`ifed agent`](agent.md) — connect an agent to a running server.
+- [`ifed agent`](agent.md) — connect an agent to a running server with `--server <url>`.
 - [Tasks: running](../tasks/running.md) — submit tasks to a running server with `--server <url>`.
 - [Architecture](../dev/architecture.md) — what's actually started.

@@ -16,7 +16,7 @@ The scaffolded `my_task/` directory contains:
 |---|---|
 | `src/main/kotlin/Plan.kt` | Top-level functions — `init`, `prepare`, `federate`, `aggregate`, `finalize` — plus the data classes for state and `<Name>Record` types. |
 | `task.yaml` | Task config — iterations, agent population, dataset declarations. |
-| `simulation.yaml` | Per-agent dataset bindings used by `ifed task run` to feed simulated agents. |
+| `simulation.yaml` | Per-agent dataset bindings used by `ifed task run --server simulation` to feed simulated agents. |
 | `build.gradle.kts`, `settings.gradle.kts` | Gradle scripts for compiling the plan jar (used by the IFED Kotlin engine via reflection). |
 | `type` | Engine marker — contains `KOTLIN`. Drives engine routing in the CLI. |
 

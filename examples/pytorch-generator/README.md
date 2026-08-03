@@ -122,7 +122,7 @@ raw input comes from the `__main__` block, and the labels are derived in `source
 
 ```bash
 ifed task play .
-ifed task run .
+ifed task run . --server simulation
 ```
 
 ## See also

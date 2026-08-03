@@ -52,7 +52,7 @@ See [`examples/kotlin-generator/`](../../../examples/kotlin-generator/README.md)
 Total generated records are capped at `IFED_GENERATOR_LIMIT` (default `10000`). Set the env var on the agent to change the cap:
 
 ```bash
-IFED_GENERATOR_LIMIT=100000 ifed agent http://localhost:8080 ./store
+IFED_GENERATOR_LIMIT=100000 ifed agent ./store --server http://localhost:8080
 ```
 
 ## Companion state

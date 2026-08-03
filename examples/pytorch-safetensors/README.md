@@ -139,7 +139,7 @@ ds.save_to_disk("my_dataset", storage_options={"format": "safetensors"})
 
 # Then run
 ifed task play .
-ifed task run .
+ifed task run . --server simulation
 ```
 
 ## See also

@@ -29,9 +29,9 @@ Equivalent CLI commands:
 
 ```bash
 ifed task play .
-ifed task run .
-ifed task run . --server URL
-ifed task view . PATH
+ifed task run . --server simulation
+ifed task run .                      # production (the default)
+ifed task run . --server stgn
 ```
 
 ## Documentation

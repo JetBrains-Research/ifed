@@ -29,7 +29,7 @@ The agent reports its detected device at startup. The assigner uses `gpu` to fil
 Set `IFED_ALLOW_PYTORCH_CUDA=true` to download the CUDA-enabled libtorch variant. Without this flag, Linux agents always use CPU-only libtorch even if a GPU is present:
 
 ```bash
-IFED_ALLOW_PYTORCH_CUDA=true ifed agent http://localhost:8080 ./my-store
+ifed agent ./my-store --server http://localhost:8080 --with-cuda
 ```
 
 The flag is read once at agent startup. Restart the agent after changing it.

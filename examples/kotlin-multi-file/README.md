@@ -38,7 +38,7 @@ layered architecture.
 ## Running
 
 ```bash
-ifed task play .          # eager smoke test (runs Plan.kt:test())
-ifed task run .           # simulate locally
-ifed task run . --server stgn   # run against staging
+ifed task play .                      # eager smoke test (runs Plan.kt:test())
+ifed task run . --server simulation   # simulate locally
+ifed task run . --server stgn         # run against staging
 ```

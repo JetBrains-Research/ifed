@@ -12,7 +12,7 @@ play:
 
 # Local run using full infrastructure, agents from simulation.yaml
 simulate:
-	$(IFED) task run .
+	$(IFED) task run . --server simulation
 
 # Remote run on staging environment
 stgn:

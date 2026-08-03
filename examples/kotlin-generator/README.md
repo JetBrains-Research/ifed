@@ -65,7 +65,7 @@ IFED discovers the generator by inspecting the companion object:
 
 ```bash
 ifed task play .
-ifed task run .
+ifed task run . --server simulation
 ```
 
 ## See also

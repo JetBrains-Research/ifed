@@ -204,7 +204,7 @@ For a single-agent, single-phase check, `play_agent(__file__, agent_state, ("Iri
 
 ## Tracing during simulation
 
-Anything you `print(...)` from plan code is forwarded to your terminal during `ifed task run`:
+Anything you `print(...)` from plan code is forwarded to your terminal during `ifed task run --server simulation`:
 
 ```python
 def init(dir: Optional[Path]) -> ServerState:
@@ -222,7 +222,7 @@ The mechanism works in two contexts:
 - **Server callbacks** (`prepare`, `aggregate`, `finalize` on the executor each iteration, and `init`/`export` in the tool) run as embedded CPython and write to stdout, which the tool/simulator captures and forwards.
 - **TorchScript hot path** (`source`, `forward`, `loss`, `evaluate`) compiles `print(...)` to `prim::Print`, which libtorch routes through `std::cout` of the agent worker subprocess. The simulator captures it the same way.
 
-Tracing is only active in simulation mode. When the same plan runs against a real cluster (`--server …`), the workers are remote and their stdout never reaches your terminal — use [agent log streaming](../../features/error-reporting.md) instead.
+Tracing is only active in simulation mode (`--server simulation`). When the same plan runs against a remote cluster, the workers are remote and their stdout never reaches your terminal — use [agent log streaming](../../features/error-reporting.md) instead.
 
 ## See also
 

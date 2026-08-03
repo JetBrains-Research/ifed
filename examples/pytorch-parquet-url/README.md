@@ -82,7 +82,7 @@ are automatically flattened.
 
 ```bash
 ifed task play .
-ifed task run .
+ifed task run . --server simulation
 ```
 
 ## See also

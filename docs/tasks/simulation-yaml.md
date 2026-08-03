@@ -2,7 +2,7 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Tasks](README.md) / simulation.yaml
 
-`simulation.yaml` configures the agents that `ifed task run` spawns when running a task locally (no `--server`). It is a YAML list — each top-level entry creates one or more agents with shared config.
+`simulation.yaml` configures the agents that `ifed task run --server simulation` spawns for a local run. It is a YAML list — each top-level entry creates one or more agents with shared config. Remote runs ignore the file: their agents are real and bring their own data.
 
 ## Parameters
 

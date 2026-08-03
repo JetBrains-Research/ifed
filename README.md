@@ -27,7 +27,7 @@ IFED makes this practical. You write a PyTorch model (or a Kotlin plan), describ
 ### Execution
 
 - **[Running tasks](docs/tasks/running.md)** — same plan, three modes: smoke test, local simulation, remote cluster. Full flag reference, TUI vs `--plain`, storage env vars.
-- **[Fleet browsing](docs/cli/browse.md)** — `ifed browse <server>` counts available agents by population, version, engine, GPU, and OS, so you can confirm capacity before submitting a task.
+- **[Fleet browsing](docs/cli/browse.md)** — `ifed browse` counts available agents by population, version, engine, GPU, and OS, so you can confirm capacity before submitting a task.
 - **[Error reporting & log streaming](docs/features/error-reporting.md)** — agents report failures by closed-enum `ErrorCategory` and stream their logs to Cloud Logging via `--share-log`; live `task run` TUI with `--plain` fallback; read logs back with `ifed task logs`.
 
 ## Authentication
@@ -74,13 +74,14 @@ After installing the CLI (see [Tool ifed](#tool-ifed)), scaffold and run a task:
 3. **Run a full local simulation** with embedded Temporal and the agents declared in `simulation.yaml`:
 
    ```bash
-   ifed task run my_task
+   ifed task run my_task --server simulation
    ```
 
-4. **Submit to a real cluster** when ready:
+4. **Submit to a real cluster** when ready. `--server` defaults to `prod`, so the bare command goes to production:
 
    ```bash
-   ifed task run my_task --server prod
+   ifed task run my_task                # prod
+   ifed task run my_task --server stgn  # staging
    ```
 
 For a deeper walkthrough — including the plan body and dataset wiring — see [quickstart](docs/tasks/quickstart.md). Conceptual model: [concepts](docs/concepts.md). Full docs tree: [docs/](docs/README.md) — task writers, platform developers, deployment, [examples](examples/README.md), [glossary](docs/glossary.md).

@@ -51,7 +51,7 @@ ifed data read datasets/Iris --rows 5
 
 ```bash
 ifed task play .
-ifed task run .
+ifed task run . --server simulation
 ```
 
 ## How It Works
@@ -152,7 +152,7 @@ ifed data read datasets/Iris --rows 5
 
 # Run the task
 ifed task play .
-ifed task run .
+ifed task run . --server simulation
 ```
 
 ## See also

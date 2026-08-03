@@ -11,8 +11,10 @@ The [`examples/`](../../examples/) directory contains self-contained federated t
 ifed task play <example-dir>
 
 # Run in simulation
-ifed task run <example-dir>
+ifed task run <example-dir> --server simulation
 ```
+
+`--server simulation` is what keeps an example local. Without it, `ifed task run` submits to production.
 
 ## PyTorch
 

@@ -83,8 +83,8 @@ suspend fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
 
   val steps = mutableListOf(
     "ifed task play $taskName" to "Run test() function from $planFile",
-    "ifed task run $taskName" to "Run task in simulated environment",
-    "ifed task run $taskName --server URL" to "Run task in remote environment",
+    "ifed task run $taskName --server $SIMULATION" to "Run task in simulated environment",
+    "ifed task run $taskName" to "Run task on production ($DEFAULT_SERVER)",
   )
   if (taskType == ExecutionEngineType.PYTORCH) {
     steps.add("" to "")

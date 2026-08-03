@@ -418,4 +418,59 @@ class DatasetBrowseRegistryTest {
             poll2.cancel()
         }
     }
+
+    // ---- dataset selector narrows the parked-agent set ----------------------------
+
+    @Test
+    fun `dataset selector excludes parked agents that do not hold it`() = runBlocking {
+        val holder = DatasetDescriptor(name = "Holder", version = V1, fields = COUNTS_SCHEMA)
+        val other = DatasetDescriptor(name = "Other", version = V1, fields = COUNTS_SCHEMA)
+        val poll1 = async {
+            client.post("${baseUrl()}/assigner/v2/task:request") {
+                contentType(ContentType.Application.Json)
+                setBody(
+                    AgentTaskRequest(
+                        population = "/browse/has-dataset/a",
+                        version = Version(1, 0, 0),
+                        runtimeVersion = Version(1, 0, 0),
+                        capabilities = Capabilities(engine = EngineCapabilities(kotlin = true)),
+                        capacity = 1,
+                        datasets = listOf(holder),
+                    )
+                )
+            }
+        }
+        val poll2 = async {
+            client.post("${baseUrl()}/assigner/v2/task:request") {
+                contentType(ContentType.Application.Json)
+                setBody(
+                    AgentTaskRequest(
+                        population = "/browse/has-dataset/b",
+                        version = Version(1, 0, 0),
+                        runtimeVersion = Version(1, 0, 0),
+                        capabilities = Capabilities(engine = EngineCapabilities(kotlin = true)),
+                        capacity = 1,
+                        datasets = listOf(other),
+                    )
+                )
+            }
+        }
+        try {
+            withTimeout(12_000) {
+                while (true) {
+                    if (readSnap(browse("local" to "true")).totalAvailable >= 2) break
+                    delay(200)
+                }
+            }
+            val snap = readSnap(browse("local" to "true", "dataset" to "Holder"))
+            assertEquals(1, snap.totalAvailable) { "only the Holder-holding agent should match" }
+            assertTrue(snap.byDataset.containsKey("Holder:$V1"))
+            assertFalse(snap.byDataset.containsKey("Other:$V1")) {
+                "the excluded agent's datasets must not leak into byDataset"
+            }
+        } finally {
+            poll1.cancel()
+            poll2.cancel()
+        }
+    }
 }

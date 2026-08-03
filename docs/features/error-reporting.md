@@ -18,13 +18,13 @@ Counts surface in `ifed task status` and `ifed task run` (including `--resume`).
 **Live progress.** `task run` (including `task run --resume`) renders a Mordant-framed live panel by default — iteration progress, agent counts, error counts. Force single-line carriage-return output with `--plain` (also automatic when stdout is not a TTY):
 
 ```bash
-ifed task run my_task --server prod --resume <task-id> --plain
+ifed task run my_task --resume <task-id> --plain
 ```
 
 **Log streaming.** Forward task-scoped agent logs to Cloud Logging:
 
 ```bash
-ifed agent stgn ./my-store --share-log --share-log-key <gcp-api-key>
+ifed agent ./my-store --server stgn --share-log --share-log-key <gcp-api-key>
 # ...later...
 ifed task logs <task-id> --follow
 ```

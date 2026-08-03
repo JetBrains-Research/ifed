@@ -58,7 +58,7 @@ The model uses `sepal_length` as input and `sepal_width` as target.
 
 ```bash
 ifed task play .
-ifed task run .
+ifed task run . --server simulation
 ```
 
 ## See also

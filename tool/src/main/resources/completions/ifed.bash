@@ -39,6 +39,7 @@ _ifed_task_dir() {
 
 _ifed() {
   local cur="${COMP_WORDS[COMP_CWORD]}"
+  local prev="${COMP_WORDS[COMP_CWORD-1]}"
   local commands="task data browse server agent upgrade"
   local task_commands="kotlin pytorch run wait status play view logs"
   local data_commands="new store list info read"
@@ -55,8 +56,11 @@ _ifed() {
           esac
           ;;
         run)
+          case "$prev" in
+            -s|--server) _ifed_words "simulation stgn prod"; return ;;
+          esac
           case "$cur" in
-            -*) _ifed_words "--server --wait --no-cleanup -i --input -o --output --help" ;;
+            -*) _ifed_words "-s --server --no-cleanup --no-wait --plain --resume -i --input -o --output --help" ;;
             *)  _ifed_task_dir ;;
           esac
           ;;
@@ -125,9 +129,12 @@ _ifed() {
       esac
       ;;
     browse)
+      case "$prev" in
+        -s|--server) _ifed_words "stgn prod"; return ;;
+        --describe) _ifed_words "plain kotlin pytorch"; return ;;
+      esac
       case "$cur" in
-        -*) _ifed_words "--population --version --engine --gpu --os --arch --help" ;;
-        *)  _ifed_words "stgn prod" ;;
+        -*) _ifed_words "-s --server --population --version --engine --runtime-version --gpu --os --arch --dataset --describe --help" ;;
       esac
       ;;
     server)
@@ -137,8 +144,11 @@ _ifed() {
       esac
       ;;
     agent)
+      case "$prev" in
+        -s|--server) _ifed_words "stgn prod"; return ;;
+      esac
       case "$cur" in
-        -*) _ifed_words "--population --debug -v --version --share-log --share-log-key --share-log-level --help" ;;
+        -*) _ifed_words "-s --server --population --debug -v --version --share-log --share-log-key --share-log-level --help" ;;
         *)  _ifed_files ;;
       esac
       ;;

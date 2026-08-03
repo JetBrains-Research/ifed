@@ -49,9 +49,9 @@ For small plans, a single file is fine. Multi-file becomes useful when:
 ## Running
 
 ```bash
-ifed task play .          # eager smoke test (runs the __main__ entry)
-ifed task run .           # simulate locally
-ifed task run . --server stgn   # run against staging
+ifed task play .                      # eager smoke test (runs the __main__ entry)
+ifed task run . --server simulation   # simulate locally
+ifed task run . --server stgn         # run against staging
 ```
 
 `ifed task play .` (and `make play`) runs the `__main__` entry — the single

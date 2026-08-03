@@ -137,7 +137,7 @@ super().__init__(
 ifed task play .
 
 # Full simulation with hive agents (compiles plan, runs Temporal workflow)
-ifed task run .
+ifed task run . --server simulation
 ```
 
 ## Extending

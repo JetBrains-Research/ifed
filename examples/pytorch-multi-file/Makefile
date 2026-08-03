@@ -7,7 +7,7 @@ play:
 	uv run python server.py
 
 simulate:
-	$(IFED) task run .
+	$(IFED) task run . --server simulation
 
 stgn:
 	$(IFED) task run . --server stgn

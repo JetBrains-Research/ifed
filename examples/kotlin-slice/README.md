@@ -69,7 +69,7 @@ kotlin-slice/
 
 ```bash
 ifed task play .   # local smoke test (test() in Plan.kt)
-ifed task run .    # simulated 2-agent run; final totalCount = 12
+ifed task run . --server simulation   # simulated 2-agent run; final totalCount = 12
 ```
 
 ## See also

@@ -4,33 +4,39 @@
 
 Starts an agent that connects to a running server and executes federated tasks against a local datastore.
 
+The datastore path is the only positional argument. `--server` is required: an agent joins a
+fleet and is assigned real work, so the fleet is never chosen by default. Every other
+server-taking command defaults to `prod`; this one does not.
+
 ## Usage
 
 ```bash
-# Default settings
-ifed agent http://localhost:8080 ./my-datastore
+# `prod` / `stgn` are built-in aliases; any URL also works
+ifed agent ./my-datastore --server prod
+ifed agent ./my-datastore --server stgn
+ifed agent ./my-datastore --server http://localhost:8080
 
 # Use a YAML file as the store (creates a temporary datastore)
-ifed agent http://localhost:8080 ./datasets.yaml
+ifed agent ./datasets.yaml --server stgn
 
 # Specify population and version
-ifed agent http://localhost:8080 ./my-datastore --population /my/pop --version 252.0.0
+ifed agent ./my-datastore --server stgn --population /my/pop --version 252.0.0
 
 # Debug logging
-ifed agent http://localhost:8080 ./my-datastore --debug
+ifed agent ./my-datastore --server stgn --debug
 ```
 
 The agent polls the server for tasks. Press Ctrl+C to stop. When a `.yaml`/`.yml` is given as store, a temp datastore is created and cleaned up on shutdown.
 
 ## Flags
 
-| Argument/option | Default | Description                                                       |
-|-----------------|---------|-------------------------------------------------------------------|
-| `server`        | —       | Server URL (e.g. `http://localhost:8080`).                        |
-| `store`         | —       | Datastore directory or datasets YAML file (`.yaml` / `.yml`).     |
-| `--population`  | `/`     | Population name.                                                  |
-| `--version`     | `1.0.0` | Agent version.                                                    |
-| `--debug`       | `false` | Enable debug logging on stdout.                                   |
+| Argument/option  | Default | Description                                                      |
+|------------------|---------|------------------------------------------------------------------|
+| `store`          | —       | Datastore directory or datasets YAML file (`.yaml` / `.yml`). Positional, required. |
+| `--server`, `-s` | —       | **Required.** Server endpoint. `prod` / `stgn` alias to the hosted clusters; any URL works. `simulation` is not accepted — it only exists for [`ifed task run`](task.md#task-run). |
+| `--population`   | `/`     | Population name.                                                 |
+| `--version`      | `1.0.0` | Agent version.                                                   |
+| `--debug`        | `false` | Enable debug logging on stdout.                                  |
 
 ## Log sharing
 
@@ -41,17 +47,17 @@ Agents can forward task-scoped logs to the server for centralized debugging. Whe
 Get a GCP API key ([Console → Credentials](https://console.cloud.google.com/apis/credentials?project=jetbrains-fed-compute), or via `gcloud beta services api-keys create`).
 
 ```bash
-ifed agent stgn ./my-store --share-log --share-log-key <gcp-api-key>
+ifed agent ./my-store --server stgn --share-log --share-log-key <gcp-api-key>
 
 # DEBUG-level forwarding (local console stays at INFO)
-ifed agent stgn ./my-store --share-log --share-log-key <key> --share-log-level DEBUG
+ifed agent ./my-store --server stgn --share-log --share-log-key <key> --share-log-level DEBUG
 ```
 
 The key can also come from the `IFED_LOG_TOKEN` env var:
 
 ```bash
 export IFED_LOG_TOKEN=<gcp-api-key>
-ifed agent stgn ./my-store --share-log
+ifed agent ./my-store --server stgn --share-log
 ```
 
 ### Flags
@@ -71,7 +77,7 @@ For internals (Logback appender, MDC scoping, ingest endpoint, oauth-apikey forw
 To enable CUDA on Linux:
 
 ```bash
-IFED_ALLOW_PYTORCH_CUDA=true ifed agent http://localhost:8080 ./my-store
+ifed agent ./my-store --server http://localhost:8080 --with-cuda
 ```
 
 macOS Apple Silicon agents detect MPS automatically — no env var needed. See [GPU support](../tasks/pytorch/gpu.md).

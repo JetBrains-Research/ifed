@@ -22,20 +22,24 @@ ifed task pytorch my_task
 
 ## `task run`
 
-Execute a task in simulation or against a remote server.
+Execute a task against a remote server or in a local simulation.
+
+`--server` defaults to `prod`, so a bare `ifed task run my_task` submits a real task to production. Pass `--server simulation` to run the whole stack locally instead — embedded Temporal plus the agents declared in [`simulation.yaml`](../tasks/simulation-yaml.md).
 
 ```bash
-# Simulation (default — embedded Temporal + simulated agents)
+# Production (the default server)
 ifed task run my_task
+
+# Local simulation — embedded Temporal + simulated agents
+ifed task run my_task --server simulation
+
+# Staging — `prod` and `stgn` are built-in aliases; any URL also works.
+ifed task run my_task --server stgn
 
 # Local driver (with HTTP storage env vars)
 IFED_STORAGE_TYPE=http \
 IFED_STORAGE_HTTP_ENDPOINT=http://localhost:15003 \
 ifed task run my_task --server http://localhost:15004
-
-# Remote — `prod` and `stgn` are built-in aliases; any URL also works.
-ifed task run my_task --server prod
-ifed task run my_task --server stgn
 
 # Seed iteration 1 from a directory, then write results to a directory
 ifed task run my_task --input ./seed --output ./results
@@ -44,10 +48,10 @@ ifed task run my_task --input ./seed --output ./results
 ifed task run my_task --no-wait
 
 # Re-attach to an already-running task and wait for its result
-ifed task run my_task --server prod --resume <task-id> --output ./results
+ifed task run my_task --resume <task-id> --output ./results
 
 # Keep simulation temp files
-ifed task run my_task --no-cleanup
+ifed task run my_task --server simulation --no-cleanup
 
 # Disable TUI
 ifed task run my_task --plain
@@ -56,12 +60,16 @@ ifed task run my_task --plain
 ifed task run my_task --cardinality 10 --iterations 5 --gpu true --runtime-version "2.*"
 ```
 
+`simulation` is accepted by `task run` only. Any other command given `--server simulation` fails with `'simulation' runs a local stack and is only supported by 'ifed task run'`.
+
 `--input` and `--output` are directories.
 
 - `--input <dir>` is passed to the plan's `init(dir)` callback at compile time. Without `--input`, `init` receives `None`.
 - `--output <dir>` is where the plan's `export(state, dir)` writes after the task completes. If the plan defines no `export`, the raw `result.state` blob lands in `--output` instead.
 
-`--resume <task-id>` attaches to a task that already exists on `--server` instead of creating a new one: it skips upload and creation, renders the same live panel until the task finishes, then downloads the result and runs `export`. The task directory is still required — its plan is compiled locally to run `export`. `--resume` needs `--server`; it has no meaning in simulation. Use it when an earlier `task run` (or `--no-wait`) detached before the task completed.
+`--resume <task-id>` attaches to a task that already exists on `--server` instead of creating a new one: it skips upload and creation, renders the same live panel until the task finishes, then downloads the result and runs `export`. The task directory is still required — its plan is compiled locally to run `export`. `--resume` needs a remote server; combining it with `--server simulation` fails, because a simulated stack ends with the run that started it. Use it when an earlier `task run` (or `--no-wait`) detached before the task completed.
+
+`--no-cleanup` applies to simulation only; it keeps the temp files a `--server simulation` run would otherwise delete.
 
 ### Config overrides
 
@@ -104,8 +112,10 @@ PyTorch's eager `federate()` runs end-to-end against synthetic data; Kotlin's `t
 ## `task status`
 
 ```bash
+ifed task status <task-id>                              # production, the default server
+ifed task status <task-id> --server stgn
 ifed task status <task-id> --server http://localhost:15004
-ifed task status <task-id> --plain         # one-line output
+ifed task status <task-id> --plain                      # one-line output
 ```
 
 Shows current iteration, error counts by category, and terminal state.

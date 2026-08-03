@@ -102,7 +102,7 @@ class KotlinToolCommandTest {
     }
 
     patchPlan(taskDir, "  println(\"#user-trace-init\")\n  println(\"plain-kotlin-trace\")")
-    ifed("task run $taskDir").also {
+    ifed("task run $taskDir --server simulation").also {
       val out = it.output()
       assertContains(out, "#user-trace-init", message = "#-prefixed trace must appear; output: $out")
       assertContains(out, "plain-kotlin-trace", message = "plain (no prefix) trace must appear; output: $out")
@@ -143,11 +143,11 @@ class KotlinToolCommandTest {
     val port = Regex("http://localhost:(\\d+)").find(server.output())!!.groupValues[1]
     val agent1Capture = OutputCapture()
     val agent2Capture = OutputCapture()
-    ifed("agent http://localhost:$port $store --version 252.892.409", join = false, capture = agent1Capture).also {
+    ifed("agent $store --server http://localhost:$port --version 252.892.409", join = false, capture = agent1Capture).also {
       tracked(it)
       it.awaitOutput("Agent started", timeoutMs = 60_000)
     }
-    ifed("agent http://localhost:$port $store --version 252.892.409", join = false, capture = agent2Capture).also {
+    ifed("agent $store --server http://localhost:$port --version 252.892.409", join = false, capture = agent2Capture).also {
       tracked(it)
       it.awaitOutput("Agent started", timeoutMs = 60_000)
     }
@@ -225,7 +225,7 @@ class KotlinToolCommandTest {
       assertTrue(it.output().contains("finalize()"), "test must succeed: ${it.output()}")
     }
 
-    ifed("task run $taskDir").also {
+    ifed("task run $taskDir --server simulation").also {
       val out = it.output()
       assertTrue(out.contains("[ok]") || out.contains("Result:"), "run must complete: $out")
     }
@@ -283,7 +283,7 @@ class KotlinToolCommandTest {
       assertTrue(it.output().contains("finalize()"), "test must succeed: ${it.output()}")
     }
 
-    ifed("task run $taskDir").also {
+    ifed("task run $taskDir --server simulation").also {
       val out = it.output()
       assertTrue(out.contains("[ok]") || out.contains("Result:"), "run must complete: $out")
     }

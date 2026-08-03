@@ -13,7 +13,9 @@ import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.population.Version
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class FleetAggregatorTest {
@@ -485,10 +487,143 @@ class FleetAggregatorTest {
         assertEquals(2, snap.byDataset["D1:v1"])
     }
 
+    // ---- dataset selector narrowing ----------------------------------------------
+    // Selecting a dataset both narrows the agent set and scopes `schemas` to it — one concept,
+    // which is what these tests pin down.
+
+    @Test
+    fun `dataset selector keeps only agents holding the dataset`() {
+        val holder = makeAgent(datasets = listOf(DatasetDescriptor("Iris", "v1", mapOf("x" to "float32"))))
+        val other = makeAgent(datasets = listOf(DatasetDescriptor("Train", "v1", mapOf("x" to "float32"))))
+        val snap = FleetAggregator.localSnapshot(listOf(holder, other), FleetFilter(datasets = listOf("Iris")))
+        assertEquals(1, snap.totalAvailable)
+    }
+
+    @Test
+    fun `dataset selector without a version pin matches any version`() {
+        val v1 = makeAgent(datasets = listOf(DatasetDescriptor("Iris", "v1", emptyMap())))
+        val v2 = makeAgent(datasets = listOf(DatasetDescriptor("Iris", "v2", emptyMap())))
+        val snap = FleetAggregator.localSnapshot(listOf(v1, v2), FleetFilter(datasets = listOf("Iris")))
+        assertEquals(2, snap.totalAvailable)
+    }
+
+    @Test
+    fun `dataset selector with a version pin matches only that version`() {
+        val v1 = makeAgent(datasets = listOf(DatasetDescriptor("Iris", "v1", emptyMap())))
+        val v2 = makeAgent(datasets = listOf(DatasetDescriptor("Iris", "v2", emptyMap())))
+        val snap = FleetAggregator.localSnapshot(listOf(v1, v2), FleetFilter(datasets = listOf("Iris:v2")))
+        assertEquals(1, snap.totalAvailable)
+        assertEquals(1, snap.byDataset["Iris:v2"])
+        assertNull(snap.byDataset["Iris:v1"])
+    }
+
+    @Test
+    fun `dataset selector narrows every breakdown, not just the count`() {
+        val holder = makeAgent(population = "us/east", datasets = listOf(DatasetDescriptor("Iris", "v1", emptyMap())))
+        val other = makeAgent(population = "eu/west", datasets = listOf(DatasetDescriptor("Train", "v1", emptyMap())))
+        val snap = FleetAggregator.localSnapshot(listOf(holder, other), FleetFilter(datasets = listOf("Iris")))
+        assertEquals(mapOf("us/east" to 1), snap.byPopulation)
+        assertNull(snap.byDataset["Train:v1"])
+    }
+
+    @Test
+    fun `dataset selector matching no agent yields an empty snapshot rather than everything`() {
+        val agent = makeAgent(datasets = listOf(DatasetDescriptor("Iris", "v1", emptyMap())))
+        val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter(datasets = listOf("Missing")))
+        assertEquals(0, snap.totalAvailable)
+        assertTrue(snap.byDataset.isEmpty())
+        assertTrue(snap.byPopulation.isEmpty())
+    }
+
+    @Test
+    fun `dataset selector shows co-held datasets of the matched agents`() {
+        val agent = makeAgent(
+            datasets = listOf(
+                DatasetDescriptor("Iris", "v1", emptyMap()),
+                DatasetDescriptor("Labels", "v1", emptyMap()),
+            ),
+        )
+        val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter(datasets = listOf("Iris")))
+        // Narrowing is per-agent, so the other datasets that agent holds stay visible.
+        assertEquals(1, snap.byDataset["Labels:v1"])
+    }
+
+    @Test
+    fun `dataset selector composes with the other filters`() {
+        val wanted = makeAgent(population = "us/east", datasets = listOf(DatasetDescriptor("Iris", "v1", emptyMap())))
+        val wrongPop = makeAgent(population = "eu/west", datasets = listOf(DatasetDescriptor("Iris", "v1", emptyMap())))
+        val snap = FleetAggregator.localSnapshot(
+            listOf(wanted, wrongPop),
+            FleetFilter(population = "us/east", datasets = listOf("Iris")),
+        )
+        assertEquals(1, snap.totalAvailable)
+    }
+
+    @Test
+    fun `selecting a dataset both narrows the agents and describes it`() {
+        val holder = makeAgent(datasets = listOf(DatasetDescriptor("Iris", "v1", mapOf("x" to "float32"))))
+        val other = makeAgent(datasets = listOf(DatasetDescriptor("Train", "v1", emptyMap())))
+        val snap = FleetAggregator.localSnapshot(listOf(holder, other), FleetFilter(datasets = listOf("Iris")))
+        assertEquals(1, snap.totalAvailable)
+        assertEquals(mapOf("x" to "float32"), snap.schemas["Iris:v1"])
+    }
+
+    @Test
+    fun `multiple dataset selectors AND together`() {
+        val both = makeAgent(
+            population = "us/east",
+            datasets = listOf(DatasetDescriptor("Iris", "v1", emptyMap()), DatasetDescriptor("Labels", "v1", emptyMap())),
+        )
+        val onlyOne = makeAgent(population = "eu/west", datasets = listOf(DatasetDescriptor("Iris", "v1", emptyMap())))
+        val snap = FleetAggregator.localSnapshot(
+            listOf(both, onlyOne),
+            FleetFilter(datasets = listOf("Iris", "Labels")),
+        )
+        assertEquals(1, snap.totalAvailable)
+        assertEquals(mapOf("us/east" to 1), snap.byPopulation)
+    }
+
+    @Test
+    fun `multiple dataset selectors describe every one of them`() {
+        val agent = makeAgent(
+            datasets = listOf(
+                DatasetDescriptor("Iris", "v1", mapOf("x" to "float32")),
+                DatasetDescriptor("Labels", "v1", mapOf("y" to "int32")),
+            ),
+        )
+        val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter(datasets = listOf("Iris", "Labels")))
+        assertEquals(mapOf("x" to "float32"), snap.schemas["Iris:v1"])
+        assertEquals(mapOf("y" to "int32"), snap.schemas["Labels:v1"])
+    }
+
+    @Test
+    fun `an unselected dataset is counted but not described`() {
+        val agent = makeAgent(
+            datasets = listOf(
+                DatasetDescriptor("Iris", "v1", mapOf("x" to "float32")),
+                DatasetDescriptor("Labels", "v1", mapOf("y" to "int32")),
+            ),
+        )
+        val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter(datasets = listOf("Iris")))
+        assertEquals(1, snap.byDataset["Labels:v1"])
+        assertFalse(snap.schemas.containsKey("Labels:v1"))
+    }
+
+    @Test
+    fun `a malformed dataset selector is rejected`() {
+        val agent = makeAgent(datasets = listOf(DatasetDescriptor("Iris", "v1", emptyMap())))
+        assertFailsWith<IllegalArgumentException> {
+            FleetAggregator.localSnapshot(listOf(agent), FleetFilter(datasets = listOf(":v1")))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            FleetAggregator.localSnapshot(listOf(agent), FleetFilter(datasets = listOf("Iris:")))
+        }
+    }
+
     // ---- schemas population -----------------------------------------------
 
     @Test
-    fun `localSnapshot schemas empty when filter dataset not set`() {
+    fun `localSnapshot schemas empty when no dataset is selected`() {
         val agent = makeAgent(datasets = listOf(DatasetDescriptor("Train", "v1", mapOf("x" to "float32"))))
         val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter())
         assertTrue(snap.schemas.isEmpty())
@@ -497,7 +632,7 @@ class FleetAggregatorTest {
     @Test
     fun `localSnapshot schemas populated when filter dataset matches by name`() {
         val agent = makeAgent(datasets = listOf(DatasetDescriptor("Train", "v1", mapOf("x" to "float32"))))
-        val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter(dataset = "Train"))
+        val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter(datasets = listOf("Train")))
         assertEquals(mapOf("x" to "float32"), snap.schemas["Train:v1"])
     }
 
@@ -509,7 +644,7 @@ class FleetAggregatorTest {
                 DatasetDescriptor("Train", "v2", mapOf("x" to "int32")),
             ),
         )
-        val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter(dataset = "Train:v1"))
+        val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter(datasets = listOf("Train:v1")))
         assertEquals(mapOf("x" to "float32"), snap.schemas["Train:v1"])
         assertFalse(snap.schemas.containsKey("Train:v2"))
     }
@@ -517,7 +652,7 @@ class FleetAggregatorTest {
     @Test
     fun `localSnapshot schemas excludes non-matching dataset name`() {
         val agent = makeAgent(datasets = listOf(DatasetDescriptor("Val", "v1", mapOf("y" to "int64"))))
-        val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter(dataset = "Train"))
+        val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter(datasets = listOf("Train")))
         assertTrue(snap.schemas.isEmpty())
     }
 
@@ -527,7 +662,7 @@ class FleetAggregatorTest {
         val a1 = makeAgent(population = "us/east", datasets = listOf(DatasetDescriptor("Train", "v1", mapOf("x" to "float32"))))
         val a2 = makeAgent(population = "eu/west", datasets = listOf(DatasetDescriptor("Train", "v1", mapOf("x" to "float32"))))
         val rogue = makeAgent(population = "ap/south", datasets = listOf(DatasetDescriptor("Train", "v1", mapOf("x" to "int32"))))
-        val snap = FleetAggregator.localSnapshot(listOf(a1, a2, rogue), FleetFilter(dataset = "Train"))
+        val snap = FleetAggregator.localSnapshot(listOf(a1, a2, rogue), FleetFilter(datasets = listOf("Train")))
         assertEquals(1, snap.schemas.size)
         assertEquals(mapOf("x" to "float32"), snap.schemas["Train:v1"])
     }
@@ -536,7 +671,7 @@ class FleetAggregatorTest {
     fun `localSnapshot schemas tie is broken deterministically`() {
         val a1 = makeAgent(population = "us/east", datasets = listOf(DatasetDescriptor("Train", "v1", mapOf("x" to "float32"))))
         val a2 = makeAgent(population = "eu/west", datasets = listOf(DatasetDescriptor("Train", "v1", mapOf("x" to "int32"))))
-        val snap = FleetAggregator.localSnapshot(listOf(a1, a2), FleetFilter(dataset = "Train"))
+        val snap = FleetAggregator.localSnapshot(listOf(a1, a2), FleetFilter(datasets = listOf("Train")))
         // 1-1 tie resolved deterministically by sorted-entry text ("x=float32" < "x=int32").
         assertEquals(mapOf("x" to "float32"), snap.schemas["Train:v1"])
     }

@@ -30,7 +30,7 @@ tasks.register<Exec>("play") {
 tasks.register<Exec>("simulate") {
     group = "ifed"
     description = "Run task in simulated environment"
-    commandLine(ifed, "task", "run", ".")
+    commandLine(ifed, "task", "run", ".", "--server", "simulation")
 }
 
 tasks.register<Exec>("stgn") {

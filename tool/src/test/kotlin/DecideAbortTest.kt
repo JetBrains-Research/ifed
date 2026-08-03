@@ -11,13 +11,22 @@ class DecideAbortTest {
     assertEquals(AbortAction.CANCEL, decideAbort(AbortEvent.ConfirmYes))
   }
 
+  // Declining the abort leaves the remote task alone but still stops the local wait,
+  // so it is indistinguishable from pressing Ctrl+C a second time.
   @Test
-  fun `ConfirmNo to RESUME`() {
-    assertEquals(AbortAction.RESUME, decideAbort(AbortEvent.ConfirmNo))
+  fun `ConfirmNo to EXIT_LOCAL`() {
+    assertEquals(AbortAction.EXIT_LOCAL, decideAbort(AbortEvent.ConfirmNo))
   }
 
   @Test
   fun `CtrlC to EXIT_LOCAL`() {
     assertEquals(AbortAction.EXIT_LOCAL, decideAbort(AbortEvent.CtrlC))
+  }
+
+  @Test
+  fun `only an explicit yes cancels the remote task`() {
+    val cancelling = AbortEvent::class.sealedSubclasses.mapNotNull { it.objectInstance }
+      .filter { decideAbort(it) == AbortAction.CANCEL }
+    assertEquals(listOf<AbortEvent>(AbortEvent.ConfirmYes), cancelling)
   }
 }

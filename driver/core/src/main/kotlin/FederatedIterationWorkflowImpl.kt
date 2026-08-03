@@ -36,6 +36,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     const val ERROR_REPORTS_CAP = 1000
     const val PARENT_ERROR_SIGNAL_INTERVAL_MS: Long = 1000
     const val EAGER_NEW_AGENT_SIGNAL_LIMIT = 50
+    const val PROGRESS_SIGNAL_INTERVAL_MS: Long = 1000
   }
 
   private val proposalQueue = Workflow.newWorkflowQueue<AgentProposal>(Int.MAX_VALUE)
@@ -54,6 +55,10 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   private var parentTaskId: String? = null
   private var lastParentSignalAtMs: Long = 0
   private var pendingParentSignal: Boolean = false
+
+  // Cumulative across proposal rounds, so the CLI counter survives a submission-round timeout.
+  private val submittedAgents = mutableSetOf<String>()
+  private var lastProgressSignalAtMs: Long = 0
 
   override fun execute(iteration: WorkflowIteration): FederatedIterationResult {
     log.debug("Executing federated iteration workflow: {}", iteration)
@@ -126,6 +131,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
 
   private fun signalProgress(phase: IterationPhase, submissionsReceived: Int, submissionsExpected: Int) {
     val parentId = parentTaskId ?: return
+    lastProgressSignalAtMs = Workflow.currentTimeMillis()
     val parentStub = Workflow.newExternalWorkflowStub(
       FederatedTaskWorkflow::class.java,
       parentId,
@@ -139,6 +145,13 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         submissionsExpected = submissionsExpected,
       )
     )
+  }
+
+  // Each signal is a history event in both this workflow and the parent, so mid-FEDERATE
+  // updates are throttled; phase transitions always signal via signalProgress directly.
+  private fun signalFederateProgress(expected: Int) {
+    if (Workflow.currentTimeMillis() - lastProgressSignalAtMs < PROGRESS_SIGNAL_INTERVAL_MS) return
+    signalProgress(IterationPhase.FEDERATE, submittedAgents.size, expected)
   }
 
   private fun setReadyForProposals(allow: Boolean) {
@@ -310,6 +323,8 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
       }
 
       submissions[submission.agentId] = submission
+      submittedAgents.add(submission.agentId)
+      signalFederateProgress(iteration.population.cardinality)
       log.debug("Agent submission collected: {}", submission)
     }
 

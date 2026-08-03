@@ -48,7 +48,7 @@ class FleetPeerHttpClient : FleetPeerClient, AutoCloseable {
       filter.gpu?.let { parameters.append("gpu", it.toString()) }
       filter.os?.let { parameters.append("os", it) }
       filter.arch?.let { parameters.append("arch", it) }
-      filter.dataset?.let { parameters.append("dataset", it) }
+      filter.datasets?.forEach { parameters.append("dataset", it) }
     }.buildString()
     val response = client.get(url)
     if (!response.status.isSuccess()) {
