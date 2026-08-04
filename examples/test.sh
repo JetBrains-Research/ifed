@@ -6,14 +6,16 @@ trap 'cleanup; exit 130' INT TERM
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-STGN_SERVER="https://stgn.ifed.jbf.app"
-PROD_SERVER="https://ifed.jbf.app"
 DOCKER_SERVER="http://localhost:15080"
-WARMUP_TIMEOUT=120
-NORMAL_TIMEOUT=30
-REMOTE_POLL_INTERVAL=5
-# Global poll cap (× example count); loop exits early when all finish, so a generous cap only aids slow-but-progressing pytorch tasks on 1-node staging.
-REMOTE_PER_TASK_TIMEOUT=120
+# One budget for a local example. The previous warmup/normal split never worked:
+# `t=$(get_timeout ...)` is a command substitution, so the "already warmed up" flag
+# was set in a subshell and every example silently got the warmup value anyway.
+LOCAL_TIMEOUT=120
+# Remote examples run concurrently, so this bounds one example rather than the suite.
+REMOTE_TIMEOUT=900
+JOBS=8
+# run.sh exits 20 when the example cannot run in that environment (no GPU, no play runner).
+SKIP_EXIT=20
 
 # Colors
 RED='\033[0;31m'
@@ -29,33 +31,38 @@ FILTER=""
 FRESH=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    test|simulation|stgn|prod|docker) MODES+=("$1"); shift ;;
+    play|simulation|stgn|prod|docker) MODES+=("$1"); shift ;;
     --filter) FILTER="$2"; shift 2 ;;
+    --jobs) JOBS="$2"; shift 2 ;;
     --fresh) FRESH=true; shift ;;
     -h|--help)
-      echo "Usage: $0 [test] [simulation] [stgn] [prod] [docker] [--filter <pattern>] [--fresh]"
+      echo "Usage: $0 [play] [simulation] [stgn] [prod] [docker] [--filter <pattern>] [--jobs N] [--fresh]"
       echo ""
-      echo "Modes (default: test, simulation, stgn — 'prod' and 'docker' must be opted in):"
-      echo "  test         Run ifed task play for each example"
-      echo "  simulation   Run ifed task run (local simulation)"
-      echo "  stgn         Run ifed task run on staging (parallel, polled)"
-      echo "  prod         Run ifed task run on production (parallel, polled)"
-      echo "  docker       Start docker-compose, run tasks against it, tear down"
+      echo "Each environment is run by the example's own ./run.sh, so a failure here"
+      echo "reproduces with: cd examples/<name> && ./run.sh <env>"
+      echo ""
+      echo "Environments (default: play, simulation, stgn — 'prod' and 'docker' must be opted in):"
+      echo "  play         Single process, no infrastructure"
+      echo "  simulation   Full local stack"
+      echo "  stgn         Staging (concurrent)"
+      echo "  prod         Production (concurrent)"
+      echo "  docker       Start docker-compose, run against it, tear down (concurrent)"
       echo ""
       echo "Options:"
       echo "  --filter <pattern>  Only run examples matching pattern (e.g. 'kotlin' or 'pytorch-iris')"
+      echo "  --jobs N            Concurrency for remote environments (default: $JOBS)"
       echo "  --fresh             Force a full docker teardown before rebuild (default: reuse a healthy stack)"
       exit 0 ;;
     *) echo "Unknown arg: $1"; exit 1 ;;
   esac
 done
-[[ ${#MODES[@]} -eq 0 ]] && MODES=(test simulation stgn)
+[[ ${#MODES[@]} -eq 0 ]] && MODES=(play simulation stgn)
 
-# Collect examples
+# An example is any directory that can run itself.
 EXAMPLES=()
 for d in "$SCRIPT_DIR"/*/; do
   name="$(basename "$d")"
-  [[ -f "$d/type" ]] || continue
+  [[ -x "$d/run.sh" ]] || continue
   [[ -n "$FILTER" ]] && [[ "$name" != *"$FILTER"* ]] && continue
   EXAMPLES+=("$name")
 done
@@ -67,187 +74,86 @@ fi
 
 declare -A RESULTS
 
-setup_example() {
-  local name="$1"
-  local setup="$SCRIPT_DIR/$name/setup.sh"
-  if [[ -x "$setup" ]]; then
-    if ! (cd "$SCRIPT_DIR/$name" && ./setup.sh >/dev/null 2>&1); then
-      echo "setup.sh failed"
-      return 1
-    fi
-  fi
-  return 0
-}
+cleanup_example() { rm -rf "$SCRIPT_DIR/$1/runs"; }
 
-cleanup_example() {
-  local name="$1"
-  rm -rf "$SCRIPT_DIR/$name/runs"
-}
-
-should_skip() {
-  local name="$1" mode="$2"
-  [[ "$name" == "pytorch-gpu" && ( "$mode" == "stgn" || "$mode" == "prod" || "$mode" == "docker" ) ]] && return 0
-  return 1
-}
-
-declare -A MODE_FIRST
-for mode in "${MODES[@]}"; do MODE_FIRST[$mode]=true; done
-
-get_timeout() {
-  local mode="$1"
-  if [[ "${MODE_FIRST[$mode]}" == "true" ]]; then
-    MODE_FIRST[$mode]=false
-    echo "$WARMUP_TIMEOUT"
-  else
-    echo "$NORMAL_TIMEOUT"
-  fi
-}
-
-# ---------------------------------------------------------------------------
-# Run a single example (test / simulation)
-# ---------------------------------------------------------------------------
-run_one() {
-  local name="$1" mode="$2"
-  local t
-  t=$(get_timeout "$mode")
-  local start end elapsed status
-  local outfile
-  outfile=$(mktemp)
-
-  cd "$SCRIPT_DIR/$name"
-  start=$(date +%s)
-
-  case "$mode" in
-    test)  timeout --foreground "$t" ifed task play . >"$outfile" 2>&1 && status="PASS" || status="FAIL" ;;
-    simulation) timeout --foreground "$t" ifed task run . --server simulation --plain >"$outfile" 2>&1 || true
-      # Success marker in plain mode is the `Result: <path>` line printed after the
-      # task finishes and the result state is downloaded. Only emitted on success.
-      if grep -q "^Result: " "$outfile" 2>/dev/null; then status="PASS"
-      else status="FAIL"; fi ;;
+# Maps a run.sh exit code to a suite status. 124 is what `timeout` reports.
+classify() {
+  case "$1" in
+    0) echo "PASS" ;;
+    "$SKIP_EXIT") echo "SKIP" ;;
+    124) echo "TIMEOUT" ;;
+    *) echo "FAIL" ;;
   esac
+}
 
-  rm -f "$outfile"
-  end=$(date +%s)
-  elapsed=$((end - start))
-  cleanup_example "$name"
-  RESULTS["$name:$mode"]="$status:$elapsed"
-
+report() {
+  local status="$1" name="$2" mode="$3" elapsed="$4" detail="${5:-}"
   case "$status" in
-    PASS)    printf "  ${GREEN}PASS${NC}  %-40s %s  %3ds\n" "$name" "$mode" "$elapsed" ;;
-    FAIL)    printf "  ${RED}FAIL${NC}  %-40s %s  %3ds\n" "$name" "$mode" "$elapsed" ;;
-    TIMEOUT) printf "  ${YELLOW}TIME${NC}  %-40s %s  %3ds\n" "$name" "$mode" "$elapsed" ;;
+    PASS)    printf "  ${GREEN}PASS${NC}  %-40s %-11s %4ds\n" "$name" "$mode" "$elapsed" ;;
+    FAIL)    printf "  ${RED}FAIL${NC}  %-40s %-11s %4ds  %s\n" "$name" "$mode" "$elapsed" "$detail" ;;
+    TIMEOUT) printf "  ${YELLOW}TIME${NC}  %-40s %-11s %4ds\n" "$name" "$mode" "$elapsed" ;;
+    SKIP)    printf "  ${CYAN}SKIP${NC}  %-40s %-11s        %s\n" "$name" "$mode" "$detail" ;;
   esac
 }
 
 # ---------------------------------------------------------------------------
-# Remote env: submit all with --no-wait, poll with `ifed task status`
+# Local environments: serial, one example at a time
 # ---------------------------------------------------------------------------
-run_remote() {
-  local mode="$1" server="$2"
-  declare -A TASK_IDS=()
-  declare -A TASK_STARTS=()
-  local remote_examples=()
-
-  printf "  Submitting tasks...\n"
+run_serial() {
+  local mode="$1" name start end elapsed code status outfile
   for name in "${EXAMPLES[@]}"; do
-    if should_skip "$name" "$mode"; then
-      RESULTS["$name:$mode"]="SKIP:0"
-      printf "    ${CYAN}SKIP${NC}  %s\n" "$name"
-      continue
-    fi
-    if ! setup_output=$(setup_example "$name"); then
-      RESULTS["$name:$mode"]="SKIP:0"
-      printf "    ${CYAN}SKIP${NC}  %s  (%s)\n" "$name" "$setup_output"
-      continue
-    fi
-
-    cd "$SCRIPT_DIR/$name"
-    TASK_STARTS[$name]=$(date +%s)
-    local output
-    # `--plain` forces line-based output (Mordant otherwise stays in pretty mode
-    # under shell capture, which buries the task id in the panel title).
-    output=$(ifed task run . --server "$server" --no-wait --plain 2>&1)
-    local tid
-    tid=$(echo "$output" | grep -o 'Task created: [a-f0-9-]*' | head -1 | cut -d' ' -f3)
-
-    if [[ -n "$tid" ]]; then
-      TASK_IDS[$name]="$tid"
-      remote_examples+=("$name")
-      printf "    %-40s %s\n" "$name" "$tid"
-    else
-      RESULTS["$name:$mode"]="FAIL:0"
-      printf "    ${RED}FAIL${NC}  %s  (submit failed)\n" "$name"
-    fi
+    outfile=$(mktemp)
+    start=$(date +%s)
+    timeout --foreground "$LOCAL_TIMEOUT" "$SCRIPT_DIR/$name/run.sh" "$mode" >"$outfile" 2>&1
+    code=$?
+    end=$(date +%s)
+    elapsed=$((end - start))
+    status=$(classify "$code")
+    RESULTS["$name:$mode"]="$status:$elapsed"
+    report "$status" "$name" "$mode" "$elapsed" "$(tail -1 "$outfile" 2>/dev/null | cut -c1-60)"
+    rm -f "$outfile"
     cleanup_example "$name"
   done
+}
 
-  if [[ ${#remote_examples[@]} -eq 0 ]]; then return; fi
+# ---------------------------------------------------------------------------
+# Remote environments: concurrent, capped at $JOBS
+# ---------------------------------------------------------------------------
+run_parallel() {
+  local mode="$1" name running=0 outdir
+  outdir=$(mktemp -d)
+  printf "  Running %d examples, %d at a time (timeout %ds each)...\n" \
+    "${#EXAMPLES[@]}" "$JOBS" "$REMOTE_TIMEOUT"
 
-  local remote_timeout=$((REMOTE_PER_TASK_TIMEOUT * ${#remote_examples[@]}))
-  printf "\n  Polling %d tasks (timeout %ds)...\n" "${#remote_examples[@]}" "$remote_timeout"
-  local poll_deadline=$(($(date +%s) + remote_timeout))
-  declare -A FINISHED=()
-  local finished_count=0
-
-  declare -A REPORTED_ERR_COUNT=()
-  while [[ $finished_count -lt ${#remote_examples[@]} && $(date +%s) -lt $poll_deadline ]]; do
-    sleep "$REMOTE_POLL_INTERVAL"
-    for name in "${remote_examples[@]}"; do
-      [[ -n "${FINISHED[$name]:-}" ]] && continue
-      local tid="${TASK_IDS[$name]}"
-      local status_out
-      status_out=$(timeout 10 ifed task status "$tid" --server "$server" 2>&1 || true)
-      local elapsed=$(($(date +%s) - ${TASK_STARTS[$name]}))
-
-      if echo "$status_out" | grep -q "^COMPLETED$"; then
-        FINISHED[$name]=1
-        finished_count=$((finished_count + 1))
-        RESULTS["$name:$mode"]="PASS:$elapsed"
-        printf "  ${GREEN}PASS${NC}  %-40s %s  %3ds\n" "$name" "$mode" "$elapsed"
-      elif echo "$status_out" | grep -q "^FAILED"; then
-        FINISHED[$name]=1
-        finished_count=$((finished_count + 1))
-        RESULTS["$name:$mode"]="FAIL:$elapsed"
-        local fail_msg
-        fail_msg=$(echo "$status_out" | grep "^FAILED" | head -1)
-        printf "  ${RED}ERROR${NC} %-40s %s  %3ds  (%s)\n" "$name" "$mode" "$elapsed" "$fail_msg"
-      else
-        # No terminal status. Detect agent aborts mid-flight: the task workflow
-        # may keep waiting for cardinality even when every assigned agent has
-        # aborted, so we have to surface the error count ourselves rather than
-        # rely on the workflow to mark FAILED in time.
-        local err_line err_total
-        err_line=$(echo "$status_out" | grep "^errors:" | head -1)
-        err_total=$(echo "$err_line" | sed -nE 's/.*total=([0-9]+).*/\1/p')
-        if [[ -n "$err_total" && "$err_total" -gt 0 ]]; then
-          local prev="${REPORTED_ERR_COUNT[$name]:-0}"
-          if [[ "$err_total" != "$prev" ]]; then
-            REPORTED_ERR_COUNT[$name]="$err_total"
-            printf "  ${RED}ERROR${NC} %-40s %s  %3ds  (agent aborts: %s)\n" \
-              "$name" "$mode" "$elapsed" "$err_line"
-          fi
-          # Iteration cardinality is 2 in every example. Once at least 2*iters of
-          # aborts have piled up with no progress, we treat the task as failed —
-          # the workflow is wedged and waiting won't help.
-          if [[ "$err_total" -ge 4 ]]; then
-            FINISHED[$name]=1
-            finished_count=$((finished_count + 1))
-            RESULTS["$name:$mode"]="FAIL:$elapsed"
-            printf "  ${RED}FAIL${NC}  %-40s %s  %3ds  (giving up: %s aborts and no progress)\n" \
-              "$name" "$mode" "$elapsed" "$err_total"
-          fi
-        fi
-      fi
+  for name in "${EXAMPLES[@]}"; do
+    while (( running >= JOBS )); do
+      wait -n
+      running=$((running - 1))
     done
+    {
+      s=$(date +%s)
+      timeout --foreground "$REMOTE_TIMEOUT" "$SCRIPT_DIR/$name/run.sh" "$mode" \
+        >"$outdir/$name.log" 2>&1
+      c=$?
+      e=$(date +%s)
+      printf '%s %s\n' "$c" "$((e - s))" >"$outdir/$name.res"
+      # Printed from the child so progress is live; one printf is atomic enough.
+      report "$(classify "$c")" "$name" "$mode" "$((e - s))" \
+        "$(tail -1 "$outdir/$name.log" 2>/dev/null | cut -c1-60)"
+      cleanup_example "$name"
+    } &
+    running=$((running + 1))
   done
+  wait
 
-  for name in "${remote_examples[@]}"; do
-    if [[ -z "${FINISHED[$name]:-}" ]]; then
-      local elapsed=$(($(date +%s) - ${TASK_STARTS[$name]}))
-      RESULTS["$name:$mode"]="TIMEOUT:$elapsed"
-      printf "  ${YELLOW}TIME${NC}  %-40s %s  %3ds\n" "$name" "$mode" "$elapsed"
+  for name in "${EXAMPLES[@]}"; do
+    local code=1 elapsed=0
+    if [[ -f "$outdir/$name.res" ]]; then
+      read -r code elapsed <"$outdir/$name.res"
     fi
+    RESULTS["$name:$mode"]="$(classify "$code"):$elapsed"
   done
+  rm -rf "$outdir"
 }
 
 # ---------------------------------------------------------------------------
@@ -299,6 +205,7 @@ docker_start() {
       DOCKER_UP=true
       export IFED_STORAGE_TYPE=http
       export IFED_STORAGE_HTTP_ENDPOINT=http://localhost:15003
+      export DOCKER_SERVER
       return 0
     fi
     docker compose up -d >/dev/null 2>&1 || true
@@ -327,43 +234,29 @@ docker_stop() {
 # ---------------------------------------------------------------------------
 echo ""
 printf "${BOLD}IFED Examples Test Suite${NC}\n"
-printf "Modes: %s\n" "${MODES[*]}"
+printf "Environments: %s\n" "${MODES[*]}"
 printf "Examples: %d\n" "${#EXAMPLES[@]}"
-printf "Timeouts: warmup=%ds, normal=%ds, remote=%ds/task\n\n" \
-  "$WARMUP_TIMEOUT" "$NORMAL_TIMEOUT" "$REMOTE_PER_TASK_TIMEOUT"
+printf "Timeouts: local=%ds/example, remote=%ds/example (%d concurrent)\n\n" \
+  "$LOCAL_TIMEOUT" "$REMOTE_TIMEOUT" "$JOBS"
 
 for mode in "${MODES[@]}"; do
   printf "${BOLD}── %s ──${NC}\n" "$mode"
-  if [[ "$mode" == "docker" ]]; then
-    if [[ "$DOCKER_UP" != "true" ]] && ! docker_start; then
-      # Stack didn't come up: record docker as an ERROR for every example so it
-      # surfaces in the summary and fails the suite, rather than a silent skip.
-      for name in "${EXAMPLES[@]}"; do RESULTS["$name:docker"]="ERROR:0"; done
-      echo ""
-      continue
-    fi
-    run_remote docker "$DOCKER_SERVER"
-    # Don't let docker_start's local-storage override leak into later modes (e.g. stgn).
-    unset IFED_STORAGE_TYPE IFED_STORAGE_HTTP_ENDPOINT
-  elif [[ "$mode" == "stgn" ]]; then
-    run_remote stgn "stgn"
-  elif [[ "$mode" == "prod" ]]; then
-    run_remote prod "prod"
-  else
-    for name in "${EXAMPLES[@]}"; do
-      if should_skip "$name" "$mode"; then
-        RESULTS["$name:$mode"]="SKIP:0"
-        printf "  ${CYAN}SKIP${NC}  %-40s %s\n" "$name" "$mode"
+  case "$mode" in
+    docker)
+      if [[ "$DOCKER_UP" != "true" ]] && ! docker_start; then
+        # Stack didn't come up: record docker as an ERROR for every example so it
+        # surfaces in the summary and fails the suite, rather than a silent skip.
+        for name in "${EXAMPLES[@]}"; do RESULTS["$name:docker"]="ERROR:0"; done
+        echo ""
         continue
       fi
-      if ! setup_output=$(setup_example "$name"); then
-        RESULTS["$name:$mode"]="SKIP:0"
-        printf "  ${CYAN}SKIP${NC}  %-40s %s  (%s)\n" "$name" "$mode" "$setup_output"
-        continue
-      fi
-      run_one "$name" "$mode"
-    done
-  fi
+      run_parallel docker
+      # Don't let docker_start's local-storage override leak into later modes (e.g. stgn).
+      unset IFED_STORAGE_TYPE IFED_STORAGE_HTTP_ENDPOINT
+      ;;
+    stgn|prod) run_parallel "$mode" ;;
+    *)         run_serial "$mode" ;;
+  esac
   echo ""
 done
 

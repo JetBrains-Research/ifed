@@ -86,7 +86,7 @@ run_examples() {
     printf "%bMissing temporal/certs/ca.cert%b (needed for the docker stack). See docs/deploy/tls.md.\n" "$RED" "$NC"
     return 1
   fi
-  "$REPO_ROOT/examples/test.sh" test simulation docker
+  "$REPO_ROOT/examples/test.sh" play simulation docker
 }
 
 # The Docker tier additionally drives the Python SDK suite and the examples,
@@ -100,7 +100,7 @@ run_huge() {
   phase "Kotlin tests (huge/Docker)" ./gradlew cleanTest test -Pifed.tier=huge --no-build-cache
   phase "Python SDK tests" make -C engine/pytorch/python build-native sync test
   phase "Build ifed CLI" build_ifed
-  phase "Examples (test simulation docker)" run_examples
+  phase "Examples (play simulation docker)" run_examples
 }
 
 for tier in "${TIERS[@]}"; do

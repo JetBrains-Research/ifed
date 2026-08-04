@@ -146,7 +146,7 @@ class Xray(ifed.Dataset):                     # the only class the user writes
 # --- the module: either a library instance ... ---
 net = timm.create_model("resnet18", pretrained=True, num_classes=3, scriptable=True)
 
-# --- ... or a class you wrote (source available -> no interface needed, §5.2) ---
+# --- ... or a class you wrote (source available -> spliced, no side artifact, §5.2) ---
 class Net(nn.Module):
   def __init__(self):
     super().__init__()
@@ -305,16 +305,33 @@ def finalize(aggr: AggrState, inter: InterState) -> ServerState: ...
 
 | `module=` input | Mechanism |
 |---|---|
-| A class whose source is available | Splice the class into the generated plan; annotate `module` concretely. **No interface, no side artifact.** |
-| A library instance (`timm`, `torchvision`) | Emit a `@torch.jit.interface` whose schema is copied from `inspect.signature(type(module).forward)` — argument **names** included, since TorchScript compares full schemas (`nn.Sequential` names its argument `input`). Weights travel as a side artifact beside `plan.py`. |
+| A class whose source is available | Splice the class into the generated plan; annotate `module` concretely. **No side artifact.** |
+| A library instance (`timm`, `torchvision`) | `torch.jit.save` the instance beside `plan.py`; the generated `__init__` does `torch.jit.load` and assigns the result as a **plain submodule**, with no type annotation. Scripting the plan *instance* infers the concrete type. |
 
 Pretrained weights are serialized by `torch.jit.save`, and `init` returning the
 same values means round 1 preserves them.
 
-**Unproven seam.** The instance mode has no prior art in either checkout. A
-reloaded `RecursiveScriptModule` is **not subscriptable**, so generated parameter
-paths must emit `getattr(module, "0")` rather than `module[0]` for
-`Sequential`/`ModuleList`. This needs a prototype before the rest is built (§9).
+**Seam verified** (torch 2.11.0, probe against `nn.Sequential` and a nested
+`ModuleList`). What the probe established:
+
+- A reloaded `RecursiveScriptModule` held as a plain submodule **scripts**, and its
+  `forward` runs. No `@torch.jit.interface` is required.
+- **An interface actively breaks the design.** Annotating the attribute
+  `net: ModuleInterface` compiles `forward` but makes parameter access fail with
+  `'__torch__.ModuleInterface' object has no attribute or method '0'` — interface
+  typing erases everything but the declared methods. Interface-typed `forward` and
+  generated parameter paths are **mutually exclusive**, so the interface is dropped
+  (§10).
+- Generated `getattr` paths script and round-trip: `dump` returned the pretrained
+  value and `load` overwrote it. Nested chains work —
+  `getattr(getattr(self.net, "layer1"), "0").conv1.weight`, and a dotted tail after
+  a `getattr` head is fine.
+- Subscripting fails in TorchScript too, with a clearer message than the eager
+  `NotImplementedError`: *"Only ModuleList, Sequential, ModuleDict, ParameterList,
+  and ParameterDict modules are subscriptable"* — the reloaded type is not the real
+  `nn.Sequential`, so `getattr` is mandatory, as assumed.
+- `inspect.signature(type(nn.Sequential(...)).forward)` is `(self, input)`, as
+  assumed — now only relevant to §5.3's call-site rendering, not to any interface.
 
 ### 5.3 Injection rules
 
@@ -329,6 +346,16 @@ paths must emit `getattr(module, "0")` rather than `module[0]` for
 - Multi-dataset `source` parameters are emitted on the generated method in
   **alphabetical Dataset-class order**, with the user's order restored at the call
   site. See §8 for why.
+- **Every parameter path is emitted as its own statement.** TorchScript requires
+  `getattr`'s second argument to be a string literal — a loop over collected names
+  fails with *"getattr's second argument must be a string literal"* — and
+  `named_parameters()` is not available at all (*"Module 'Sequential' has no
+  attribute 'named_parameters'"*). So `load`/`dump` cannot iterate; the generator
+  must fully unroll them, one line per tensor. Both verified on torch 2.11.0.
+- Generated `load` must wrap its copies in `with torch.no_grad():`, or the in-place
+  write fails at runtime with *"a leaf Variable that requires grad is being used in
+  an in-place operation"*. Scripting succeeds either way, so this only shows up when
+  the iteration runs.
 
 ---
 
@@ -465,9 +492,16 @@ Ordered by whether this design is blocked on them.
 
 ## 9. Open items
 
-- **Prototype the instance-mode module seam first** (§5.2): script a `timm`
-  resnet18, save, reload, and confirm generated `getattr`-based `load`/`dump`
-  actually scripts. Everything else in the design has prior art; this does not.
+- ~~Prototype the instance-mode module seam first (§5.2).~~ **Done** — the seam
+  works, but only without the `@torch.jit.interface` the design had specified; see
+  §5.2. Probed on torch 2.11.0 with `nn.Sequential` and a nested `ModuleList`.
+  Two things the probe did **not** cover, and which are now the gating unknowns:
+  (a) a real `timm` resnet18 rather than a toy module — `scriptable=True` is claimed
+  to work but is unverified here, and `timm` must also be in the executor package
+  catalog for a task to use it at all;
+  (b) the same plan driven through the real `ifed_compiler` pipeline rather than a
+  direct `torch.jit.script`, since the compiler transpiles *source* (§3.1) and
+  symlinks non-`.py` files — the `module.pt` side artifact depends on that loop.
 - `batch_size` is placed with `flow` at `new_task` here, since both are
   `FederateConfig` fields resolved from `config.json` at runtime. The original
   sketch had it on `FunctionalModel`. **Confirm.**
@@ -504,6 +538,11 @@ Ordered by whether this design is blocked on them.
   with no error. `module=`/state carries **values**.
 - **`torch.jit.save` as the module transport in class mode.** Unnecessary when
   source is available, and the reloaded `RecursiveScriptModule` is not subscriptable.
+- **`@torch.jit.interface` for the instance mode.** Was the specified mechanism
+  until the §5.2 probe showed it is not merely unnecessary but disqualifying:
+  interface typing exposes only the declared methods, so `forward` compiles while
+  every generated parameter path fails with `'__torch__.ModuleInterface' object has
+  no attribute or method '0'`. A plain, unannotated submodule gives both.
 - **Decorator registry** (`@ifed.loss`, `@ifed.source`). Makes the authoring file
   the compiled plan, which `extract_server` copies verbatim into the executor —
   giving `ModuleNotFoundError` for the user's own imports inside every server phase.
