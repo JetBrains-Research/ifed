@@ -139,6 +139,57 @@ class ClientDrivenTaskTest : FederatedTestBase() {
   }
 
   @Test
+  fun `iteration 2 continues from iteration 1 with no sourceState`() = runTest(timeout = 3.minutes) {
+    val client = DriverClient("http://localhost:${driver.port()}")
+    val taskId = client.createTask(prepareClientDrivenTask(client)).taskId
+
+    val seed = uploadState(client, encodeState(0))
+    client.createIteration(taskId, FederatedIterationSpec(afterIteration = 0L, sourceState = seed))
+    val iter1 = pollIterationFinished(client, taskId, 1L)
+    assertNull(iter1.error)
+    // The value the client is handed is signed, so it could never be a sourceState; it omits it instead.
+    assertTrue(iter1.targetState!!.path.startsWith("/")) { "expected a signed locator, got '${iter1.targetState!!.path}'" }
+
+    client.createIteration(taskId, FederatedIterationSpec(afterIteration = 1L))
+    val iter2 = pollIterationFinished(client, taskId, 2L)
+    assertNull(iter2.error)
+    assertEquals(
+      iter1.targetState!!.checksum, iter2.sourceChecksum,
+      "iteration 2 must have run from exactly the state iteration 1 produced",
+    )
+
+    val actual = decodeState(createArtifactStorage(iter2.storage).read(iter2.targetState!!).readBytes())
+    // 45 + 45 proves the server resolved its own record, not a re-seeded or stale state.
+    assertEquals(perIterationAggregate * 2, actual.totalCount)
+  }
+
+  @Test
+  fun `the signed targetState is not a valid sourceState`() = runTest(timeout = 3.minutes) {
+    val client = DriverClient("http://localhost:${driver.port()}")
+    val taskId = client.createTask(prepareClientDrivenTask(client)).taskId
+    client.createIteration(taskId, FederatedIterationSpec(afterIteration = 0L, sourceState = uploadState(client, encodeState(0))))
+    val iter1 = pollIterationFinished(client, taskId, 1L)
+
+    // This is the whole reason `sourceState` is omitted to continue: a sourceState must be a
+    // driver-relative path, and what the client is handed for downloading is a signed locator.
+    val e = assertFailsWith<DriverClientException> {
+      client.createIteration(taskId, FederatedIterationSpec(afterIteration = 1L, sourceState = iter1.targetState!!))
+    }
+    assertEquals(HttpStatusCode.BadRequest, e.status)
+  }
+
+  @Test
+  fun `omitting sourceState on the first iteration is rejected`() = runTest(timeout = 3.minutes) {
+    val client = DriverClient("http://localhost:${driver.port()}")
+    val taskId = client.createTask(prepareClientDrivenTask(client)).taskId
+
+    val e = assertFailsWith<DriverClientException> {
+      client.createIteration(taskId, FederatedIterationSpec(afterIteration = 0L))
+    }
+    assertEquals(HttpStatusCode.BadRequest, e.status, "nothing has run yet, so there is no state to continue from")
+  }
+
+  @Test
   fun `iteration 2 with client-modified state proves client owns the state chain`() = runTest(timeout = 3.minutes) {
     val client = DriverClient("http://localhost:${driver.port()}")
     val taskSpec = prepareClientDrivenTask(client)

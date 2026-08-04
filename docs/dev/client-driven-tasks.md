@@ -45,9 +45,22 @@ capped at 24 h of wall clock and is then reclaimed — see [Session lifetime](#s
 }
 ```
 
+Continuing from the previous iteration needs no state at all:
+
+```json
+{ "afterIteration": 1 }
+```
+
 - `afterIteration` — compare-and-set precondition, ≥ 0. `0` creates iteration 1.
-- `sourceState` — **required**. Relative path (no leading `/`, no `..`) and a non-empty checksum.
-  An empty checksum would make agents skip verification, so it is rejected with 400.
+- `sourceState` — **optional**. Omit it to continue from the state iteration `afterIteration`
+  produced; the server reads that from its own record, so no path crosses the wire. When supplied it
+  is a path in the driver's storage — relative (no leading `/`, no `..`) with a non-empty checksum,
+  exactly like `computation.sourceState`. An empty checksum would make agents skip verification, so it
+  is rejected with 400. The only way to obtain such a path is
+  [`GET /driver/v1/uploads`](#threading-state-between-iterations); a `targetState` from an iteration
+  status is **not** one — see below.
+  Omitting it on the first iteration is a 400: nothing has run, so there is no state to continue from.
+  So is omitting it after a failed or cancelled iteration, which produced no state.
 - `cardinality` — optional, ≥ 1. Defaults to the task's population cardinality.
 
 ### Response body
@@ -68,7 +81,8 @@ capped at 24 h of wall clock and is then reclaimed — see [Session lifetime](#s
 the iteration is in flight both are `null`.
 
 `sourceChecksum` echoes the checksum of the `sourceState` that this iteration actually ran with, taken
-from the spec the server accepted for that number — the caller's oracle for
+from the spec the server accepted for that number — or, when the spec omitted `sourceState`, the
+checksum of the state the server continued from. It is the caller's oracle for
 [a lost create race](#the-afteriteration-state-machine). Only the checksum is echoed, never the whole
 reference: it is all a caller needs to compare against what it uploaded, and it re-publishes no path.
 It is `""` in the narrow window where a create has been accepted but the iteration has not started
@@ -163,11 +177,17 @@ body. `n` must be ≥ 1 (400 otherwise) and the task must exist (404 otherwise).
 
 ## Threading state between iterations
 
-There is exactly one source of state per iteration: `sourceState`. "Continue from where the last
-iteration left off" is expressed by passing back the `targetState` returned by the previous
-iteration's status. "Continue unchanged" is the same operation — pass the same reference again.
+"Continue from where the last iteration left off" is expressed by **omitting** `sourceState`. The
+server takes the previous iteration's target state from its own record; the client never handles a
+path for the common case.
 
-To start from a state the client computed locally:
+`targetState` from an iteration status is **not** a valid `sourceState`. It is signed for download
+(see [Signing](#signing-and-the-access-window)), and on GCS a signed locator is absolute, which
+`sourceState.path` rejects with 400 — it is a download capability, not a reference into the driver's
+storage. Fetch bytes with it; do not thread it.
+
+To start from a state the client computed locally — the only case that needs an explicit
+`sourceState`:
 
 1. `GET /driver/v1/uploads?target=<name>` → an `ArtifactUploadResponse` with a signed upload URI and
    the server-side `path`.
@@ -175,7 +195,8 @@ To start from a state the client computed locally:
 3. Compute the checksum client-side and send `{ path, checksum }` as `sourceState`.
 
 The checksum is the client's responsibility; the server does not recompute it, and agents verify
-against it.
+against it. Continuing from a state the client has modified therefore costs a download and a
+re-upload; continuing unchanged costs nothing, because `sourceState` is simply omitted.
 
 ## Signing and the access window
 

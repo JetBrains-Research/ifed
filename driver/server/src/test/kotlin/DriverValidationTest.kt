@@ -66,7 +66,7 @@ class DriverValidationTest {
             FederatedIterationStatus(
                 iterationNumber = spec.afterIteration + 1,
                 storage = ArtifactStorageSpec.Fs(rootDir = java.nio.file.Path.of("/tmp")),
-                sourceChecksum = spec.sourceState.checksum,
+                sourceChecksum = spec.sourceState?.checksum ?: "",
             )
 
         override suspend fun listIterations(taskId: String, from: Long, limit: Int): List<FederatedIterationStatus> =
@@ -331,6 +331,13 @@ class DriverValidationTest {
             sourceState = ArtifactReference(path = "valid/path.pb", checksum = "abc123"),
         )
         val response = postIteration("task-1", spec)
+        assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    @Test
+    fun `iteration with sourceState omitted is accepted`() = runTest {
+        // The server continues from its own record, so there is no client-supplied path to validate.
+        val response = postIteration("task-1", FederatedIterationSpec(afterIteration = 0L))
         assertEquals(HttpStatusCode.OK, response.status)
     }
 

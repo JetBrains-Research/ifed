@@ -19,6 +19,7 @@ import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedIterationSpec
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.IterationConflictException
+import org.jetbrains.ifed.driver.api.http.NoStateToContinueException
 import org.jetbrains.ifed.driver.api.temporal.Constants
 import org.jetbrains.ifed.driver.core.DriverCore
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
@@ -63,6 +64,9 @@ fun Routing.driverRoutes(driver: DriverApi) {
               val status = driver.createIteration(taskId, spec)
               call.response.header(HttpHeaders.Location, "/driver/v1/tasks/$taskId/iterations/${status.iterationNumber}")
               call.respond(status)
+            } catch (e: NoStateToContinueException) {
+              log.debug("no state to continue from on task {}: {}", taskId, e.message)
+              call.respond(HttpStatusCode.BadRequest, e.message ?: "No state to continue from")
             } catch (e: IterationConflictException) {
               log.debug("iteration request conflict on task {}: {}", taskId, e.message)
               call.respond(HttpStatusCode.Conflict, e.message ?: "Iteration request conflict")
@@ -162,12 +166,16 @@ private suspend fun RoutingContext.validateTask(task: FederatedTask): Unit? {
 
 private suspend fun RoutingContext.validateIteration(spec: FederatedIterationSpec): Unit? {
   validateGe("afterIteration", spec.afterIteration, 0L) ?: return null
-  validateNe("sourceState.path", spec.sourceState.path, "") ?: return null
-  validateThat("sourceState.path", "must be a relative path without '..'") {
-    !spec.sourceState.path.contains("..") && !spec.sourceState.path.startsWith("/")
-  } ?: return null
-  // An empty checksum makes agents skip verification.
-  validateNe("sourceState.checksum", spec.sourceState.checksum, "") ?: return null
+  // Absent means the server continues from its own record, so there is no client path to check.
+  val sourceState = spec.sourceState
+  if (sourceState != null) {
+    validateNe("sourceState.path", sourceState.path, "") ?: return null
+    validateThat("sourceState.path", "must be a relative path without '..'") {
+      !sourceState.path.contains("..") && !sourceState.path.startsWith("/")
+    } ?: return null
+    // An empty checksum makes agents skip verification.
+    validateNe("sourceState.checksum", sourceState.checksum, "") ?: return null
+  }
   spec.cardinality?.let {
     validateGe("cardinality", it, 1) ?: return null
     validateLe("cardinality (max $MAX_ITERATION_CARDINALITY)", it, MAX_ITERATION_CARDINALITY) ?: return null

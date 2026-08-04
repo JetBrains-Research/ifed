@@ -249,7 +249,12 @@ class DriverCore(
     val n = after + 1
     if (after < cursor.completedIteration) return sign(historyEntry(stub, taskId, n))
     if (cursor.requestedIteration > cursor.completedIteration) return sign(attached(cursor, n))
-    withContext(Dispatchers.IO) { stub.requestIteration(spec) }
+    // The record's path is storage-relative; the targetState the client saw was signed, so it could
+    // never be echoed back. Resolving here also keeps the signalled spec's sourceState non-null.
+    val source = spec.sourceState ?: cursor.latest?.targetState ?: throw NoStateToContinueException(
+      "iteration $after produced no state to continue from; supply sourceState explicitly"
+    )
+    withContext(Dispatchers.IO) { stub.requestIteration(spec.copy(sourceState = source)) }
     val accepted = queryCursor(stub)
     if (accepted.requestedIteration != n) {
       throw IterationConflictException(

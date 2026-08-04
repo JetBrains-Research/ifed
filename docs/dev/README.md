@@ -27,6 +27,7 @@ This track is for engineers extending IFED itself: services, engines, sandbox, d
 ## Engines
 
 - [PyTorch engine](pytorch-engine.md) — `compile_plan.py`, training_loop.cpp, libtorch bridge, GPU detection.
+- [Functional SDK](functional-sdk-design.md) — *(design)* `ifed.FunctionalModel`/`Plan`/`TaskScope`: build a plan from plain functions + an existing `nn.Module`, drive iterations from a client loop.
 - [Kotlin engine](kotlin-engine.md) — reflection-based plan loading, dynamic protobuf serialization.
 
 ## Auth and pipelines

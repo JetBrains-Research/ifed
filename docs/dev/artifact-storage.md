@@ -25,6 +25,8 @@ data class ArtifactReference(
 )
 ```
 
+A reference returned by `readAccess` is a **download capability, not a storable reference**: `GcsBucket` rewrites `path` into an absolute signed URL, while `FileStorage` and `HttpStorage` return it unchanged. It expires, and it cannot be submitted anywhere an API expects a path in the driver's storage — such a path comes only from `write`, or from the driver's `GET /driver/v1/uploads`. The two coincide on `Fs`/`Http` and diverge on GCS, which is why conflating them passes locally and fails on a real deployment.
+
 Checksums are validated on read. Mismatches throw `ChecksumMismatchException`, which `ErrorClassifier` maps to `CHECKSUM_FAILED`.
 
 ## Selection
@@ -42,7 +44,7 @@ The CLI sets these automatically for `task run` (simulation: `fs`; remote: `http
 
 ## Signed URL pattern
 
-For the HTTP backend, the storage service issues short-lived signed URLs to clients (agents, executors). This avoids piping bytes through service hops while still gating access through one HTTP endpoint.
+Signing is the `Gcs` backend's job: `GcsBucket.readAccess`/`writeAccess` mint short-lived V4 path-style signed URLs, and its `accessStorage` reports `Http(endpoint)`, so a client (agent, executor, CLI) fetches or `PUT`s that locator over plain HTTP with no credentials of its own. `FileStorage` and `HttpStorage` sign nothing — both implement `readAccess`/`writeAccess` as the identity. This avoids piping bytes through service hops while still gating access through one HTTP endpoint.
 
 ## See also
 

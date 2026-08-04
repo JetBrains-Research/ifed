@@ -57,7 +57,7 @@ data class FederatedTaskStatus(
 @NoArg
 data class FederatedIterationSpec(
   val afterIteration: Long, // compare-and-set precondition; 0 creates iteration 1
-  val sourceState: ArtifactReference,
+  val sourceState: ArtifactReference? = null, // null = continue from iteration afterIteration's target state
   val cardinality: Int? = null, // null = the task's cardinality
 )
 
@@ -73,6 +73,8 @@ data class FederatedIterationStatus(
 fun FederatedIterationStatus.isFinished() = targetState != null || error != null
 
 class IterationConflictException(message: String) : RuntimeException(message)
+
+class NoStateToContinueException(message: String) : RuntimeException(message)
 
 @NoArg
 data class AbortRequest(

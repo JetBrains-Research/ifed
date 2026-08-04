@@ -252,7 +252,10 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
     Workflow.await { pending != null }
     val spec = pending!!
     pending = null
-    return IterationInput(spec.sourceState, spec.cardinality ?: task.population.cardinality)
+    val source = requireNotNull(spec.sourceState ?: currentState) {
+      "iteration ${completedIteration + 1} has no source state"
+    }
+    return IterationInput(source, spec.cardinality ?: task.population.cardinality)
   }
 
   private fun runIteration(

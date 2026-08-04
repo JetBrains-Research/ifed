@@ -46,8 +46,15 @@ class ClientDrivenSerializationTest {
         val json = roundtrip(spec)
         val restored = deserialize<FederatedIterationSpec>(json)
         assertEquals(spec.afterIteration, restored.afterIteration)
-        assertEquals(spec.sourceState.path, restored.sourceState.path)
+        assertEquals(spec.sourceState?.path, restored.sourceState?.path)
         assertEquals(spec.cardinality, restored.cardinality)
+    }
+
+    @Test
+    fun `FederatedIterationSpec JSON missing sourceState deserializes to null`() {
+        val json = """{"afterIteration":3}"""
+        val spec = deserialize<FederatedIterationSpec>(json)
+        assertNull(spec.sourceState) { "an omitted sourceState means continue from the previous iteration" }
     }
 
     @Test
