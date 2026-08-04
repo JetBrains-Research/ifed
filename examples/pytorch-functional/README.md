@@ -21,7 +21,7 @@ by side. `tokenizer.json` is copied from there for that reason.
 | `load()` / `dump()` with `load_params`/`dump_params` | generated |
 | `init()`, `prepare()` | defaulted |
 | a `FederatedModel` subclass holding `source`/`forward`/`loss` | three free functions |
-| `task.yaml` (population, cardinality, iterations) | arguments to `scope.new_task()` — but see gap 1 |
+| `task.yaml` (population, cardinality, iterations) | split: the cohort on the scope (D19), the computation on `new_task` |
 | `metrics={"_": 0.0}` placeholder, or hand-rolled accumulator buffers | `metrics=ifed.MulticlassMetrics(num_classes=2)` |
 
 What stays is what carries information: the schema, the module, and the three
@@ -128,6 +128,30 @@ does support: there is no per-iteration metrics channel on the wire, so metrics
 ride inside the state struct (§7, D5/D8) and reach `iterate_next`. Early stopping
 is therefore the client's decision, which reads well — but it is not a substitute
 for pushing a round to a tracker as it happens.
+
+## Scope vs task
+
+The split is *which agents* against *what to compute* (D18/D19):
+
+```python
+with ifed.FederatedTaskScope(          # the cohort
+        server=..., population="/hive", version="1.*",
+        cardinality=2, assign_separation=1,
+        requires=ifed.Requirements(gpu=False, memory_mb=512)) as scope:
+
+    task = scope.new_task(             # the computation
+        plan=plan, batch_size=8, optimizer=None,
+        local_epochs=1, shuffle=True,
+        eval_stage=..., eval_frac=0.2)
+```
+
+`LocalTaskScope` takes none of the cohort arguments — there are no agents to select —
+and its `cardinality` is `len(datasets)`, which is why it cannot be asked for a number
+of agents it has no data for.
+
+Two consequences worth weighing: a cohort is now a *scope*, so N differently-sized
+cohorts need N scopes rather than N tasks; and §6.2's compile cache therefore has to
+sit above the scope, or those N cohorts would each recompile an identical plan.
 
 ## Execution modes
 

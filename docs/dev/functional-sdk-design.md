@@ -59,6 +59,8 @@ plan form and compiled by the existing `ifed_compiler` pipeline — this is a
 | D15 | **Datasets are inferred** from the `Dataset` annotations on `source` (D2). Only a non-default availability policy — `min_count`, `slice`, `version` — needs stating, and that override sits on the **scope** | Nothing has to name a dataset twice: the signature already says which the task consumes, and `TaskRunCmd` already derives `DataAvailabilityPolicy(name, null, 1, fields, null)` when `task.yaml` omits its `datasets:` block, so this matches existing behaviour rather than inventing any. The override belongs to the data landscape rather than to one task, so N tasks over one scope state it once. Owner decision. |
 | D16 | Training settings are **flat kwargs on `new_task`** — `optimizer=`, `local_epochs=`, `shuffle=`, `eval_stage=`, `eval_frac=` — with no `Flow.Train` wrapper | `Flow.Train` is a bag of settings, not a type worth naming, and nesting it buries the field most tasks change. Owner decision. |
 | D17 | **`eval_frac` selects the flow**: `0` = train only, `1` = evaluate only, anything between = train then evaluate | Recovers `Flow.Evaluate` with no discriminator, because the fraction already means "how much data evaluation gets" — none, all, or some. `0` and `1` are exactly the values `dataset_frac` forbids (`config.py:203`, `config.cpp:73`), so the sentinels cannot collide with a real fraction. `Flow.Collect` stays unsupported: it is "neither train nor evaluate", which no fraction expresses. Owner decision. |
+| D18 | **`cardinality` moves to the scope**: explicit on `FederatedTaskScope`, and `len(datasets)` on `LocalTaskScope` | On the task it admits a contradiction — `LocalTaskScope(datasets=[a, b])` with `new_task(cardinality=5)` cannot be honoured, since the client supplied two agents' worth of data. On the scope it is unrepresentable locally and explicit remotely. Owner decision. Consequence: `population`/`version`/`assign_separation` describe the same cohort and are arguably in the wrong place too, and one cardinality per scope means N cohorts of differing size need N scopes rather than N tasks (§6.2 still shares the compile). |
+| D19 | **The scope owns the cohort**: `population`, `version`, `cardinality`, `assign_separation` and `requires` are all `FederatedTaskScope` arguments, leaving `new_task` to describe only the computation | They answer one question — *which agents* — and none of them means anything for `LocalTaskScope`, which has no agents to select. Splitting them across two objects made `new_task` a mix of cohort and computation. Owner decision. Consequence: a cohort is now a scope, so N cohorts need N scopes; the compile cache has to sit above the scope or N cohorts would mean N compiles (§6.2). |
 
 ---
 
@@ -229,9 +231,16 @@ the shipped examples keep working unchanged.
 ### 4.3 Driving iterations
 
 ```python
-with ifed.FederatedTaskScope(server=...) as scope:      # or ifed.LocalTaskScope(datasets=[...])
-  task = scope.new_task(                          # compiles here (D6, D11)
-    plan=plan,                                    # required
+with ifed.FederatedTaskScope(                     # the cohort (D19); or
+    server=...,                                   # ifed.LocalTaskScope(datasets=[...]),
+    population=cohort.population.name,            # where cardinality is len(datasets)
+    version=cohort.population.version,            # and none of the rest applies
+    cardinality=cohort.size,
+    assign_separation=cohort.separation,
+    requires=ifed.Requirements(gpu=False, memory_mb=512),
+) as scope:
+  task = scope.new_task(                          # compiles here (D6, D11); computation only,
+    plan=plan,                                    #   the cohort lives on the scope (D19)
     batch_size=32,                                # default None = one batch of everything
     optimizer=ifed.Optimizer.AdamW(lr=1e-3),      # default None = FedSGD (D16, flat)
     local_epochs=1,                               # default 1
@@ -239,11 +248,6 @@ with ifed.FederatedTaskScope(server=...) as scope:      # or ifed.LocalTaskScope
     eval_stage=ifed.EvalStage.AFTER_TRAIN,        # default AFTER_TRAIN
     eval_frac=0.2,                                # default 0 = train only (D13);
                                                   #   also picks the flow (D17)
-    population=cohort.population.name,            # default "/"
-    version=cohort.population.version,            # default None = any
-    cardinality=cohort.size,                      # default 2
-    assign_separation=cohort.separation,          # default 0; a plain int, the policy has one field
-    requires=ifed.Requirements(gpu=False, memory_mb=512),   # default None (D14)
   )
 
   while True:
@@ -505,6 +509,12 @@ must be a bitmask in `1..7` (`config.cpp:69`).
 implement the same protocol, so play/real is a one-line swap. There is no
 `ifed.compose` namespace and no factory type.
 
+The scope is the **cohort** (D19): `population`, `version`, `cardinality`,
+`assign_separation`, `requires`. `new_task` is then purely the computation. Only
+`cardinality` is shared with `LocalTaskScope`, where it is `len(datasets)` rather than
+an argument (D18) — keeping it on `new_task` would let a local scope be asked for more
+agents than it was given data for.
+
 `LocalTaskScope` takes **`datasets=`** because in-process play has no agents, so the
 client supplies the rows. `FederatedTaskScope` normally takes nothing: which datasets
 the task needs is inferred from `source` (D15), matching what `TaskRunCmd` already does
@@ -522,9 +532,10 @@ files, and splitting one file across agents.
 
 ### 6.2 Compile caching
 
-`new_task` compiles. The scope caches the result keyed on the plan plus the
-structural bits of `flow` (§3.4), so N tasks over N cohorts from one plan compile
-once. Local compile failures and remote rejections must raise **distinct exception
+`new_task` compiles. The result is cached on the plan plus the structural bits of the
+training settings (§3.4), so N tasks from one plan compile once. Under D19 a cohort is
+a scope, so this cache must sit **above** the scope — cached per scope, N cohorts would
+mean N identical compiles. Local compile failures and remote rejections must raise **distinct exception
 types** — otherwise a `torch.jit.script` error and an unmatched population are
 indistinguishable at the call site.
 

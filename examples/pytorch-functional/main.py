@@ -173,8 +173,10 @@ SERVERS = {
 
 def make_scope(target: str):
     if target == "play":
-        # In-process, no infrastructure: the client supplies the data that
-        # deployed agents would otherwise hold. One dict per simulated agent.
+        # In-process, no infrastructure: the client supplies the data that deployed
+        # agents would otherwise hold — one dict per simulated agent. Cardinality is
+        # therefore len(datasets), and cannot be stated separately (D18): asking for a
+        # different number of agents than datasets supplied is a contradiction.
         rows = [{"text": text, "label": torch.tensor(y)} for text, y in REVIEWS]
         return ifed.LocalTaskScope(datasets=[{"Reviews": rows}, {"Reviews": rows}])
     # Anything else is a server: a shorthand above, or a URL passed through as-is.
@@ -182,7 +184,20 @@ def make_scope(target: str):
     # annotations on `source` (D2/D15), the same way the CLI derives the policy when
     # task.yaml omits its `datasets:` block. Only a non-default availability policy —
     # min_count, slice, version — would need stating, and this task wants none.
-    return ifed.FederatedTaskScope(server=SERVERS.get(target, target))
+    # The scope is the cohort (D18/D19): who runs the task, and how many. `new_task`
+    # below is then purely what to compute. None of this applies to LocalTaskScope,
+    # which has no real agents to select.
+    return ifed.FederatedTaskScope(
+        server=SERVERS.get(target, target),
+        population="/hive",                     # default "/"
+        version="1.*",                          # default None = any agent version
+        cardinality=2,                          # default 2 agents per iteration
+        assign_separation=1,                    # default 0 = an agent may be reassigned at once
+        requires=ifed.Requirements(             # default None = no constraints (D14)
+            gpu=False,                          # default None = either
+            memory_mb=512,                      # default None = any
+        ),
+    )
 
 
 # --- 6. Drive the iterations. -------------------------------------------------
@@ -223,16 +238,10 @@ def train(scope: ifed.TaskScope) -> None:
                                                 #   metrics=/evaluate= on the model is a generation
                                                 #   error. Also picks the flow (D17): 0 train-only,
                                                 #   1 evaluate-only, between = train then evaluate
-        # What task.yaml used to carry. `iterations` is gone (the loop below replaces
-        # it), `init` is gone (model.init_state()), and `datasets` is inferred (D15).
-        population="/hive",                     # default "/"
-        version="1.*",                          # default None = any agent version
-        cardinality=2,                          # default 2 agents per iteration
-        assign_separation=1,                    # default 0 = an agent may be reassigned at once
-        requires=ifed.Requirements(             # default None = no constraints (D14)
-            gpu=False,                          # default None = either
-            memory_mb=512,                      # default None = any
-        ),
+        # Nothing about the cohort here: population/version/cardinality/
+        # assign_separation/requires all live on the scope (D19). Of the rest of
+        # task.yaml, `iterations` is gone (the loop below replaces it), `init` is gone
+        # (model.init_state()), and `datasets` is inferred from `source` (D15).
     )
 
     # The client owns the weights, so it owns the optimizer. None of this is in the
