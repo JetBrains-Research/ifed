@@ -62,6 +62,8 @@ Without it (`evaluate=None`, the default), the agent trains on all its data and 
 
 Both fields are required. The split is positional: the first `N × (1 − dataset_frac)` records from `source()` train, the rest evaluate.
 
+An agent with too few records to leave at least one held-out record (a single record, at any `dataset_frac`) trains but evaluates nothing, so it reports no evaluation metrics. If its peers do, `aggregate_metrics` rejects the ragged bundle — see [pitfalls](pitfalls.md#every-agent-must-report-the-same-metric-keys).
+
 #### `EvalStage` flags
 
 | Flag | Value | When |

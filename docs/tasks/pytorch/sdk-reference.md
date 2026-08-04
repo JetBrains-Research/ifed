@@ -822,20 +822,22 @@ Agent-side accumulators, filled in `evaluate()` and serialized via `collect()`. 
 
 ### `MetricsBundle`
 
-**`MetricsBundle(scalars: Dict[str, float], histograms: Dict[str, List[float]])`** — the structured return of `collect()` and the type your `AgentState`/`AggrState` declare for `metrics`. `scalars` holds the suffixed tracked numbers; `histograms` holds per-bin curves (one `List[float]` per key). Read them with `state.metrics.scalars[...]` / `state.metrics.histograms[...]`.
+**`MetricsBundle(scalars: Dict[str, float], histograms: Dict[str, List[float]])`** — the structured return of `collect()` and the type your `AgentState`/`AggrState` declare for `metrics`. `scalars` holds the suffixed tracked numbers; `histograms` holds per-bin curves (one `List[float]` per key). Read them with `state.metrics.scalars[...]` / `state.metrics.histograms[...]`. `collect()` also fills two optional fields the aggregation helpers consume: `histogram_edges` (bin boundaries per histogram key) and `avg_weights` (the `track_avg` denominator per `_avg` key).
 
 ### `Metrics`
 
 Generic accumulator with four scalar reductions plus a histogram. Scalar keys in `collect().scalars` are `{stage}_{name}_{suffix}`; the suffix (`_avg`/`_sum`/`_min`/`_max`) tells the server how to aggregate.
 
-**`track_avg(self, name: str, value: float, ctx: EvalContext) -> None`** — track a mean.
+**`track_avg(self, name: str, value: float, ctx: EvalContext, weight: float = 1.0) -> None`** — track a mean: `sum(value * weight) / sum(weight)`.
 
 - `name` — the metric name (becomes part of the collected key).
 - `value` — the scalar to record this call.
 - `ctx` — the `EvalContext` (stage/epoch) used to prefix the key.
+- `weight` — the denominator contributed by this call (default `1.0` = one call, one vote). Pass the batch's row count to make the mean exact over ragged batches; the accumulated denominator travels in `MetricsBundle.avg_weights` so `aggregate_metrics` pools across agents exactly instead of averaging per-agent means. Must be finite and non-negative — a negative, NaN or infinite weight raises `ValueError` (note that under TorchScript `1.0 / 0.0` yields `inf` instead of raising).
 
 ```python
 self.metrics.track_avg("mse", F.mse_loss(out, tgt).item(), ctx)
+self.metrics.track_avg("mse", F.mse_loss(out, tgt).item(), ctx, weight=float(tgt.numel()))
 ```
 
 **`track_sum(self, name: str, value: float, ctx: EvalContext) -> None`** — track a sum.
@@ -951,8 +953,9 @@ Used in your module-level `aggregate()` callback. See [metrics](metrics.md) and 
 
 **`aggregate_metrics(metrics_list: list[MetricsBundle]) -> tuple[MetricsBundle, list[float]]`** — merge per-agent bundles: `scalars` by suffix (`_sum`→sum, `_avg`→avg, `_min`→min, `_max`→max, suffixes stripped), `histograms` element-wise sum (mismatched lengths raise `ValueError`). Returns the pooled raw counts; turn them into metrics with a `*_metrics` function.
 
-- `metrics_list` — the per-agent bundles (`[s.metrics for s in agent_states]`).
-- **Returns** — a `(bundle, weights)` tuple: the aggregated `MetricsBundle` plus the per-agent `weights`. The weights are **raw sample counts**, not normalized — each is the agent's `n` from the latest evaluation stage (or `1.0` if no `n` was tracked). Pass them straight into `weighted_fedavg`, which normalizes them to sum to 1 internally.
+- `metrics_list` — the per-agent bundles (`[s.metrics for s in agent_states]`). Every bundle must carry the same `scalars`, `histograms` and `avg_weights` key sets; a ragged bundle raises `ValueError` naming the divergent keys and which bundles hold or lack them.
+- `_avg` pooling is `sum(value * weight) / sum(weight)` over the bundles' `avg_weights` denominators (`collect()` fills them); a bundle with no weight for a key counts as weight `1.0`, so bundles that carry none at all (hand-built) pool to an equal-weight mean. A non-finite or negative weight raises `ValueError` naming the bundle index.
+- **Returns** — a `(bundle, weights)` tuple: the aggregated `MetricsBundle` plus the per-agent `weights`. The weights are **raw sample counts**, not normalized — each is the agent's `n` from the latest evaluation stage, and only an `n` tracked with `track_sum` (i.e. an `n_sum` key) qualifies. An `n` tracked with any other reduction is ignored and the whole population falls back to uniform `1.0` weights. Pass them straight into `weighted_fedavg`, which normalizes them to sum to 1 internally.
 
 ```python
 metrics, weights = aggregate_metrics([s.metrics for s in agent_states])

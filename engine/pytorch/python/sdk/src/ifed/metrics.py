@@ -9,18 +9,25 @@ from ifed.config import EvalContext
 
 _SUFFIXES = ("_avg", "_sum", "_min", "_max")
 
+# bounds on agent-controlled text in aggregation error messages
+_MAX_REPORTED_KEYS = 10
+_MAX_KEY_CHARS = 64
+_MAX_REPORTED_BUNDLES = 10
+
 
 class MetricsBundle(NamedTuple):
   scalars: Dict[str, float]
   histograms: Dict[str, List[float]]
   # Optional/None default keeps 2-arg construction valid and is TorchScript-inferrable (empty-dict default is not)
   histogram_edges: Optional[Dict[str, List[float]]] = None
+  avg_weights: Optional[Dict[str, float]] = None
 
   def __add__(self, other: "MetricsBundle") -> "MetricsBundle":
     return MetricsBundle(
       {**self.scalars, **other.scalars},
       {**self.histograms, **other.histograms},
       {**(self.histogram_edges or {}), **(other.histogram_edges or {})},
+      {**(self.avg_weights or {}), **(other.avg_weights or {})},
     )
 
 
@@ -54,14 +61,17 @@ class Metrics(nn.Module):
     self._histograms: Dict[str, List[float]] = {}
     self._histogram_edges: Dict[str, List[float]] = {}
 
-  def track_avg(self, name: str, value: float, ctx: EvalContext) -> None:
+  def track_avg(self, name: str, value: float, ctx: EvalContext, weight: float = 1.0) -> None:
+    # weight - weight is nan for +/-inf, so this rejects non-finite weights without math
+    if weight != weight or weight - weight != 0.0 or weight < 0.0:
+      raise ValueError("track_avg weight must be finite and non-negative for metric " + name)
     key = _stage_prefix(ctx) + name + "_avg"
     if key in self._sums:
-      self._sums[key] = self._sums[key] + value
-      self._counts[key] = self._counts[key] + 1.0
+      self._sums[key] = self._sums[key] + value * weight
+      self._counts[key] = self._counts[key] + weight
     else:
-      self._sums[key] = value
-      self._counts[key] = 1.0
+      self._sums[key] = value * weight
+      self._counts[key] = weight
 
   def track_sum(self, name: str, value: float, ctx: EvalContext) -> None:
     key = _stage_prefix(ctx) + name + "_sum"
@@ -108,7 +118,12 @@ class Metrics(nn.Module):
   def _collect_tracked(self, out: Dict[str, float]) -> None:
     for key in self._sums:
       if key in self._counts:
-        out[key] = self._sums[key] / self._counts[key]
+        # a zero or non-finite total weight would silently poison the pooled value (1.0 / 0.0 is inf under TorchScript)
+        denom = self._counts[key]
+        if denom == 0.0 or denom != denom or denom - denom != 0.0:
+          out[key] = 0.0
+        else:
+          out[key] = self._sums[key] / denom
       else:
         out[key] = self._sums[key]
     for key in self._mins:
@@ -133,7 +148,15 @@ class Metrics(nn.Module):
       for i in range(len(src_edges)):
         edge_copy.append(src_edges[i])
       histogram_edges[key] = edge_copy
-    return MetricsBundle(scalars=scalars, histograms=histograms, histogram_edges=histogram_edges)
+    avg_weights: Dict[str, float] = {}
+    for key in self._counts:
+      avg_weights[key] = self._counts[key]
+    return MetricsBundle(
+      scalars=scalars,
+      histograms=histograms,
+      histogram_edges=histogram_edges,
+      avg_weights=avg_weights,
+    )
 
 
 class BinaryMetrics(Metrics):
@@ -383,9 +406,11 @@ def regression_metrics(bundle: MetricsBundle) -> MetricsBundle:
   return MetricsBundle(scalars=result, histograms={}, histogram_edges={})
 
 
-def _weight_n_base(keys) -> str:
+def _weight_n_base(base_names: dict[str, str]) -> str:
   # Sample-count base for FedAvg weights, latest stage first. AFTER_EPOCH counts
   # are epoch-indexed (after_epoch_{i}_n), so match those rather than a literal.
+  # Only _sum-reduced counts qualify as weights.
+  keys = {base for base, suffix in base_names.items() if suffix == "_sum"}
   if "after_train_n" in keys:
     return "after_train_n"
   epoch_ns = [
@@ -402,12 +427,57 @@ def _weight_n_base(keys) -> str:
   return ""
 
 
+def _bundle_preview(indices: list[int]) -> str:
+  shown = indices[:_MAX_REPORTED_BUNDLES]
+  if len(indices) > len(shown):
+    return f"{shown} (+{len(indices) - len(shown)} more)"
+  return str(shown)
+
+
+def _require_uniform_keys(key_sets: list[set[str]], section: str) -> set[str]:
+  if not key_sets:
+    return set()
+  union: set[str] = set().union(*key_sets)
+  common: set[str] = set.intersection(*key_sets)
+  if union == common:
+    return union
+  divergent = sorted(union - common)
+  # Keys come straight from an agent bundle, unvalidated, and land in an operator-facing message.
+  details = [
+    f"'{key[:_MAX_KEY_CHARS]}' extra in bundles "
+    f"{_bundle_preview([i for i, keys in enumerate(key_sets) if key in keys])}, "
+    f"missing from bundles {_bundle_preview([i for i, keys in enumerate(key_sets) if key not in keys])}"
+    for key in divergent[:_MAX_REPORTED_KEYS]
+  ]
+  if len(divergent) > _MAX_REPORTED_KEYS:
+    details.append(f"(+{len(divergent) - _MAX_REPORTED_KEYS} more keys)")
+  raise ValueError(f"Agent bundle {section} key sets differ: " + "; ".join(details))
+
+
+def _pooled_avg(key: str, metrics_list: list[MetricsBundle]) -> float:
+  # A bundle shipping no weight for the key votes with 1.0, which is the equal-weight mean.
+  total = 0.0
+  weighted = 0.0
+  for i, m in enumerate(metrics_list):
+    weight = (m.avg_weights or {}).get(key, 1.0)
+    if not math.isfinite(weight) or weight < 0.0:
+      raise ValueError(
+        f"Agent bundle {i} reported a non-finite or negative avg weight {weight} "
+        f"for '{key[:_MAX_KEY_CHARS]}'"
+      )
+    total += weight
+    weighted += m.scalars[key] * weight
+  if total == 0.0:
+    return 0.0
+  return weighted / total
+
+
 def aggregate_metrics(
     metrics_list: list[MetricsBundle],
 ) -> tuple[MetricsBundle, list[float]]:
-  all_keys: set[str] = set()
-  for m in metrics_list:
-    all_keys.update(m.scalars.keys())
+  all_keys = _require_uniform_keys([set(m.scalars.keys()) for m in metrics_list], "scalar")
+  _require_uniform_keys([set(m.histograms.keys()) for m in metrics_list], "histogram")
+  _require_uniform_keys([set(m.avg_weights or {}) for m in metrics_list], "avg weight")
 
   base_names: dict[str, str] = {}
   for key in all_keys:
@@ -426,34 +496,25 @@ def aggregate_metrics(
   for base, suffix in base_names.items():
     key = base + suffix
     if suffix == "_sum":
-      reduced_scalars[base] = sum(m.scalars.get(key, 0.0) for m in metrics_list)
+      reduced_scalars[base] = sum(m.scalars[key] for m in metrics_list)
     elif suffix == "_avg":
-      values = [m.scalars[key] for m in metrics_list if key in m.scalars]
-      reduced_scalars[base] = sum(values) / len(values) if values else 0.0
+      reduced_scalars[base] = _pooled_avg(key, metrics_list)
     elif suffix == "_min":
-      values = [m.scalars[key] for m in metrics_list if key in m.scalars]
-      reduced_scalars[base] = min(values) if values else 0.0
+      reduced_scalars[base] = min(m.scalars[key] for m in metrics_list)
     elif suffix == "_max":
-      values = [m.scalars[key] for m in metrics_list if key in m.scalars]
-      reduced_scalars[base] = max(values) if values else 0.0
+      reduced_scalars[base] = max(m.scalars[key] for m in metrics_list)
 
-  hist_keys = dict.fromkeys(key for m in metrics_list for key in m.histograms)
+  hist_keys = dict.fromkeys(metrics_list[0].histograms) if metrics_list else {}
   summed_histograms: dict[str, list[float]] = {}
   for key in hist_keys:
-    acc: Optional[list[float]] = None
-    for m in metrics_list:
-      lst = m.histograms.get(key)
-      if lst is None:
-        continue
-      if acc is None:
-        acc = list(lst)
-      else:
-        if len(lst) != len(acc):
-          raise ValueError(f"Histogram '{key}' has mismatched lengths across agents")
-        for i in range(len(acc)):
-          acc[i] += lst[i]
-    if acc is not None:
-      summed_histograms[key] = acc
+    acc = list(metrics_list[0].histograms[key])
+    for m in metrics_list[1:]:
+      lst = m.histograms[key]
+      if len(lst) != len(acc):
+        raise ValueError(f"Histogram '{key}' has mismatched lengths across agents")
+      for i in range(len(acc)):
+        acc[i] += lst[i]
+    summed_histograms[key] = acc
 
   carried_edges: dict[str, list[float]] = {}
   for key in hist_keys:
@@ -470,9 +531,9 @@ def aggregate_metrics(
     scalars=reduced_scalars, histograms=summed_histograms, histogram_edges=carried_edges,
   )
 
-  weight_base = _weight_n_base(bundle.scalars.keys())
+  weight_base = _weight_n_base(base_names)
   if weight_base:
-    weights = [m.scalars.get(weight_base + "_sum", 1.0) for m in metrics_list]
+    weights = [m.scalars[weight_base + "_sum"] for m in metrics_list]
   else:
     weights = [1.0] * len(metrics_list)
 

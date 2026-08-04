@@ -675,15 +675,15 @@ def test_aggregate_single_agent():
   assert weights == [10.0]
 
 
-def test_aggregate_histogram_union_missing_key():
-  # agent A has roc_pos; agent B does not — key still appears in result
+def test_aggregate_histogram_ragged_key_set_raises():
+  # agent A has roc_pos; agent B does not — a ragged key set is a hard error
   m1 = MetricsBundle(
     scalars={"after_train_n_sum": 5.0},
     histograms={"after_train_roc_pos": [1.0, 0.0, 2.0]},
   )
   m2 = MetricsBundle(scalars={"after_train_n_sum": 3.0}, histograms={})
-  result, _ = aggregate_metrics([m1, m2])
-  assert result.histograms["after_train_roc_pos"] == [1.0, 0.0, 2.0]
+  with pytest.raises(ValueError, match="histogram key set"):
+    aggregate_metrics([m1, m2])
 
 
 def test_aggregate_histogram_length_mismatch_raises():
@@ -1127,3 +1127,291 @@ def test_binary_metrics_auc_bins_zero_no_edges():
   edges = bundle.histogram_edges or {}
   assert "after_train_roc_pos" not in edges
   assert "after_train_roc_neg" not in edges
+
+
+# --- track_avg weight: record-weighted local mean ---
+
+def test_track_avg_weight_ragged_final_batch():
+  m = Metrics()
+  ctx = EvalContext(4)
+  m.track_avg("loss", 1.0, ctx, 6.0)
+  m.track_avg("loss", 0.0, ctx, 4.0)
+  result = m.collect()
+  # weighted by record count: (1*6 + 0*4) / 10 = 0.6; unweighted mean would give 0.5
+  assert result.scalars["after_train_loss_avg"] == pytest.approx(0.6)
+
+
+# --- collect().avg_weights ---
+
+def test_collect_avg_weights_populated_from_counts():
+  m = Metrics()
+  ctx = EvalContext(4)
+  m.track_avg("loss", 1.0, ctx, 6.0)
+  m.track_avg("loss", 0.0, ctx, 4.0)
+  bundle = m.collect()
+  assert bundle.avg_weights["after_train_loss_avg"] == pytest.approx(10.0)
+
+
+def test_collect_avg_weights_absent_for_bundle_with_no_avg_keys():
+  m = Metrics()
+  m.track_sum("count", 5.0, EvalContext(4))
+  bundle = m.collect()
+  assert bundle.avg_weights == {}
+
+
+# --- aggregate_metrics: weighted _avg pooling across agents ---
+
+def test_aggregate_avg_pools_by_weight_not_mean_of_means():
+  a = Metrics()
+  a.track_avg("loss", 1.0, EvalContext(4), 4.0)
+  b = Metrics()
+  b.track_avg("loss", 0.0, EvalContext(4), 12.0)
+  result, _ = aggregate_metrics([a.collect(), b.collect()])
+  # weighted pooling: (1*4 + 0*12) / 16 = 0.25; mean-of-means would wrongly give 0.5
+  assert result.scalars["after_train_loss"] == pytest.approx(0.25)
+  assert result.scalars["after_train_loss"] != pytest.approx(0.5)
+
+
+def test_aggregate_avg_default_weight_pools_by_call_count():
+  a = Metrics()
+  a.track_avg("loss", 1.0, EvalContext(4))
+  b = Metrics()
+  b.track_avg("loss", 0.0, EvalContext(4))
+  b.track_avg("loss", 0.0, EvalContext(4))
+  result, _ = aggregate_metrics([a.collect(), b.collect()])
+  # default weight=1.0 pools by call count: (1*1 + 0*2) / 3 = 1/3, not equal-weight 0.5
+  assert result.scalars["after_train_loss"] == pytest.approx(1.0 / 3.0)
+  assert result.scalars["after_train_loss"] != pytest.approx(0.5)
+
+
+def test_aggregate_avg_mixed_avg_weights_raises_naming_bundle_index():
+  a = Metrics()
+  a.track_avg("loss", 1.0, EvalContext(4))
+  m2 = MetricsBundle(scalars={"after_train_loss_avg": 0.5}, histograms={})
+  with pytest.raises(ValueError, match=r"avg weight key sets differ") as exc_info:
+    aggregate_metrics([a.collect(), m2])
+  assert "missing from bundles [1]" in str(exc_info.value)
+
+
+def test_aggregate_avg_equal_weight_when_no_bundle_carries_avg_weights():
+  m1 = MetricsBundle(scalars={"after_train_loss_avg": 1.0}, histograms={}, avg_weights=None)
+  m2 = MetricsBundle(scalars={"after_train_loss_avg": 0.0}, histograms={}, avg_weights=None)
+  result, _ = aggregate_metrics([m1, m2])
+  assert result.scalars["after_train_loss"] == pytest.approx(0.5)
+
+
+# --- aggregate_metrics: ragged scalar key set ---
+
+def test_aggregate_scalar_ragged_key_set_raises():
+  m1 = MetricsBundle(scalars={"after_train_n_sum": 5.0, "after_train_extra_sum": 1.0}, histograms={})
+  m2 = MetricsBundle(scalars={"after_train_n_sum": 3.0}, histograms={})
+  with pytest.raises(ValueError, match=r"scalar key set") as exc_info:
+    aggregate_metrics([m1, m2])
+  assert "missing from bundles [1]" in str(exc_info.value)
+  assert "after_train_extra_sum" in str(exc_info.value)
+
+
+# --- _weight_n_base requires a _sum reduction ---
+
+def test_weight_n_base_ignores_non_sum_n_falls_back_to_uniform():
+  m1 = MetricsBundle(scalars={"after_train_n_avg": 5.0}, histograms={})
+  m2 = MetricsBundle(scalars={"after_train_n_avg": 5.0}, histograms={})
+  _, weights = aggregate_metrics([m1, m2])
+  assert weights == [1.0, 1.0]
+
+
+def test_weight_n_base_sum_reduction_returns_raw_counts():
+  m1 = MetricsBundle(scalars={"after_train_n_sum": 7.0}, histograms={})
+  m2 = MetricsBundle(scalars={"after_train_n_sum": 3.0}, histograms={})
+  _, weights = aggregate_metrics([m1, m2])
+  assert weights == [7.0, 3.0]
+
+
+# --- aggregate_metrics: zero total weight never yields nan ---
+
+def test_pooled_avg_all_zero_weight_returns_zero_not_nan():
+  a = Metrics()
+  a.track_avg("loss", 5.0, EvalContext(4), 0.0)
+  b = Metrics()
+  b.track_avg("loss", 3.0, EvalContext(4), 0.0)
+  result, _ = aggregate_metrics([a.collect(), b.collect()])
+  assert result.scalars["after_train_loss"] == 0.0
+  assert not math.isnan(result.scalars["after_train_loss"])
+
+
+def test_pooled_avg_zero_weight_agent_does_not_poison_healthy_peer():
+  a = Metrics()
+  a.track_avg("loss", 0.0, EvalContext(4), 0.0)
+  b = Metrics()
+  b.track_avg("loss", 2.0, EvalContext(4), 10.0)
+  result, _ = aggregate_metrics([a.collect(), b.collect()])
+  assert result.scalars["after_train_loss"] == pytest.approx(2.0)
+
+
+# --- MetricsBundle.__add__ merges avg_weights ---
+
+def test_metricsbundle_add_merges_avg_weights():
+  a = MetricsBundle({"x_avg": 1.0}, {}, None, {"x_avg": 3.0})
+  b = MetricsBundle({"y_avg": 2.0}, {}, None, {"y_avg": 4.0})
+  c = a + b
+  assert c.avg_weights == {"x_avg": 3.0, "y_avg": 4.0}
+
+
+def test_metricsbundle_add_with_none_avg_weights_is_safe():
+  a = MetricsBundle({"x_avg": 1.0}, {}, None, {"x_avg": 3.0})
+  b = MetricsBundle({"y_avg": 2.0}, {})
+  c = a + b
+  assert c.avg_weights == {"x_avg": 3.0}
+
+
+def test_metricsbundle_add_classification_metrics_idiom_keeps_avg_weights():
+  m = Metrics()
+  m.track_avg("auc", 0.9, EvalContext(4))
+  metrics = m.collect()
+  metrics += classification_metrics(metrics)
+  assert metrics.avg_weights["after_train_auc_avg"] == pytest.approx(1.0)
+
+
+# --- track_avg weight under TorchScript ---
+
+def test_track_avg_weight_torchscript():
+  class Model(nn.Module):
+    def __init__(self):
+      super().__init__()
+      self.metrics = Metrics()
+      self.fc = nn.Linear(2, 1)
+
+    @torch.jit.export
+    def eval_step(self, value: float, weight: float, stage: int) -> None:
+      self.metrics.track_avg("loss", value, EvalContext(stage), weight)
+
+    @torch.jit.export
+    def dump(self) -> MetricsBundle:
+      return self.metrics.collect()
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+      return self.fc(x)
+
+  m = torch.jit.script(Model())
+  m.eval_step(1.0, 6.0, 4)
+  m.eval_step(0.0, 4.0, 4)
+  result = m.dump()
+  assert result.scalars["after_train_loss_avg"] == pytest.approx(0.6)
+
+
+# --- track_avg: weight validation at the call site ---
+
+def test_track_avg_negative_weight_raises():
+  m = Metrics()
+  with pytest.raises(ValueError, match="non-negative for metric loss"):
+    m.track_avg("loss", 1.0, EvalContext(4), -1.0)
+
+
+def test_track_avg_inf_weight_raises():
+  m = Metrics()
+  with pytest.raises(ValueError, match="finite.*for metric loss"):
+    m.track_avg("loss", 1.0, EvalContext(4), float("inf"))
+
+
+def test_track_avg_negative_inf_weight_raises():
+  m = Metrics()
+  with pytest.raises(ValueError, match="finite.*for metric loss"):
+    m.track_avg("loss", 1.0, EvalContext(4), float("-inf"))
+
+
+def test_track_avg_nan_weight_raises():
+  m = Metrics()
+  with pytest.raises(ValueError, match="finite.*for metric loss"):
+    m.track_avg("loss", 1.0, EvalContext(4), float("nan"))
+
+
+# --- track_avg weight validation under TorchScript ---
+
+def test_track_avg_weight_torchscript_rejects_zero_count_division():
+  class Model(nn.Module):
+    def __init__(self):
+      super().__init__()
+      self.metrics = Metrics()
+      self.fc = nn.Linear(2, 1)
+
+    @torch.jit.export
+    def eval_step(self, value: float, n: float, stage: int) -> None:
+      # 1.0 / 0.0 is inf under TorchScript rather than raising, so the divide must
+      # happen inside the scripted method for track_avg's own guard to fire
+      weight = 1.0 / n
+      self.metrics.track_avg("loss", value, EvalContext(stage), weight)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+      return self.fc(x)
+
+  m = torch.jit.script(Model())
+  # a raise inside scripted code surfaces as torch.jit.Error, not ValueError
+  with pytest.raises(torch.jit.Error, match="finite and non-negative"):
+    m.eval_step(1.0, 0.0, 4)
+
+
+# --- _pooled_avg: reject non-finite/negative agent-supplied weights ---
+
+def test_pooled_avg_rejects_negative_agent_weight_pinning_former_out_of_range_pool():
+  # historical bug: weights +10/-9 over values 1.0/0.0 pooled to 10.0, outside every contribution's range
+  a = MetricsBundle(scalars={"after_train_loss_avg": 1.0}, histograms={}, avg_weights={"after_train_loss_avg": 10.0})
+  b = MetricsBundle(scalars={"after_train_loss_avg": 0.0}, histograms={}, avg_weights={"after_train_loss_avg": -9.0})
+  with pytest.raises(ValueError, match=r"Agent bundle 1.*non-finite or negative avg weight -9"):
+    aggregate_metrics([a, b])
+
+
+def test_pooled_avg_rejects_infinite_agent_weight():
+  a = MetricsBundle(
+    scalars={"after_train_loss_avg": 1.0}, histograms={},
+    avg_weights={"after_train_loss_avg": float("inf")},
+  )
+  b = MetricsBundle(scalars={"after_train_loss_avg": 0.0}, histograms={}, avg_weights={"after_train_loss_avg": 1.0})
+  with pytest.raises(ValueError, match=r"Agent bundle 0.*non-finite or negative avg weight inf"):
+    aggregate_metrics([a, b])
+
+
+# --- _require_uniform_keys: error attribution in populations > 2 ---
+
+def test_require_uniform_keys_names_the_bundle_with_the_extra_key_not_bundle_zero():
+  m0 = MetricsBundle(scalars={"after_train_n_sum": 5.0}, histograms={})
+  m1 = MetricsBundle(scalars={"after_train_n_sum": 5.0}, histograms={})
+  m2 = MetricsBundle(scalars={"after_train_n_sum": 5.0, "after_train_extra_sum": 1.0}, histograms={})
+  with pytest.raises(ValueError, match="scalar key set") as exc_info:
+    aggregate_metrics([m0, m1, m2])
+  message = str(exc_info.value)
+  assert "extra in bundles [2]" in message
+  assert "missing from bundles [0, 1]" in message
+
+
+# --- aggregate_metrics: empty input ---
+
+def test_aggregate_metrics_empty_list_returns_empty_bundle_and_weights():
+  result, weights = aggregate_metrics([])
+  assert result.scalars == {}
+  assert result.histograms == {}
+  assert weights == []
+
+
+# --- aggregate_metrics: ragged avg_weights key set ---
+
+def test_aggregate_avg_weight_ragged_key_set_raises():
+  m1 = MetricsBundle(scalars={"after_train_loss_avg": 1.0}, histograms={}, avg_weights={"after_train_loss_avg": 4.0})
+  m2 = MetricsBundle(scalars={"after_train_loss_avg": 0.0}, histograms={}, avg_weights={})
+  with pytest.raises(ValueError, match=r"avg weight key sets differ"):
+    aggregate_metrics([m1, m2])
+
+
+# --- _require_uniform_keys: bounded error message ---
+
+def test_require_uniform_keys_message_truncates_many_and_long_keys():
+  long_key = "0" + "x" * 100
+  extra_keys = [long_key] + [f"extra_key_{i}" for i in range(15)]
+  m1 = MetricsBundle(scalars={"n_sum": 1.0, **{k: 1.0 for k in extra_keys}}, histograms={})
+  m2 = MetricsBundle(scalars={"n_sum": 1.0}, histograms={})
+  with pytest.raises(ValueError) as exc_info:
+    aggregate_metrics([m1, m2])
+  message = str(exc_info.value)
+  assert long_key not in message
+  assert long_key[:64] in message
+  assert "(+6 more keys)" in message
+  assert len(message) < 3000

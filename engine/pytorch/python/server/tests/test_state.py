@@ -367,3 +367,70 @@ class AgentState(NamedTuple):
 
   loaded = _load_state(state_path, plan.AgentState)
   assert loaded.metrics.histograms["after_train_roc_pos"] == [1.0, 2.0, 3.0]
+
+
+# ---------------------------------------------------------------------------
+# MetricsBundle.avg_weights: agent -> server boundary
+# ---------------------------------------------------------------------------
+
+def test_metrics_bundle_avg_weights_round_trips_through_state(tmp_path):
+  # a real Metrics.collect() bundle, nested the way plans declare server state, through save+load
+  from ifed_server.phases import _save_state, _load_state
+  from ifed.config import EvalContext
+  from ifed.metrics import Metrics
+
+  plan = _build_plan_module_from_source("""
+import torch
+from typing import Dict, NamedTuple
+from ifed.metrics import MetricsBundle
+
+class ServerState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: MetricsBundle
+""", tmp_path)
+
+  m = Metrics()
+  m.track_avg("loss", 1.0, EvalContext(4), 6.0)
+  m.track_avg("loss", 0.0, EvalContext(4), 4.0)
+  bundle = m.collect()
+  state = plan.ServerState(params={}, metrics=bundle)
+
+  state_path = str(tmp_path / "server_state.pt")
+  _save_state(state, state_path, plan)
+  loaded = _load_state(state_path, plan.ServerState)
+
+  assert loaded.metrics.scalars == bundle.scalars
+  assert loaded.metrics.histograms == bundle.histograms
+  assert loaded.metrics.histogram_edges == bundle.histogram_edges
+  assert loaded.metrics.avg_weights == bundle.avg_weights
+  assert loaded.metrics.avg_weights["after_train_loss_avg"] == pytest.approx(10.0)
+
+
+def test_three_field_bundle_from_pre_change_agent_rejected_not_coerced(tmp_path):
+  # a pre-change agent ships a 3-field MetricsBundle wire shape; the server must fail loudly
+  from ifed_server.phases import _save_state, _load_state
+
+  plan = _build_plan_module_from_source("""
+import torch
+from typing import Dict, List, NamedTuple, Optional, Tuple
+from ifed.metrics import MetricsBundle
+
+class OldAgentState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: Tuple[Dict[str, float], Dict[str, List[float]], Optional[Dict[str, List[float]]]]
+
+class AgentState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: MetricsBundle
+""", tmp_path)
+
+  old_metrics = ({"after_train_n_sum": 4.0}, {}, None)
+  old_state = plan.OldAgentState(params={}, metrics=old_metrics)
+  state_path = str(tmp_path / "agent_state.pt")
+  _save_state(old_state, state_path, plan)
+
+  with pytest.raises(ValueError) as exc_info:
+    _load_state(state_path, plan.AgentState)
+  msg = str(exc_info.value)
+  assert "3 elements, expected 4" in msg
+  assert "['scalars', 'histograms', 'histogram_edges', 'avg_weights']" in msg

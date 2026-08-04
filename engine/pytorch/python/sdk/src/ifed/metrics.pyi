@@ -10,6 +10,7 @@ class MetricsBundle(NamedTuple):
   scalars: Dict[str, float]
   histograms: Dict[str, List[float]]
   histogram_edges: Optional[Dict[str, List[float]]] = ...
+  avg_weights: Optional[Dict[str, float]] = ...
 
   def __add__(self, other: "MetricsBundle") -> "MetricsBundle": ...
 
@@ -38,12 +39,18 @@ class Metrics(nn.Module):
   _maxs: Dict[str, float]
   _histograms: Dict[str, List[float]]
   _histogram_edges: Dict[str, List[float]]
-  def track_avg(self, name: str, value: float, ctx: EvalContext) -> None:
-    """Track a scalar averaged across calls (sum / count).
+  def track_avg(self, name: str, value: float, ctx: EvalContext, weight: float = 1.0) -> None:
+    """Track a scalar averaged across calls (sum of ``value * weight`` / sum of ``weight``).
+
+    Pass ``weight`` (e.g. the batch's row count) to make the mean exact across
+    ragged batches and across agents: the denominator travels in
+    ``MetricsBundle.avg_weights`` and ``aggregate_metrics`` pools with it.
+    ``weight`` must be finite and non-negative; anything else raises ``ValueError``.
 
     Example::
 
       self.metrics.track_avg("auc", 0.85, ctx)
+      self.metrics.track_avg("loss", loss.item(), ctx, weight=float(target.numel()))
       # collect() -> {"after_train_auc_avg": 0.85}
     """
     ...
@@ -278,14 +285,23 @@ def aggregate_metrics(
 
   Scalars merge by suffix:
   ``_sum`` -> sum, ``_avg`` -> average, ``_min`` -> min, ``_max`` -> max.
+  ``_avg`` pools as ``sum(value * weight) / sum(weight)`` over the bundles'
+  ``avg_weights``; a bundle with no weight for a key counts as weight ``1.0``.
+  A non-finite or negative weight raises ``ValueError`` naming the bundle index.
   Strips suffixes from result keys. Histograms sum element-wise across agents
   (raising ``ValueError`` on mismatched lengths).
+
+  Every bundle must carry the same ``scalars``, ``histograms`` and ``avg_weights``
+  key sets; a ragged bundle raises ``ValueError`` naming the divergent keys and
+  the bundles that hold or lack them.
 
   Raises ``ValueError`` if the same base name has different suffixes
   (e.g., both ``x_sum`` and ``x_avg``).
 
-  Returns ``(bundle, weights)`` where weights are per-agent
-  sample counts from the latest evaluation stage's ``n`` key.
+  Returns ``(bundle, weights)`` where weights are per-agent sample counts from
+  the latest evaluation stage's ``n`` tracked with ``track_sum`` (``n_sum``).
+  An ``n`` tracked with any other reduction does not qualify, and the whole
+  population falls back to uniform ``1.0`` weights.
 
   Example::
 

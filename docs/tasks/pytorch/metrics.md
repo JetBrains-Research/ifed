@@ -59,9 +59,19 @@ self.metrics.track_max("max_logit", v, ctx)        # max
 self.metrics.track_histogram("score", bins, ctx)   # per-bin list, summed element-wise
 ```
 
+`track_avg(name, value, ctx, weight=1.0)` accumulates `sum(value * weight) / sum(weight)`. The default `weight=1.0` makes every call count once, which is what you want for a per-call quantity (an AUC, a learning rate) but *not* for a per-record mean computed batch by batch: a ragged final batch then weighs as much as a full one. Pass the batch's row count and the mean becomes exact — over your own batches and across agents, since the denominator travels to the server in `MetricsBundle.avg_weights`:
+
+```python
+self.metrics.track_avg("loss", loss.item(), ctx, weight=float(data["label"].numel()))
+```
+
+`weight` must be finite and non-negative — a negative, NaN or infinite weight raises `ValueError` at the call site. Watch out for `1.0 / n` idioms: under TorchScript a division by zero yields `inf` instead of raising.
+
+`aggregate_metrics` pools an `_avg` key as `sum(value * weight) / sum(weight)`, so a 1000-record agent outranks a 10-record one. A bundle that ships no weight for a key counts as weight `1.0` there, which makes the pooled value an equal-weight mean when no bundle carries `avg_weights` at all (hand-built bundles). `collect()` always ships `avg_weights`, so with `weight` left at its default the pooling is call-count-weighted — an agent that made two `track_avg` calls outweighs one that made a single call.
+
 `track_histogram(name, values, ctx)` accumulates a `List[float]` (e.g. a calibration or score histogram) under `collect().histograms[{stage}name]`, summing element-wise across calls and — after `aggregate_metrics` — across agents. The same call site must always produce the same bin count.
 
-`collect()` returns a `MetricsBundle(scalars, histograms)`. Scalar keys are suffixed by reduction (`_avg`/`_sum`/`_min`/`_max`) and prefixed by stage (`before_train_`, `after_epoch_<n>_`, `after_train_`); histogram keys carry only the stage prefix. Use `EvalContext(EvalStage.NONE)` to track without a stage prefix (e.g. training loss inside `loss()`):
+`collect()` returns a `MetricsBundle(scalars, histograms)` plus two optional fields the server-side helpers read — `histogram_edges` (bin boundaries) and `avg_weights` (the `track_avg` denominators). Scalar keys are suffixed by reduction (`_avg`/`_sum`/`_min`/`_max`) and prefixed by stage (`before_train_`, `after_epoch_<n>_`, `after_train_`); histogram keys carry only the stage prefix. Use `EvalContext(EvalStage.NONE)` to track without a stage prefix (e.g. training loss inside `loss()`):
 
 ```python
 def loss(self, output, data):
@@ -92,7 +102,9 @@ def aggregate(agent_states: list[AgentState]) -> AggrState:
 
 ### `aggregate_metrics(metrics_list)`
 
-Takes the per-agent `MetricsBundle`s. Merges `scalars` by reduction suffix (`_sum` adds, `_avg` averages, `_min`/`_max` reduce) and sums `histograms` element-wise across agents (raising `ValueError` on mismatched lengths). Returns `(bundle, weights)` where `bundle` is the merged `MetricsBundle` of pooled raw counts and `weights` are per-agent sample counts derived from the latest stage's `n` — pass them straight to `weighted_fedavg`. Turn the pooled counts into human-readable metrics with a `*_metrics` function (next).
+Takes the per-agent `MetricsBundle`s. Merges `scalars` by reduction suffix (`_sum` adds, `_avg` averages with the shipped `avg_weights` denominator, `_min`/`_max` reduce) and sums `histograms` element-wise across agents (raising `ValueError` on mismatched lengths). Returns `(bundle, weights)` where `bundle` is the merged `MetricsBundle` of pooled raw counts and `weights` are per-agent sample counts derived from the latest stage's `n_sum` — pass them straight to `weighted_fedavg`. Turn the pooled counts into human-readable metrics with a `*_metrics` function (next).
+
+Every agent must report the **same** `scalars`, `histograms` and `avg_weights` keys: a bundle whose key set differs from its peers' raises `ValueError` naming the divergent keys and which bundles hold or lack them, rather than letting the absent agent silently drop out of one metric while counting in the others. Track unconditionally — don't guard a `track_*` call with a data-dependent `if`, and don't skip `track_histogram` when a batch happens to have no matching rows.
 
 ### Metric functions
 

@@ -2,7 +2,7 @@
 
 [IFED](../../../README.md) / [Docs](../../README.md) / [Tasks](../README.md) / [PyTorch](README.md) / Pitfalls
 
-A short list of issues that bite first-time plan authors. They share a theme: TorchScript compilation has narrower rules than eager Python.
+A short list of issues that bite first-time plan authors. Most come from TorchScript compilation having narrower rules than eager Python; the metrics ones come from federation, where a per-agent shortcut turns into a wrong task-level number.
 
 ## Flat layers
 
@@ -104,9 +104,42 @@ my_task/
 └── _create_data.py    # ignored — run it yourself: python _create_data.py
 ```
 
+## `track_avg` counts calls, not records
+
+`track_avg(name, value, ctx)` divides by the number of calls. Called once per batch, the ragged final batch (say 3 rows) weighs exactly as much as every full one (say 64 rows), so the reported mean is not the mean over records — and the same skew repeats when the server pools per-agent means.
+
+**Fix:** pass the batch's row count as `weight`. The denominator travels with the metric, so both the per-agent mean and the pooled one are exact:
+
+```python
+def evaluate(self, output, data, ctx: EvalContext) -> None:
+  loss = F.cross_entropy(output, data["label"].long())
+  self.metrics.track_avg("loss", loss.item(), ctx, weight=float(data["label"].numel()))
+```
+
+A count is not an average: track it with `track_sum`, which needs no denominator and pools by addition.
+
+```python
+self.metrics.track_sum("n_outliers", float(mask.sum().item()), ctx)   # not track_avg
+```
+
+## Every agent must report the same metric keys
+
+`aggregate_metrics` requires identical `scalars`, `histograms` and `avg_weights` key sets across the agents and raises `ValueError` on a ragged bundle. The usual cause is a data-dependent `track_*` call:
+
+```python
+def evaluate(self, output, data, ctx: EvalContext) -> None:
+  if data["label"].sum() > 0:                      # agents without positives report nothing
+    self.metrics.track_avg("pos_score", ..., ctx)
+```
+
+**Fix:** track unconditionally and encode "nothing happened" in the value — `track_sum` a `0.0` count, or track the numerator and denominator separately and divide on the server.
+
+The other cause is an agent that evaluated nothing: a `source()` returning no records, or too few to carve an evaluation split (see [`dataset_frac`](federate-config.md#evaluation)). The error names the bundle index, which is the agent's position in the aggregate's state list.
+
 ## See also
 
 - [Model](model.md) — TorchScript constraints in detail.
+- [Metrics](metrics.md) — accumulators, reductions, and server-side pooling.
 - [Datasets](datasets.md) — column descriptors and the `source()` column API.
 - [Transforming data in `source()`](virtual-datasets.md) — feature engineering and alignment.
 - [RL recipes](rl-recipes.md) — building auxiliary tensors in `source()`.
