@@ -21,7 +21,7 @@ by side. `tokenizer.json` is copied from there for that reason.
 | `load()` / `dump()` with `load_params`/`dump_params` | generated |
 | `init()`, `prepare()` | defaulted |
 | a `FederatedModel` subclass holding `source`/`forward`/`loss` | three free functions |
-| `task.yaml` (population, cardinality, iterations) | arguments to `scope.new_task()` |
+| `task.yaml` (population, cardinality, iterations) | arguments to `scope.new_task()` — but see gap 1 |
 | `metrics={"_": 0.0}` placeholder, or hand-rolled accumulator buffers | `metrics=ifed.MulticlassMetrics(num_classes=2)` |
 
 What stays is what carries information: the schema, the module, and the three
@@ -40,21 +40,78 @@ so the vocabulary has to travel inside the artifact. `source` reaches it as
 This is also why the schema class survives: a `String` field means
 `data.tensors()` is unusable (§3.2), so `source` must be written out.
 
-## Two gaps this example exposed
+## Where the train/eval split lives
+
+`eval_frac` holds out that fraction of **each agent's own rows** for evaluation; the
+remaining `1 - eval_frac` trains. `eval_stage` is a bitmask, so stages **compose**:
+`main.py` uses `BEFORE_TRAIN | AFTER_TRAIN` to measure the round from both ends.
+
+That composition is also why the loop can print a delta, because **metric keys carry
+the stage they were measured at**. `_stage_prefix` (`metrics.py:27-36`) prepends
+`before_train_` / `after_epoch_{i}_` / `after_train_`, so there is no bare `accuracy`
+key — it is `after_train_accuracy`, and with the composed bitmask you also get
+`before_train_accuracy`. The shipped `pytorch-generator` example hard-codes the same
+constant (`FINAL_STAGE = "after_train_"`, `plan.py:28`).
+
+This is easy to get wrong: an earlier draft of this file read `metrics['accuracy']`,
+which never exists.
+
+In the class form you write it out as
+`Flow.Train(evaluate=ifed.TrainEvaluate(stage=..., dataset_frac=0.2))`, and forgetting
+it fails silently: `evaluate()` is never called, no metrics are produced, and the
+failure surfaces as a `KeyError` in whatever reads them. An earlier draft of this
+file had exactly that bug.
+
+**D13 removes the trap** without making the default depend on the model's shape.
+`eval_frac` defaults to `0` — train only — and setting it is how evaluation is asked
+for. The two are then required to agree: `eval_frac > 0` on a model with neither
+`metrics=` nor `evaluate=` is a generation-time error, and declaring `metrics=` with
+`eval_frac=0` is the same mistake from the other side, since the accumulator is only
+ever fed from inside `evaluate()`. Either way the plan is rejected instead of quietly
+collecting nothing.
+
+## Three gaps this example exposed
 
 Writing it at full stretch surfaced three things the design did not provide. One
 has since been **accepted into the design as D12** — the optional `evaluate=` hook,
 now §4.4 — and is no longer marked in `main.py`. The remaining two are still
 `PROPOSED`.
 
-1. **No server-side access to pooled metrics.** The user's `aggregate` receives
+1. **`new_task` cannot express what `task.yaml` carried.** The table above lists
+   dropping `task.yaml` as a win, but that only holds if `new_task` accepts the
+   same settings. Comparing `TaskSpec` (`tool/src/main/kotlin/TaskSpec.kt:6-37`)
+   against the §4.3 signature, three groups have nowhere to go:
+
+   - **per-dataset availability policy** — `datasets: [{name, minCount, slice,
+     version, alias}]`. Mostly a non-issue: which datasets a task consumes is
+     inferred from the `Dataset` annotations on `source` (D15), and `TaskRunCmd`
+     already derives `DataAvailabilityPolicy(name, null, 1, fields, null)` when
+     `task.yaml` omits the block. Only a non-default `minCount`/`slice`/`version`
+     has to be stated, and that override sits on the **scope**, not `new_task` —
+     it describes the data landscape rather than one task.
+   - **agent requirements** — `gpu`, `gpuMemoryMb`, `gpuName`, `cpuCount`,
+     `memoryMb`, `diskAvailableMb`, `sandboxHeapMb`, `os`, `arch`,
+     `engineVersion`, `runtimeVersion`. These stay per-task: they say what *this*
+     computation needs, not what the fleet looks like.
+   - **metrics backend** — `metrics: {backend, project}`, which selects Trackio.
+     Deliberately left out of the example for now: gap 2 means the functional form
+     cannot call `push_metrics()` anyway, so configuring a backend would promise
+     something that does not work.
+
+   `iterations` and `init` are genuine deletions: the client loop replaces the
+   first, and `model.init_state()` the second. `assign_separation` survives as a
+   plain `int` — `AssignSeparationPolicy` has exactly one field
+   (`common/types/.../PolicyTypes.kt:15-17`), so the wrapper carried no
+   information.
+
+2. **No server-side access to pooled metrics.** The user's `aggregate` receives
    `(agent_states, weights)` — state dicts only (§4.2, D7). So the functional
    form cannot call `classification_metrics()`, cannot derive anything from the
    pooled bundle, and **cannot call `ifed.server.push_metrics()`** — which is how
    `../pytorch-trackio-metrics` streams a round to Trackio. Either the generator
    has to do all of it, or a callback needs to see the bundle.
 
-2. **No accessor for the initial state.** Under FedSGD the loop needs the weights
+3. **No accessor for the initial state.** Under FedSGD the loop needs the weights
    locally to descend on, but `iterate_next` returns *gradients*, so the client
    never receives weights at all. Seeding with `state = None` — as design §4.3
    originally had it — cannot work in this mode: the client would have nothing to
@@ -66,7 +123,7 @@ now §4.4 — and is no longer marked in `main.py`. The remaining two are still
    needs to exist. This is the smallest of the three gaps: an accessor for a value
    already in hand, not a missing capability.
 
-The example works around (1) by consuming metrics client-side, which the design
+The example works around (2) by consuming metrics client-side, which the design
 does support: there is no per-iteration metrics channel on the wire, so metrics
 ride inside the state struct (§7, D5/D8) and reach `iterate_next`. Early stopping
 is therefore the client's decision, which reads well — but it is not a substitute
@@ -115,7 +172,7 @@ is already real.
 
 ## Why FedSGD is the headline
 
-`main.py` uses `Flow.Train(optimizer=None)` — FedSGD — because it is the case that
+`main.py` passes `optimizer=None` — FedSGD — because it is the case that
 justifies driving iterations by hand at all. With `optimizer=None`, `dump_params`
 returns raw **gradients** rather than weights
 (`engine/pytorch/python/sdk/src/ifed/__init__.py:44-47`), the server's `finalize`
@@ -131,6 +188,32 @@ loop body is `state, metrics = task.iterate_next()` with nothing on the wire.
 One real constraint the example honours: `optimizer=None` requires
 `local_epochs == 1`, enforced at `config.py:195` — accumulating gradients across
 epochs with no `optimizer.step()` is meaningless.
+
+## The transform has to stay total
+
+Everything above is a front end: `new_task` generates the class form and hands it to
+the existing `compile_plan`. So each flat setting must reassemble into
+`FederatedModel.__init__` — `optimizer`/`local_epochs`/`shuffle` into `Flow.Train`,
+and `eval_stage`/`eval_frac` into its `TrainEvaluate` (§5.4).
+
+Flattening works because **`eval_frac` carries the discriminator** (D17): `0` trains
+without evaluating, `1` evaluates without training, anything between does both. No
+`mode=` string and no `collect_only` flag — both would have re-created exactly what
+removing the wrapper was meant to eliminate.
+
+It is safe because `0` and `1` are the two values `dataset_frac` *forbids*
+(`config.py:203`, `config.cpp:73`), so a sentinel can never be mistaken for a real
+fraction. And `eval_frac=1` emits `Flow.Evaluate()` rather than `Flow.Train` with
+`dataset_frac=1.0` — not the same thing, since
+`train_records = max(1, num_records * (1 - dataset_frac))`
+(`training_loop.cpp:202`) means a fraction of 1.0 still trains on one record.
+
+`Flow.Collect` remains unsupported: it means "neither train nor evaluate", which no
+fraction expresses.
+
+Two rules the generator has to enforce itself, because nothing downstream will:
+`optimizer=None` requires `local_epochs == 1` (`config.py:195`), and `eval_stage`
+must be a bitmask in `1..7` (`config.cpp:69`).
 
 ## Other shape questions
 

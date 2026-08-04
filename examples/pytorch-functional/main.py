@@ -178,7 +178,10 @@ def make_scope(target: str):
         rows = [{"text": text, "label": torch.tensor(y)} for text, y in REVIEWS]
         return ifed.LocalTaskScope(datasets=[{"Reviews": rows}, {"Reviews": rows}])
     # Anything else is a server: a shorthand above, or a URL passed through as-is.
-    # The agents bring their own data, so the target is all that changes.
+    # No `datasets=`: which datasets the task needs is inferred from the Dataset
+    # annotations on `source` (D2/D15), the same way the CLI derives the policy when
+    # task.yaml omits its `datasets:` block. Only a non-default availability policy —
+    # min_count, slice, version — would need stating, and this task wants none.
     return ifed.FederatedTaskScope(server=SERVERS.get(target, target))
 
 
@@ -201,15 +204,35 @@ def train(scope: ifed.TaskScope) -> None:
     )
     plan = ifed.Plan(model=model, aggregate=aggregate, finalize=finalize)
     task = scope.new_task(
-        plan=plan,
-        # optimizer=None is FedSGD: agents run one pass and return raw GRADIENTS
-        # instead of weights (`dump_params`, sdk/__init__.py:44-47). local_epochs
-        # must be 1 — accumulating gradients across epochs with no optimizer.step()
-        # is meaningless, and config.py:195 rejects it.
-        flow=ifed.Flow.Train(optimizer=None, local_epochs=1),
-        batch_size=8,
-        population="/hive",
-        cardinality=2,
+        plan=plan,                              # required
+        batch_size=8,                           # default None = whole dataset in one batch
+        # Training settings, flat — no Flow.Train wrapper (D16). The generator
+        # reassembles them into Flow.Train in the plan it emits, so the mapping has
+        # to stay total (§5.4).
+        optimizer=None,                         # default None = FedSGD: raw gradients, no
+                                                #   local optimizer step (sdk/__init__.py:44-47)
+        local_epochs=1,                         # default 1; must stay 1 when optimizer is None,
+                                                #   config.py:195 rejects anything else
+        shuffle=True,                           # default True
+        eval_stage=(                            # default AFTER_TRAIN; a bitmask, 1..7,
+            ifed.EvalStage.BEFORE_TRAIN         #   so stages compose with `|`. Evaluating
+            | ifed.EvalStage.AFTER_TRAIN        #   at both ends measures the round itself.
+        ),
+        eval_frac=0.2,                          # default 0 = train only (D13). Setting it is how
+                                                #   evaluation is asked for, and doing so without a
+                                                #   metrics=/evaluate= on the model is a generation
+                                                #   error. Also picks the flow (D17): 0 train-only,
+                                                #   1 evaluate-only, between = train then evaluate
+        # What task.yaml used to carry. `iterations` is gone (the loop below replaces
+        # it), `init` is gone (model.init_state()), and `datasets` is inferred (D15).
+        population="/hive",                     # default "/"
+        version="1.*",                          # default None = any agent version
+        cardinality=2,                          # default 2 agents per iteration
+        assign_separation=1,                    # default 0 = an agent may be reassigned at once
+        requires=ifed.Requirements(             # default None = no constraints (D14)
+            gpu=False,                          # default None = either
+            memory_mb=512,                      # default None = any
+        ),
     )
 
     # The client owns the weights, so it owns the optimizer. None of this is in the
@@ -238,19 +261,24 @@ def train(scope: ifed.TaskScope) -> None:
         # Metrics reach the client rather than a server-side hook — there is no
         # per-iteration metrics channel on the wire, so they ride inside the state
         # struct (§7, D5/D8). Stopping is therefore the client's call too.
+        # Keys carry the stage they were measured at — `_stage_prefix` prepends
+        # `before_train_` / `after_epoch_{i}_` / `after_train_` (metrics.py:27-36),
+        # so composing two stages above is what makes this delta readable at all.
+        # There is no bare `accuracy` key.
         print(
             f"round {task.round}: lr={lr:.4f} "
-            f"loss={metrics['loss']:.4f} "
-            f"accuracy={metrics['accuracy']:.3f} "
-            f"f1_0={metrics['f1_0']:.3f} f1_1={metrics['f1_1']:.3f} "
-            f"tokens_per_row={metrics['tokens_per_row']:.1f}"
+            f"loss={metrics['after_train_loss']:.4f} "
+            f"accuracy {metrics['before_train_accuracy']:.3f}"
+            f" -> {metrics['after_train_accuracy']:.3f} "
+            f"f1={metrics['after_train_f1_0']:.3f}/{metrics['after_train_f1_1']:.3f} "
+            f"tokens/row={metrics['after_train_tokens_per_row']:.1f}"
         )
-        if metrics["accuracy"] > 0.95:
+        if metrics["after_train_accuracy"] > 0.95:
             break
 
-    # The contrast: with a local optimizer (Flow.Train(optimizer=Optimizer.Sgd(...)))
-    # the agents return weights and the server already holds the result, so the loop
-    # body is just
+    # The contrast: with a local optimizer (optimizer=ifed.Optimizer.Sgd(...)) the
+    # agents return weights and the server already holds the result, so the loop body
+    # is just
     #
     #     state, metrics = task.iterate_next()
     #

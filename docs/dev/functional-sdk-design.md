@@ -31,6 +31,9 @@ plan form and compiled by the existing `ifed_compiler` pipeline — this is a
 - Replacing the class-based `FederatedModel` form. Both remain; the generated plan
   *is* the class form, so the escape hatch is a readable file.
 - Supporting models that neither script nor trace. See §3.1.
+- `Flow.Collect`. It means "neither train nor evaluate", which no `eval_frac` value
+  expresses (D17), so collection-only runs stay class-form work. `Flow.Evaluate` *is*
+  reachable, as `eval_frac=1`.
 - Kotlin engine support. `Plan.engine` is a discriminator only.
 
 ---
@@ -51,6 +54,11 @@ plan form and compiled by the existing `ifed_compiler` pipeline — this is a
 | D10 | `TaskScope` is the context manager and **stops its tasks on exit** | Owner decision. Trade-off in §6.3. |
 | D11 | No separate `plan.compile()` | Total wall-clock is identical, and D6 makes `flow` a compile input, so a pre-`new_task` compile would have to take `flow=` anyway. Replaced by an internal cache (§6.2). |
 | D12 | An optional **`evaluate=`** free function on `FunctionalModel`, receiving the metrics accumulator | `metrics=` alone exposes only the accumulator's own numbers, and the generated `evaluate` is closed, so a custom scalar or histogram would be inexpressible. §4.3's own loop breaks on `metrics["loss"]`, which nothing can produce otherwise (§4.4). Owner decision. |
+| D13 | **`eval_frac` alone controls evaluation**, defaulting to `0` (train only) regardless of what the model declares. Asking for evaluation — `eval_frac > 0` — while the model has neither `metrics=` nor `evaluate=` is a **generation-time error** | A default that changed with the model's shape would be invisible action at a distance. A fixed default plus a loud failure gives the same protection against the silent case (evaluation configured but nothing to collect, or metrics declared but never fed) while keeping the rule readable off the call site. Owner decision. |
+| D14 | Agent requirements move to **`new_task(requires=Requirements(...))`** | `task.yaml` is gone (§4.3), and its `gpu`/`gpuMemoryMb`/`cpuCount`/`memoryMb`/`os`/`arch`/`engineVersion`/`runtimeVersion` block has to land somewhere or the capability is lost. Per-task, because it describes what this computation needs, not what the fleet looks like. Owner decision. |
+| D15 | **Datasets are inferred** from the `Dataset` annotations on `source` (D2). Only a non-default availability policy — `min_count`, `slice`, `version` — needs stating, and that override sits on the **scope** | Nothing has to name a dataset twice: the signature already says which the task consumes, and `TaskRunCmd` already derives `DataAvailabilityPolicy(name, null, 1, fields, null)` when `task.yaml` omits its `datasets:` block, so this matches existing behaviour rather than inventing any. The override belongs to the data landscape rather than to one task, so N tasks over one scope state it once. Owner decision. |
+| D16 | Training settings are **flat kwargs on `new_task`** — `optimizer=`, `local_epochs=`, `shuffle=`, `eval_stage=`, `eval_frac=` — with no `Flow.Train` wrapper | `Flow.Train` is a bag of settings, not a type worth naming, and nesting it buries the field most tasks change. Owner decision. |
+| D17 | **`eval_frac` selects the flow**: `0` = train only, `1` = evaluate only, anything between = train then evaluate | Recovers `Flow.Evaluate` with no discriminator, because the fraction already means "how much data evaluation gets" — none, all, or some. `0` and `1` are exactly the values `dataset_frac` forbids (`config.py:203`, `config.cpp:73`), so the sentinels cannot collide with a real fraction. `Flow.Collect` stays unsupported: it is "neither train nor evaluate", which no fraction expresses. Owner decision. |
 
 ---
 
@@ -222,14 +230,20 @@ the shipped examples keep working unchanged.
 
 ```python
 with ifed.FederatedTaskScope(server=...) as scope:      # or ifed.LocalTaskScope(datasets=[...])
-  task = scope.new_task(                                # compiles here (D6, D11)
-    plan=plan,
-    flow=ifed.Flow.Train(optimizer=ifed.Optimizer.AdamW(lr=1e-3)),
-    batch_size=32,
-    population=cohort.population.name,
-    version=cohort.population.version,
-    cardinality=cohort.size,
-    assign_separation=ifed.AssignSeparationPolicy(iteration_delta=cohort.separation),
+  task = scope.new_task(                          # compiles here (D6, D11)
+    plan=plan,                                    # required
+    batch_size=32,                                # default None = one batch of everything
+    optimizer=ifed.Optimizer.AdamW(lr=1e-3),      # default None = FedSGD (D16, flat)
+    local_epochs=1,                               # default 1
+    shuffle=True,                                 # default True
+    eval_stage=ifed.EvalStage.AFTER_TRAIN,        # default AFTER_TRAIN
+    eval_frac=0.2,                                # default 0 = train only (D13);
+                                                  #   also picks the flow (D17)
+    population=cohort.population.name,            # default "/"
+    version=cohort.population.version,            # default None = any
+    cardinality=cohort.size,                      # default 2
+    assign_separation=cohort.separation,          # default 0; a plain int, the policy has one field
+    requires=ifed.Requirements(gpu=False, memory_mb=512),   # default None (D14)
   )
 
   while True:
@@ -253,7 +267,7 @@ value returned by `iterate_next` is downloaded through a signed, expiring locato
 and is **not** something the SDK can hand back — passing it in would be an upload
 of bytes the server already has.
 
-Under **FedSGD** (`Flow.Train(optimizer=None)`, which requires `local_epochs == 1`)
+Under **FedSGD** (`optimizer=None`, which requires `local_epochs == 1`)
 the argument stops being optional. `dump_params` then returns gradients rather than
 weights, so the client holds the weights and owns the optimizer:
 
@@ -280,6 +294,23 @@ only `evaluate` is handed one — `loss(output, data)` has no stage to name. So 
 metric derived from the loss is **recomputed** inside `evaluate`, over the eval
 fraction at the declared stages, and is therefore *not* the training loss. This is
 what the SDK's own `BinaryMetrics` docstring shows (`metrics.pyi:129-132`).
+
+**`eval_frac` is the only control (D13).** It defaults to `0` — train only — and that
+default is fixed: it does not shift according to whether the model declared `metrics=`
+or `evaluate=`. Evaluation is opted into by setting it, and `eval_stage` says at which
+stages the hook runs.
+
+The two must agree, and disagreement is rejected rather than absorbed. Asking for
+evaluation (`eval_frac > 0`) from a model with neither `metrics=` nor `evaluate=` is a
+generation-time error: there would be nothing to collect. The reverse — declaring
+`metrics=` with `eval_frac=0` — is the same mistake seen from the other side, since
+the accumulator is only ever fed from inside `evaluate()`, so it too should be
+rejected rather than left to produce an empty bundle.
+
+Left silent, either way ends as a `KeyError` in the client loop, far from the cause.
+
+Note that `evaluate` names two different things: `FunctionalModel(evaluate=fn)` is
+*what to compute*, and the flat `eval_stage`/`eval_frac` are *when and on how much*.
 
 `evaluate=` is optional; omitted, the generated body is just
 `metrics.update(output, target, ctx)`. Supplied, it replaces that body and receives
@@ -426,6 +457,46 @@ same values means round 1 preserves them.
 
 ---
 
+### 5.4 Flat settings must reassemble into `FederateConfig`
+
+The generated plan is the class form (§5.1), so every flat kwarg from D16 has to map
+back onto `FederatedModel.__init__`. The mapping is total in both directions — if it
+were not, the flat form would be able to express tasks the compiler cannot build:
+
+| `new_task(...)` kwarg | reassembled into |
+|---|---|
+| `eval_frac=0` | `Flow.Train(...)` with no `evaluate` block |
+| `0 < eval_frac < 1` | `Flow.Train(evaluate=TrainEvaluate(eval_stage, eval_frac))` |
+| `eval_frac=1` | `Flow.Evaluate()` — no other training kwarg applies |
+| `optimizer=` | `Flow.Train.optimizer` (`None` = FedSGD) |
+| `local_epochs=` | `Flow.Train.local_epochs` |
+| `shuffle=` | `Flow.Train.shuffle` |
+| `eval_stage=` | `TrainEvaluate.stage` (only when `0 < eval_frac < 1`) |
+| `batch_size=` | `FederatedModel.__init__(batch_size=)` |
+
+D13 is a generation-time *check*, not a defaulting rule: the generator can see whether
+the model declared `metrics=`/`evaluate=`, so it rejects `eval_frac > 0` without them
+instead of emitting a plan that would collect nothing.
+
+The remaining `new_task` kwargs — `population`, `version`, `cardinality`,
+`assign_separation`, `requires` (D14) — are not model settings at all. They were
+`task.yaml`, and become the `FederatedTask` / `ComputationPolicy` sent to the driver.
+`datasets` are inferred from `source` (D15); only an availability override reaches the
+scope, and it feeds the same policy.
+
+`eval_frac` carries the discriminator (D17), so nothing else has to. Note that
+`eval_frac=1` maps to `Flow.Evaluate()` rather than to `Flow.Train` with
+`dataset_frac=1.0` — those are not the same thing. The training loop computes
+`train_records = std::max(1, num_records * (1 - dataset_frac))`
+(`training_loop.cpp:202-203`), so a fraction of 1.0 still trains on one record;
+evaluation-only is a genuinely different flow. The `0`/`1` sentinels are safe because
+`dataset_frac` is validated strictly inside `(0, 1)` at both layers, so neither value
+can ever be a legitimate fraction.
+
+Two constraints the generator must carry over, since nothing else will check them:
+`optimizer=None` requires `local_epochs == 1` (`config.py:195`), and `eval_stage`
+must be a bitmask in `1..7` (`config.cpp:69`).
+
 ## 6. Task layer
 
 ### 6.1 One scope protocol
@@ -433,6 +504,13 @@ same values means round 1 preserves them.
 `ifed.FederatedTaskScope(server=...)` and `ifed.LocalTaskScope(datasets=...)`
 implement the same protocol, so play/real is a one-line swap. There is no
 `ifed.compose` namespace and no factory type.
+
+`LocalTaskScope` takes **`datasets=`** because in-process play has no agents, so the
+client supplies the rows. `FederatedTaskScope` normally takes nothing: which datasets
+the task needs is inferred from `source` (D15), matching what `TaskRunCmd` already does
+when `task.yaml` omits its `datasets:` block. A non-default availability policy
+(`min_count`, `slice`, `version`) is the only thing that has to be stated, and it goes
+on the scope for the same reason — it describes the data landscape, not one task.
 
 Local datasets should reuse the `ifed2` vocabulary — `InlineRecords`, `LocalData`,
 `UrlData`, and `AgentGroup(..., split=True)` — covering inline dicts, many parquet
