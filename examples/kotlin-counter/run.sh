@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Run this example in one environment: play | simulation | docker | stgn | prod
+set -euo pipefail
+cd "$(dirname "$0")"
+
+case "${1-}" in
+  play|simulation|docker|stgn|prod) ;;
+  *) echo "usage: $(basename "$0") play|simulation|docker|stgn|prod" >&2; exit 64 ;;
+esac
+
+if [[ -x ./setup.sh ]]; then ./setup.sh; fi
+
+IFED=$([ -x "$HOME/.local/ifed/ifed" ] && echo "$HOME/.local/ifed/ifed" || echo ifed)
+
+case "$1" in
+  play)       exec make play ;;
+  simulation) exec make simulate ;;
+  stgn)       exec make stgn ;;
+  prod)       exec make prod ;;
+  # The docker-compose stack is a harness concern, so it has no Makefile target.
+  docker)     exec "$IFED" task run . --server "${DOCKER_SERVER:-http://localhost:15080}" ;;
+esac

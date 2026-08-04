@@ -50,6 +50,7 @@ plan form and compiled by the existing `ifed_compiler` pipeline — this is a
 | D9 | `ifed.Plan` is a **separate object** from `ifed.FunctionalModel` | They map onto the two real artifacts: the agent bundle (`model.pt` + `config.json`) and the server bundle. |
 | D10 | `TaskScope` is the context manager and **stops its tasks on exit** | Owner decision. Trade-off in §6.3. |
 | D11 | No separate `plan.compile()` | Total wall-clock is identical, and D6 makes `flow` a compile input, so a pre-`new_task` compile would have to take `flow=` anyway. Replaced by an internal cache (§6.2). |
+| D12 | An optional **`evaluate=`** free function on `FunctionalModel`, receiving the metrics accumulator | `metrics=` alone exposes only the accumulator's own numbers, and the generated `evaluate` is closed, so a custom scalar or histogram would be inexpressible. §4.3's own loop breaks on `metrics["loss"]`, which nothing can produce otherwise (§4.4). Owner decision. |
 
 ---
 
@@ -174,6 +175,7 @@ model = ifed.FunctionalModel(
   forward=forward,
   loss=loss,
   metrics=ifed.MulticlassMetrics(num_classes=3),
+  evaluate=evaluate,                  # optional, see §4.4
 )
 ```
 
@@ -185,9 +187,9 @@ All three take and return the plain state dict (D7). Every one is defaulted.
 def prepare(state: Dict[str, torch.Tensor]) -> Dict[str, torch.Tensor]:
   return state                                                   # default: identity
 
-def aggregate(agent_states: list[Dict[str, torch.Tensor]],
-              weights: list[float]) -> Dict[str, torch.Tensor]:
-  return ifed.weighted_fedavg(agent_states, weights)              # default
+def aggregate(contributions: list[tuple[float, Dict[str, torch.Tensor]]]
+              ) -> Dict[str, torch.Tensor]:
+  return ifed.weighted_fedavg(contributions)                      # default
 
 def finalize(state: Dict[str, torch.Tensor],                       # previous global
              update: Dict[str, torch.Tensor],                      # reduced
@@ -198,11 +200,23 @@ def finalize(state: Dict[str, torch.Tensor],                       # previous gl
 plan = ifed.Plan(model=model, prepare=prepare, aggregate=aggregate, finalize=finalize)
 ```
 
-`weights` come from `aggregate_metrics`, which returns `(bundle, weights)`
+Weights come from `aggregate_metrics`, which returns `(bundle, weights)`
 (`sdk/src/ifed/metrics.py:479`). Weights are non-uniform only when an `n_sum`
 scalar is present (`metrics.py:386-402`, `:473-477`); otherwise `[1.0] * n`.
 **The generator always emits `n_sum` from a row count**, so sample weighting works
 without the user knowing the mechanism.
+
+`aggregate` takes **one list of `(weight, state)` pairs**, not two parallel lists.
+That keeps a weight bound to the contribution it describes — today's
+`weighted_fedavg` indexes `weights[i]` against `param_dicts[i]` with no length
+check, so parallel lists mis-weight silently if they ever diverge. It is also the
+shape the class form already has: its `aggregate(agent_states)` is a single list
+whose elements bundle params with the metrics the weights derive from. A bare tuple
+rather than a named struct keeps D7 intact.
+
+Cost: `ifed.weighted_fedavg` gains a paired overload alongside its existing
+`(param_dicts, weights)` form. Additive and back-compatible — the class form and
+the shipped examples keep working unchanged.
 
 ### 4.3 Driving iterations
 
@@ -218,16 +232,69 @@ with ifed.FederatedTaskScope(server=...) as scope:      # or ifed.LocalTaskScope
     assign_separation=ifed.AssignSeparationPolicy(iteration_delta=cohort.separation),
   )
 
-  state = None                                          # None -> init() seeds round 1
   while True:
-    state, metrics = task.iterate_next(state)
+    state, metrics = task.iterate_next()   # continue from the server's own state
     if metrics["loss"] < tol:
       break
+
+  # Steering training is the one case that names a state, because it is a state
+  # the client produced rather than one the server already holds:
+  #   state, metrics = task.iterate_next({k: v * 0.99 for k, v in state.items()})
 ```
 
 `iterate_next` returns `ServerState.state` and `ServerState.metrics` unpacked.
 `round` is available as `task.round`. Under FedSGD, `state` holds gradients — the
 return **type never changes with config**; only its meaning does.
+
+Calling it with **no argument** is the common case and sends no state at all: the
+driver continues from the state the previous iteration produced (§7). An argument
+means "I changed this", which costs an upload via `GET /driver/v1/uploads`. The
+value returned by `iterate_next` is downloaded through a signed, expiring locator
+and is **not** something the SDK can hand back — passing it in would be an upload
+of bytes the server already has.
+
+Under **FedSGD** (`Flow.Train(optimizer=None)`, which requires `local_epochs == 1`)
+the argument stops being optional. `dump_params` then returns gradients rather than
+weights, so the client holds the weights and owns the optimizer:
+
+```python
+weights = model.init_state()     # see §9: the module's parameters, no accessor today
+velocity = {}
+for step in range(20):
+    grads, metrics = task.iterate_next(weights)   # in: weights, out: gradients
+    lr = 0.05 * (0.95 ** step)                    # schedule lives here, not in the plan
+    for k, g in grads.items():
+        velocity[k] = 0.9 * velocity.get(k, torch.zeros_like(g)) + g
+        weights[k] = weights[k] - lr * velocity[k]
+```
+
+`state = None` cannot seed this loop: gradients are all that come back, so there
+would be nothing to apply them to. Worked through in
+[`examples/pytorch-functional`](../../examples/pytorch-functional).
+
+### 4.4 Collecting metrics (D12)
+
+Nothing can be collected from `forward` or `loss`. `track_*` needs an `EvalContext`
+to key the metric by stage (`config.py:6-8`; `_stage_prefix` in `metrics.py`), and
+only `evaluate` is handed one — `loss(output, data)` has no stage to name. So a
+metric derived from the loss is **recomputed** inside `evaluate`, over the eval
+fraction at the declared stages, and is therefore *not* the training loss. This is
+what the SDK's own `BinaryMetrics` docstring shows (`metrics.pyi:129-132`).
+
+`evaluate=` is optional; omitted, the generated body is just
+`metrics.update(output, target, ctx)`. Supplied, it replaces that body and receives
+the accumulator:
+
+```python
+def evaluate(module, output, data, metrics, ctx) -> None:
+  metrics.update(output, data["label"].long(), ctx)
+  metrics.track_avg("loss", float(loss(output, data)), ctx)   # the free function, reused
+  metrics.track_histogram("confidence", output.softmax(-1).max(-1).values.tolist(), ctx)
+```
+
+Free functions pay off here: the class form must duplicate the loss expression,
+because `loss()` is a method it does not call again, whereas `loss` is simply in
+scope. Without D12 the loop in §4.3 could not be written at all.
 
 ---
 
@@ -289,7 +356,7 @@ class FunctionalPlan(FederatedModel):
     return loss(output, data)
 
   def evaluate(self, output, data, ctx) -> None:
-    self._m.update(output, data["y"].long(), ctx)
+    evaluate(self.net, output, data, self._m, ctx)   # or just self._m.update(...) (D12)
 
   def load(self, state: AgentState) -> None: ...     # generated parameter paths
   def dump(self) -> AgentState: ...                  # + n_sum
@@ -434,7 +501,10 @@ download locator: fetch bytes with it, never submit it. Only a state the SDK mod
 locally needs an explicit `sourceState`, obtained from `GET /driver/v1/uploads`. There is **no per-iteration metrics channel** — which is why
 metrics ride inside `ServerState` (D5/D8) rather than being returned by the driver.
 
-See [client-driven tasks](client-driven-tasks.md) for the full contract.
+See [client-driven tasks](client-driven-tasks.md) for the full contract, and
+[`examples/pytorch-functional`](../../examples/pytorch-functional) for this API
+written out against a real computation (a non-runnable preview, deliberately the
+same task as `examples/pytorch-iris-classification`).
 
 ---
 
