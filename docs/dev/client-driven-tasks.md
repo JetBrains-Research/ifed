@@ -209,7 +209,9 @@ iteration status — do not cache signed URIs beyond the TTL.
 ## History retention
 
 The workflow retains every iteration's record for the whole session, with no eviction, so
-`GET .../iterations` can page back to iteration 1 at any point while the session is alive. Records
+`GET .../iterations` can page back to iteration 1 at any point while the session is alive. The
+listing omits `targetState` — signing is a per-entry cost and a page holds up to 1000 entries — so a
+state is fetched through `GET .../iterations/{n}`, which signs the one it returns. Records
 are dropped when the workflow's history is dropped by Temporal retention.
 
 History is kept for **managed** tasks too: the same records, the same

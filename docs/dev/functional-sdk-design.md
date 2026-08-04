@@ -387,7 +387,7 @@ From `driver/api/http/src/main/kotlin/Types.kt:57-82`:
 ```kotlin
 data class FederatedIterationSpec(
   val afterIteration: Long,          // compare-and-set; 0 creates iteration 1
-  val sourceState: ArtifactReference,
+  val sourceState: ArtifactReference? = null,   // null = continue from iteration afterIteration
   val cardinality: Int? = null,
 )
 
@@ -395,16 +395,16 @@ data class FederatedIterationStatus(
   val iterationNumber: Long,
   val storage: ArtifactStorageSpec,
   val sourceChecksum: String,        // "" until the workflow records the iteration
-  val targetState: ArtifactReference? = null,   // set iff completed; pass back as sourceState
-  val targetStateUri: String? = null,           // signed download URL, valid for accessTtl only
+  val targetState: ArtifactReference? = null,   // set iff completed; signed for download, NOT a sourceState
   val error: String? = null,
 )
 ```
 
 `iterate_next` maps to: `POST /driver/v1/tasks/{id}/iterations` with
-`afterIteration = n-1`, poll `GET .../iterations/{n}` until terminal, then fetch
-the bytes from `targetStateUri` and thread `targetState` into the next
-spec's `sourceState`. There is **no per-iteration metrics channel** — which is why
+`afterIteration = n-1` and **no `sourceState`** — the server continues from the state
+iteration `n-1` produced, so the SDK threads nothing. `targetState` is a signed
+download locator: fetch bytes with it, never submit it. Only a state the SDK modified
+locally needs an explicit `sourceState`, obtained from `GET /driver/v1/uploads`. There is **no per-iteration metrics channel** — which is why
 metrics ride inside `ServerState` (D5/D8) rather than being returned by the driver.
 
 See [client-driven tasks](client-driven-tasks.md) for the full contract.
@@ -417,15 +417,17 @@ Ordered by whether this design is blocked on them.
 
 **Was blocking, now fixed**
 
-1. **GCS signed-path rejection.** `DriverCore.sign` returned `targetState` through
-   `storage.readAccess`; `GcsBucket.kt:99-115` returns `uri.rawPath + "?" + rawQuery`,
-   which begins with `/`; `DriverService.kt:165-167` rejects any `sourceState.path`
-   starting with `/`. `FileStorage.kt:46` and `HttpStorage.kt:148` define
-   `readAccess` as identity, so it never appeared locally — the core state-threading
-   loop was a hard 400 on stgn/prod and green everywhere else. `targetState` is now a
-   splitting the storable `targetState` from the signed `targetStateUri` (§7), with
-   the validator unchanged. **The SDK must thread `targetState`; passing `targetStateUri` back
-   reproduces the 400.**
+1. **GCS signed-path rejection.** `DriverCore.sign` returns `targetState` through
+   `storage.readAccess`; `GcsBucket` returns `uri.rawPath + "?" + rawQuery`, which
+   begins with `/`, and `DriverService.validateIteration` rejects any
+   `sourceState.path` starting with `/`. `FileStorage` and `HttpStorage` define
+   `readAccess` as identity, so it never appeared locally — the state-threading loop
+   the docs prescribed was a hard 400 on stgn/prod and green everywhere else.
+   Fixed by making `sourceState` **optional**: omitted, the server continues from its
+   own `IterationRecord`, which holds the storage-relative path, so no path crosses
+   the wire. The route guard is unchanged. **The SDK must omit `sourceState` to
+   continue; `targetState` is download-only and submitting it still 400s.** Supplying
+   `sourceState` remains the path for a locally modified state, via `GET /driver/v1/uploads`.
 
 **Correctness, reachable through this API**
 

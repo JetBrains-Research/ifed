@@ -288,6 +288,9 @@ class ClientDrivenTaskTest : FederatedTestBase() {
     assertEquals(2, list.size)
     assertEquals(1L, list[0].iterationNumber)
     assertEquals(2L, list[1].iterationNumber)
+    // History carries no state reference, so paging it signs nothing; fetch state via getIteration.
+    assertTrue(list.all { it.targetState == null }) { "the listing must not carry state references" }
+    assertNull(list[0].error)
 
     val get1 = client.getIteration(taskId, 1L)
     assertEquals(1L, get1.iterationNumber)
@@ -412,6 +415,8 @@ class ClientDrivenTaskTest : FederatedTestBase() {
     val history = client.listIterations(taskId, 1L, 10)
     assertEquals(1, history.size)
     assertEquals(1L, history[0].iterationNumber)
-    assertTrue(history[0].isFinished())
+    assertNull(history[0].error)
+    // The listing carries no reference, so completeness is asserted where the reference lives.
+    assertTrue(client.getIteration(taskId, 1L).isFinished())
   }
 }

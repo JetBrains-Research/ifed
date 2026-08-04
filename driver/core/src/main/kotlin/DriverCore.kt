@@ -13,9 +13,6 @@ import io.temporal.client.WorkflowOptions
 import io.temporal.failure.ApplicationFailure
 import io.temporal.failure.ChildWorkflowFailure
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
@@ -264,10 +261,18 @@ class DriverCore(
     return sign(attached(accepted, n))
   }
 
+  // History carries no state reference: signing is a per-entry cost and a page holds up to 1000.
   override suspend fun listIterations(taskId: String, from: Long, limit: Int): List<FederatedIterationStatus> {
     val stub = taskWorkflowStub(taskId)
     val entries = withContext(Dispatchers.IO) { stub.getIterationHistory(from, limit) }
-    return coroutineScope { entries.map { async { sign(it) } }.awaitAll() }
+    return entries.map {
+      FederatedIterationStatus(
+        iterationNumber = it.iterationNumber,
+        storage = storage.accessStorage,
+        sourceChecksum = it.sourceChecksum,
+        error = it.error,
+      )
+    }
   }
 
   override suspend fun getIteration(taskId: String, iterationNumber: Long): FederatedIterationStatus {
