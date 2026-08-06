@@ -312,11 +312,21 @@ def _inspect_source(model_class) -> list[tuple[str, str, type]]:
     ) from e
   sig = inspect.signature(method)
   result = []
+  by_class: dict[str, str] = {}
   for name, param in sig.parameters.items():
     if name == "self":
       continue
     hint = hints.get(name)
     if hint is not None and is_dataset_meta(hint):
+      # Datasets bind by class name, so one class cannot fill two parameters.
+      if hint.__name__ in by_class:
+        raise ValueError(
+          f"{model_class.__name__}.source: parameters "
+          f"'{by_class[hint.__name__]}' and '{name}' are both annotated "
+          f"{hint.__name__}. Datasets are bound by class name, so declare "
+          f"{hint.__name__} once."
+        )
+      by_class[hint.__name__] = name
       result.append((name, hint.__name__, hint))
   return result
 
@@ -568,7 +578,8 @@ def _extract_config(config, source_datasets) -> dict:
   result = config._to_json()
 
   datasets: dict = {}
-  for _, ds_class_name, ds_class in source_datasets:
+  # Sorted so the emitted order matches the std::map order the agent reads.
+  for _, ds_class_name, ds_class in sorted(source_datasets, key=lambda d: d[1]):
     schema = _extract_dataset_schema(ds_class)
     datasets[ds_class_name] = {"fields": schema}
   result["datasets"] = datasets

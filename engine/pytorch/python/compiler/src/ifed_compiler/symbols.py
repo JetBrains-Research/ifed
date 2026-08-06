@@ -6,6 +6,7 @@ from dataclasses import dataclass
 @dataclass
 class DatasetSymbol:
   field_types: dict[str, str]
+  class_name: str
 
 
 @dataclass

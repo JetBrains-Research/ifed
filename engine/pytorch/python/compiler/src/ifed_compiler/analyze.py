@@ -57,7 +57,7 @@ def _build_method_symbols(model_class) -> dict[str, MethodSymbols]:
         continue
       if is_dataset_meta(hint):
         ft = _dataset_field_types(hint)
-        datasets[pname] = DatasetSymbol(field_types=ft)
+        datasets[pname] = DatasetSymbol(field_types=ft, class_name=hint.__name__)
       else:
         fields = _is_field_bearing(hint)
         if fields is not None:
@@ -91,7 +91,7 @@ def _build_free_function_symbols(free_functions: list[tuple[str, object]]) -> di
       hint = hints.get(pname)
       if hint is not None and is_dataset_meta(hint):
         ft = _dataset_field_types(hint)
-        datasets[pname] = DatasetSymbol(field_types=ft)
+        datasets[pname] = DatasetSymbol(field_types=ft, class_name=hint.__name__)
     result[fn_name] = FreeFunctionSymbols(datasets=datasets)
   return result
 

@@ -2,7 +2,7 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Features](../../README.md#features) / Multi-dataset
 
-Models can consume more than one dataset by giving `source()` a typed parameter per dataset. Each parameter is bound to its dataset by name, and `source()` reconciles them into a single `Dict[str, Tensor]` that `forward()` / `loss()` then consume.
+Models can consume more than one dataset by giving `source()` a typed parameter per dataset. Each parameter is bound to the dataset named by its `Dataset` class, not by its position or its parameter name, so one class can fill only one parameter — annotating two parameters with the same class is a compile error. `source()` reconciles the datasets into a single `Dict[str, Tensor]` that `forward()` / `loss()` then consume.
 
 ## How to use
 
