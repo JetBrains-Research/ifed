@@ -32,8 +32,9 @@ class BinaryClassifier(FederatedModel):
     load_params(self, state.params)
 
   def dump(self) -> AgentState:
+    sc: Dict[str, float] = {}
     hist: Dict[str, List[float]] = {}
-    return AgentState(params=dump_params(self), metrics=MetricsBundle(scalars={"_": 0.0}, histograms=hist))
+    return AgentState(params=dump_params(self), metrics=MetricsBundle(scalars=sc, histograms=hist))
 
   def source(self) -> Dict[str, torch.Tensor]:
     n = 128

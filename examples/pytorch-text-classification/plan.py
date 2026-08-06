@@ -55,7 +55,8 @@ class TextClassifier(FederatedModel):
     load_params(self, state.params)
 
   def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self), metrics={"_": 0.0})
+    m: Dict[str, float] = {}
+    return AgentState(params=dump_params(self), metrics=m)
 
   def source(self, data: Reviews) -> Dict[str, torch.Tensor]:
     input_ids, attention_mask = data.text.tokenize(self.tok)

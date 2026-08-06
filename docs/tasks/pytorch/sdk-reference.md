@@ -811,7 +811,9 @@ def load(self, state: AgentState) -> None:
 
 ```python
 def dump(self) -> AgentState:
-  return AgentState(params=dump_params(self), metrics=MetricsBundle(scalars={}, histograms={}))
+  sc: Dict[str, float] = {}
+  hist: Dict[str, List[float]] = {}
+  return AgentState(params=dump_params(self), metrics=MetricsBundle(scalars=sc, histograms=hist))
 ```
 
 ---

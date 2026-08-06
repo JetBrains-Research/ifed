@@ -31,7 +31,7 @@ This creates a `my_task/` directory with `plan.py`, `task.yaml`, `simulation.yam
 `plan.py` defines:
 
 ```python
-from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, MetricsBundle, load_params, dump_params
 
 class Iris(Dataset):
   sepal_length = Float()
@@ -66,7 +66,9 @@ class IrisClassifier(FederatedModel):
     load_params(self, state.params)
 
   def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self), metrics={})
+    sc: Dict[str, float] = {}
+    hist: Dict[str, List[float]] = {}
+    return AgentState(params=dump_params(self), metrics=MetricsBundle(scalars=sc, histograms=hist))
 ```
 
 Plus the four server callbacks `init`, `prepare`, `aggregate`, `finalize` (see [PyTorch server callbacks](pytorch/server-callbacks.md)).
