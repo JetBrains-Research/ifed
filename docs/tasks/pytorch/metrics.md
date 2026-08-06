@@ -80,9 +80,25 @@ def loss(self, output, data):
   return l
 ```
 
+### Reserved names
+
+A collected key is `{stage}{name}{suffix}`, plain concatenation — so two `track_*` calls with different `name`/`ctx` pairs can spell the same key and merge into one number. The `track_*` methods reject the two names that make that possible, with a `ValueError` at the call site:
+
+- a `name` starting with `before_train_`, `after_train_` or `after_epoch_` — the `ctx` supplies the stage prefix, so `track_sum("after_train_loss", v, EvalContext(EvalStage.NONE))` and `track_sum("loss", v, EvalContext(EvalStage.AFTER_TRAIN))` would both land on `after_train_loss_sum`;
+- a `name` the accumulator's own `update()` writes:
+
+| Accumulator | Reserved |
+|---|---|
+| `BinaryMetrics` | `n`, `tp`, `fp`, `tn`, `fn`, `roc_pos`, `roc_neg` (the last two regardless of `auc_bins`) |
+| `MulticlassMetrics` | `n`, `correct`, and `tp_{i}`/`fp_{i}`/`fn_{i}` per class |
+| `RegressionMetrics` | `n`, `se`, `ae`, `target_sum`, `target_sq_sum` |
+| `Metrics` | nothing — `track_sum("n", ...)` here is the FedAvg weight base |
+
+The suffix needs no such rule: it is terminal, so two keys can only match when both the name *and* the reduction match, which `aggregate_metrics` already rejects.
+
 ### `EvalContext`
 
-`EvalContext(stage, epoch=-1)` namespaces metrics by phase so the same name doesn't collide between `BEFORE_TRAIN` and `AFTER_TRAIN`. `evaluate()` receives one as its `ctx` argument — pass it straight through, or build your own (e.g. `EvalContext(EvalStage.NONE)`) to track outside a stage.
+`EvalContext(stage, epoch=-1)` namespaces metrics by phase, so the same name tracked under `BEFORE_TRAIN` and under `AFTER_TRAIN` gives two keys — provided the name itself carries no stage prefix, which `track_*` enforces (see [Reserved names](#reserved-names)). `evaluate()` receives a context as its `ctx` argument — pass it straight through, or build your own (e.g. `EvalContext(EvalStage.NONE)`) to track outside a stage.
 
 ## Server side: aggregation helpers
 
@@ -108,7 +124,11 @@ Every agent must report the **same** `scalars`, `histograms` and `avg_weights` k
 
 ### Metric functions
 
-`aggregate_metrics` only reduces the raw counts across agents; a `*_metrics` function turns those pooled counts into the human-readable metrics. Each is a `MetricsBundle -> MetricsBundle` that reads `bundle.scalars` (and, for classification, `bundle.histograms`) and returns **only the derived scalars** — it does not echo back the input counts or histograms. Merge it into the aggregated bundle with `+=` — `metrics += classification_metrics(metrics)` — so the result holds the raw counts, the histograms, and the derived values together (`MetricsBundle.__add__` merges both dicts). Every derived key keeps the stage prefix of the counts it came from (`before_train_`, `after_epoch_<n>_`, `after_train_`, or no prefix for counts tracked under `EvalStage.NONE` — which is what `Flow.Evaluate` passes to `evaluate()`). A rate is `0.0` whenever its denominator is `0`.
+`aggregate_metrics` only reduces the raw counts across agents; a `*_metrics` function turns those pooled counts into the human-readable metrics. Each is a `MetricsBundle -> MetricsBundle` that reads `bundle.scalars` (and, for classification, `bundle.histograms`) and returns **only the derived scalars** — it does not echo back the input counts or histograms. Merge it into the aggregated bundle with `+=` — `metrics += classification_metrics(metrics)` — so the result holds the raw counts, the histograms, and the derived values together (`MetricsBundle.__add__` merges `scalars`, `histograms`, `histogram_edges` and `avg_weights`). Every derived key keeps the stage prefix of the counts it came from (`before_train_`, `after_epoch_<n>_`, `after_train_`, or no prefix for counts tracked under `EvalStage.NONE` — which is what `Flow.Evaluate` passes to `evaluate()`). A rate is `0.0` whenever its denominator is `0`.
+
+**`+=` refuses to overwrite.** `MetricsBundle.__add__` raises `ValueError` naming the clashing keys when both sides hold the same `scalars` or `histograms` key. `aggregate_metrics` has already stripped the reduction suffix, so a tracked `accuracy` and a derived `accuracy` are one key: tracking under a derived name — `accuracy`, `precision`, `recall`, `f1`, `fpr`, `fnr`, `tnr`, `roc_auc`, `pr_auc`, `tuned_*`, `precision_{i}`, `recall_{i}`, `f1_{i}`, `macro_*`, `mse`, `mae`, `r2` — fails at the merge instead of losing one of the two values. The same check catches two accumulators on one model writing the same keys.
+
+**Which groups derive.** A `*_metrics` function emits one group per stage prefix whose `n` is non-zero and which carries at least one of the counts that function reads: `tp`/`fp`/`tn`/`fn` for `classification_metrics`, `correct` for `multiclass_metrics`, `se`/`ae` for `regression_metrics`. Group detection accepts only the prefixes `EvalContext` can produce — none, `before_train_`, `after_train_`, `after_epoch_`, `after_epoch_{i}_` — so a count of your own like `train_n` is not a `train_` group. A bare `n` with no companion counts (`track_sum("n", ...)` on a plain `Metrics`, the FedAvg weight base) derives nothing.
 
 #### `classification_metrics(metrics, target_tpr=None)`
 

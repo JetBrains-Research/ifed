@@ -8,7 +8,7 @@ from ifed.metrics import (
   Metrics, BinaryMetrics, MulticlassMetrics, RegressionMetrics,
   MetricsBundle,
   aggregate_metrics, classification_metrics, multiclass_metrics, regression_metrics,
-  weighted_fedavg,
+  weighted_fedavg, _prefixes_with,
 )
 
 
@@ -400,7 +400,6 @@ def test_metricsbundle_add_merges_scalars_and_histograms():
   assert isinstance(c, MetricsBundle)
   assert c.scalars == {"x": 1.0, "y": 2.0}
   assert c.histograms == {"h": [1.0], "g": [2.0]}
-  assert (a + MetricsBundle({"x": 9.0}, {})).scalars["x"] == 9.0
 
 
 def test_derive_roc_auc_perfect_separation():
@@ -984,11 +983,16 @@ def test_metricsbundle_add_merges_histogram_edges():
   assert c.histogram_edges["g"] == [0.0, 0.5, 1.0]
 
 
-def test_metricsbundle_add_later_wins_on_edges_key_clash():
+def test_metricsbundle_add_rejects_histogram_key_clash():
   a = MetricsBundle({}, {"h": [1.0]}, {"h": [0.0, 1.0]})
   b = MetricsBundle({}, {"h": [2.0]}, {"h": [10.0, 20.0]})
-  c = a + b
-  assert c.histogram_edges["h"] == [10.0, 20.0]
+  with pytest.raises(ValueError, match="would overwrite 'h'"):
+    a + b
+
+
+def test_metricsbundle_add_rejects_scalar_key_clash():
+  with pytest.raises(ValueError, match="would overwrite 'x'"):
+    MetricsBundle({"x": 1.0}, {}) + MetricsBundle({"x": 9.0}, {})
 
 
 def test_metricsbundle_add_with_none_edges_is_safe():
@@ -1498,3 +1502,254 @@ def test_unprefixed_non_count_metric_creates_no_stage_0_group():
   derived = classification_metrics(agg)
   assert set(derived.scalars) == {f"after_train_{k}" for k in _BINARY_KEYS}
   assert weights == [pytest.approx(2.0)]
+
+
+# --- reserved names: each accumulator rejects exactly its own ---
+
+def test_binary_metrics_rejects_all_own_reserved_names():
+  m = BinaryMetrics()
+  for name in m._reserved:
+    with pytest.raises(ValueError, match=f"'{name}'"):
+      m.track_sum(name, 1.0, EvalContext(4))
+
+
+def test_multiclass_metrics_rejects_all_own_reserved_names():
+  m = MulticlassMetrics(num_classes=3)
+  for name in m._reserved:
+    with pytest.raises(ValueError, match=f"'{name}'"):
+      m.track_sum(name, 1.0, EvalContext(4))
+
+
+def test_regression_metrics_rejects_all_own_reserved_names():
+  m = RegressionMetrics()
+  for name in m._reserved:
+    with pytest.raises(ValueError, match=f"'{name}'"):
+      m.track_sum(name, 1.0, EvalContext(4))
+
+
+def test_regression_metrics_allows_non_reserved_custom_name():
+  m = RegressionMetrics()
+  m.update(torch.tensor([1.0]), torch.tensor([2.0]), EvalContext(4))
+  m.track_avg("mape", 0.5, EvalContext(4))
+  result = m.collect()
+  assert "after_train_se_sum" in result.scalars
+  assert result.scalars["after_train_mape_avg"] == pytest.approx(0.5)
+
+
+# --- base Metrics reserves nothing: the documented FedAvg weight base ---
+
+def test_base_metrics_reserves_nothing_for_fedavg_weight_names():
+  m = Metrics()
+  m.track_sum("n", 1.0, EvalContext(4))
+  m.track_sum("correct", 1.0, EvalContext(4))
+  m.track_sum("se", 1.0, EvalContext(4))
+  result = m.collect()
+  assert result.scalars["after_train_n_sum"] == 1.0
+  assert result.scalars["after_train_correct_sum"] == 1.0
+  assert result.scalars["after_train_se_sum"] == 1.0
+
+
+# --- MulticlassMetrics: per-class reservation scales with num_classes ---
+
+def test_multiclass_reservation_scales_with_num_classes_legal_below_range():
+  m = MulticlassMetrics(num_classes=3)
+  m.track_sum("tp_5", 1.0, EvalContext(4))
+  result = m.collect()
+  assert result.scalars["after_train_tp_5_sum"] == 1.0
+
+
+# --- stage-prefix rejection applies to every public track_* method ---
+
+def test_track_avg_rejects_stage_prefixed_name():
+  m = Metrics()
+  with pytest.raises(ValueError):
+    m.track_avg("before_train_loss", 1.0, EvalContext(0))
+
+
+def test_track_sum_rejects_stage_prefixed_name():
+  m = Metrics()
+  with pytest.raises(ValueError, match=r"'after_train_count'"):
+    m.track_sum("after_train_count", 1.0, EvalContext(0))
+
+
+def test_track_min_rejects_stage_prefixed_name():
+  m = Metrics()
+  with pytest.raises(ValueError):
+    m.track_min("after_epoch_loss", 1.0, EvalContext(0))
+
+
+def test_track_max_rejects_stage_prefixed_name():
+  m = Metrics()
+  with pytest.raises(ValueError):
+    m.track_max("before_train_grad", 1.0, EvalContext(0))
+
+
+def test_track_histogram_rejects_stage_prefixed_name():
+  m = Metrics()
+  with pytest.raises(ValueError):
+    m.track_histogram("after_train_feat", [1.0, 2.0], EvalContext(0))
+
+
+def test_track_sum_allows_name_containing_but_not_starting_with_stage_prefix():
+  m = Metrics()
+  m.track_sum("loss_after_train_x", 1.0, EvalContext(0))
+  result = m.collect()
+  assert "loss_after_train_x_sum" in result.scalars
+
+
+# --- BinaryMetrics: roc_pos/roc_neg stay reserved regardless of auc_bins ---
+
+def test_binary_metrics_reserves_roc_names_when_auc_bins_zero():
+  m = BinaryMetrics(auc_bins=0)
+  for name in ("roc_pos", "roc_neg"):
+    with pytest.raises(ValueError):
+      m.track_sum(name, 1.0, EvalContext(4))
+
+
+def test_binary_metrics_reserves_roc_names_when_auc_bins_nonzero():
+  m = BinaryMetrics(auc_bins=4)
+  for name in ("roc_pos", "roc_neg"):
+    with pytest.raises(ValueError):
+      m.track_sum(name, 1.0, EvalContext(4))
+
+
+# --- drift guard: update() must write exactly the names _reserved advertises ---
+
+def _update_derived_names(m: Metrics, *update_args) -> set:
+  # what update() actually writes, independent of what _reserved claims
+  m.update(*update_args, EvalContext(4))
+  bundle = m.collect()
+  names = set()
+  for key in bundle.scalars:
+    base = key[len("after_train_"):] if key.startswith("after_train_") else key
+    names.add(base[:-len("_sum")] if base.endswith("_sum") else base)
+  for key in bundle.histograms:
+    names.add(key[len("after_train_"):] if key.startswith("after_train_") else key)
+  return names
+
+
+def test_binary_update_writes_exactly_its_reserved_names():
+  m = BinaryMetrics(auc_bins=4)
+  derived = _update_derived_names(m, torch.tensor([5.0, -5.0]), torch.tensor([1.0, 0.0]))
+  assert derived == set(m._reserved)
+
+
+def test_multiclass_update_writes_exactly_its_reserved_names():
+  m = MulticlassMetrics(num_classes=3)
+  logits = torch.tensor([[10.0, 0.0, 0.0], [0.0, 10.0, 0.0], [0.0, 0.0, 10.0]])
+  derived = _update_derived_names(m, logits, torch.tensor([0, 1, 2]))
+  assert derived == set(m._reserved)
+
+
+def test_regression_update_writes_exactly_its_reserved_names():
+  m = RegressionMetrics()
+  derived = _update_derived_names(m, torch.tensor([1.0, 2.0]), torch.tensor([1.5, 2.5]))
+  assert derived == set(m._reserved)
+
+
+# --- regression guard: the three originally-reported collisions now raise ---
+
+def test_originally_reported_collisions_now_raise():
+  binary = BinaryMetrics()
+  binary.update(torch.tensor([10.0, -10.0]), torch.tensor([1.0, 0.0]), EvalContext(4))
+  with pytest.raises(ValueError):
+    binary.track_sum("n", 998.0, EvalContext(4))
+
+  multiclass = MulticlassMetrics(num_classes=2)
+  multiclass.update(torch.tensor([[10.0, 0.0], [0.0, 10.0]]), torch.tensor([0, 1]), EvalContext(4))
+  with pytest.raises(ValueError):
+    multiclass.track_sum("correct", 1000.0, EvalContext(4))
+
+  with pytest.raises(ValueError):
+    Metrics().track_sum("after_train_loss", 5.0, EvalContext(0))
+
+
+# --- track_avg: weight validation coexists with the new name check ---
+
+def test_track_avg_weight_validation_still_fires_after_name_check_passes():
+  m = BinaryMetrics()
+  with pytest.raises(ValueError, match="non-negative for metric auc"):
+    m.track_avg("auc", 1.0, EvalContext(4), -1.0)
+
+
+def test_track_avg_reserved_name_check_fires_before_weight_check():
+  m = BinaryMetrics()
+  with pytest.raises(ValueError, match="reserved"):
+    m.track_avg("n", 1.0, EvalContext(4), -1.0)
+
+
+# --- reserved-name / stage-prefix validation fires under TorchScript too ---
+
+def test_track_sum_validation_raises_under_torchscript():
+  class Model(nn.Module):
+    def __init__(self):
+      super().__init__()
+      self.metrics = BinaryMetrics()
+      self.fc = nn.Linear(2, 1)
+
+    @torch.jit.export
+    def eval_reserved(self, value: float, stage: int) -> None:
+      self.metrics.track_sum("n", value, EvalContext(stage))
+
+    @torch.jit.export
+    def eval_stage_prefixed(self, value: float, stage: int) -> None:
+      self.metrics.track_sum("after_train_loss", value, EvalContext(stage))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+      return self.fc(x)
+
+  m = torch.jit.script(Model())
+  # a raise inside scripted code surfaces as torch.jit.Error, not ValueError
+  with pytest.raises(torch.jit.Error, match="reserved"):
+    m.eval_reserved(1.0, 4)
+  with pytest.raises(torch.jit.Error, match="stage prefix"):
+    m.eval_stage_prefixed(1.0, 0)
+
+
+# --- metric groups are located only by real stage prefixes and real counts ---
+
+def _agg(scalars):
+  return aggregate_metrics([MetricsBundle(scalars=scalars, histograms={})])[0]
+
+
+def test_prefixes_with_ignores_names_that_merely_end_in_n():
+  # "train_n" is a user count, not a "train_" stage group
+  assert _prefixes_with({"train_n": 1.0, "after_train_n": 1.0}, "n") == ["after_train_"]
+
+
+def test_prefixes_with_accepts_every_stage_prefix_stage_prefix_can_emit():
+  keys = {"n": 1.0, "before_train_n": 1.0, "after_train_n": 1.0,
+          "after_epoch_n": 1.0, "after_epoch_7_n": 1.0}
+  assert _prefixes_with(keys, "n") == [
+    "", "after_epoch_", "after_epoch_7_", "after_train_", "before_train_",
+  ]
+
+
+def test_user_count_ending_in_n_fabricates_no_metrics():
+  derived = classification_metrics(_agg({
+    "train_n_sum": 1000.0, "after_train_n_sum": 4.0, "after_train_tp_sum": 2.0,
+    "after_train_fp_sum": 1.0, "after_train_tn_sum": 1.0, "after_train_fn_sum": 0.0,
+  }))
+  assert not [k for k in derived.scalars if k.startswith("train_")]
+
+
+def test_bare_fedavg_n_alone_derives_nothing():
+  # a plain Metrics track_sum("n", ...) is a weight base, not a confusion group
+  assert classification_metrics(_agg({"n_sum": 500.0})).scalars == {}
+  assert multiclass_metrics(_agg({"n_sum": 500.0}), 2).scalars == {}
+  assert regression_metrics(_agg({"n_sum": 500.0})).scalars == {}
+
+
+def test_fedavg_n_coexists_with_a_real_prefixed_group():
+  derived = classification_metrics(_agg({
+    "n_sum": 500.0, "after_train_n_sum": 4.0, "after_train_tp_sum": 2.0,
+    "after_train_fp_sum": 1.0, "after_train_tn_sum": 1.0, "after_train_fn_sum": 0.0,
+  }))
+  assert set(derived.scalars) == {f"after_train_{k}" for k in _BINARY_KEYS}
+
+
+def test_stage_0_group_with_real_counts_still_derives():
+  derived = classification_metrics(_agg({
+    "n_sum": 16.0, "tp_sum": 6.0, "fp_sum": 2.0, "tn_sum": 6.0, "fn_sum": 2.0,
+  }))
+  assert derived.scalars["accuracy"] == pytest.approx(0.75)

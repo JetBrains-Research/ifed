@@ -1,4 +1,5 @@
 import math
+import re
 from typing import Dict, List, NamedTuple, Optional
 
 import torch
@@ -8,6 +9,9 @@ from ifed.config import EvalContext
 
 
 _SUFFIXES = ("_avg", "_sum", "_min", "_max")
+
+# every prefix _stage_prefix can emit, including the empty stage-0 one
+_STAGE_PREFIX_RE = re.compile(r"(before_train_|after_train_|after_epoch_(\d+_)?)?")
 
 # bounds on agent-controlled text in aggregation error messages
 _MAX_REPORTED_KEYS = 10
@@ -23,6 +27,15 @@ class MetricsBundle(NamedTuple):
   avg_weights: Optional[Dict[str, float]] = None
 
   def __add__(self, other: "MetricsBundle") -> "MetricsBundle":
+    # a shared key means two different quantities spell one name; overwriting loses one silently
+    dup = sorted(
+      (self.scalars.keys() & other.scalars.keys())
+      | (self.histograms.keys() & other.histograms.keys())
+    )
+    if dup:
+      shown = ", ".join(f"'{k[:_MAX_KEY_CHARS]}'" for k in dup[:_MAX_REPORTED_KEYS])
+      extra = f" (+{len(dup) - _MAX_REPORTED_KEYS} more)" if len(dup) > _MAX_REPORTED_KEYS else ""
+      raise ValueError(f"MetricsBundle merge would overwrite {shown}{extra}")
     return MetricsBundle(
       {**self.scalars, **other.scalars},
       {**self.histograms, **other.histograms},
@@ -51,6 +64,7 @@ class Metrics(nn.Module):
   _maxs: Dict[str, float]
   _histograms: Dict[str, List[float]]
   _histogram_edges: Dict[str, List[float]]
+  _reserved: Dict[str, bool]
 
   def __init__(self):
     super().__init__()
@@ -60,8 +74,22 @@ class Metrics(nn.Module):
     self._maxs: Dict[str, float] = {}
     self._histograms: Dict[str, List[float]] = {}
     self._histogram_edges: Dict[str, List[float]] = {}
+    self._reserved: Dict[str, bool] = {}
+
+  def _validate_name(self, name: str) -> None:
+    # both cases build a key another track_* call already owns, and the two merge silently
+    if name.startswith("before_train_") or name.startswith("after_train_") or name.startswith("after_epoch_"):
+      raise ValueError(
+        "metric name '" + name + "' must not start with a stage prefix "
+        "(before_train_, after_train_, after_epoch_); the EvalContext supplies it"
+      )
+    if name in self._reserved:
+      raise ValueError(
+        "metric name '" + name + "' is reserved by this accumulator's update(); pick another name"
+      )
 
   def track_avg(self, name: str, value: float, ctx: EvalContext, weight: float = 1.0) -> None:
+    self._validate_name(name)
     # weight - weight is nan for +/-inf, so this rejects non-finite weights without math
     if weight != weight or weight - weight != 0.0 or weight < 0.0:
       raise ValueError("track_avg weight must be finite and non-negative for metric " + name)
@@ -73,14 +101,20 @@ class Metrics(nn.Module):
       self._sums[key] = value * weight
       self._counts[key] = weight
 
-  def track_sum(self, name: str, value: float, ctx: EvalContext) -> None:
+  def _add_sum(self, name: str, value: float, ctx: EvalContext) -> None:
+    # unvalidated: builtin update() legitimately writes its own reserved names
     key = _stage_prefix(ctx) + name + "_sum"
     if key in self._sums:
       self._sums[key] = self._sums[key] + value
     else:
       self._sums[key] = value
 
+  def track_sum(self, name: str, value: float, ctx: EvalContext) -> None:
+    self._validate_name(name)
+    self._add_sum(name, value, ctx)
+
   def track_min(self, name: str, value: float, ctx: EvalContext) -> None:
+    self._validate_name(name)
     key = _stage_prefix(ctx) + name + "_min"
     if key in self._mins:
       if value < self._mins[key]:
@@ -89,6 +123,7 @@ class Metrics(nn.Module):
       self._mins[key] = value
 
   def track_max(self, name: str, value: float, ctx: EvalContext) -> None:
+    self._validate_name(name)
     key = _stage_prefix(ctx) + name + "_max"
     if key in self._maxs:
       if value > self._maxs[key]:
@@ -96,7 +131,8 @@ class Metrics(nn.Module):
     else:
       self._maxs[key] = value
 
-  def track_histogram(self, name: str, values: List[float], ctx: EvalContext, edges: Optional[List[float]] = None) -> None:
+  def _add_histogram(self, name: str, values: List[float], ctx: EvalContext, edges: Optional[List[float]] = None) -> None:
+    # unvalidated: builtin update() legitimately writes its own reserved names
     key = _stage_prefix(ctx) + name
     if key in self._histograms:
       acc = self._histograms[key]
@@ -114,6 +150,10 @@ class Metrics(nn.Module):
       for i in range(len(edges)):
         edge_copy.append(edges[i])
       self._histogram_edges[key] = edge_copy
+
+  def track_histogram(self, name: str, values: List[float], ctx: EvalContext, edges: Optional[List[float]] = None) -> None:
+    self._validate_name(name)
+    self._add_histogram(name, values, ctx, edges)
 
   def _collect_tracked(self, out: Dict[str, float]) -> None:
     for key in self._sums:
@@ -172,21 +212,27 @@ class BinaryMetrics(Metrics):
   _maxs: Dict[str, float]
   _histograms: Dict[str, List[float]]
   _histogram_edges: Dict[str, List[float]]
+  _reserved: Dict[str, bool]
   auc_bins: int
 
   def __init__(self, threshold: float = 0.0, auc_bins: int = 0):
     super().__init__()
     self.threshold = threshold
     self.auc_bins = auc_bins
+    # roc_* stay reserved even at auc_bins=0 so flipping auc_bins never changes which names are legal
+    self._reserved: Dict[str, bool] = {
+      "n": True, "tp": True, "fp": True, "tn": True, "fn": True,
+      "roc_pos": True, "roc_neg": True,
+    }
 
   def update(self, logits: torch.Tensor, targets: torch.Tensor, ctx: EvalContext) -> None:
     pred = (logits > self.threshold).float()
     n = float(targets.numel())
-    self.track_sum("n", n, ctx)
-    self.track_sum("tp", float(((pred == 1) & (targets == 1)).sum().item()), ctx)
-    self.track_sum("fp", float(((pred == 1) & (targets == 0)).sum().item()), ctx)
-    self.track_sum("tn", float(((pred == 0) & (targets == 0)).sum().item()), ctx)
-    self.track_sum("fn", float(((pred == 0) & (targets == 1)).sum().item()), ctx)
+    self._add_sum("n", n, ctx)
+    self._add_sum("tp", float(((pred == 1) & (targets == 1)).sum().item()), ctx)
+    self._add_sum("fp", float(((pred == 1) & (targets == 0)).sum().item()), ctx)
+    self._add_sum("tn", float(((pred == 0) & (targets == 0)).sum().item()), ctx)
+    self._add_sum("fn", float(((pred == 0) & (targets == 1)).sum().item()), ctx)
     if self.auc_bins > 0:
       probs = torch.sigmoid(logits).flatten()
       targ = targets.flatten()
@@ -205,8 +251,8 @@ class BinaryMetrics(Metrics):
       edges: List[float] = []
       for j in range(self.auc_bins + 1):
         edges.append(float(j) / float(self.auc_bins))
-      self.track_histogram("roc_pos", pos_counts, ctx, edges)
-      self.track_histogram("roc_neg", neg_counts, ctx, edges)
+      self._add_histogram("roc_pos", pos_counts, ctx, edges)
+      self._add_histogram("roc_neg", neg_counts, ctx, edges)
 
 
 class MulticlassMetrics(Metrics):
@@ -217,21 +263,28 @@ class MulticlassMetrics(Metrics):
   _maxs: Dict[str, float]
   _histograms: Dict[str, List[float]]
   _histogram_edges: Dict[str, List[float]]
+  _reserved: Dict[str, bool]
 
   def __init__(self, num_classes: int):
     super().__init__()
     self.num_classes = num_classes
+    reserved: Dict[str, bool] = {"n": True, "correct": True}
+    for c in range(num_classes):
+      reserved["tp_" + str(c)] = True
+      reserved["fp_" + str(c)] = True
+      reserved["fn_" + str(c)] = True
+    self._reserved: Dict[str, bool] = reserved
 
   def update(self, logits: torch.Tensor, targets: torch.Tensor, ctx: EvalContext) -> None:
     pred = logits.argmax(dim=1)
     n = float(targets.numel())
     correct = float((pred == targets).sum().item())
-    self.track_sum("n", n, ctx)
-    self.track_sum("correct", correct, ctx)
+    self._add_sum("n", n, ctx)
+    self._add_sum("correct", correct, ctx)
     for c in range(self.num_classes):
-      self.track_sum("tp_" + str(c), float(((pred == c) & (targets == c)).sum().item()), ctx)
-      self.track_sum("fp_" + str(c), float(((pred == c) & (targets != c)).sum().item()), ctx)
-      self.track_sum("fn_" + str(c), float(((pred != c) & (targets == c)).sum().item()), ctx)
+      self._add_sum("tp_" + str(c), float(((pred == c) & (targets == c)).sum().item()), ctx)
+      self._add_sum("fp_" + str(c), float(((pred == c) & (targets != c)).sum().item()), ctx)
+      self._add_sum("fn_" + str(c), float(((pred != c) & (targets == c)).sum().item()), ctx)
 
 
 class RegressionMetrics(Metrics):
@@ -242,15 +295,22 @@ class RegressionMetrics(Metrics):
   _maxs: Dict[str, float]
   _histograms: Dict[str, List[float]]
   _histogram_edges: Dict[str, List[float]]
+  _reserved: Dict[str, bool]
+
+  def __init__(self):
+    super().__init__()
+    self._reserved: Dict[str, bool] = {
+      "n": True, "se": True, "ae": True, "target_sum": True, "target_sq_sum": True,
+    }
 
   def update(self, predictions: torch.Tensor, targets: torch.Tensor, ctx: EvalContext) -> None:
     diff = predictions - targets
     n = float(targets.numel())
-    self.track_sum("n", n, ctx)
-    self.track_sum("se", float((diff ** 2).sum().item()), ctx)
-    self.track_sum("ae", float(diff.abs().sum().item()), ctx)
-    self.track_sum("target_sum", float(targets.sum().item()), ctx)
-    self.track_sum("target_sq_sum", float((targets ** 2).sum().item()), ctx)
+    self._add_sum("n", n, ctx)
+    self._add_sum("se", float((diff ** 2).sum().item()), ctx)
+    self._add_sum("ae", float(diff.abs().sum().item()), ctx)
+    self._add_sum("target_sum", float(targets.sum().item()), ctx)
+    self._add_sum("target_sq_sum", float((targets ** 2).sum().item()), ctx)
 
 
 def _precision_recall_f1(tp: float, fp: float, fn: float) -> tuple[float, float, float]:
@@ -263,9 +323,12 @@ def _precision_recall_f1(tp: float, fp: float, fn: float) -> tuple[float, float,
 def _prefixes_with(metrics: dict[str, float], marker: str) -> list[str]:
   # Prefixes keep their trailing '_' ("after_train_") so the unprefixed stage-0
   # group (EvalStage.NONE, Flow.Evaluate) is just "" and joins the same way.
-  return sorted(
-    {k[: -len(marker)] for k in metrics if k == marker or k.endswith("_" + marker)}
-  )
+  # Only what _stage_prefix can emit counts, so a user key like "train_n" is not a group.
+  return sorted({
+    p
+    for k in metrics if k == marker or k.endswith("_" + marker)
+    for p in (k[: -len(marker)],) if _STAGE_PREFIX_RE.fullmatch(p)
+  })
 
 
 def _sweep(pos: list[float], neg: list[float]):
@@ -332,7 +395,8 @@ def classification_metrics(
   result: Dict[str, float] = {}
   for prefix in _prefixes_with(scalars, "n"):
     n = scalars.get(prefix + "n", 0.0)
-    if n == 0.0:
+    # a bare n with no confusion counts is a FedAvg weight base, not a metric group
+    if n == 0.0 or not any(prefix + k in scalars for k in ("tp", "fp", "tn", "fn")):
       continue
     tp = scalars.get(prefix + "tp", 0.0)
     fp = scalars.get(prefix + "fp", 0.0)
@@ -365,7 +429,7 @@ def multiclass_metrics(bundle: MetricsBundle, num_classes: int) -> MetricsBundle
   result: Dict[str, float] = {}
   for prefix in _prefixes_with(scalars, "n"):
     n = scalars.get(prefix + "n", 0.0)
-    if n == 0.0:
+    if n == 0.0 or prefix + "correct" not in scalars:
       continue
     correct = scalars.get(prefix + "correct", 0.0)
     result[prefix + "accuracy"] = correct / n
@@ -396,7 +460,7 @@ def regression_metrics(bundle: MetricsBundle) -> MetricsBundle:
   result: Dict[str, float] = {}
   for prefix in _prefixes_with(scalars, "n"):
     n = scalars.get(prefix + "n", 0.0)
-    if n == 0.0:
+    if n == 0.0 or not any(prefix + k in scalars for k in ("se", "ae")):
       continue
     se = scalars.get(prefix + "se", 0.0)
     ae = scalars.get(prefix + "ae", 0.0)
