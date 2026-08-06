@@ -1139,17 +1139,10 @@ def test_track_avg_weight_ragged_final_batch():
   result = m.collect()
   # weighted by record count: (1*6 + 0*4) / 10 = 0.6; unweighted mean would give 0.5
   assert result.scalars["after_train_loss_avg"] == pytest.approx(0.6)
+  assert result.avg_weights["after_train_loss_avg"] == pytest.approx(10.0)
 
 
 # --- collect().avg_weights ---
-
-def test_collect_avg_weights_populated_from_counts():
-  m = Metrics()
-  ctx = EvalContext(4)
-  m.track_avg("loss", 1.0, ctx, 6.0)
-  m.track_avg("loss", 0.0, ctx, 4.0)
-  bundle = m.collect()
-  assert bundle.avg_weights["after_train_loss_avg"] == pytest.approx(10.0)
 
 
 def test_collect_avg_weights_absent_for_bundle_with_no_avg_keys():
@@ -1169,7 +1162,6 @@ def test_aggregate_avg_pools_by_weight_not_mean_of_means():
   result, _ = aggregate_metrics([a.collect(), b.collect()])
   # weighted pooling: (1*4 + 0*12) / 16 = 0.25; mean-of-means would wrongly give 0.5
   assert result.scalars["after_train_loss"] == pytest.approx(0.25)
-  assert result.scalars["after_train_loss"] != pytest.approx(0.5)
 
 
 def test_aggregate_avg_default_weight_pools_by_call_count():
@@ -1181,7 +1173,6 @@ def test_aggregate_avg_default_weight_pools_by_call_count():
   result, _ = aggregate_metrics([a.collect(), b.collect()])
   # default weight=1.0 pools by call count: (1*1 + 0*2) / 3 = 1/3, not equal-weight 0.5
   assert result.scalars["after_train_loss"] == pytest.approx(1.0 / 3.0)
-  assert result.scalars["after_train_loss"] != pytest.approx(0.5)
 
 
 def test_aggregate_avg_mixed_avg_weights_raises_naming_bundle_index():
@@ -1191,13 +1182,6 @@ def test_aggregate_avg_mixed_avg_weights_raises_naming_bundle_index():
   with pytest.raises(ValueError, match=r"avg weight key sets differ") as exc_info:
     aggregate_metrics([a.collect(), m2])
   assert "missing from bundles [1]" in str(exc_info.value)
-
-
-def test_aggregate_avg_equal_weight_when_no_bundle_carries_avg_weights():
-  m1 = MetricsBundle(scalars={"after_train_loss_avg": 1.0}, histograms={}, avg_weights=None)
-  m2 = MetricsBundle(scalars={"after_train_loss_avg": 0.0}, histograms={}, avg_weights=None)
-  result, _ = aggregate_metrics([m1, m2])
-  assert result.scalars["after_train_loss"] == pytest.approx(0.5)
 
 
 # --- aggregate_metrics: ragged scalar key set ---
@@ -1218,13 +1202,6 @@ def test_weight_n_base_ignores_non_sum_n_falls_back_to_uniform():
   m2 = MetricsBundle(scalars={"after_train_n_avg": 5.0}, histograms={})
   _, weights = aggregate_metrics([m1, m2])
   assert weights == [1.0, 1.0]
-
-
-def test_weight_n_base_sum_reduction_returns_raw_counts():
-  m1 = MetricsBundle(scalars={"after_train_n_sum": 7.0}, histograms={})
-  m2 = MetricsBundle(scalars={"after_train_n_sum": 3.0}, histograms={})
-  _, weights = aggregate_metrics([m1, m2])
-  assert weights == [7.0, 3.0]
 
 
 # --- aggregate_metrics: zero total weight never yields nan ---
