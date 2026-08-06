@@ -1392,3 +1392,109 @@ def test_require_uniform_keys_message_truncates_many_and_long_keys():
   assert long_key[:64] in message
   assert "(+6 more keys)" in message
   assert len(message) < 3000
+
+
+# --- stage-0 groups: EvalStage.NONE / Flow.Evaluate carry no stage prefix ---
+
+_BINARY_KEYS = ("accuracy", "precision", "recall", "f1", "fpr", "fnr", "tnr")
+
+
+def _binary_bundle(prefix, n, tp, fp, tn, fn, hist=None):
+  counts = (("n", n), ("tp", tp), ("fp", fp), ("tn", tn), ("fn", fn))
+  return MetricsBundle(
+    scalars={f"{prefix}{name}_sum": float(v) for name, v in counts},
+    histograms={f"{prefix}{name}": v for name, v in (hist or {}).items()},
+  )
+
+
+def test_flow_evaluate_end_to_end_derives_metrics():
+  m = BinaryMetrics()
+  m.update(torch.tensor([2.0, 2.0, -2.0, -2.0]), torch.tensor([1.0, 0.0, 0.0, 1.0]), EvalContext(0))
+  agg, weights = aggregate_metrics([m.collect()])
+  agg += classification_metrics(agg)
+  assert agg.scalars["n"] == pytest.approx(4.0)
+  assert agg.scalars["accuracy"] == pytest.approx(0.5)
+  assert weights == [pytest.approx(4.0)]
+
+
+def test_classification_metrics_derives_unprefixed_stage_group():
+  agg, weights = aggregate_metrics([
+    _binary_bundle("", 4, 1, 1, 1, 1),
+    _binary_bundle("", 12, 5, 1, 5, 1),
+  ])
+  derived = classification_metrics(agg)
+  assert derived.scalars["accuracy"] == pytest.approx(0.75)
+  assert derived.scalars["precision"] == pytest.approx(0.75)
+  assert derived.scalars["recall"] == pytest.approx(0.75)
+  assert derived.scalars["f1"] == pytest.approx(0.75)
+  assert derived.scalars["fpr"] == pytest.approx(0.25)
+  assert derived.scalars["fnr"] == pytest.approx(0.25)
+  assert derived.scalars["tnr"] == pytest.approx(0.75)
+  # stage-0 counts are still a valid FedAvg weight base
+  assert weights == [pytest.approx(4.0), pytest.approx(12.0)]
+
+
+def test_classification_metrics_reads_unprefixed_roc_histograms():
+  agg, _ = aggregate_metrics([
+    _binary_bundle("", 4, 2, 0, 2, 0, hist={"roc_pos": [0.0, 2.0], "roc_neg": [2.0, 0.0]}),
+  ])
+  derived = classification_metrics(agg, target_tpr=0.5)
+  assert derived.scalars["roc_auc"] == pytest.approx(1.0)
+  assert derived.scalars["pr_auc"] == pytest.approx(1.0)
+  assert derived.scalars["tuned_tpr"] == pytest.approx(1.0)
+  assert "tuned_threshold" in derived.scalars
+
+
+def test_multiclass_metrics_derives_unprefixed_stage_group():
+  agg, _ = aggregate_metrics([MetricsBundle(scalars={
+    "n_sum": 10.0, "correct_sum": 8.0,
+    "tp_0_sum": 4.0, "fp_0_sum": 1.0, "fn_0_sum": 1.0,
+    "tp_1_sum": 4.0, "fp_1_sum": 1.0, "fn_1_sum": 1.0,
+  }, histograms={})])
+  derived = multiclass_metrics(agg, 2)
+  assert derived.scalars["accuracy"] == pytest.approx(0.8)
+  assert derived.scalars["precision_0"] == pytest.approx(0.8)
+  assert derived.scalars["recall_1"] == pytest.approx(0.8)
+  assert derived.scalars["macro_f1"] == pytest.approx(0.8)
+
+
+def test_regression_metrics_derives_unprefixed_stage_group():
+  agg, _ = aggregate_metrics([MetricsBundle(scalars={
+    "n_sum": 4.0, "se_sum": 4.0, "ae_sum": 4.0,
+    "target_sum_sum": 8.0, "target_sq_sum_sum": 24.0,
+  }, histograms={})])
+  derived = regression_metrics(agg)
+  assert derived.scalars["mse"] == pytest.approx(1.0)
+  assert derived.scalars["mae"] == pytest.approx(1.0)
+  assert derived.scalars["r2"] == pytest.approx(0.5)
+
+
+def test_stage_0_derivation_matches_prefixed_derivation():
+  counts = (16, 6, 2, 6, 2)
+  hist = {"roc_pos": [1.0, 5.0], "roc_neg": [5.0, 1.0]}
+  plain = classification_metrics(aggregate_metrics([_binary_bundle("", *counts, hist=hist)])[0])
+  staged = classification_metrics(
+    aggregate_metrics([_binary_bundle("after_train_", *counts, hist=hist)])[0]
+  )
+  assert {f"after_train_{k}": v for k, v in plain.scalars.items()} == staged.scalars
+
+
+def test_stage_0_and_prefixed_groups_derive_independently():
+  agg, _ = aggregate_metrics([MetricsBundle(scalars={
+    **_binary_bundle("", 16, 6, 2, 6, 2).scalars,
+    **_binary_bundle("after_train_", 8, 8, 0, 0, 0).scalars,
+  }, histograms={})])
+  derived = classification_metrics(agg)
+  assert derived.scalars["accuracy"] == pytest.approx(0.75)
+  assert derived.scalars["after_train_accuracy"] == pytest.approx(1.0)
+
+
+def test_unprefixed_non_count_metric_creates_no_stage_0_group():
+  m = Metrics()
+  m.track_avg("train_loss", 0.5, EvalContext(0))
+  bm = BinaryMetrics()
+  bm.update(torch.tensor([2.0, -2.0]), torch.tensor([1.0, 0.0]), EvalContext(4))
+  agg, weights = aggregate_metrics([m.collect() + bm.collect()])
+  derived = classification_metrics(agg)
+  assert set(derived.scalars) == {f"after_train_{k}" for k in _BINARY_KEYS}
+  assert weights == [pytest.approx(2.0)]

@@ -261,8 +261,11 @@ def _precision_recall_f1(tp: float, fp: float, fn: float) -> tuple[float, float,
 
 
 def _prefixes_with(metrics: dict[str, float], marker: str) -> list[str]:
-  suffix = "_" + marker
-  return sorted({k[: -len(suffix)] for k in metrics if k.endswith(suffix)})
+  # Prefixes keep their trailing '_' ("after_train_") so the unprefixed stage-0
+  # group (EvalStage.NONE, Flow.Evaluate) is just "" and joins the same way.
+  return sorted(
+    {k[: -len(marker)] for k in metrics if k == marker or k.endswith("_" + marker)}
+  )
 
 
 def _sweep(pos: list[float], neg: list[float]):
@@ -328,32 +331,32 @@ def classification_metrics(
   scalars = bundle.scalars
   result: Dict[str, float] = {}
   for prefix in _prefixes_with(scalars, "n"):
-    n = scalars.get(prefix + "_n", 0.0)
+    n = scalars.get(prefix + "n", 0.0)
     if n == 0.0:
       continue
-    tp = scalars.get(prefix + "_tp", 0.0)
-    fp = scalars.get(prefix + "_fp", 0.0)
-    tn = scalars.get(prefix + "_tn", 0.0)
-    fn = scalars.get(prefix + "_fn", 0.0)
+    tp = scalars.get(prefix + "tp", 0.0)
+    fp = scalars.get(prefix + "fp", 0.0)
+    tn = scalars.get(prefix + "tn", 0.0)
+    fn = scalars.get(prefix + "fn", 0.0)
     precision, recall, f1 = _precision_recall_f1(tp, fp, fn)
-    result[prefix + "_accuracy"] = (tp + tn) / n
-    result[prefix + "_precision"] = precision
-    result[prefix + "_recall"] = recall
-    result[prefix + "_f1"] = f1
-    result[prefix + "_fpr"] = fp / (fp + tn) if (fp + tn) > 0 else 0.0
-    result[prefix + "_fnr"] = fn / (fn + tp) if (fn + tp) > 0 else 0.0
-    result[prefix + "_tnr"] = tn / (tn + fp) if (tn + fp) > 0 else 0.0
-    pos = bundle.histograms.get(prefix + "_roc_pos")
-    neg = bundle.histograms.get(prefix + "_roc_neg")
+    result[prefix + "accuracy"] = (tp + tn) / n
+    result[prefix + "precision"] = precision
+    result[prefix + "recall"] = recall
+    result[prefix + "f1"] = f1
+    result[prefix + "fpr"] = fp / (fp + tn) if (fp + tn) > 0 else 0.0
+    result[prefix + "fnr"] = fn / (fn + tp) if (fn + tp) > 0 else 0.0
+    result[prefix + "tnr"] = tn / (tn + fp) if (tn + fp) > 0 else 0.0
+    pos = bundle.histograms.get(prefix + "roc_pos")
+    neg = bundle.histograms.get(prefix + "roc_neg")
     if pos is not None and neg is not None and len(pos) == len(neg) and len(pos) > 0:
-      result[prefix + "_roc_auc"] = _roc_auc(pos, neg)
-      result[prefix + "_pr_auc"] = _pr_auc(pos, neg)
+      result[prefix + "roc_auc"] = _roc_auc(pos, neg)
+      result[prefix + "pr_auc"] = _pr_auc(pos, neg)
       if target_tpr is not None:
         op = _threshold_at_tpr(pos, neg, target_tpr)
         if op is not None:
-          result[prefix + "_tuned_threshold"] = op[0]
-          result[prefix + "_tuned_tpr"] = op[1]
-          result[prefix + "_tuned_fpr"] = op[2]
+          result[prefix + "tuned_threshold"] = op[0]
+          result[prefix + "tuned_tpr"] = op[1]
+          result[prefix + "tuned_fpr"] = op[2]
   return MetricsBundle(scalars=result, histograms={}, histogram_edges={})
 
 
@@ -361,30 +364,30 @@ def multiclass_metrics(bundle: MetricsBundle, num_classes: int) -> MetricsBundle
   scalars = bundle.scalars
   result: Dict[str, float] = {}
   for prefix in _prefixes_with(scalars, "n"):
-    n = scalars.get(prefix + "_n", 0.0)
+    n = scalars.get(prefix + "n", 0.0)
     if n == 0.0:
       continue
-    correct = scalars.get(prefix + "_correct", 0.0)
-    result[prefix + "_accuracy"] = correct / n
+    correct = scalars.get(prefix + "correct", 0.0)
+    result[prefix + "accuracy"] = correct / n
     prec_sum, rec_sum, f1_sum = 0.0, 0.0, 0.0
     valid = 0
     for c in range(num_classes):
-      tp = scalars.get(prefix + "_tp_" + str(c), 0.0)
-      fp = scalars.get(prefix + "_fp_" + str(c), 0.0)
-      fn = scalars.get(prefix + "_fn_" + str(c), 0.0)
+      tp = scalars.get(prefix + "tp_" + str(c), 0.0)
+      fp = scalars.get(prefix + "fp_" + str(c), 0.0)
+      fn = scalars.get(prefix + "fn_" + str(c), 0.0)
       precision, recall, f1 = _precision_recall_f1(tp, fp, fn)
-      result[prefix + "_precision_" + str(c)] = precision
-      result[prefix + "_recall_" + str(c)] = recall
-      result[prefix + "_f1_" + str(c)] = f1
+      result[prefix + "precision_" + str(c)] = precision
+      result[prefix + "recall_" + str(c)] = recall
+      result[prefix + "f1_" + str(c)] = f1
       if (tp + fp + fn) > 0:
         prec_sum += precision
         rec_sum += recall
         f1_sum += f1
         valid += 1
     if valid > 0:
-      result[prefix + "_macro_precision"] = prec_sum / valid
-      result[prefix + "_macro_recall"] = rec_sum / valid
-      result[prefix + "_macro_f1"] = f1_sum / valid
+      result[prefix + "macro_precision"] = prec_sum / valid
+      result[prefix + "macro_recall"] = rec_sum / valid
+      result[prefix + "macro_f1"] = f1_sum / valid
   return MetricsBundle(scalars=result, histograms={}, histogram_edges={})
 
 
@@ -392,17 +395,17 @@ def regression_metrics(bundle: MetricsBundle) -> MetricsBundle:
   scalars = bundle.scalars
   result: Dict[str, float] = {}
   for prefix in _prefixes_with(scalars, "n"):
-    n = scalars.get(prefix + "_n", 0.0)
+    n = scalars.get(prefix + "n", 0.0)
     if n == 0.0:
       continue
-    se = scalars.get(prefix + "_se", 0.0)
-    ae = scalars.get(prefix + "_ae", 0.0)
-    target_sum = scalars.get(prefix + "_target_sum", 0.0)
-    target_sq_sum = scalars.get(prefix + "_target_sq_sum", 0.0)
-    result[prefix + "_mse"] = se / n
-    result[prefix + "_mae"] = ae / n
+    se = scalars.get(prefix + "se", 0.0)
+    ae = scalars.get(prefix + "ae", 0.0)
+    target_sum = scalars.get(prefix + "target_sum", 0.0)
+    target_sq_sum = scalars.get(prefix + "target_sq_sum", 0.0)
+    result[prefix + "mse"] = se / n
+    result[prefix + "mae"] = ae / n
     ss_tot = target_sq_sum - target_sum ** 2 / n
-    result[prefix + "_r2"] = 1.0 - se / ss_tot if ss_tot > 0 else 0.0
+    result[prefix + "r2"] = 1.0 - se / ss_tot if ss_tot > 0 else 0.0
   return MetricsBundle(scalars=result, histograms={}, histogram_edges={})
 
 
