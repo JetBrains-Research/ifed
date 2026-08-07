@@ -11,11 +11,11 @@ The PyTorch engine ([`engine/pytorch/`](../../engine/pytorch/)) compiles user `p
 1. Imports the user's `plan.py`.
 2. Finds the single `nn.Module` subclass and the `@staticmethod federate()` to extract `FederateConfig`.
 3. **Inspects `forward(self, ...)` and `loss(self, ...)`** signatures via `inspect.signature` + `get_type_hints`. For each parameter typed with a `Dataset` subclass, records the dataset name in `forward_params` / `loss_params`.
-4. **Rewrites the body** of `forward`/`loss`/`preprocess`: `data.field_name` (where `data: Iris`) is rewritten to unpack from a flat `Dict[str, Tensor]` argument that crosses the TorchScript boundary.
+4. **Rewrites the body** of `forward`/`loss`: `data.field_name` (where `data: Iris`) is rewritten to unpack from a flat `Dict[str, Tensor]` argument that crosses the TorchScript boundary.
 5. Runs `torch.jit.script` on the rewritten module. The output is a `.pt` file.
 6. **Auto-detects frozen params** via `_detect_frozen_param_prefixes(model)` — scans `named_parameters()`, finds `requires_grad=False`, and emits `exclude_param_prefixes` (coalesced top-level prefixes) + an `exact_params` list. The C++ saver uses these to drop frozen weights before serialization.
 7. Compiles virtual dataset builders (`make()` methods on `Dataset` subclasses) into separate scripted modules. Builder bodies are rewritten so `cls.X` / `self.X` references normalize to `self.X`, and `Foo.Record(...)` constructor calls are rewritten to NamedTuple calls.
-8. Writes `config.json` (a `FederateConfigJson`) alongside the `.pt` file with all metadata: optimizer, batch size, datasets schemas, forward/loss/preprocess bindings, exclude_param_prefixes.
+8. Writes `config.json` (a `FederateConfigJson`) alongside the `.pt` file with all metadata: optimizer, batch size, datasets schemas, forward/loss bindings, exclude_param_prefixes.
 
 ## Config types: `FederateConfigJson.kt`
 
@@ -28,7 +28,6 @@ The PyTorch engine ([`engine/pytorch/`](../../engine/pytorch/)) compiles user `p
 - Loads the scripted model (`torch::jit::load`).
 - Iterates the configured `local_epochs` × `num_batches`.
 - For each batch: slices the safetensors columns by index, builds a flat `Dict[str, Tensor]` per dataset, calls `model.run_method("forward", ...)`, then `model.run_method("loss", ...)`, backward, optimizer step.
-- For RL: invokes `preprocess()` once per round under `torch::NoGradGuard`, materializes the context dataclass output (the `preprocess()` return type) as columns, slices them per batch alongside the data.
 - Builders run record-by-record via `model.run_method("make", ...)` with `Optional` return — `IValue::isNone()` signals filter (transformer) or stop (generator).
 - At save time, drops keys matching `exclude_param_prefixes` or in `exact_params`.
 

@@ -538,8 +538,6 @@ import inspect, textwrap
 class_source = textwrap.dedent(inspect.getsource(model_class))
 tree = libcst.parse_module(class_source)
 rewriter = cp_rewriter.PlanRewriter(
-    erased_params={},
-    erased_returns={},
     constants={},
     const_types={},
     qualifiers={"ifed"},
@@ -624,8 +622,6 @@ import inspect, textwrap
 class_source = textwrap.dedent(inspect.getsource(model_class))
 tree = libcst.parse_module(class_source)
 rewriter = cp_rewriter.PlanRewriter(
-    erased_params={},
-    erased_returns={},
     constants={},
     const_types={},
     qualifiers=set(),
@@ -745,8 +741,6 @@ class M(nn.Module):
 
 tree = libcst.parse_module(source)
 rewriter = cp_rewriter.PlanRewriter(
-    erased_params={},
-    erased_returns={},
     constants={"AggMode": {"MEAN": 0, "MEDIAN": 1}},
     const_types={"AggMode": "int"},
     qualifiers=set(),

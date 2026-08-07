@@ -10,11 +10,6 @@ class DatasetSymbol:
 
 
 @dataclass
-class DataclassSymbol:
-  field_names: set[str]
-
-
-@dataclass
 class EnumSymbol:
   members: dict[str, object]
 
@@ -28,8 +23,6 @@ class MacroInfo:
 @dataclass
 class MethodSymbols:
   datasets: dict[str, DatasetSymbol]
-  dataclasses: dict[str, DataclassSymbol]
-  return_dataclass: str | None
 
 
 @dataclass

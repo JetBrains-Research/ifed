@@ -135,15 +135,13 @@ def test_source_outside_model_class_is_not_reordered():
 def _rewrite_source(code, *, model_class_name, datasets):
   tree = libcst.parse_module(code)
   rewriter = PlanRewriter(
-    erased_params={},
-    erased_returns={},
     constants={},
     const_types={},
     qualifiers=set(),
     macros={},
     macro_bare=set(),
     method_symbols={
-      "source": MethodSymbols(datasets=datasets, dataclasses={}, return_dataclass=None)
+      "source": MethodSymbols(datasets=datasets)
     },
     model_class_name=model_class_name,
   )

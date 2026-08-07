@@ -13,23 +13,6 @@ from ifed_compiler.plan import _topo_sort, _is_local_path
 from ifed_compiler.symbols import AnalysisResult, FreeFunctionSymbols, MethodSymbols
 
 
-def _dict_tensor_ann() -> libcst.BaseExpression:
-  return libcst.Subscript(
-    value=libcst.Name("Dict"),
-    slice=[
-      libcst.SubscriptElement(libcst.Index(
-        libcst.Tuple(elements=[
-          libcst.Element(libcst.Name("str")),
-          libcst.Element(libcst.Attribute(
-            value=libcst.Name("torch"),
-            attr=libcst.Name("Tensor"),
-          )),
-        ]),
-      )),
-    ],
-  )
-
-
 def _dataset_class_ann() -> libcst.BaseExpression:
   return libcst.Attribute(
     value=libcst.Attribute(
@@ -116,8 +99,6 @@ class PlanRewriter(libcst.CSTTransformer):
 
   def __init__(
     self,
-    erased_params: dict[str, set[str]],
-    erased_returns: dict[str, str],
     constants: dict[str, dict[str, object]],
     const_types: dict[str, str],
     qualifiers: set[str],
@@ -128,8 +109,6 @@ class PlanRewriter(libcst.CSTTransformer):
     model_class_name: str | None = None,
   ):
     super().__init__()
-    self._erased = erased_params
-    self._ret_erased = erased_returns
     self._constants = constants
     self._const_types = const_types
     self._qualifiers = qualifiers
@@ -140,7 +119,6 @@ class PlanRewriter(libcst.CSTTransformer):
     self._model_class_name = model_class_name
     self._dataset_names: dict[str, dict[str, str]] = {}
     self._current_datasets: dict[str, object] = {}
-    self._method: str | None = None
     self._depth = 0
     self._state_stack: list[tuple] = []
     self._remove_current = False
@@ -170,13 +148,12 @@ class PlanRewriter(libcst.CSTTransformer):
 
     self._remove_current = False
     self._state_stack.append((
-      self._method, self._depth,
+      self._depth,
       dict(self._dataset_names), dict(self._current_datasets),
     ))
     top = self._depth == 0
     self._depth += 1
     if top:
-      self._method = node.name.value
       method_sym = self._method_symbols.get(node.name.value)
       if method_sym and method_sym.datasets:
         self._dataset_names = {
@@ -195,7 +172,7 @@ class PlanRewriter(libcst.CSTTransformer):
       self._remove_current = False
       return libcst.RemovalSentinel.REMOVE
 
-    prev_method, prev_depth, prev_ds, prev_cur = self._state_stack.pop()
+    prev_depth, prev_ds, prev_cur = self._state_stack.pop()
     top = self._depth == prev_depth + 1
     self._depth = prev_depth
 
@@ -211,10 +188,6 @@ class PlanRewriter(libcst.CSTTransformer):
     if top and self._is_model_source(updated_node.name.value):
       new_params = self._order_source_params(new_params)
 
-    new_returns = updated_node.returns
-    if top and updated_node.name.value in self._ret_erased and updated_node.returns:
-      new_returns = updated_node.returns.with_changes(annotation=_dict_tensor_ann())
-
     body = updated_node.body
     if isinstance(body, libcst.IndentedBlock):
       new_stmts = self._expand_body(list(body.body))
@@ -228,11 +201,9 @@ class PlanRewriter(libcst.CSTTransformer):
 
     result = updated_node.with_changes(
       params=updated_node.params.with_changes(params=new_params),
-      returns=new_returns,
       body=body,
     )
 
-    self._method = prev_method
     self._dataset_names = prev_ds
     self._current_datasets = prev_cur
 
@@ -267,8 +238,6 @@ class PlanRewriter(libcst.CSTTransformer):
     return result
 
   def _rewrite_ann(self, param: str, ann: libcst.BaseExpression) -> libcst.BaseExpression:
-    if param in self._erased:
-      return _dict_tensor_ann()
     if param in self._current_datasets:
       return _dataset_class_ann()
     if isinstance(ann, libcst.Name) and ann.value in self._const_types:
@@ -290,12 +259,6 @@ class PlanRewriter(libcst.CSTTransformer):
         rewritten = _rewrite_dataset_field(updated_node, self._dataset_names, self._source_path)
         if rewritten is not None:
           return rewritten
-      fields = self._erased.get(name_id)
-      if fields and attr_name in fields:
-        return libcst.Subscript(
-          value=updated_node.value,
-          slice=[libcst.SubscriptElement(libcst.Index(libcst.SimpleString(f'"{attr_name}"')))],
-        )
       members = self._constants.get(name_id)
       if members and attr_name in members:
         return _cst_constant(members[attr_name])
@@ -306,37 +269,6 @@ class PlanRewriter(libcst.CSTTransformer):
       members = self._constants.get(inner_attr)
       if members and attr_name in members:
         return _cst_constant(members[attr_name])
-    return updated_node
-
-  def leave_Return(
-    self, original_node: libcst.Return, updated_node: libcst.Return,
-  ) -> libcst.Return:
-    cls_name = self._ret_erased.get(self._method)
-    if (cls_name and updated_node.value
-        and isinstance(updated_node.value, libcst.Call)
-        and isinstance(updated_node.value.func, libcst.Name)
-        and updated_node.value.func.value == cls_name):
-      call = updated_node.value
-      if any(a.star == "**" for a in call.args):
-        return updated_node
-      positional = [a for a in call.args if a.keyword is None and a.star == ""]
-      if positional:
-        raise ValueError(
-          f"Return of {cls_name}(...) must use keyword arguments only."
-        )
-      kw_args = [a for a in call.args if a.keyword is not None]
-      elements = []
-      for i, kw in enumerate(kw_args):
-        el = libcst.DictElement(
-          key=libcst.SimpleString(f'"{kw.keyword.value}"'),
-          value=kw.value,
-        )
-        if i < len(kw_args) - 1:
-          el = el.with_changes(comma=libcst.Comma(whitespace_after=libcst.SimpleWhitespace(" ")))
-        elements.append(el)
-      return updated_node.with_changes(
-        value=libcst.Dict(elements),
-      )
     return updated_node
 
   def _is_macro(self, call: libcst.Call, name: str) -> bool:
@@ -621,14 +553,6 @@ def _generate_wrapper_from_analysis(model_class, analysis: AnalysisResult,
     compile_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".compile")
   os.makedirs(compile_dir, exist_ok=True)
 
-  erased_params: dict[str, set[str]] = {}
-  erased_returns: dict[str, str] = {}
-  for method_name, msym in st.methods.items():
-    for pname, dc in msym.dataclasses.items():
-      erased_params.setdefault(pname, set()).update(dc.field_names)
-    if msym.return_dataclass is not None:
-      erased_returns[method_name] = msym.return_dataclass
-
   constants: dict[str, dict[str, object]] = {
     name: es.members for name, es in st.enums.items()
   }
@@ -641,8 +565,6 @@ def _generate_wrapper_from_analysis(model_class, analysis: AnalysisResult,
   model_file = os.path.realpath(inspect.getsourcefile(model_class) or "")
 
   rewriter_args = dict(
-    erased_params=erased_params,
-    erased_returns=erased_returns,
     constants=constants,
     const_types=st.enum_types,
     qualifiers=st.qualifiers,

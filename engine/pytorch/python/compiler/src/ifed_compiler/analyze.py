@@ -17,13 +17,11 @@ from ifed_compiler.plan import (
   _prepare_load_dump_methods,
   _detect_ifed_import_context,
   _discover_enums,
-  _is_field_bearing,
   _dataset_field_types,
 )
 from ifed_compiler.rewriter import _discover_free_functions
 from ifed_compiler.symbols import (
   AnalysisResult,
-  DataclassSymbol,
   DatasetSymbol,
   EnumSymbol,
   FreeFunctionSymbols,
@@ -48,7 +46,6 @@ def _build_method_symbols(model_class) -> dict[str, MethodSymbols]:
 
     sig = inspect.signature(method)
     datasets: dict[str, DatasetSymbol] = {}
-    dataclasses: dict[str, DataclassSymbol] = {}
     for pname in sig.parameters:
       if pname == "self":
         continue
@@ -58,23 +55,8 @@ def _build_method_symbols(model_class) -> dict[str, MethodSymbols]:
       if is_dataset_meta(hint):
         ft = _dataset_field_types(hint)
         datasets[pname] = DatasetSymbol(field_types=ft, class_name=hint.__name__)
-      else:
-        fields = _is_field_bearing(hint)
-        if fields is not None:
-          dataclasses[pname] = DataclassSymbol(field_names=fields)
 
-    return_dataclass: str | None = None
-    ret = hints.get("return")
-    if ret is not None:
-      fields = _is_field_bearing(ret)
-      if fields is not None:
-        return_dataclass = ret.__name__
-
-    methods[attr_name] = MethodSymbols(
-      datasets=datasets,
-      dataclasses=dataclasses,
-      return_dataclass=return_dataclass,
-    )
+    methods[attr_name] = MethodSymbols(datasets=datasets)
   return methods
 
 

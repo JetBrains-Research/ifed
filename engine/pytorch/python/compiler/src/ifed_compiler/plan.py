@@ -457,17 +457,6 @@ def _collect_user_named_tuple_sources(model_class, plan_dir: str | None = None) 
   return sources
 
 
-def _is_field_bearing(hint) -> set[str] | None:
-  if not isinstance(hint, type):
-    return None
-  if is_dataset_meta(hint):
-    return None
-  import dataclasses
-  if dataclasses.is_dataclass(hint):
-    return {f.name for f in dataclasses.fields(hint)}
-  return None
-
-
 def _is_foldable_enum(obj) -> dict[str, object] | None:
   import warnings
   with warnings.catch_warnings(record=False):
