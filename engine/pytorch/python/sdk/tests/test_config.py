@@ -172,13 +172,38 @@ def test_validate_flow_train_with_optimizer_any_epochs():
   _validate_flow(Flow.Train(optimizer=Optimizer.Sgd(), local_epochs=5))
 
 
+def test_validate_flow_train_with_optimizer_one_epoch_passes():
+  _validate_flow(Flow.Train(optimizer=Optimizer.Sgd(), local_epochs=1))
+
+
+def test_validate_flow_train_with_optimizer_zero_epochs_raises():
+  with pytest.raises(ValueError, match="local_epochs"):
+    _validate_flow(Flow.Train(optimizer=Optimizer.Sgd(), local_epochs=0))
+
+
+def test_validate_flow_train_with_optimizer_negative_epochs_raises():
+  with pytest.raises(ValueError, match="local_epochs"):
+    _validate_flow(Flow.Train(optimizer=Optimizer.Sgd(), local_epochs=-5))
+
+
+def test_validate_flow_zero_epochs_error_reports_the_value_as_written():
+  with pytest.raises(ValueError, match="-0.5"):
+    _validate_flow(Flow.Train(optimizer=Optimizer.Sgd(), local_epochs=-0.5))
+
+
 def test_validate_flow_train_fedsgd_one_epoch_passes():
   _validate_flow(Flow.Train(optimizer=None, local_epochs=1))
 
 
 def test_validate_flow_fedsgd_multiple_epochs_raises():
-  with pytest.raises(ValueError, match="local_epochs"):
+  with pytest.raises(ValueError, match="FedSGD"):
     _validate_flow(Flow.Train(optimizer=None, local_epochs=2))
+
+
+def test_validate_flow_fedsgd_zero_epochs_raises_epoch_bound_not_fedsgd_message():
+  with pytest.raises(ValueError, match=r">= 1") as exc_info:
+    _validate_flow(Flow.Train(optimizer=None, local_epochs=0))
+  assert "FedSGD" not in str(exc_info.value)
 
 
 def test_validate_flow_evaluate_dataset_frac_at_zero_raises():
@@ -257,6 +282,11 @@ def test_federate_config_custom_batch_size():
 def test_federate_config_validate_flow_called_on_init():
   with pytest.raises(ValueError):
     FederateConfig(flow=Flow.Train(optimizer=None, local_epochs=3))
+
+
+def test_federate_config_rejects_zero_local_epochs():
+  with pytest.raises(ValueError, match="local_epochs"):
+    FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(), local_epochs=0))
 
 
 # --- FederateConfig._to_json() ---
