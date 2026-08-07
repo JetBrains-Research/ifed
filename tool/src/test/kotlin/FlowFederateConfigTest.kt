@@ -295,10 +295,10 @@ class BadModel(FederatedModel):
         return torch.nn.functional.cross_entropy(output, data['y'].long())
 
     def load(self, state: AgentState) -> None:
-        load_params(self, state.params)
+        load_params(state.params)
 
     def dump(self) -> AgentState:
-        return AgentState(params=dump_params(self), metrics={"_": 0.0})
+        return AgentState(params=dump_params(), metrics={"_": 0.0})
 
     def save(self) -> None:
         pass
@@ -367,10 +367,10 @@ class GoodModel(FederatedModel):
         return torch.nn.functional.cross_entropy(output, data['y'].long())
 
     def load(self, state: AgentState) -> None:
-        load_params(self, state.params)
+        load_params(state.params)
 
     def dump(self) -> AgentState:
-        return AgentState(params=dump_params(self), metrics={"_": 0.0})
+        return AgentState(params=dump_params(), metrics={"_": 0.0})
 
 def init(dir) -> AgentState:
     return AgentState(params=None, metrics={"_": 0.0})
@@ -427,7 +427,7 @@ class NoLoadModel(FederatedModel):
     # load() is intentionally absent
 
     def dump(self) -> AgentState:
-        return AgentState(params=dump_params(self), metrics={"_": 0.0})
+        return AgentState(params=dump_params(), metrics={"_": 0.0})
 
 def init(dir): pass
 def prepare(s): pass
@@ -489,7 +489,7 @@ class NoDumpModel(FederatedModel):
         return torch.nn.functional.cross_entropy(output, data['y'].long())
 
     def load(self, state: AgentState) -> None:
-        load_params(self, state.params)
+        load_params(state.params)
 
     # dump() is intentionally absent
 
@@ -553,10 +553,10 @@ class GoodModel(FederatedModel):
         return torch.nn.functional.cross_entropy(output, data['y'].long())
 
     def load(self, state: AgentState) -> None:
-        load_params(self, state.params)
+        load_params(state.params)
 
     def dump(self) -> AgentState:
-        return AgentState(params=dump_params(self), metrics={"_": 0.0})
+        return AgentState(params=dump_params(), metrics={"_": 0.0})
 
 def init(dir) -> AgentState:
     return AgentState(params=None, metrics={"_": 0.0})
@@ -594,10 +594,10 @@ class MyModel(nn.Module):
         self.fc = nn.Linear(1, 2)
 
     def load(self, state: AgentState) -> None:
-        load_params(self, state.params)
+        load_params(state.params)
 
     def dump(self) -> AgentState:
-        return AgentState(params=dump_params(self), metrics={"_": 0.0})
+        return AgentState(params=dump_params(), metrics={"_": 0.0})
 
 # Capture source BEFORE running _prepare_load_dump_methods
 load_source_before = inspect.getsource(MyModel.load)
@@ -657,10 +657,10 @@ class OldShapeModel(nn.Module):
         return torch.nn.functional.cross_entropy(output, data.y.long())
 
     def load(self, state: AgentState) -> None:
-        load_params(self, state.params)
+        load_params(state.params)
 
     def dump(self) -> AgentState:
-        return AgentState(params=dump_params(self), metrics={"_": 0.0})
+        return AgentState(params=dump_params(), metrics={"_": 0.0})
 
     @staticmethod
     def federate() -> FederateConfig:
@@ -726,10 +726,10 @@ class MissingReturnAnnotation(FederatedModel):
         return torch.nn.functional.cross_entropy(output, data['y'].long())
 
     def load(self, state: AgentState) -> None:
-        load_params(self, state.params)
+        load_params(state.params)
 
     def dump(self):  # no return annotation!
-        return AgentState(params=dump_params(self), metrics={"_": 0.0})
+        return AgentState(params=dump_params(), metrics={"_": 0.0})
 
 def init(dir): pass
 def prepare(s): pass
@@ -792,10 +792,10 @@ class BadDumpAnnotation(FederatedModel):
         return torch.nn.functional.cross_entropy(output, data['y'].long())
 
     def load(self, state: NotANamedTuple) -> None:
-        load_params(self, state.params)
+        load_params(state.params)
 
     def dump(self) -> NotANamedTuple:  # dataclass, not NamedTuple
-        return NotANamedTuple(params=dump_params(self))
+        return NotANamedTuple(params=dump_params())
 
 def init(dir): pass
 def prepare(s): pass
@@ -857,10 +857,10 @@ class FedSGDMultiEpoch(FederatedModel):
         return torch.nn.functional.cross_entropy(output, data['y'].long())
 
     def load(self, state: AgentState) -> None:
-        load_params(self, state.params)
+        load_params(state.params)
 
     def dump(self) -> AgentState:
-        return AgentState(params=dump_params(self), metrics={"_": 0.0})
+        return AgentState(params=dump_params(), metrics={"_": 0.0})
 
 def init(dir): pass
 def prepare(s): pass
@@ -932,10 +932,10 @@ class LinearModel(FederatedModel):
         return torch.nn.functional.cross_entropy(output, data['y'].long())
 
     def load(self, state: AgentState) -> None:
-        load_params(self, state.params)
+        load_params(state.params)
 
     def dump(self) -> AgentState:
-        return AgentState(params=dump_params(self), metrics={"_": 0.0})
+        return AgentState(params=dump_params(), metrics={"_": 0.0})
 
 def init(dir) -> ServerState:
     return ServerState(model_params=None, round=0)

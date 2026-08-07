@@ -21,7 +21,7 @@ class IrisClassifier(FederatedModel):
     self.metrics.update(output, data["label"].long(), ctx)
 
   def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self), metrics=self.metrics.collect())
+    return AgentState(params=dump_params(), metrics=self.metrics.collect())
 ```
 
 `collect()` returns a `MetricsBundle(scalars, histograms)` — `scalars` is the suffixed `Dict[str, float]` of tracked numbers, `histograms` a `Dict[str, List[float]]` of per-bin curves. Your `AgentState`/`AggrState` declare the field as `metrics: MetricsBundle`. Read the two halves with `state.metrics.scalars[...]` and `state.metrics.histograms[...]`.

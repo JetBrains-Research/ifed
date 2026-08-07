@@ -32,10 +32,10 @@ class DiagModel(FederatedModel):
   def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
     return torch.nn.functional.mse_loss(output, data['y'])
 
-  def load(self, state: AgentState) -> None: load_params(self, state.params)
+  def load(self, state: AgentState) -> None: load_params(state.params)
   def dump(self) -> AgentState:
     hist: Dict[str, List[float]] = {}
-    return AgentState(params=dump_params(self), metrics=MetricsBundle(scalars={"_": 0.0}, histograms=hist))
+    return AgentState(params=dump_params(), metrics=MetricsBundle(scalars={"_": 0.0}, histograms=hist))
 
 
 def compile(output_dir: str):

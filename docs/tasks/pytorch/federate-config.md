@@ -97,7 +97,7 @@ In federated learning the optimizer does the **local** training — the per-roun
 
 ## Frozen-parameter detection (auto)
 
-If your model freezes part of its parameters with `requires_grad_(False)` (typical RL pattern: a frozen reference policy), frozen parameters are automatically excluded from the federated state. Agents never upload frozen weights — `dump_params(self)` and the server only see trainable parameters.
+If your model freezes part of its parameters with `requires_grad_(False)` (typical RL pattern: a frozen reference policy), frozen parameters are automatically excluded from the federated state. Agents never upload frozen weights — `dump_params()` and the server only see trainable parameters.
 
 You don't need to configure this — the detection is automatic. Just freeze with `requires_grad_(False)`. See [RL recipes](rl-recipes.md) and [external weights](external-weights.md).
 

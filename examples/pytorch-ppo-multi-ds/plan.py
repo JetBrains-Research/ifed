@@ -67,11 +67,11 @@ class PPOModel(FederatedModel):
     self.critic = nn.Linear(32, 1)
 
   def load(self, state: AgentState) -> None:
-    load_params(self, state.params)
+    load_params(state.params)
 
   def dump(self) -> AgentState:
     hist: Dict[str, List[float]] = {}
-    return AgentState(params=dump_params(self), metrics=MetricsBundle(scalars={"_": 0.0}, histograms=hist))
+    return AgentState(params=dump_params(), metrics=MetricsBundle(scalars={"_": 0.0}, histograms=hist))
 
   def source(self) -> Dict[str, torch.Tensor]:
     n = 128

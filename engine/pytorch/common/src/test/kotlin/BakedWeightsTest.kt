@@ -55,10 +55,10 @@ class TestModel(FederatedModel):
         return ((output.squeeze() - data['y']) ** 2).mean()
 
     def load(self, state: AgentState) -> None:
-        load_params(self, state.params)
+        load_params(state.params)
 
     def dump(self) -> AgentState:
-        return AgentState(params=dump_params(self))
+        return AgentState(params=dump_params())
 """.trimIndent()
 
     private val MAKE_REF_PT = """

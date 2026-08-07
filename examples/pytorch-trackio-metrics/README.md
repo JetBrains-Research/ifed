@@ -61,7 +61,7 @@ class IrisVirginica(FederatedModel):
     return out
 
   def evaluate(self, output, data, ctx): self.metrics.update(output, data['label'], ctx)
-  def dump(self):  return AgentState(params=dump_params(self), metrics=self.metrics.collect())
+  def dump(self):  return AgentState(params=dump_params(), metrics=self.metrics.collect())
 
 def aggregate(agent_states):
   import ifed.server

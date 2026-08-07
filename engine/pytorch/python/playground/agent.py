@@ -39,7 +39,7 @@ class TriggerModel(FederatedModel):
     return torch.nn.functional.binary_cross_entropy_with_logits(output, data["target"])
 
   def load(self, state: AgentState) -> None:
-    load_params(self, state.params)
+    load_params(state.params)
 
   def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self))
+    return AgentState(params=dump_params())

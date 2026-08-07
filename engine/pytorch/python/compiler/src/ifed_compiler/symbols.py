@@ -19,12 +19,6 @@ class EnumSymbol:
 
 
 @dataclass
-class MacroInfo:
-  param_paths: list[str]
-  use_grads: bool
-
-
-@dataclass
 class MethodSymbols:
   datasets: dict[str, DatasetSymbol]
   dataclasses: dict[str, DataclassSymbol]
@@ -37,7 +31,6 @@ class SymbolTable:
   enums: dict[str, EnumSymbol]
   enum_types: dict[str, str]
   qualifiers: set[str]
-  macro_info: MacroInfo | None
   macro_bare: set[str]
 
 

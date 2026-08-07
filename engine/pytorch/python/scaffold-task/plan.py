@@ -43,11 +43,11 @@ class SimpleModel(FederatedModel):
     self.fc2 = nn.Linear(16, 3)
 
   def load(self, state: AgentState) -> None:
-    load_params(self, state.params)
+    load_params(state.params)
 
   def dump(self) -> AgentState:
     hist: Dict[str, List[float]] = {}
-    return AgentState(params=dump_params(self), metrics=MetricsBundle(scalars={"_": 0.0}, histograms=hist))
+    return AgentState(params=dump_params(), metrics=MetricsBundle(scalars={"_": 0.0}, histograms=hist))
 
   def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
     return iris.tensors()

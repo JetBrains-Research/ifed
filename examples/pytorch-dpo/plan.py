@@ -72,11 +72,11 @@ class DPOModel(FederatedModel):
       p.requires_grad_(False)
 
   def load(self, state: AgentState) -> None:
-    load_params(self, state.params)
+    load_params(state.params)
 
   def dump(self) -> AgentState:
     hist: Dict[str, List[float]] = {}
-    return AgentState(params=dump_params(self), metrics=MetricsBundle(scalars={"_": 0.0}, histograms=hist))
+    return AgentState(params=dump_params(), metrics=MetricsBundle(scalars={"_": 0.0}, histograms=hist))
 
   def _policy_score(self, prompt: torch.Tensor, response: torch.Tensor) -> torch.Tensor:
     x = torch.cat([prompt, response], dim=-1)

@@ -48,10 +48,10 @@ class IrisClassifier(FederatedModel):
     return torch.nn.functional.cross_entropy(output, data["label"].long())
 
   def load(self, state: AgentState) -> None:
-    load_params(self, state.params)
+    load_params(state.params)
 
   def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self), metrics=MetricsBundle(scalars={}, histograms={}))
+    return AgentState(params=dump_params(), metrics=MetricsBundle(scalars={}, histograms={}))
 ```
 
 ## Subclass `FederatedModel`, not `nn.Module`
@@ -202,7 +202,7 @@ class IrisClassifier(FederatedModel):
     self.metrics.update(output, data["label"].long(), ctx)
 
   def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self), metrics=self.metrics.collect())
+    return AgentState(params=dump_params(), metrics=self.metrics.collect())
 ```
 
 **Signature:** `evaluate(self, output, data, ctx: EvalContext)`. The `output` is the return value of `forward()` on the same batch — no redundant forward call. `ctx` is an `EvalContext(stage, epoch)`: `ctx.stage` tells you which phase is running and `ctx.epoch` is the epoch index (`-1` when not epoch-scoped). Pass `ctx` straight to a metrics accumulator to namespace keys by phase.
@@ -235,8 +235,8 @@ def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Ten
 
 The model **must** define both:
 
-- `load(self, state) -> None` — restore the model from the `AgentState` produced by `prepare()`. Typically `load_params(self, state.params)` plus any custom buffer resets. `state`'s field names are yours.
-- `dump(self) -> AgentState` — pack weights (and metrics) into the `AgentState` shipped back to the server. The return annotation must be your `AgentState` class. `dump_params(self)` returns the trainable weights — or **gradients** when the flow uses FedSGD (`optimizer=None`).
+- `load(self, state) -> None` — restore the model from the `AgentState` produced by `prepare()`. Typically `load_params(state.params)` plus any custom buffer resets. `state`'s field names are yours.
+- `dump(self) -> AgentState` — pack weights (and metrics) into the `AgentState` shipped back to the server. The return annotation must be your `AgentState` class. `dump_params()` returns the trainable weights — or **gradients** when the flow uses FedSGD (`optimizer=None`).
 
 > The method must be named `dump`, not `save` — `save` is reserved by the TorchScript module serializer.
 

@@ -108,11 +108,11 @@ class IrisClassifier(FederatedModel):
 
   # Restore weights received from the server at the start of a round.
   def load(self, state: AgentState) -> None:
-    load_params(self, state.params)
+    load_params(state.params)
 
   # Export trained weights + collected metrics back to the server at the end of a round.
   def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self), metrics=self.metrics.collect())
+    return AgentState(params=dump_params(), metrics=self.metrics.collect())
 
 # --- Server callbacks: module-level functions forming the FedAvg loop ---
 
@@ -146,7 +146,7 @@ What's happening:
 
 - `source()` turns the raw `Iris` dataset into the `Dict[str, Tensor]` your model trains on. It runs **once per round** (before training), under `no_grad`, over the agent's full local data. `forward()`, `loss()`, and `evaluate()` all receive a batch sliced from that dict — not the `Iris` object.
 - `forward()` / `loss()` are TorchScript-compiled and run every training batch. `evaluate()` runs on the held-out test split at the configured stage and feeds a `MulticlassMetrics` accumulator.
-- `load()` / `dump()` move weights (and metrics) between the agent and the server. `dump_params(self)` returns the trainable weights; `load_params(self, ...)` restores them.
+- `load()` / `dump()` move weights (and metrics) between the agent and the server. `dump_params()` returns the trainable weights; `load_params(...)` restores them.
 - The constructor declares the training config — optimizer, batch size, evaluation — by calling `super().__init__(flow=..., batch_size=...)`.
 - The server callbacks (`init` → `prepare` → `aggregate` → `finalize`) form the FedAvg loop: ship weights to agents, average the trained weights (weighted by sample count via `weighted_fedavg`), fold the averaged metrics into `AggrState`, and produce the next `ServerState`.
 

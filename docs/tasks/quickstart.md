@@ -63,10 +63,10 @@ class IrisClassifier(FederatedModel):
     return torch.nn.functional.cross_entropy(output, data["label"].long())
 
   def load(self, state: AgentState) -> None:
-    load_params(self, state.params)
+    load_params(state.params)
 
   def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self), metrics={})
+    return AgentState(params=dump_params(), metrics={})
 ```
 
 Plus the four server callbacks `init`, `prepare`, `aggregate`, `finalize` (see [PyTorch server callbacks](pytorch/server-callbacks.md)).

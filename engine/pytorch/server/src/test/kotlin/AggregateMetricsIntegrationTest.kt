@@ -138,10 +138,10 @@ class TinyModel(FederatedModel):
         return output.sum()
 
     def load(self, state: AgentState) -> None:
-        load_params(self, state.params)
+        load_params(state.params)
 
     def dump(self) -> AgentState:
-        return AgentState(params=dump_params(self), metrics={"_": 0.0})
+        return AgentState(params=dump_params(), metrics={"_": 0.0})
 
 def init(dir) -> ServerState:
     return ServerState(model_params=None, round=0)

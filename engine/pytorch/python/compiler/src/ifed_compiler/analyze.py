@@ -5,7 +5,6 @@ import sys
 from typing import get_type_hints
 
 from ifed_compiler.duck import is_dataset_meta, is_flow_collect, is_flow_train
-from ifed_compiler.frozen import _detect_frozen_param_prefixes, _is_frozen
 from ifed_compiler.plan import (
   _validate_federate_config,
   _validate_collect_flow,
@@ -27,7 +26,6 @@ from ifed_compiler.symbols import (
   DatasetSymbol,
   EnumSymbol,
   FreeFunctionSymbols,
-  MacroInfo,
   MethodSymbols,
   SymbolTable,
 )
@@ -116,13 +114,6 @@ def analyze(loaded, plan_dir, model_class) -> AnalysisResult:
 
   ifed_aliases, bare_imported = _detect_ifed_import_context(model_class)
 
-  helper_model = model_class()
-  prefixes, exacts = _detect_frozen_param_prefixes(helper_model)
-  param_paths = [
-    name for name, _ in helper_model.named_parameters()
-    if not _is_frozen(name, prefixes, exacts)
-  ]
-  use_grads = is_flow_train(config.flow) and config.flow.optimizer is None
 
   model_module = sys.modules.get(model_class.__module__)
   free_functions = _discover_free_functions(model_class, model_module, plan_dir)
@@ -139,7 +130,6 @@ def analyze(loaded, plan_dir, model_class) -> AnalysisResult:
     enums=enums,
     enum_types=enum_types,
     qualifiers=ifed_aliases | {"ifed"},
-    macro_info=MacroInfo(param_paths=param_paths, use_grads=use_grads),
     macro_bare=bare_imported,
   )
 

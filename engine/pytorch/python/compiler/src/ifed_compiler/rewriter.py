@@ -74,15 +74,12 @@ def _rewrite_dataset_field(node, field_types, source_path=None):
   return None
 
 
-def _validate_self_arg(call: libcst.Call, label: str) -> None:
-  if not call.args:
-    raise ValueError(f"{label} must take `self` as first arg; got no args")
-  first = call.args[0]
-  if not (isinstance(first.value, libcst.Name) and first.value.value == "self"):
+def _reject_self_arg(call: libcst.Call, label: str) -> None:
+  if call.args and isinstance(call.args[0].value, libcst.Name) and call.args[0].value.value == "self":
     raise ValueError(
-      f"{label} can only be called inline as `{label}(self, ...)` from a "
-      f"method of the model class -- this call site has a non-`self` "
-      f"first argument"
+      f"{label}(self, ...) is no longer supported — the agent reads the model's "
+      f"parameters itself. Drop the `self` argument: "
+      f"{'load_params(state.params)' if label == 'load_params' else 'dump_params()'}."
     )
 
 
@@ -348,42 +345,22 @@ class PlanRewriter(libcst.CSTTransformer):
     return updated_node
 
 
-class _LoadMacro:
-  def __init__(self, param_paths: list[str]):
-    self._paths = param_paths
+class _OpCall:
+  """Points a bare or ``ifed.``-qualified call at the bridge op of the same name."""
 
-  def expand_stmt(self, call: libcst.Call) -> list:
-    _validate_self_arg(call, "load_params")
-    if len(call.args) < 2:
-      raise ValueError("load_params(self, X) requires 2 args")
-    arg_expr = call.args[1].value
-    if not self._paths:
-      return []
-    # Guard the copies on a non-None source so an Optional/absent params dict
-    # leaves the agent's compiled model weights untouched (iteration-1 seeding).
-    tmp = libcst.Name("__ifed_load_params")
-    assign = libcst.SimpleStatementLine(body=[
-      libcst.Assign(targets=[libcst.AssignTarget(target=tmp)], value=arg_expr),
-    ])
-    guard = libcst.If(
-      test=libcst.Comparison(
-        left=tmp,
-        comparisons=[libcst.ComparisonTarget(
-          operator=libcst.IsNot(), comparator=libcst.Name("None"))],
-      ),
-      body=libcst.IndentedBlock(body=[_load_stmt(path, tmp) for path in self._paths]),
-    )
-    return [assign, guard]
-
-
-class _DumpMacro:
-  def __init__(self, param_paths: list[str], use_grads: bool):
-    self._paths = param_paths
-    self._grads = use_grads
+  def __init__(self, name: str):
+    self._name = name
 
   def expand_expr(self, call: libcst.Call) -> libcst.BaseExpression:
-    _validate_self_arg(call, "dump_params")
-    return _dump_dict_expr(self._paths, self._grads)
+    _reject_self_arg(call, self._name)
+    return call.with_changes(func=_ops_attr(self._name))
+
+
+def _ops_attr(name: str) -> libcst.Attribute:
+  node: libcst.BaseExpression = libcst.Name("torch")
+  for part in ("ops", "ifed", name):
+    node = libcst.Attribute(value=node, attr=libcst.Name(part))
+  return node
 
 
 class _FreeFunctionRewriter(libcst.CSTTransformer):
@@ -596,9 +573,8 @@ def _generate_wrapper_from_analysis(model_class, analysis: AnalysisResult,
   }
 
   macros: dict[str, object] = {}
-  if st.macro_info is not None:
-    macros["load_params"] = _LoadMacro(st.macro_info.param_paths)
-    macros["dump_params"] = _DumpMacro(st.macro_info.param_paths, st.macro_info.use_grads)
+  macros["load_params"] = _OpCall("load_params")
+  macros["dump_params"] = _OpCall("dump_params")
 
   model_file = os.path.realpath(inspect.getsourcefile(model_class) or "")
 
@@ -657,63 +633,3 @@ def _generate_wrapper_from_analysis(model_class, analysis: AnalysisResult,
     _export_method(wrapper_cls, 'evaluate')
 
   return wrapper_cls()
-
-
-def _attr_chain(path: str) -> libcst.BaseExpression:
-  node: libcst.BaseExpression = libcst.Name("self")
-  for part in path.split("."):
-    if part.isdigit():
-      node = libcst.Subscript(
-        value=node,
-        slice=[libcst.SubscriptElement(libcst.Index(libcst.Integer(part)))],
-      )
-    else:
-      node = libcst.Attribute(value=node, attr=libcst.Name(part))
-  return node
-
-
-def _load_stmt(path: str, arg_expr: libcst.BaseExpression) -> libcst.SimpleStatementLine:
-  target = _attr_chain(path)
-  return libcst.SimpleStatementLine(body=[
-    libcst.Expr(value=libcst.Call(
-      func=libcst.Attribute(
-        value=libcst.Attribute(value=target, attr=libcst.Name("data")),
-        attr=libcst.Name("copy_"),
-      ),
-      args=[libcst.Arg(value=libcst.Subscript(
-        value=arg_expr,
-        slice=[libcst.SubscriptElement(libcst.Index(libcst.SimpleString(f'"{path}"')))],
-      ))],
-    )),
-  ])
-
-
-def _detach_clone(expr: libcst.BaseExpression) -> libcst.BaseExpression:
-  return libcst.Call(
-    func=libcst.Attribute(
-      value=libcst.Call(
-        func=libcst.Attribute(value=expr, attr=libcst.Name("detach")),
-        args=[],
-      ),
-      attr=libcst.Name("clone"),
-    ),
-    args=[],
-  )
-
-
-def _dump_dict_expr(param_paths: list[str], use_grads: bool) -> libcst.BaseExpression:
-  elements: list[libcst.DictElement] = []
-  for i, path in enumerate(param_paths):
-    base = _attr_chain(path)
-    if use_grads:
-      target = libcst.Attribute(value=base, attr=libcst.Name("grad"))
-    else:
-      target = base
-    el = libcst.DictElement(
-      key=libcst.SimpleString(f'"{path}"'),
-      value=_detach_clone(target),
-    )
-    if i < len(param_paths) - 1:
-      el = el.with_changes(comma=libcst.Comma(whitespace_after=libcst.SimpleWhitespace(" ")))
-    elements.append(el)
-  return libcst.Dict(elements)

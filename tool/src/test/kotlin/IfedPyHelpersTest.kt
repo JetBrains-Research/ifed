@@ -507,10 +507,10 @@ class M(FederatedModel):
         return output.sum()
 
     def load(self, state: AgentState) -> None:
-        ifed.load_params(self, state.params)
+        ifed.load_params(state.params)
 
     def dump(self) -> AgentState:
-        return AgentState(params=ifed.dump_params(self), metrics={})
+        return AgentState(params=ifed.dump_params(), metrics={})
 """.trimIndent())
     assertExits0(tmpDir, """
 import sys
@@ -594,10 +594,10 @@ class M(FederatedModel):
         return output.sum()
 
     def load(self, state: AgentState) -> None:
-        load_params(self, state.params)
+        load_params(state.params)
 
     def dump(self) -> AgentState:
-        return AgentState(params=dump_params(self), metrics={"_": 0.0})
+        return AgentState(params=dump_params(), metrics={"_": 0.0})
 """.trimIndent())
     assertExits0(tmpDir, """
 import sys
@@ -638,8 +638,8 @@ rewriter = cp_rewriter.PlanRewriter(
 tree = tree.visit(rewriter)
 src = tree.code
 
-assert "load_params(self" not in src, f"bare load_params(self,...) not rewritten:\n{src}"
-assert "dump_params(self" not in src, f"bare dump_params(self) not rewritten:\n{src}"
+assert "load_params(self" not in src, f"bare load_params(...) not rewritten:\n{src}"
+assert "dump_params(self" not in src, f"bare dump_params() not rewritten:\n{src}"
 assert "fc.weight" in src, f"expected per-param expansion (fc.weight), got:\n{src}"
 print("PASS")
 """.trimIndent())
@@ -804,10 +804,10 @@ class M(FederatedModel):
         return output.sum()
 
     def load(self, state: AgentState) -> None:
-        load_params(self, state.params)
+        load_params(state.params)
 
     def dump(self) -> AgentState:
-        return AgentState(params=dump_params(self), metrics={"_": 0.0})
+        return AgentState(params=dump_params(), metrics={"_": 0.0})
 """.trimIndent())
     assertExits0(tmpDir, """
 import sys

@@ -207,13 +207,13 @@ def _prepare_load_dump_methods(model_class):
   if not hasattr(model_class, 'load') or not callable(getattr(model_class, 'load')):
     raise ValueError(
       f"Model '{model_class.__name__}' must define a load(self, state) method. "
-      f"Typical body looks like `load_params(self, state.params)` plus any custom "
+      f"Typical body looks like `load_params(state.params)` plus any custom "
       f"buffer resets — but field names on the state class are user-chosen."
     )
   if not hasattr(model_class, 'dump') or not callable(getattr(model_class, 'dump')):
     raise ValueError(
       f"Model '{model_class.__name__}' must define a dump(self) -> AgentState method. "
-      f"Typical body looks like `return AgentState(params=dump_params(self), metrics=...)` "
+      f"Typical body looks like `return AgentState(params=dump_params(), metrics=...)` "
       f"— but field names on the state class are user-chosen."
     )
 

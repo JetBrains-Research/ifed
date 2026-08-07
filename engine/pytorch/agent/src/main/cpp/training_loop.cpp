@@ -3,6 +3,7 @@
 #include "config.h"
 #include "dataset_reader.h"
 #include "dataset_class.h"
+#include "param_transfer.h"
 
 #include <torch/script.h>
 #include <torch/optim.h>
@@ -336,9 +337,15 @@ extern "C" int pytorch_train(
     if (std::string(input_state_path).empty()) {
       throw std::runtime_error("input_state_path must not be empty");
     }
-    load_agent_state(model, input_state_path);
 
     auto config = load_config(config_path);
+    // Config comes first so the guard below knows whether dump_params sends gradients.
+    const bool dump_grads =
+        config.flow_kind == FlowKind::TRAIN && !config.optimizer_present;
+    ifed::CurrentModel published(model, dump_grads);
+
+    load_agent_state(model, input_state_path);
+
     if (std::string(dataset_dir).empty()) {
       throw std::runtime_error("dataset_dir must not be empty");
     }

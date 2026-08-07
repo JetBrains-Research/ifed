@@ -88,14 +88,14 @@ def evaluate(self, output, data, ctx: EvalContext) -> None:
 
 ```python
 def load(self, state: AgentState) -> None:
-  load_params(self, state.params)
+  load_params(state.params)
 ```
 
 **`dump(self) -> AgentState`** — export trained weights (and metrics) back to the server. Must be named `dump`, not `save`.
 
 ```python
 def dump(self) -> AgentState:
-  return AgentState(params=dump_params(self), metrics=self.metrics.collect())
+  return AgentState(params=dump_params(), metrics=self.metrics.collect())
 ```
 
 ---
@@ -802,7 +802,7 @@ Runnable plan: [pytorch-text-classification](../../examples/README.md#pytorch).
 
 ```python
 def load(self, state: AgentState) -> None:
-  load_params(self, state.params)
+  load_params(state.params)
 ```
 
 **`dump_params(model: nn.Module) -> Dict[str, torch.Tensor]`** — return the model's parameters as detached clones. With FedSGD (`optimizer=None`), returns gradients instead of weights. Frozen parameters (`requires_grad_(False)`) are elided by the compiler, so they never travel. Use inside `dump()`.
@@ -811,7 +811,7 @@ def load(self, state: AgentState) -> None:
 
 ```python
 def dump(self) -> AgentState:
-  return AgentState(params=dump_params(self), metrics=MetricsBundle(scalars={}, histograms={}))
+  return AgentState(params=dump_params(), metrics=MetricsBundle(scalars={}, histograms={}))
 ```
 
 ---
@@ -883,7 +883,7 @@ self.metrics.track_histogram("score", [3.0, 7.0, 12.0], ctx)
 **`collect(self) -> MetricsBundle`** — bundle all tracked metrics (`scalars` + `histograms`) for `dump()`.
 
 ```python
-return AgentState(params=dump_params(self), metrics=self.metrics.collect())
+return AgentState(params=dump_params(), metrics=self.metrics.collect())
 ```
 
 ### `BinaryMetrics`
