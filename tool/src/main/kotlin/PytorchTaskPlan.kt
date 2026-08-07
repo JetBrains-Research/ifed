@@ -38,7 +38,11 @@ class PytorchTaskPlan(
   workspace: String? = null,
 ) : TaskPlan {
   private val workspaceDir: Path? = resolveWorkspace(workspace, taskDir)
-  private val venvDir = (workspaceDir ?: taskDir).resolve(".venv")
+  // Local dev, mirroring IFED_BRIDGE_PATH: compile against an already-provisioned venv rather
+  // than resolving this task's pins, so repo sources can be tested before they are published.
+  private val prebuiltVenv: Path? =
+    System.getenv("IFED_PYTHON_VENV")?.takeIf { it.isNotBlank() }?.let { Path.of(it) }
+  private val venvDir = prebuiltVenv ?: (workspaceDir ?: taskDir).resolve(".venv")
   override val engine = ExecutionEngineType.PYTORCH
   override val filename = "plan.pt"   // ytodo: remove
   override val sourceName = "plan.py"
@@ -158,6 +162,7 @@ if hasattr(plan, "export"):
   override suspend fun prepare() = prepare(verbose = true)
 
   private suspend fun prepare(verbose: Boolean) {
+    if (prebuiltVenv != null) return  // already provisioned; nothing to resolve
     try {
       Shell.run(listOf("uv", "--version"))
     } catch (e: Exception) {

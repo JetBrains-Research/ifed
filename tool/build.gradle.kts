@@ -115,6 +115,12 @@ tasks.withType<Test> {
     "pytorch.test.venv",
     rootProject.layout.buildDirectory.dir("pytorch-test-venv").get().asFile.absolutePath
   )
+  // Compile plans against the repo's own SDK and compiler rather than the task's published
+  // pins, so tests cover engine changes before they are published.
+  environment(
+    "IFED_PYTHON_VENV",
+    rootProject.layout.buildDirectory.dir("pytorch-test-venv").get().asFile.absolutePath
+  )
   // Production code resolves the venv via PytorchPaths.IFED_PYTORCH_HOME which
   // honors `ifed.pytorch.home`; pointing it at the test home isolates tests
   // from the developer's real PyTorch tool cache, which can have API drift.
