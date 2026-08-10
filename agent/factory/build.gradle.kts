@@ -28,6 +28,24 @@ dependencies {
   implementation(libs.bundles.logging)
   implementation(libs.kotlinxCoroutines)
   bridgeVersion(project(path = ":engine:pytorch:agent", configuration = "bridgeVersionElements"))
+
+  testImplementation(kotlin("test"))
+  testImplementation(platform(libs.junitBom))
+  testImplementation(libs.junitJupiter)
+  testImplementation(project(":assigner:api:http"))
+}
+
+tasks.test {
+  // ChronicleQueue runs in-process here (AgentFactory opens the datastore).
+  jvmArgs(
+    "--add-exports=java.base/jdk.internal.ref=ALL-UNNAMED",
+    "--add-exports=java.base/sun.nio.ch=ALL-UNNAMED",
+    "--add-exports=jdk.unsupported/sun.misc=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
+    "--add-opens=java.base/java.io=ALL-UNNAMED",
+    "--add-opens=java.base/java.util=ALL-UNNAMED"
+  )
 }
 
 // Dependencies provided by the IntelliJ platform — exclude from shadow jar to avoid classloader conflicts
