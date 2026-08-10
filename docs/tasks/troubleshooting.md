@@ -66,7 +66,6 @@ For platform-side internals, see [error reporting](../dev/error-reporting.md).
 **Remediation.**
 
 - Reduce `batch_size` in `FederateConfig`.
-- For RL: lower `preprocess_context_size_limit_bytes` to fail fast, then engineer a smaller context.
 - Increase the agent's heap via `JAVA_OPTS=-Xmx...`.
 - For physical datasets, use `slice` to cap row count.
 

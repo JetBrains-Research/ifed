@@ -811,7 +811,9 @@ def load(self, state: AgentState) -> None:
 
 ```python
 def dump(self) -> AgentState:
-  return AgentState(params=dump_params(self), metrics=MetricsBundle(scalars={}, histograms={}))
+  sc: Dict[str, float] = {}
+  hist: Dict[str, List[float]] = {}
+  return AgentState(params=dump_params(self), metrics=MetricsBundle(scalars=sc, histograms=hist))
 ```
 
 ---
@@ -824,9 +826,13 @@ Agent-side accumulators, filled in `evaluate()` and serialized via `collect()`. 
 
 **`MetricsBundle(scalars: Dict[str, float], histograms: Dict[str, List[float]])`** — the structured return of `collect()` and the type your `AgentState`/`AggrState` declare for `metrics`. `scalars` holds the suffixed tracked numbers; `histograms` holds per-bin curves (one `List[float]` per key). Read them with `state.metrics.scalars[...]` / `state.metrics.histograms[...]`. `collect()` also fills two optional fields the aggregation helpers consume: `histogram_edges` (bin boundaries per histogram key) and `avg_weights` (the `track_avg` denominator per `_avg` key).
 
+**`bundle + other`** — merges `scalars`, `histograms`, `histogram_edges` and `avg_weights` into a new bundle. A `scalars` or `histograms` key present on both sides raises `ValueError` naming the clashing keys instead of overwriting, so the `metrics += classification_metrics(metrics)` idiom fails at the merge when a tracked name collides with a derived one.
+
 ### `Metrics`
 
 Generic accumulator with four scalar reductions plus a histogram. Scalar keys in `collect().scalars` are `{stage}_{name}_{suffix}`; the suffix (`_avg`/`_sum`/`_min`/`_max`) tells the server how to aggregate.
+
+Because the key is plain concatenation, every `track_*` raises `ValueError` for a `name` that would forge a key another call owns: one starting with `before_train_`/`after_train_`/`after_epoch_` (the `ctx` supplies the prefix), or one the accumulator's own `update()` writes — see [reserved names](metrics.md#reserved-names). Plain `Metrics` reserves nothing, so `track_sum("n", ...)` there is the FedAvg weight base.
 
 **`track_avg(self, name: str, value: float, ctx: EvalContext, weight: float = 1.0) -> None`** — track a mean: `sum(value * weight) / sum(weight)`.
 
@@ -888,7 +894,7 @@ return AgentState(params=dump_params(self), metrics=self.metrics.collect())
 
 ### `BinaryMetrics`
 
-**`BinaryMetrics(threshold: float = 0.0, auc_bins: int = 0)`** — binary classification confusion matrix, optionally with a score histogram for ROC-AUC and PR-AUC. Subclass of `Metrics` (so `track_*`/`collect` are available).
+**`BinaryMetrics(threshold: float = 0.0, auc_bins: int = 0)`** — binary classification confusion matrix, optionally with a score histogram for ROC-AUC and PR-AUC. Subclass of `Metrics` (so `track_*`/`collect` are available). Reserves `n`, `tp`, `fp`, `tn`, `fn`, `roc_pos`, `roc_neg` for `update()` — the last two regardless of `auc_bins`.
 
 - `threshold` — decision boundary applied to the raw logits in `update()`: a row is predicted positive when `logit > threshold`. The default `0.0` corresponds to a sigmoid probability of 0.5 (since `sigmoid(0) = 0.5`); raise it to demand more confidence before predicting positive, lower it to predict positive more readily.
 - `auc_bins` — number of equal-width buckets over `sigmoid(logit)` for the score histogram. `0` (default) tracks only the confusion matrix. When `> 0`, `update()` also accumulates one `roc_pos`/`roc_neg` `List[float]` per stage under `collect().histograms` (keys `{stage}roc_pos`/`{stage}roc_neg`), each summed element-wise across agents so [`classification_metrics`](#server-side-aggregation) adds pooled `roc_auc` and `pr_auc` (exact up to bin resolution — ≈1e-3 at 100, ≈1e-4 at 500). The histograms stay in the aggregated bundle and survive the `+=` merge, so `export()` can read them to plot the curve.
@@ -909,7 +915,7 @@ Derive `accuracy`/`precision`/`recall`/`f1`/`fpr`/`fnr`/`tnr` (and `roc_auc` + `
 
 ### `MulticlassMetrics`
 
-**`MulticlassMetrics(num_classes: int)`** — per-class confusion counts.
+**`MulticlassMetrics(num_classes: int)`** — per-class confusion counts. Reserves `n`, `correct` and per-class `tp_{i}`/`fp_{i}`/`fn_{i}` for `update()`.
 
 - `num_classes` — the number of classes.
 
@@ -929,7 +935,7 @@ Derive with [`multiclass_metrics(metrics, num_classes)`](#server-side-aggregatio
 
 ### `RegressionMetrics`
 
-**`RegressionMetrics()`** — squared/absolute error + target stats.
+**`RegressionMetrics()`** — squared/absolute error + target stats. Reserves `n`, `se`, `ae`, `target_sum`, `target_sq_sum` for `update()`.
 
 **`update(self, predictions: torch.Tensor, targets: torch.Tensor, ctx: EvalContext) -> None`** — accumulate error sums.
 
@@ -950,6 +956,8 @@ Derive `mse`/`mae`/`r2` with [`regression_metrics`](#server-side-aggregation).
 ## Server-side aggregation
 
 Used in your module-level `aggregate()` callback. See [metrics](metrics.md) and [server callbacks](server-callbacks.md).
+
+Each `*_metrics` function derives one group per stage prefix — no prefix, `before_train_`, `after_train_`, `after_epoch_`, `after_epoch_{i}_` — so a name that merely ends in `n`, such as a tracked `train_n`, is not a group. A bare `n` carrying none of the counts a function reads (the FedAvg weight base) derives nothing.
 
 **`aggregate_metrics(metrics_list: list[MetricsBundle]) -> tuple[MetricsBundle, list[float]]`** — merge per-agent bundles: `scalars` by suffix (`_sum`→sum, `_avg`→avg, `_min`→min, `_max`→max, suffixes stripped), `histograms` element-wise sum (mismatched lengths raise `ValueError`). Returns the pooled raw counts; turn them into metrics with a `*_metrics` function.
 
@@ -977,11 +985,13 @@ params = weighted_fedavg([s.params for s in agent_states], weights)
 - `bundle` — the aggregated `MetricsBundle` from `aggregate_metrics`.
 - `target_tpr` — when set (requires `auc_bins>0`), also selects an operating point from the pooled ROC histogram: the highest threshold whose pooled TPR still clears `target_tpr`. Adds `tuned_threshold` (the threshold **as a logit**, ready for `BinaryMetrics(threshold=...)`), `tuned_tpr` and `tuned_fpr` per stage — `metrics += classification_metrics(metrics, target_tpr=0.95)`.
 - `roc_auc`/`pr_auc` are `0.0` if a stage saw only one class. The `roc_pos`/`roc_neg` histograms stay in the aggregated bundle and survive the `+=` merge (read them in `export()` to plot the curve).
+- **Requires** — a non-zero `n` plus at least one of `tp`/`fp`/`tn`/`fn` under the same prefix.
 
 **`multiclass_metrics(bundle: MetricsBundle, num_classes: int) -> MetricsBundle`** — add `accuracy`, per-class `precision_{i}`/`recall_{i}`/`f1_{i}`, and `macro_*` from per-class confusion counts.
 
 - `bundle` — the aggregated `MetricsBundle`.
 - `num_classes` — the number of classes.
+- **Requires** — a non-zero `n` plus `correct` under the same prefix.
 
 ```python
 metrics, weights = aggregate_metrics(ms)
@@ -991,6 +1001,7 @@ metrics += multiclass_metrics(metrics, 10)
 **`regression_metrics(bundle: MetricsBundle) -> MetricsBundle`** — add `mse`/`mae`/`r2` from error sums. Call as `metrics += regression_metrics(metrics)`.
 
 - `bundle` — the aggregated `MetricsBundle` from `aggregate_metrics`.
+- **Requires** — a non-zero `n` plus `se` or `ae` under the same prefix.
 
 ---
 

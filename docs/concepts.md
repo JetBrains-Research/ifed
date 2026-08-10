@@ -44,7 +44,7 @@ Four state types, one per phase. They appear throughout the docs and the code:
 | `InterState`  | server only             | Server-side scratch carried from `prepare` to `finalize` (LR schedules, frozen reference weights). |
 | `AggrState`   | server only             | Output of `aggregate`. Consumed by `finalize`.                                                 |
 
-For PyTorch plans these are dataclasses or `dict[str, Tensor]`. For Kotlin plans they are `data class`es. The names are not magic — IFED does not require literally `ServerState` as a class name. What matters is the role each piece plays.
+For PyTorch plans these are `NamedTuple`s. For Kotlin plans they are `data class`es. The names are not magic — IFED does not require literally `ServerState` as a class name. What matters is the role each piece plays.
 
 ## Plans
 

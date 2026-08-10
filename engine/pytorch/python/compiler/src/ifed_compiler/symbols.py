@@ -6,11 +6,7 @@ from dataclasses import dataclass
 @dataclass
 class DatasetSymbol:
   field_types: dict[str, str]
-
-
-@dataclass
-class DataclassSymbol:
-  field_names: set[str]
+  class_name: str
 
 
 @dataclass
@@ -27,8 +23,6 @@ class MacroInfo:
 @dataclass
 class MethodSymbols:
   datasets: dict[str, DatasetSymbol]
-  dataclasses: dict[str, DataclassSymbol]
-  return_dataclass: str | None
 
 
 @dataclass

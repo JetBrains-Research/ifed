@@ -152,7 +152,7 @@ class Flow:
     Args:
       optimizer: Local optimizer. ``None`` means FedSGD (send raw gradients,
         no local optimizer step). Note: optimizer state resets each round.
-      local_epochs: Number of local training epochs per round (default 1).
+      local_epochs: Number of local training epochs per round (default 1); must be >= 1.
         With ``optimizer=None`` (FedSGD), must be 1.
       shuffle: Shuffle training data each epoch (default True).
       evaluate: Optional evaluation during training. See ``TrainEvaluate``.
@@ -192,6 +192,11 @@ class Flow:
 def _validate_flow(flow: Union["Flow.Train", "Flow.Evaluate", "Flow.Collect"]) -> None:
   if isinstance(flow, (Flow.Evaluate, Flow.Collect)):
     return
+  epochs = int(flow.local_epochs)
+  if epochs < 1:
+    raise ValueError(
+      f"Flow.Train.local_epochs must be >= 1; got {flow.local_epochs}."
+    )
   if flow.optimizer is None and flow.local_epochs != 1:
     raise ValueError(
       "Flow.Train(optimizer=None) (FedSGD) requires local_epochs == 1; "

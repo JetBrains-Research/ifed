@@ -91,7 +91,7 @@ agent.close()                  // on application shutdown
 | `serverEndpoint`               | —                    | URL of the IFED server the agent polls. **Required.** |
 | `population`                   | —                    | Path-like routing key the server uses to match this agent to task populations (`"/"` is the root). **Required.** |
 | `version`                      | —                    | Semver string identifying this participant; the server uses it for plan/agent compatibility matching. **Required.** |
-| `cacheDir`                     | —                    | Writable directory for plan downloads, native bridges, and the `preprocess()` cache. **Required.** |
+| `cacheDir`                     | —                    | Writable directory for plan downloads, native bridges, and per-iteration task work dirs. **Required.** |
 | `retryDelay`                   | `1s`                 | Backoff between failed server polls. |
 | `datastoreDir`                 | `cacheDir/datastore` | Where the local typed-record store (Chronicle Queue) is rooted. Override to put dataset records on a different disk than the cache. |
 | `memoryLimitMb`                | `512`                | Max heap + native memory for one worker subprocess. Raise this for large models or wide batches. |

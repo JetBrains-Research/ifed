@@ -12,7 +12,15 @@ class MetricsBundle(NamedTuple):
   histogram_edges: Optional[Dict[str, List[float]]] = ...
   avg_weights: Optional[Dict[str, float]] = ...
 
-  def __add__(self, other: "MetricsBundle") -> "MetricsBundle": ...
+  def __add__(self, other: "MetricsBundle") -> "MetricsBundle":
+    """Merge two bundles field by field.
+
+    Raises ``ValueError`` naming any ``scalars`` or ``histograms`` key present in
+    both, rather than letting the right-hand side overwrite it. ``histogram_edges``
+    and ``avg_weights`` are not checked — on bundles from ``collect()`` their keys
+    mirror ``histograms``/``scalars``, so a clash there implies one of those.
+    """
+    ...
 
 
 class Metrics(nn.Module):
@@ -25,6 +33,10 @@ class Metrics(nn.Module):
   suffix encodes the reduction (``_avg``, ``_sum``, ``_min``, ``_max``).
   Stage prefixes: ``before_train``, ``after_epoch``, ``after_train``.
   With epoch: ``after_epoch_{i}`` for per-epoch tracking.
+
+  Every ``track_*`` raises ``ValueError`` for a stage-prefixed ``name`` or one the
+  accumulator's ``update()`` reserves; plain ``Metrics`` reserves nothing, so
+  ``track_sum("n", ...)`` here is the FedAvg weight base.
 
   Example::
 
@@ -39,6 +51,7 @@ class Metrics(nn.Module):
   _maxs: Dict[str, float]
   _histograms: Dict[str, List[float]]
   _histogram_edges: Dict[str, List[float]]
+  _reserved: Dict[str, bool]
   def track_avg(self, name: str, value: float, ctx: EvalContext, weight: float = 1.0) -> None:
     """Track a scalar averaged across calls (sum of ``value * weight`` / sum of ``weight``).
 
@@ -46,6 +59,9 @@ class Metrics(nn.Module):
     ragged batches and across agents: the denominator travels in
     ``MetricsBundle.avg_weights`` and ``aggregate_metrics`` pools with it.
     ``weight`` must be finite and non-negative; anything else raises ``ValueError``.
+
+    Raises ``ValueError`` if ``name`` is stage-prefixed or reserved by this
+    accumulator's ``update()``.
 
     Example::
 
@@ -57,6 +73,9 @@ class Metrics(nn.Module):
   def track_sum(self, name: str, value: float, ctx: EvalContext) -> None:
     """Track a scalar summed across calls.
 
+    Raises ``ValueError`` if ``name`` is stage-prefixed or reserved by this
+    accumulator's ``update()``.
+
     Example::
 
       self.metrics.track_sum("n_outliers", 3.0, ctx)
@@ -66,6 +85,9 @@ class Metrics(nn.Module):
   def track_min(self, name: str, value: float, ctx: EvalContext) -> None:
     """Track the minimum value across calls.
 
+    Raises ``ValueError`` if ``name`` is stage-prefixed or reserved by this
+    accumulator's ``update()``.
+
     Example::
 
       self.metrics.track_min("best_loss", loss.item(), ctx)
@@ -74,6 +96,9 @@ class Metrics(nn.Module):
     ...
   def track_max(self, name: str, value: float, ctx: EvalContext) -> None:
     """Track the maximum value across calls.
+
+    Raises ``ValueError`` if ``name`` is stage-prefixed or reserved by this
+    accumulator's ``update()``.
 
     Example::
 
@@ -86,6 +111,9 @@ class Metrics(nn.Module):
 
     Optional ``edges`` (``len(values) + 1`` bin boundaries) are stored once per key
     and carried through aggregation, giving downstream sinks a real value axis.
+
+    Raises ``ValueError`` if ``name`` is stage-prefixed or reserved by this
+    accumulator's ``update()``.
 
     Example::
 
@@ -116,14 +144,19 @@ class BinaryMetrics(Metrics):
   Raw scalars in ``collect().scalars``:
     ``n_sum``, ``tp_sum``, ``fp_sum``, ``tn_sum``, ``fn_sum``.
 
+  Reserved for ``update()`` — a ``track_*`` under one of these names raises
+  ``ValueError``: ``n``, ``tp``, ``fp``, ``tn``, ``fn``, ``roc_pos``, ``roc_neg``
+  (the last two regardless of ``auc_bins``).
+
   When ``auc_bins > 0``, ``collect().histograms`` carries one ``roc_pos`` and one
   ``roc_neg`` ``List[float]`` per stage (e.g. ``after_train_roc_pos``), summed
   element-wise across agents.
 
   Derived via ``classification_metrics``:
     ``accuracy``, ``precision``, ``recall``, ``f1``, ``fpr``, ``fnr``, ``tnr``
-    and ``roc_auc`` + ``pr_auc`` when the histogram is present. The histogram is
-    **retained** in the derived bundle (read it in ``export()`` to plot the curve).
+    and ``roc_auc`` + ``pr_auc`` when the histogram is present. The derived bundle
+    holds only scalars; the histogram survives on the aggregated bundle across the
+    ``+=`` merge (read it in ``export()`` to plot the curve).
 
   The histogram bins ``sigmoid(logit)`` by label; because the bins sum across
   agents, both pooled AUCs are exact up to bin resolution (≈1e-3 at 100, ≈1e-4
@@ -158,13 +191,16 @@ class BinaryMetrics(Metrics):
 
 
 class MulticlassMetrics(Metrics):
-  num_classes: int
   """Multiclass classification metrics (TorchScript-compatible).
 
   Tracks per-class confusion counts via ``update()``.
 
   Raw metrics in ``collect()`` (per class ``i``):
     ``n_sum``, ``correct_sum``, ``tp_{i}_sum``, ``fp_{i}_sum``, ``fn_{i}_sum``
+
+  Reserved for ``update()`` — a ``track_*`` under one of these names raises
+  ``ValueError``: ``n``, ``correct``, and ``tp_{i}``/``fp_{i}``/``fn_{i}`` for
+  every class ``i``.
 
   Derived via ``multiclass_metrics(num_classes)``:
     ``accuracy``,
@@ -182,6 +218,7 @@ class MulticlassMetrics(Metrics):
     metrics, weights = aggregate_metrics([s.metrics for s in agent_states])
     metrics = multiclass_metrics(metrics, 10)
   """
+  num_classes: int
   def __init__(self, num_classes: int) -> None: ...
   def update(self, logits: torch.Tensor, targets: torch.Tensor, ctx: EvalContext) -> None:
     """Accumulate per-class TP/FP/FN counts.
@@ -203,6 +240,9 @@ class RegressionMetrics(Metrics):
 
   Raw metrics in ``collect()``:
     ``n_sum``, ``se_sum``, ``ae_sum``, ``target_sum_sum``, ``target_sq_sum_sum``
+
+  Reserved for ``update()`` — a ``track_*`` under one of these names raises
+  ``ValueError``: ``n``, ``se``, ``ae``, ``target_sum``, ``target_sq_sum``.
 
   Derived via ``regression_metrics``:
     ``mse``, ``mae``, ``r2``
@@ -233,17 +273,19 @@ def classification_metrics(
 ) -> MetricsBundle:
   """Derive binary classification metrics from raw confusion counts.
 
-  For each prefix with ``tp``, ``fp``, ``tn``, ``fn``, ``n`` scalars, adds:
+  For each prefix with a non-zero ``n`` and at least one of ``tp``, ``fp``,
+  ``tn``, ``fn``, adds:
     ``accuracy``, ``precision``, ``recall``, ``f1``, ``fpr``, ``fnr``, ``tnr``.
 
   When a score histogram is present (``BinaryMetrics(auc_bins>0)``:
   ``roc_pos`` / ``roc_neg`` histogram keys), also adds ``roc_auc`` (trapezoidal ROC)
   and ``pr_auc`` (average precision) from the pooled curves. Both are ``0.0`` if a
-  stage saw only one class. The histograms are **retained** in the returned bundle.
+  stage saw only one class. The returned bundle holds only scalars; the histograms
+  stay on the aggregated bundle across the ``+=`` merge.
 
   Pass ``target_tpr`` to also add ``tuned_threshold``/``tuned_tpr``/``tuned_fpr``.
 
-  Call on the aggregated bundle: ``metrics = classification_metrics(metrics)``.
+  Merge into the aggregated bundle: ``metrics += classification_metrics(metrics)``.
   """
   ...
 
@@ -251,7 +293,8 @@ def classification_metrics(
 def multiclass_metrics(bundle: MetricsBundle, num_classes: int) -> MetricsBundle:
   """Derive multiclass classification metrics from raw per-class counts.
 
-  For each prefix with per-class ``tp_{i}``, ``fp_{i}``, ``fn_{i}`` and
+  For each prefix with a non-zero ``n`` and ``correct`` (per-class counts default
+  to ``0.0``), from per-class ``tp_{i}``, ``fp_{i}``, ``fn_{i}`` and
   ``n``, ``correct`` keys, adds:
     ``accuracy``,
     per-class ``precision_{i}``, ``recall_{i}``, ``f1_{i}``,
@@ -259,7 +302,7 @@ def multiclass_metrics(bundle: MetricsBundle, num_classes: int) -> MetricsBundle
 
   Macro averages exclude classes with zero support (no TP, FP, or FN).
 
-  Call on the aggregated bundle: ``metrics = multiclass_metrics(metrics, num_classes)``.
+  Merge into the aggregated bundle: ``metrics += multiclass_metrics(metrics, num_classes)``.
   """
   ...
 
@@ -267,13 +310,13 @@ def multiclass_metrics(bundle: MetricsBundle, num_classes: int) -> MetricsBundle
 def regression_metrics(bundle: MetricsBundle) -> MetricsBundle:
   """Derive regression metrics from raw error sums.
 
-  For each prefix with ``n``, ``se``, ``ae``, ``target_sum``,
-  ``target_sq_sum`` scalars, adds:
+  For each prefix with a non-zero ``n`` and ``se`` or ``ae``
+  (``target_sum``/``target_sq_sum`` default to ``0.0``), adds:
     ``mse`` (mean squared error),
     ``mae`` (mean absolute error),
     ``r2`` (coefficient of determination, 0.0 if target variance is zero)
 
-  Call on the aggregated bundle: ``metrics = regression_metrics(metrics)``.
+  Merge into the aggregated bundle: ``metrics += regression_metrics(metrics)``.
   """
   ...
 

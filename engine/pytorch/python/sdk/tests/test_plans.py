@@ -1446,3 +1446,59 @@ def test_error_points_to_original_source():
   finally:
     import shutil
     shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+# --- track_* validation crosses the compile -> TorchScript -> C++ bridge boundary ---
+
+
+# reproduces the motivating bug: a user track_sum() colliding with BinaryMetrics.update()'s own "tp" name.
+def test_evaluate_reserved_name_collision_fails_at_runtime():
+  tmp_dir = tempfile.mkdtemp(prefix="ifed-test-metric-reserved-")
+  code = textwrap.dedent("""\
+    import torch, torch.nn as nn
+    from typing import Dict, NamedTuple, Optional
+    from ifed import Dataset, Float, FederatedModel, Flow, Optimizer, TrainEvaluate, EvalStage, EvalContext, BinaryMetrics, MetricsBundle, load_params, dump_params
+
+    class S(NamedTuple):
+      p: Optional[Dict[str, torch.Tensor]]
+      metrics: MetricsBundle
+    class D(Dataset):
+      x = Float()
+      label = Float()
+    class M(FederatedModel):
+      def __init__(self):
+        super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd(), evaluate=TrainEvaluate(stage=EvalStage.BEFORE_TRAIN, dataset_frac=0.5)), batch_size=2)
+        self.w = nn.Parameter(torch.zeros(1))
+        self.metrics = BinaryMetrics()
+      def source(self, d: D) -> Dict[str, torch.Tensor]: return d.tensors()
+      def forward(self, d: Dict[str, torch.Tensor]) -> torch.Tensor: return d["x"] * self.w
+      def loss(self, o: torch.Tensor, d: Dict[str, torch.Tensor]) -> torch.Tensor: return torch.nn.functional.binary_cross_entropy_with_logits(o, d["label"])
+      def evaluate(self, o: torch.Tensor, d: Dict[str, torch.Tensor], ctx: EvalContext) -> None:
+        self.metrics.update(o, d["label"], ctx)
+        self.metrics.track_sum("tp", 5.0, ctx)
+      def load(self, s: S) -> None: load_params(self, s.p)
+      def dump(self) -> S: return S(p=dump_params(self), metrics=self.metrics.collect())
+    def init(d): return S(p=None, metrics=MetricsBundle(scalars={}, histograms={}))
+    def prepare(s: S): return s, s
+    def aggregate(ss: list[S]) -> S: return ss[0]
+    def finalize(a: S, i: S) -> S: return a
+
+    if __name__ == "__main__":
+      import os
+      from ifed_player import play
+      play(os.path.dirname(__file__), datasets=[{"D": [{"x": 1.0, "label": 0.0}, {"x": 2.0, "label": 1.0}, {"x": 3.0, "label": 0.0}, {"x": 4.0, "label": 1.0}]}])
+  """)
+  plan_path = os.path.join(tmp_dir, "plan.py")
+  with open(plan_path, "w") as f:
+    f.write(code)
+  try:
+    r = subprocess.run(
+      [sys.executable, plan_path], capture_output=True, text=True,
+      timeout=60, env={**os.environ},
+    )
+    assert r.returncode != 0, f"Expected agent training to fail, stdout:\n{r.stdout}"
+    assert "Compilation successful!" in r.stdout, r.stdout
+    assert "'tp'" in r.stderr, r.stderr
+  finally:
+    import shutil
+    shutil.rmtree(tmp_dir, ignore_errors=True)
