@@ -3,12 +3,12 @@ name = "ifed-pytorch-engine"
 version = "1.0.0"
 requires-python = ">=3.11"
 dependencies = [
-  "ifed-agent==3.3.0",
-  "ifed-compiler==3.3.0",
-  "ifed-native==3.3.0",
-  "ifed-player==3.3.0",
-  "ifed-sdk==3.3.0",
-  "ifed-server==3.3.0",
+  "ifed-agent==3.3.1",
+  "ifed-compiler==3.3.1",
+  "ifed-native==3.3.1",
+  "ifed-player==3.3.1",
+  "ifed-sdk==3.3.1",
+  "ifed-server==3.3.1",
   "jinja2==3.0",
   "numpy==2.4.4",
   "packaging==26.2",
