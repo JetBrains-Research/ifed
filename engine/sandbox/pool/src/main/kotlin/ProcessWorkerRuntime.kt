@@ -166,7 +166,7 @@ class ProcessWorkerRuntime(
     ) + mergedArgs.flatMap { (k, v) -> listOf(k, v) }
 
     val command = isolation.java(args)
-    process = spawnProcess(command, config.extraEnv + launch.env)
+    spawnProcess(command, config.extraEnv + launch.env)
     log.info("Worker $workerId is ready")
     workloadPidObserver?.addPid(pid!!)
     return paths.socketPath
@@ -232,7 +232,7 @@ class ProcessWorkerRuntime(
     return alive
   }
 
-  private suspend fun spawnProcess(command: List<String>, launchEnv: Map<String, String> = emptyMap()): Process {
+  private suspend fun spawnProcess(command: List<String>, launchEnv: Map<String, String> = emptyMap()) {
     log.debug("Starting worker process: ${command.joinToString(" ")}")
     val running = withContext(Dispatchers.IO) {
       val pb = ProcessBuilder(command)
@@ -247,7 +247,11 @@ class ProcessWorkerRuntime(
       pb.start()
     }
 
-    val logJob = scope.launch {
+    // Publish before readiness: only stop() kills sandboxed descendants and releases isolation + paths.
+    process = running
+    pid = running.pid()
+
+    scope.launch {
       running.inputStream.bufferedReader().useLines { lines ->
         lines.forEach { line ->
           lastWorkerOutputNanos = System.nanoTime()
@@ -270,13 +274,13 @@ class ProcessWorkerRuntime(
     try {
       waitForReady(running)
     } catch (e: Exception) {
-      running.destroyForcibly()
-      logJob.cancel()
+      try {
+        stop()
+      } catch (ce: Exception) {
+        log.warn("Failed to clean up worker $workerId after failed start: ${ce.message}")
+      }
       throw e
     }
-
-    pid = running.pid()
-    return running
   }
 
   // Wait on real startup progress rather than a flat deadline: a slow cold-start under load keeps

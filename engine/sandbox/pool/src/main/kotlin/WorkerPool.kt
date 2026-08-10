@@ -42,6 +42,7 @@ class WorkerPool(
 ) : AutoCloseable {
   companion object {
     private val log: Logger = LoggerFactory.getLogger(WorkerPool::class.java)
+    private val STARTUP_DRAIN_TIMEOUT = Duration.ofSeconds(30)
   }
 
   private val mutex = Mutex()
@@ -50,6 +51,10 @@ class WorkerPool(
   private val busy = mutableSetOf<RunningWorker>()
   // Total runtimes owned by the pool (idle + busy + stopped + in-flight being started)
   private var totalWorkers = 0
+  // Workers taken out of `stopped`/`idle` but not yet in `busy` sit in no collection at all, so
+  // close() has to wait for them rather than sweep past them.
+  private var starting = 0
+  private val startupDone = Channel<Unit>(Channel.UNLIMITED)
   private val freedSlot = Channel<Unit>(Channel.UNLIMITED)
   private var stopperJob: Job? = null
   private val started = AtomicBoolean(false)
@@ -138,12 +143,14 @@ class WorkerPool(
         // 3. Try starting a stopped worker
         if (stopped.isNotEmpty()) {
           val sw = stopped.removeFirst()
+          starting++
           return@withLock AcquireAction.StartStopped(sw)
         }
 
         // 4. Evict oldest idle worker with wrong descriptor
         if (idle.isNotEmpty()) {
           val victim = idle.removeFirst()
+          starting++
           return@withLock AcquireAction.Evict(victim)
         }
 
@@ -206,18 +213,40 @@ class WorkerPool(
       log.warn("Failed to start worker: ${e.message}", e)
       try { env.close() } catch (ce: Exception) { log.warn("Failed to close env on worker start failure: {}", ce.message) }
       mutex.withLock {
+        starting--
         stopped.addLast(StoppedWorker(runtimes.create()))
       }
+      startupDone.trySend(Unit)
       throw e
     }
-    mutex.withLock { busy.add(worker) }
+
+    val accepted = mutex.withLock {
+      starting--
+      val accept = !closed.get()
+      if (accept) busy.add(worker)
+      accept
+    }
+    startupDone.trySend(Unit)
+    if (!accepted) {
+      // The pool closed while this worker was coming up, so its sweep never saw it.
+      log.info("Pool closed while worker ${worker.workerId} was starting, stopping it")
+      worker.stop()
+      throw ClosedReceiveChannelException("Pool is closed")
+    }
     log.debug("Started and acquired worker ${worker.workerId} (descriptor=${env.descriptor})")
     return worker
   }
 
   private suspend fun evictAndReplace(victim: RunningWorker, env: TaskEnvironment, affinityKey: String): RunningWorker {
     log.debug("Recycling idle worker ${victim.workerId} for descriptor=${env.descriptor} task=$affinityKey")
-    val sw = victim.stop()
+    val sw = try {
+      victim.stop()
+    } catch (e: Exception) {
+      // The startup this eviction was counted against never happens, so release it.
+      mutex.withLock { starting-- }
+      startupDone.trySend(Unit)
+      throw e
+    }
     return startAndAcquire(sw, env, affinityKey)
   }
 
@@ -317,6 +346,13 @@ class WorkerPool(
     closed.set(true)
     stopperJob?.cancelAndJoin()
 
+    // Startups in flight are in no collection, so the sweep below cannot reach them. Each one now
+    // either lands in `busy` and gets swept, or stops itself on seeing `closed`.
+    val drained = withTimeoutOrNull(STARTUP_DRAIN_TIMEOUT.toMillis()) {
+      while (mutex.withLock { starting } > 0) startupDone.receive()
+    }
+    if (drained == null) log.warn("Timed out draining in-flight worker startups; they stop themselves")
+
     mutex.withLock {
       log.info("Stopping ${idle.size} idle + ${busy.size} busy + ${stopped.size} stopped workers")
       for (worker in idle) {
@@ -338,6 +374,7 @@ class WorkerPool(
     }
 
     freedSlot.close()
+    startupDone.close()
 
     if (started.get()) {
       transport.close()

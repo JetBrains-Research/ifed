@@ -1,0 +1,80 @@
+package org.jetbrains.ifed.engine.sandbox.pool
+
+import kotlinx.coroutines.runBlocking
+import org.jetbrains.ifed.engine.api.server.LaunchConfig
+import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
+import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolation
+import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolationFactory
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
+import java.nio.file.Path
+import java.time.Duration
+import kotlin.io.path.exists
+import kotlin.io.path.readText
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/**
+ * A worker that never writes its ready file and spawns a grandchild, mimicking the sandbox
+ * wrapper -> JVM relationship: killing the wrapper does not necessarily kill the grandchild.
+ */
+private class StallingIsolation(private val pidFile: Path) : ProcessIsolation {
+  var setupCalled = false
+  var closeCalled = false
+
+  override fun setup() {
+    setupCalled = true
+  }
+
+  override fun java(args: List<String>): List<String> =
+    listOf("/bin/sh", "-c", "sleep 300 & echo \$! > $pidFile; wait")
+
+  override fun close() {
+    closeCalled = true
+  }
+}
+
+private class StallingIsolationFactory(private val pidFile: Path) : ProcessIsolationFactory {
+  lateinit var isolation: StallingIsolation
+  override fun create(workerId: String): ProcessIsolation = StallingIsolation(pidFile).also { isolation = it }
+}
+
+class ProcessWorkerRuntimeStartFailureTest {
+
+  private fun aliveWithin(pid: Long, timeout: Duration): Boolean {
+    val deadline = System.nanoTime() + timeout.toNanos()
+    while (System.nanoTime() < deadline) {
+      if (ProcessHandle.of(pid).map { !it.isAlive }.orElse(true)) return false
+      Thread.sleep(50)
+    }
+    return ProcessHandle.of(pid).map { it.isAlive }.orElse(false)
+  }
+
+  @Test
+  fun startFailureKillsDescendantsAndReleasesResources(@TempDir tempDir: Path) = runBlocking {
+    val pidFile = tempDir.resolve("grandchild.pid")
+    val jarPath = Files.createFile(tempDir.resolve("worker.jar"))
+    val factory = StallingIsolationFactory(pidFile)
+    val runtime = ProcessWorkerRuntime(
+      config = ProcessWorkerRuntimeConfig(
+        readyStallTimeout = Duration.ofSeconds(1),
+        readyMaxWait = Duration.ofSeconds(10),
+      ),
+      jarPath = jarPath,
+      isolationFactory = factory,
+    )
+
+    assertThrows<IllegalStateException> { runBlocking { runtime.start(LaunchConfig()) } }
+
+    assertTrue(pidFile.exists(), "worker never spawned its grandchild")
+    val grandchild = pidFile.readText().trim().toLong()
+    assertFalse(
+      aliveWithin(grandchild, Duration.ofSeconds(5)),
+      "grandchild pid=$grandchild survived the failed start",
+    )
+    assertTrue(factory.isolation.closeCalled, "isolation was not released after failed start")
+    assertFalse(WorkerPaths(runtime.workerId).workDir.exists(), "worker workDir was not deleted after failed start")
+  }
+}

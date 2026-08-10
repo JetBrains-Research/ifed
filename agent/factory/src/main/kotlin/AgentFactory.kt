@@ -82,6 +82,23 @@ object AgentFactory {
   private val DIAGNOSTIC_TIMEOUT = 120.seconds
 
   suspend fun create(config: AgentConfig): AgentApi {
+    // Nothing else can reach the datastore or the worker pool if we fail before returning an AgentApi.
+    val opened = mutableListOf<AutoCloseable>()
+    try {
+      return build(config, opened)
+    } catch (e: Throwable) {
+      opened.asReversed().forEach { resource ->
+        try {
+          resource.close()
+        } catch (ce: Exception) {
+          log.warn("Failed to release {} after agent creation failed: {}", resource::class.simpleName, ce.message)
+        }
+      }
+      throw e
+    }
+  }
+
+  private suspend fun build(config: AgentConfig, opened: MutableList<AutoCloseable>): AgentApi {
     // Stage 1: System capabilities (needed for dependency resolution)
     val system = CapabilityCollector.collectSystem()
     log.info("System capabilities: {}", system)
@@ -106,7 +123,7 @@ object AgentFactory {
         datastoreDir = datastoreDir,
         retentionFrequency = config.datasetRetentionFrequency,
       )
-    )
+    ).also { opened += it }
 
     // Resolve dependencies using system capabilities
     val resolver = DependencyResolver(config.cacheDir, assigner, system, allowGpu = config.allowPytorchCuda, resourceClassLoader = config.resourceClassLoader, localBridgeDir = config.localBridgeDir)
@@ -135,7 +152,7 @@ object AgentFactory {
         workerLogDir = workerLogDir,
       ),
       pidObserver = pidCollector
-    )
+    ).also { opened += it }
 
     // Stage 3: Engine capabilities (from sandbox diagnostics)
     val diagVersion = writeDiagnosticDataset(datastoreDir, datasets)
@@ -155,7 +172,7 @@ object AgentFactory {
       maxSizeBytes = config.historyMaxSizeBytes,
       maxAge = config.historyMaxAgeDays.days,
     )
-    val history = TaskHistoryStorage(datasets, historyRetention)
+    val history = TaskHistoryStorage(datasets, historyRetention).also { opened += it }
     val supervisor = config.supervisor?.let { CpuAwareSystemLoadDetector(it, pidCollector) } ?: SystemLoadDetectorNoOp()
 
     val ctx = AgentRuntimeContext(
