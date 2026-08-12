@@ -91,12 +91,34 @@ private fun declaredType(dataset: String, field: String, declared: String): Decl
 // an unsupported declaration is a caller error, not bad data, so it fails when the writer is built
 private fun scalarCoercer(dataset: String, field: String, declared: String): (Any) -> Any? =
   when (canonicalTypeName(declared)) {
+    // ranges mirror DatasetMaterializer.intInRange, so the writer never stores what the reader will reject
+    "kotlin.Int" -> narrowed(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong())
     // the narrow widths have no canonical name of their own; safetensors columns arrive with them
-    "kotlin.Int", "int8", "int16", "uint8" -> { v -> (v as? Number)?.toInt() }
-    "kotlin.Long" -> { v -> (v as? Number)?.toLong() }
+    "int8" -> narrowed(Byte.MIN_VALUE.toLong(), Byte.MAX_VALUE.toLong())
+    "int16" -> narrowed(Short.MIN_VALUE.toLong(), Short.MAX_VALUE.toLong())
+    "uint8" -> narrowed(0, 255)
+    "kotlin.Long" -> { v -> integral(v, Long.MIN_VALUE, Long.MAX_VALUE) }
     "kotlin.Float", "float16", "bfloat16" -> { v -> (v as? Number)?.toFloat() }
     "kotlin.Double" -> { v -> (v as? Number)?.toDouble() }
     "kotlin.Boolean" -> { v -> v as? Boolean }
     "kotlin.String" -> { v -> v as? String ?: (v as? Enum<*>)?.name ?: (v as? CharSequence)?.toString() }
     else -> throw IllegalArgumentException("Dataset '$dataset' field '$field' has unsupported type '$declared'")
   }
+
+private fun narrowed(min: Long, max: Long): (Any) -> Any? = { v -> integral(v, min, max)?.toInt() }
+
+// fractional input still truncates, as it does downstream; only a value the declared range cannot hold is rejected
+private fun integral(value: Any, min: Long, max: Long): Long? {
+  val long = when (value) {
+    is Byte, is Short, is Int, is Long -> (value as Number).toLong()
+    is Float, is Double -> {
+      val d = (value as Number).toDouble()
+      // NaN and infinity have no integer meaning, and a double past Long saturates rather than wrapping
+      if (!d.isFinite() || d < Long.MIN_VALUE.toDouble() || d > Long.MAX_VALUE.toDouble()) return null
+      d.toLong()
+    }
+    // BigInteger and friends wrap silently on toLong(), so they are not accepted at all
+    else -> return null
+  }
+  return if (long in min..max) long else null
+}

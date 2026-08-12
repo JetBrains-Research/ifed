@@ -255,6 +255,77 @@ class DeclaredDatasetWriterTest {
   }
 
   @Test
+  fun `a value outside the declared integer range throws instead of wrapping`() = runTest {
+    val (storage, delegate) = mockStorage()
+    val writer = DeclaredDatasetWriterImpl("Clicks", mapOf("amount" to "int32"), storage, RetentionPolicy())
+
+    val ex = assertFailsWith<IllegalArgumentException> { writer.write(mapOf("amount" to 5_000_000_000L)) }
+
+    assertTrue(ex.message.orEmpty().contains("amount"))
+    coVerify(exactly = 0) { delegate.write(any()) }
+  }
+
+  @Test
+  fun `a narrow width rejects the value the materializer would refuse`() = runTest {
+    val (storage, delegate) = mockStorage()
+    val writer = DeclaredDatasetWriterImpl("Clicks", mapOf("pixel" to "uint8"), storage, RetentionPolicy())
+
+    assertFailsWith<IllegalArgumentException> { writer.write(mapOf("pixel" to 300)) }
+    assertFailsWith<IllegalArgumentException> { writer.write(mapOf("pixel" to -1)) }
+
+    coVerify(exactly = 0) { delegate.write(any()) }
+  }
+
+  @Test
+  fun `NaN and infinity are rejected for an integer field`() = runTest {
+    val (storage, _) = mockStorage()
+    val writer = DeclaredDatasetWriterImpl("Clicks", mapOf("amount" to "int32"), storage, RetentionPolicy())
+
+    assertFailsWith<IllegalArgumentException> { writer.write(mapOf("amount" to Double.NaN)) }
+    assertFailsWith<IllegalArgumentException> { writer.write(mapOf("amount" to Double.POSITIVE_INFINITY)) }
+  }
+
+  @Test
+  fun `fractional input still truncates into an integer field`() = runTest {
+    val (storage, delegate) = recordingStorage()
+    val writer = DeclaredDatasetWriterImpl("Clicks", mapOf("amount" to "int32"), storage, RetentionPolicy())
+
+    writer.write(mapOf("amount" to 3.9))
+
+    assertEquals(3, delegate.written[0]["amount"])
+  }
+
+  @Test
+  fun `float saturation is left alone, matching the materializer`() = runTest {
+    val (storage, delegate) = recordingStorage()
+    val writer = DeclaredDatasetWriterImpl("Clicks", mapOf("score" to "float32"), storage, RetentionPolicy())
+
+    writer.write(mapOf("score" to 1e300))
+
+    assertEquals(Float.POSITIVE_INFINITY, delegate.written[0]["score"])
+  }
+
+  @Test
+  fun `a tensor element outside the declared range throws`() = runTest {
+    val (storage, delegate) = mockStorage()
+    val writer = DeclaredDatasetWriterImpl("Clicks", mapOf("px" to "uint8[3]"), storage, RetentionPolicy())
+
+    assertFailsWith<IllegalArgumentException> { writer.write(mapOf("px" to listOf(1, 2, 300))) }
+
+    coVerify(exactly = 0) { delegate.write(any()) }
+  }
+
+  @Test
+  fun `int64 accepts the full Long range`() = runTest {
+    val (storage, delegate) = recordingStorage()
+    val writer = DeclaredDatasetWriterImpl("Clicks", mapOf("amount" to "int64"), storage, RetentionPolicy())
+
+    writer.write(mapOf("amount" to Long.MAX_VALUE))
+
+    assertEquals(Long.MAX_VALUE, delegate.written[0]["amount"])
+  }
+
+  @Test
   fun `empty schema throws from the constructor`() {
     val (storage, _) = mockStorage()
 
