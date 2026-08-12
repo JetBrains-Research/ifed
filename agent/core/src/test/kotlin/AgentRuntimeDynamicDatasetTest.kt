@@ -1,0 +1,87 @@
+package org.jetbrains.ifed.agent.core
+
+import io.mockk.clearAllMocks
+import io.mockk.coEvery
+import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.test.runTest
+import org.jetbrains.ifed.assigner.api.http.AgentAssignment
+import org.jetbrains.ifed.assigner.api.http.AgentTaskRequest
+import org.jetbrains.ifed.assigner.client.AssignerClient
+import org.jetbrains.ifed.common.types.Capabilities
+import org.jetbrains.ifed.common.types.EngineCapabilities
+import org.jetbrains.ifed.common.types.HardwareCapabilities
+import org.jetbrains.ifed.common.types.SystemCapabilities
+import org.jetbrains.ifed.dataset.api.RetentionPolicy
+import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage
+import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorageContext
+import org.jetbrains.ifed.population.Version
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
+import java.time.Duration
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+
+// createRuntime in AgentRuntimeTest is private, so this wires AgentRuntime against a real storage directly
+class AgentRuntimeDynamicDatasetTest {
+
+  @TempDir
+  lateinit var datastoreDir: Path
+
+  @AfterEach
+  fun cleanup() {
+    clearAllMocks()
+  }
+
+  @Test
+  fun `writing a new dynamic dataset makes it visible in the next descriptor projection`() = runTest(timeout = 60.seconds) {
+    val assigner = mockk<AssignerClient>()
+    val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(datastoreDir))
+
+    val round1 = CompletableDeferred<Boolean>()
+    val round2 = CompletableDeferred<Boolean>()
+    val round3 = CompletableDeferred<Boolean>()
+    var assignCallCount = 0
+    // no delay here: round() already waits EMPTY_RESPONSE_GUARD_MS between empty-assignment rounds
+    coEvery { assigner.assign(any()) } coAnswers {
+      val sawClicks = firstArg<AgentTaskRequest>().datasets.any { it.name == "Clicks" }
+      assignCallCount++
+      when (assignCallCount) {
+        1 -> round1.complete(sawClicks)
+        2 -> round2.complete(sawClicks)
+        3 -> round3.complete(sawClicks)
+      }
+      AgentAssignment("agent-1", emptyList())
+    }
+
+    val ctx = AgentRuntimeContext(
+      population = "test-pop",
+      version = Version(major = 1, minor = 0, patch = 0),
+      retryDelay = Duration.ofMillis(50),
+      datasetRetention = RetentionPolicy(),
+      capabilities = Capabilities(
+        system = SystemCapabilities(os = "linux", arch = "amd64"),
+        hardware = HardwareCapabilities(cpuCount = 2, memoryMb = 512, gpu = false),
+        engine = EngineCapabilities(pytorch = false),
+      ),
+    )
+    val runtime = AgentRuntime(ctx, assigner, mockk(relaxed = true), mockk(relaxed = true), storage, SystemLoadDetectorNoOp())
+    runtime.start()
+
+    assertFalse(round1.await(), "no dataset exists before anything is written")
+
+    // opening the writer alone must not surface the dataset: the shape (and its .meta) opens lazily on first write
+    val writer = runtime.dynamicDataset("Clicks")
+    assertFalse(round2.await(), "forced projection between opening the writer and the first write must still show nothing")
+
+    writer.write(mapOf("userId" to 1L))
+    assertTrue(round3.await(), "the write must invalidate the cache so the next projection re-lists and finds the dataset")
+
+    runtime.stop()
+    writer.close()
+    storage.close()
+  }
+}

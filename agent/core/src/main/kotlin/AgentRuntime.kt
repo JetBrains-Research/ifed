@@ -18,6 +18,8 @@ import org.jetbrains.ifed.common.types.DataAvailabilityPolicy
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetStorage
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
+import org.jetbrains.ifed.dataset.common.ALLOWED_TYPE_PATTERN
+import org.jetbrains.ifed.dataset.common.DynamicDatasetWriterImpl
 import org.jetbrains.ifed.dataset.common.TypedDatasetWriterImpl
 import org.jetbrains.ifed.dataset.common.shortTypeName
 import org.jetbrains.ifed.population.Version
@@ -60,6 +62,10 @@ private data class TaskSubmittedResult(
   val task: AgentTask,
 )
 
+// mirrors the assigner's own descriptor validation (AssignerService.hasControlChars)
+private fun hasControlChars(s: String) =
+  s.any { it.code < 0x20 || it.code == 0x7F || it.code in 0x80..0x9F || it.code == 0x2028 || it.code == 0x2029 }
+
 class AgentRuntime(
   private val ctx: AgentRuntimeContext,
   private val assigner: AssignerAgentApi,
@@ -70,6 +76,12 @@ class AgentRuntime(
 ) : AgentApi {
   companion object {
     private const val EMPTY_RESPONSE_GUARD_MS = 1000L
+
+    // headroom under the assigner's 64/512/256 descriptor limits: an over-limit request is rejected whole
+    private const val MAX_REPORTED_DATASETS = 48
+    private const val MAX_REPORTED_FIELDS = 384
+    private const val MAX_REPORTED_FIELD_TEXT = 192
+
     private val log: Logger = getLogger(AgentRuntime::class.java)
 
     // Agent build version baked into the jar at build time (agent/VERSION); not operator-configurable.
@@ -88,6 +100,13 @@ class AgentRuntime(
   @Volatile
   private var datasetCache: List<DatasetDescriptor>? = null
 
+  // datasetDescriptors() runs about once a second, so a dropped dataset warns once, not per round
+  @Volatile
+  private var descriptorDropWarned = false
+
+  @Volatile
+  private var descriptorCountWarned = false
+
   override fun status(): AgentStatus {
     val engines = buildSet {
       val e = ctx.capabilities.engine
@@ -100,6 +119,11 @@ class AgentRuntime(
   override fun <T : Any> dataset(clazz: KClass<T>): TypedDatasetWriterImpl<T> {
     datasetCache = null
     return TypedDatasetWriterImpl(clazz, datasets, ctx.datasetRetention)
+  }
+
+  override fun dynamicDataset(name: String): DynamicDatasetWriterImpl {
+    // shapes open lazily, so only the first .meta changes the listing, not this constructor
+    return DynamicDatasetWriterImpl(name, datasets, ctx.datasetRetention) { datasetCache = null }
   }
 
   override fun start() {
@@ -219,7 +243,7 @@ class AgentRuntime(
 
   private fun datasetDescriptors(): List<DatasetDescriptor> {
     datasetCache?.let { return it }
-    val projected = datasets.list()
+    val reportable = datasets.list()
       .filterNot { it.id.name.startsWith("__") }
       .map { meta ->
         DatasetDescriptor(
@@ -228,8 +252,37 @@ class AgentRuntime(
           fields = meta.fields.mapValues { (_, v) -> shortTypeName(v) },
         )
       }
+      .filter { isReportable(it) }
+    // an over-limit request is rejected wholesale, and the agent would never receive a task again
+    val projected = if (reportable.size <= MAX_REPORTED_DATASETS) reportable else {
+      if (!descriptorCountWarned) {
+        descriptorCountWarned = true
+        log.warn(
+          "Agent owns {} reportable datasets, reporting only the first {} to the assigner",
+          reportable.size, MAX_REPORTED_DATASETS,
+        )
+      }
+      // sorted so the surviving subset is the same across rounds, restarts and hosts
+      reportable.sortedWith(compareBy({ it.name }, { it.version })).take(MAX_REPORTED_DATASETS)
+    }
     datasetCache = projected
     return projected
+  }
+
+  private fun isReportable(descriptor: DatasetDescriptor): Boolean {
+    val unsafe = descriptor.fields.size > MAX_REPORTED_FIELDS || descriptor.fields.any { (field, type) ->
+      field.length > MAX_REPORTED_FIELD_TEXT || type.length > MAX_REPORTED_FIELD_TEXT ||
+        hasControlChars(field) || hasControlChars(type) || !ALLOWED_TYPE_PATTERN.matches(type)
+    }
+    if (!unsafe) return true
+    if (!descriptorDropWarned) {
+      descriptorDropWarned = true
+      log.warn(
+        "Dataset '{}' version {} exceeds the assigner's descriptor limits (fields={}), dropping it from the request",
+        descriptor.name, descriptor.version, descriptor.fields.size,
+      )
+    }
+    return false
   }
 
   private fun resolveDatasets(policies: List<DataAvailabilityPolicy>): Map<String, List<String>> {

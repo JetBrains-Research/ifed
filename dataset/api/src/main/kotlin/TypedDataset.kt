@@ -12,3 +12,7 @@ interface TypedDatasetWriter<T : Any> : AutoCloseable {
   suspend fun write(record: T)
   val version: String
 }
+
+interface DynamicDatasetWriter : AutoCloseable {
+  suspend fun write(fields: Map<String, Any?>)
+}

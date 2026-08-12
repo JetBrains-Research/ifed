@@ -17,13 +17,12 @@ import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorageContext
 import org.jetbrains.ifed.dataset.chronicleQueue.save
 import org.jetbrains.ifed.dataset.common.DatasetYamlSpec
+import org.jetbrains.ifed.dataset.common.FIELD_NAME_PATTERN
 import org.jetbrains.ifed.dataset.common.canonicalTypeName
 import java.io.File
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
 import kotlin.time.Duration.Companion.hours
-
-private val FIELD_NAME_PATTERN = Regex("^[a-zA-Z_][a-zA-Z0-9_]{0,63}$")
 
 @OptIn(ExperimentalCli::class)
 class DataStoreCmd : Subcommand("store", "Create datastore from dataset YAML") {

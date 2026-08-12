@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.agent.api
 
+import org.jetbrains.ifed.dataset.api.DynamicDatasetWriter
 import org.jetbrains.ifed.dataset.api.TypedDatasetWriter
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import kotlin.reflect.KClass
@@ -15,6 +16,7 @@ data class AgentStatus(
 
 interface AgentApi : AutoCloseable {
   fun <T : Any> dataset(clazz: KClass<T>): TypedDatasetWriter<T>
+  fun dynamicDataset(name: String): DynamicDatasetWriter
   fun start()
   suspend fun stop()
 
