@@ -43,19 +43,15 @@ class AgentRuntimeDynamicDatasetTest {
     val assigner = mockk<AssignerClient>()
     val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(datastoreDir))
 
-    val round1 = CompletableDeferred<Boolean>()
-    val round2 = CompletableDeferred<Boolean>()
-    val round3 = CompletableDeferred<Boolean>()
-    var assignCallCount = 0
-    // no delay here: round() already waits EMPTY_RESPONSE_GUARD_MS between empty-assignment rounds
+    val beforeAnyWrite = CompletableDeferred<Boolean>()
+    val writeDone = CompletableDeferred<Unit>()
+    val afterWrite = CompletableDeferred<Boolean>()
+    var roundsAfterWrite = 0
     coEvery { assigner.assign(any()) } coAnswers {
       val sawClicks = firstArg<AgentTaskRequest>().datasets.any { it.name == "Clicks" }
-      assignCallCount++
-      when (assignCallCount) {
-        1 -> round1.complete(sawClicks)
-        2 -> round2.complete(sawClicks)
-        3 -> round3.complete(sawClicks)
-      }
+      beforeAnyWrite.complete(sawClicks)
+      // the first round after the write may have projected before it, so judge the second one
+      if (writeDone.isCompleted && ++roundsAfterWrite >= 2) afterWrite.complete(sawClicks)
       AgentAssignment("agent-1", emptyList())
     }
 
@@ -73,14 +69,18 @@ class AgentRuntimeDynamicDatasetTest {
     val runtime = AgentRuntime(ctx, assigner, mockk(relaxed = true), mockk(relaxed = true), storage, SystemLoadDetectorNoOp())
     runtime.start()
 
-    assertFalse(round1.await(), "no dataset exists before anything is written")
+    assertFalse(beforeAnyWrite.await(), "no dataset exists before anything is written")
 
-    // opening the writer alone must not surface the dataset: the shape (and its .meta) opens lazily on first write
+    // asserted against storage, not the descriptor projection, which would return its cache either way
     val writer = runtime.dataset("Clicks")
-    assertFalse(round2.await(), "forced projection between opening the writer and the first write must still show nothing")
+    assertTrue(
+      storage.list().none { it.id.name == "Clicks" },
+      "the shape and its .meta open on first write, so constructing the writer must not create the dataset",
+    )
 
     writer.write(mapOf("userId" to 1L))
-    assertTrue(round3.await(), "the write must invalidate the cache so the next projection re-lists and finds the dataset")
+    writeDone.complete(Unit)
+    assertTrue(afterWrite.await(), "the write must invalidate the cache so the next projection re-lists and finds it")
 
     runtime.stop()
     writer.close()
