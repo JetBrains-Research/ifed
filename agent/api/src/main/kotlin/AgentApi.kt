@@ -16,7 +16,7 @@ data class AgentStatus(
 
 interface AgentApi : AutoCloseable {
   fun <T : Any> dataset(clazz: KClass<T>): TypedDatasetWriter<T>
-  fun dynamicDataset(name: String): DynamicDatasetWriter
+  fun dataset(name: String): DynamicDatasetWriter
   fun start()
   suspend fun stop()
 

@@ -74,7 +74,7 @@ class AgentRuntimeDynamicDatasetTest {
     assertFalse(round1.await(), "no dataset exists before anything is written")
 
     // opening the writer alone must not surface the dataset: the shape (and its .meta) opens lazily on first write
-    val writer = runtime.dynamicDataset("Clicks")
+    val writer = runtime.dataset("Clicks")
     assertFalse(round2.await(), "forced projection between opening the writer and the first write must still show nothing")
 
     writer.write(mapOf("userId" to 1L))

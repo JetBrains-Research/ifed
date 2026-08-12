@@ -121,7 +121,7 @@ class AgentRuntime(
     return TypedDatasetWriterImpl(clazz, datasets, ctx.datasetRetention)
   }
 
-  override fun dynamicDataset(name: String): DynamicDatasetWriterImpl {
+  override fun dataset(name: String): DynamicDatasetWriterImpl {
     // shapes open lazily, so only the first .meta changes the listing, not this constructor
     return DynamicDatasetWriterImpl(name, datasets, ctx.datasetRetention) { datasetCache = null }
   }
