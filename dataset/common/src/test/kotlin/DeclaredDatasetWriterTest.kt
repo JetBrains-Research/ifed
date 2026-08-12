@@ -1,9 +1,5 @@
 package org.jetbrains.ifed.dataset.common
 
-import ch.qos.logback.classic.Level
-import ch.qos.logback.classic.Logger
-import ch.qos.logback.classic.spi.ILoggingEvent
-import ch.qos.logback.core.read.ListAppender
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
@@ -11,34 +7,12 @@ import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.dataset.api.*
-import org.junit.jupiter.api.AfterEach
-import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import org.slf4j.LoggerFactory
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class DeclaredDatasetWriterTest {
-  private lateinit var listAppender: ListAppender<ILoggingEvent>
-  private lateinit var writerLogger: Logger
-  private var originalLevel: Level? = null
-
-  @BeforeEach
-  fun setUp() {
-    writerLogger = LoggerFactory.getLogger(DeclaredDatasetWriterImpl::class.java) as Logger
-    originalLevel = writerLogger.level
-    writerLogger.level = Level.TRACE
-    listAppender = ListAppender<ILoggingEvent>().also { it.start() }
-    writerLogger.addAppender(listAppender)
-  }
-
-  @AfterEach
-  fun tearDown() {
-    writerLogger.detachAppender(listAppender)
-    writerLogger.level = originalLevel
-  }
-
   private fun mockStorage(): Pair<DatasetStorage, DatasetWriter> {
     val delegate = mockk<DatasetWriter>(relaxed = true)
     val storage = mockk<DatasetStorage>(relaxed = true)
@@ -164,79 +138,69 @@ class DeclaredDatasetWriterTest {
   }
 
   @Test
-  fun `tensor field given a list of the wrong length is skipped with one warn and nothing written`() = runTest {
+  fun `tensor field given a list of the wrong length throws and writes nothing`() = runTest {
     val schema = mapOf("vec" to "float32[3]")
     val (storage, delegate) = mockStorage()
     val writer = DeclaredDatasetWriterImpl("Clicks", schema, storage, RetentionPolicy())
 
-    writer.write(mapOf("vec" to listOf(1, 2)))
+    val ex = assertFailsWith<IllegalArgumentException> { writer.write(mapOf("vec" to listOf(1, 2))) }
 
+    assertTrue(ex.message.orEmpty().contains("vec"))
+    assertTrue(ex.message.orEmpty().contains("float32[3]"))
     coVerify(exactly = 0) { delegate.write(any()) }
-    assertEquals(1, listAppender.list.size)
-    assertEquals(Level.WARN, listAppender.list[0].level)
-    assertTrue(listAppender.list[0].formattedMessage.contains("vec"))
   }
 
   @Test
-  fun `tensor field given a non-list value is skipped with one warn and nothing written`() = runTest {
+  fun `tensor field given a non-list value throws and writes nothing`() = runTest {
     val schema = mapOf("vec" to "float32[3]")
     val (storage, delegate) = mockStorage()
     val writer = DeclaredDatasetWriterImpl("Clicks", schema, storage, RetentionPolicy())
 
-    writer.write(mapOf("vec" to 5))
+    val ex = assertFailsWith<IllegalArgumentException> { writer.write(mapOf("vec" to 5)) }
 
+    assertTrue(ex.message.orEmpty().contains("vec"))
     coVerify(exactly = 0) { delegate.write(any()) }
-    assertEquals(1, listAppender.list.size)
-    assertEquals(Level.WARN, listAppender.list[0].level)
-    assertTrue(listAppender.list[0].formattedMessage.contains("vec"))
   }
 
   @Test
-  fun `scalar field declared int32 given a String value is skipped with one warn and nothing written`() = runTest {
+  fun `scalar field declared int32 given a String value throws and writes nothing`() = runTest {
     val schema = mapOf("amount" to "int32")
     val (storage, delegate) = mockStorage()
     val writer = DeclaredDatasetWriterImpl("Clicks", schema, storage, RetentionPolicy())
 
-    writer.write(mapOf("amount" to "not a number"))
+    val ex = assertFailsWith<IllegalArgumentException> { writer.write(mapOf("amount" to "not a number")) }
 
-    coVerify(exactly = 0) { delegate.write(any()) }
-    assertEquals(1, listAppender.list.size)
-    assertEquals(Level.WARN, listAppender.list[0].level)
-    val message = listAppender.list[0].formattedMessage
+    val message = ex.message.orEmpty()
     assertTrue(message.contains("amount"))
+    assertTrue(message.contains("kotlin.Int"))
     assertTrue(message.contains("String"))
+    coVerify(exactly = 0) { delegate.write(any()) }
   }
 
   @Test
-  fun `record missing a declared field is skipped with one warn and nothing written`() = runTest {
+  fun `record missing a declared field throws and writes nothing`() = runTest {
     val schema = mapOf("amount" to "int32", "label" to "string")
     val (storage, delegate) = mockStorage()
     val writer = DeclaredDatasetWriterImpl("Clicks", schema, storage, RetentionPolicy())
 
-    writer.write(mapOf("amount" to 1))
+    val ex = assertFailsWith<IllegalArgumentException> { writer.write(mapOf("amount" to 1)) }
 
+    assertTrue(ex.message.orEmpty().contains("label"))
+    assertTrue(ex.message.orEmpty().contains("missing"))
     coVerify(exactly = 0) { delegate.write(any()) }
-    assertEquals(1, listAppender.list.size)
-    assertEquals(Level.WARN, listAppender.list[0].level)
-    val message = listAppender.list[0].formattedMessage
-    assertTrue(message.contains("label"))
-    assertTrue(message.contains("absent or null"))
   }
 
   @Test
-  fun `record with an explicit null for a declared field is skipped with one warn and nothing written`() = runTest {
+  fun `record with an explicit null for a declared field throws and writes nothing`() = runTest {
     val schema = mapOf("amount" to "int32", "label" to "string")
     val (storage, delegate) = mockStorage()
     val writer = DeclaredDatasetWriterImpl("Clicks", schema, storage, RetentionPolicy())
 
-    writer.write(mapOf("amount" to 1, "label" to null))
+    val ex = assertFailsWith<IllegalArgumentException> { writer.write(mapOf("amount" to 1, "label" to null)) }
 
+    assertTrue(ex.message.orEmpty().contains("label"))
+    assertTrue(ex.message.orEmpty().contains("missing"))
     coVerify(exactly = 0) { delegate.write(any()) }
-    assertEquals(1, listAppender.list.size)
-    assertEquals(Level.WARN, listAppender.list[0].level)
-    val message = listAppender.list[0].formattedMessage
-    assertTrue(message.contains("label"))
-    assertTrue(message.contains("absent or null"))
   }
 
   @Test
@@ -249,7 +213,6 @@ class DeclaredDatasetWriterTest {
 
     assertEquals(1, delegate.written.size)
     assertEquals(setOf("amount"), delegate.written[0].keys)
-    assertTrue(listAppender.list.isEmpty())
   }
 
   @Test
@@ -277,17 +240,18 @@ class DeclaredDatasetWriterTest {
   }
 
   @Test
-  fun `repeating the same uncoercible-field cause across two writes logs exactly one warn`() = runTest {
-    val schema = mapOf("amount" to "int32")
-    val (storage, delegate) = mockStorage()
+  fun `a rejected write leaves the writer usable and leaks no value into the next record`() = runTest {
+    val schema = mapOf("amount" to "int32", "label" to "string")
+    val (storage, delegate) = recordingStorage()
     val writer = DeclaredDatasetWriterImpl("Clicks", schema, storage, RetentionPolicy())
 
-    writer.write(mapOf("amount" to "not a number"))
-    writer.write(mapOf("amount" to "still not a number"))
+    val ex = assertFailsWith<IllegalArgumentException> { writer.write(mapOf("amount" to 7, "label" to 5)) }
+    assertTrue(ex.message.orEmpty().contains("label"))
+    writer.write(mapOf("amount" to 1, "label" to "ok"))
 
-    coVerify(exactly = 0) { delegate.write(any()) }
-    assertEquals(1, listAppender.list.size)
-    assertEquals(Level.WARN, listAppender.list[0].level)
+    assertEquals(1, delegate.written.size)
+    assertEquals(1, delegate.written[0]["amount"])
+    assertEquals("ok", delegate.written[0]["label"])
   }
 
   @Test

@@ -3,7 +3,6 @@ package org.jetbrains.ifed.dataset.common
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.jetbrains.ifed.dataset.api.*
-import org.slf4j.LoggerFactory
 
 class DeclaredDatasetWriterImpl(
   private val name: String,
@@ -11,12 +10,7 @@ class DeclaredDatasetWriterImpl(
   datasets: DatasetStorage,
   retention: RetentionPolicy,
 ) : DynamicDatasetWriter {
-  companion object {
-    private val log = LoggerFactory.getLogger(DeclaredDatasetWriterImpl::class.java)
-  }
-
   private val mutex = Mutex()
-  private val omissions = OmissionLog(name, log)
   private val columns: List<DeclaredColumn>
   private val delegate: DatasetWriter
   private val values: Array<Any?>
@@ -46,23 +40,16 @@ class DeclaredDatasetWriterImpl(
   override suspend fun write(fields: Map<String, Any?>) {
     mutex.withLock {
       check(!closed) { "Declared dataset writer for '$name' is closed" }
-      for (i in columns.indices) {
-        val column = columns[i]
-        val raw = fields[column.field]
-        if (raw == null) {
-          omissions.warnMissingField(column.field)
-          values.fill(null)
-          return
-        }
-        val coerced = column.type.coerce(raw)
-        if (coerced == null) {
-          omissions.warnUncoercible(column.field, column.type.canonical, raw)
-          values.fill(null)
-          return
-        }
-        values[i] = coerced
-      }
       try {
+        for (i in columns.indices) {
+          val column = columns[i]
+          // the caller declared this schema, so a record that violates it is their error, not bad data
+          val raw = fields[column.field]
+            ?: throw IllegalArgumentException("Dataset '$name' record is missing declared field '${column.field}'")
+          values[i] = column.type.coerce(raw) ?: throw IllegalArgumentException(
+            "Dataset '$name' field '${column.field}' is declared ${column.type.canonical}, got ${raw::class.java.name}"
+          )
+        }
         delegate.write(DatasetRecord(mapView))
       } finally {
         // clear references to allow GC of record values
@@ -80,7 +67,7 @@ class DeclaredDatasetWriterImpl(
 private class DeclaredColumn(val field: String, val type: DeclaredType)
 
 private class DeclaredType(val canonical: String, private val element: (Any) -> Any?, private val size: Int?) {
-  // null means the value does not satisfy the declaration, which drops the whole record
+  // null means the value does not satisfy the declaration, which the caller reports as an error
   fun coerce(value: Any): Any? {
     if (size == null) return element(value)
     val list = value as? List<*> ?: return null
