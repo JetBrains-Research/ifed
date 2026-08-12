@@ -1,5 +1,8 @@
 package org.jetbrains.ifed.agent.core
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage
@@ -292,4 +295,30 @@ class TaskHistoryTest {
       assertEquals(1, history.findIteration("task-1"))
     }
   }
+  @Test
+  fun `concurrent appends from one round all complete`(@TempDir tempDir: Path) = runTest {
+    createHistory(tempDir).use { history ->
+      // smoke test for the concurrent path: real threads, since the test scheduler is single-threaded
+      withContext(Dispatchers.Default) {
+        repeat(200) { i ->
+          launch {
+            history.append(
+              TaskEvent(
+                taskId = "task-$i",
+                iterationNumber = i.toLong(),
+                iterationId = "iter-$i",
+                type = if (i % 2 == 0) TaskEventType.FAILURE else TaskEventType.SUCCESS,
+              )
+            )
+          }
+        }
+      }
+
+      for (i in 0 until 200) {
+        assertEquals(i.toLong(), history.findIteration("task-$i"), "task-$i lost its iteration")
+        assertEquals(i % 2 == 0, history.hasFailure("iter-$i"), "iter-$i lost its failure state")
+      }
+    }
+  }
+
 }

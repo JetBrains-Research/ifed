@@ -51,7 +51,13 @@ class DeclaredDatasetWriterImpl(
             "Dataset '$name' field '${column.field}' is declared ${column.canonical}, got ${raw::class.java.name}"
           )
         }
-        delegate.write(DatasetRecord(mapView))
+        try {
+          delegate.write(DatasetRecord(mapView))
+        } catch (e: Exception) {
+          // close() ran under us: report our own contract, not the storage layer's internals
+          if (closed) throw IllegalStateException("Declared dataset writer for '$name' was closed during a write", e)
+          throw e
+        }
       } finally {
         // clear references to allow GC of record values
         values.fill(null)

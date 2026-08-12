@@ -13,6 +13,7 @@ interface TypedDatasetWriter<T : Any> : AutoCloseable {
   val version: String
 }
 
+// close() is not synchronised against write(): a single owner must sequence them
 interface DynamicDatasetWriter : AutoCloseable {
   suspend fun write(fields: Map<String, Any?>)
 }

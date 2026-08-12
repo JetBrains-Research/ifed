@@ -1,5 +1,7 @@
 package org.jetbrains.ifed.dataset.common
 
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.jetbrains.ifed.dataset.api.*
 import java.lang.reflect.Modifier
 import kotlin.reflect.KClass
@@ -17,10 +19,14 @@ class TypedDatasetWriterImpl<T : Any>(
 ) : TypedDatasetWriter<T> {
 
   override val version: String
+  private val mutex = Mutex()
   private val delegate: DatasetWriter
   private val getters: Array<(T) -> Any?>
   private val values: Array<Any?>
   private val mapView: ArrayBackedMap
+
+  @Volatile
+  private var closed = false
 
   init {
     val annotation = clazz.findAnnotation<Dataset>() ?: error("Class ${clazz.qualifiedName} without @Dataset")
@@ -38,19 +44,28 @@ class TypedDatasetWriterImpl<T : Any>(
   }
 
   override suspend fun write(record: T) {
-    for (i in getters.indices) {
-      values[i] = getters[i](record)
-    }
+    // values and mapView are reused per record, so two writers would otherwise persist a mixed record
+    mutex.withLock {
+      check(!closed) { "Dataset writer for '$version' is closed" }
+      for (i in getters.indices) {
+        values[i] = getters[i](record)
+      }
 
-    try {
-      delegate.write(DatasetRecord(mapView))
-    } finally {
-      // clear references to allow GC of record values
-      values.fill(null)
+      try {
+        delegate.write(DatasetRecord(mapView))
+      } catch (e: Exception) {
+        // close() ran under us: report our own contract, not the storage layer's internals
+        if (closed) throw IllegalStateException("Dataset writer for '$version' was closed during a write", e)
+        throw e
+      } finally {
+        // clear references to allow GC of record values
+        values.fill(null)
+      }
     }
   }
 
   override fun close() {
+    closed = true
     delegate.close()
   }
 }

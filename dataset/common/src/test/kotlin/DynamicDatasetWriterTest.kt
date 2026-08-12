@@ -619,4 +619,55 @@ class DynamicDatasetWriterTest {
     writer.write(mapOf("a" to 5))
     assertEquals(2, shapeOpenedCount)
   }
+  @Test
+  fun `a shape opened after close started is closed instead of leaked`() = runTest {
+    val opened = mutableListOf<TrackingWriter>()
+    val storage = mockk<DatasetStorage>(relaxed = true)
+    lateinit var writer: DynamicDatasetWriterImpl
+    every { storage.openToWrite(any()) } answers {
+      TrackingWriter().also {
+        opened.add(it)
+        // stand in for close() landing while resolveShape is inside openToWrite
+        if (opened.size == 2) writer.close()
+      }
+    }
+    writer = DynamicDatasetWriterImpl("Clicks", storage, RetentionPolicy())
+
+    writer.write(mapOf("a" to 1L))
+    assertFailsWith<IllegalStateException> { writer.write(mapOf("a" to 1L, "b" to 2L)) }
+
+    assertEquals(2, opened.size)
+    assertTrue(opened.all { it.closed }, "every opened delegate must be closed, including the raced one")
+  }
+
+  @Test
+  fun `a write that loses the race to close reports the writer, not the storage layer`() = runTest {
+    val storage = mockk<DatasetStorage>(relaxed = true)
+    lateinit var writer: DynamicDatasetWriterImpl
+    val delegate = object : DatasetWriter {
+      override suspend fun write(record: DatasetRecord) {
+        writer.close()
+        throw IllegalStateException("Dataset writer for '/some/queue/path' is closed")
+      }
+
+      override fun close() {}
+    }
+    every { storage.openToWrite(any()) } returns delegate
+    writer = DynamicDatasetWriterImpl("Clicks", storage, RetentionPolicy())
+
+    val ex = assertFailsWith<IllegalStateException> { writer.write(mapOf("a" to 1L)) }
+
+    assertTrue(ex.message.orEmpty().contains("Dynamic dataset writer for 'Clicks'"))
+    assertTrue(ex.message.orEmpty().contains("closed during a write"))
+    assertTrue(ex.cause?.message.orEmpty().contains("/some/queue/path"), "the storage error is kept as the cause")
+  }
+
+  private class TrackingWriter : DatasetWriter {
+    var closed = false
+    override suspend fun write(record: DatasetRecord) {}
+    override fun close() {
+      closed = true
+    }
+  }
+
 }

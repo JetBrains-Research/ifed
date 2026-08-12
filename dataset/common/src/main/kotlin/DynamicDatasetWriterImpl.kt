@@ -54,7 +54,7 @@ class DynamicDatasetWriterImpl(
         // steady producer: no sort, no name validation, no version hash
         val fast = known.fastRecord(fields)
         if (fast != null) {
-          known.delegate.write(DatasetRecord(fast))
+          store(known, fast)
           return
         }
       }
@@ -62,14 +62,14 @@ class DynamicDatasetWriterImpl(
       // nothing storable left: no record, and no version directory for an empty schema
       if (record.isEmpty()) return
       val shape = known?.takeIf { it.matches(record) } ?: resolveShape(record) ?: return
-      shape.delegate.write(DatasetRecord(record))
+      store(shape, record)
     }
   }
 
   override fun close() {
     closed = true
     var failure: Exception? = null
-    // snapshot: a concurrent resolveShape insert must not abort this loop with the delegates still open
+    // a snapshot keeps a concurrent insert from aborting the loop; resolveShape closes what it opens after this
     for (shape in shapes.values.toList()) {
       try {
         shape.delegate.close()
@@ -79,6 +79,16 @@ class DynamicDatasetWriterImpl(
       }
     }
     failure?.let { throw it }
+  }
+
+  private suspend fun store(shape: Shape, record: Map<String, Any>) {
+    try {
+      shape.delegate.write(DatasetRecord(record))
+    } catch (e: Exception) {
+      // close() ran under us: report our own contract, not the storage layer's internals
+      if (closed) throw IllegalStateException("Dynamic dataset writer for '$name' was closed during a write", e)
+      throw e
+    }
   }
 
   private fun resolveShape(record: Map<String, Any>): Shape? {
@@ -93,6 +103,11 @@ class DynamicDatasetWriterImpl(
       return null
     }
     val delegate = datasets.openToWrite(DatasetMetadata(id, retention, schema))
+    // close() may have snapshotted the shapes before this delegate existed, so it would never be closed
+    if (closed) {
+      delegate.close()
+      throw IllegalStateException("Dynamic dataset writer for '$name' was closed during a write")
+    }
     val shape = Shape(schema.keys.toTypedArray(), schema.values.toTypedArray(), delegate)
     shapes[id.version] = shape
     lastShape = shape

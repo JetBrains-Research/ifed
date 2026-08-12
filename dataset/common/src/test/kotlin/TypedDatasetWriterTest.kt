@@ -4,11 +4,15 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
 import org.jetbrains.ifed.dataset.api.*
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.hours
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 @Dataset(name = "TestRecords")
 data class TestRecord(
@@ -127,4 +131,42 @@ class TypedDatasetWriterTest {
 
     assertEquals(0L, metadataSlot.captured.retention.maxSizeBytes)
   }
+  @Test
+  fun `concurrent writes each persist their own record`() = runTest {
+    val written = mutableListOf<Map<String, Any?>>()
+    val delegate = object : DatasetWriter {
+      override suspend fun write(record: DatasetRecord) {
+        // a real delegate suspends before serialising, which is where a shared buffer gets overwritten
+        yield()
+        written.add(LinkedHashMap(record.fields))
+      }
+
+      override fun close() {}
+    }
+    val storage = mockk<DatasetStorage>(relaxed = true)
+    every { storage.openToWrite(any()) } returns delegate
+    val writer = TypedDatasetWriterImpl(TestRecord::class, storage, RetentionPolicy())
+
+    coroutineScope {
+      repeat(50) { i -> launch { writer.write(TestRecord(count = i, label = "row-$i")) } }
+    }
+
+    assertEquals(50, written.size)
+    // every record must be internally consistent: its label must match its own count
+    for (record in written) {
+      assertEquals("row-${record["count"]}", record["label"])
+    }
+  }
+
+  @Test
+  fun `write after close throws from the writer`() = runTest {
+    val (storage, _) = mockStorage()
+    val writer = TypedDatasetWriterImpl(TestRecord::class, storage, RetentionPolicy())
+    writer.close()
+
+    val ex = assertFailsWith<IllegalStateException> { writer.write(TestRecord(count = 1, label = "x")) }
+
+    assertTrue(ex.message.orEmpty().contains("is closed"))
+  }
+
 }
