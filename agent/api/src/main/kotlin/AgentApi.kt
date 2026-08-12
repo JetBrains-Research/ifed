@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.agent.api
 
 import org.jetbrains.ifed.dataset.api.DynamicDatasetWriter
+import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.dataset.api.TypedDatasetWriter
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import kotlin.reflect.KClass
@@ -16,7 +17,8 @@ data class AgentStatus(
 
 interface AgentApi : AutoCloseable {
   fun <T : Any> dataset(clazz: KClass<T>): TypedDatasetWriter<T>
-  fun dataset(name: String): DynamicDatasetWriter
+  // a null field in retention inherits the agent-wide policy; the budget applies per record shape
+  fun dataset(name: String, retention: RetentionPolicy? = null): DynamicDatasetWriter
   fun start()
   suspend fun stop()
 
