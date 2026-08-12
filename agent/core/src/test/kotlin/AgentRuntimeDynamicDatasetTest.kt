@@ -95,7 +95,7 @@ class AgentRuntimeDynamicDatasetTest {
       contextWith(global), mockk(), mockk(relaxed = true), mockk(relaxed = true), storage, SystemLoadDetectorNoOp()
     )
 
-    runtime.dataset("Clicks", RetentionPolicy(maxAge = 7.days)).use { it.write(mapOf("userId" to 1L)) }
+    runtime.dataset("Clicks", retention = RetentionPolicy(maxAge = 7.days)).use { it.write(mapOf("userId" to 1L)) }
 
     val stored = storage.list().single { it.id.name == "Clicks" }.retention
     assertEquals(7.days, stored.maxAge, "the supplied field wins")

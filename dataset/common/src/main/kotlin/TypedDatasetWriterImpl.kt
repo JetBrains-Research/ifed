@@ -81,7 +81,7 @@ private fun <T : Any> buildFieldExtractors(clazz: KClass<T>): List<Pair<String, 
     }
   }
 
-  // Fallback to Java reflection (for ByteBuddy-generated classes)
+  // Fallback to Java reflection when Kotlin reflection exposes no properties
   return clazz.java.declaredFields
     .filter { !Modifier.isStatic(it.modifiers) }
     .map { field ->
@@ -103,7 +103,7 @@ private fun extractFields(clazz: KClass<*>): Map<String, String> {
   }
   if (!props.isNullOrEmpty()) return props
 
-  // Fallback to Java reflection (for ByteBuddy-generated classes)
+  // Fallback to Java reflection when Kotlin reflection exposes no properties
   return clazz.java.declaredFields
     .filter { !Modifier.isStatic(it.modifiers) }
     .associate { it.name to canonicalTypeName(it.type) }

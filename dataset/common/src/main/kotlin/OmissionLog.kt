@@ -15,6 +15,8 @@ internal class OmissionLog(
   private val unsupportedFields = HashSet<String>()
   private val rejectedNames = HashSet<String>()
   private val overflowShapes = HashSet<String>()
+  private val missingFields = HashSet<String>()
+  private val uncoercibleFields = HashSet<String>()
   private var nullNameWarned = false
   private var fieldOverflowWarned = false
 
@@ -46,6 +48,17 @@ internal class OmissionLog(
     if (fieldOverflowWarned) return
     fieldOverflowWarned = true
     log.warn("Dataset '{}' reached the limit of {} fields per record, dropping the surplus", name, maxFields)
+  }
+
+  fun warnMissingField(field: String) {
+    if (!shouldWarn(missingFields, field)) return
+    log.warn("Dataset '{}' skips a record: declared field '{}' is absent or null", name, field)
+  }
+
+  fun warnUncoercible(field: String, declared: String, value: Any) {
+    val type = value::class.java.name
+    if (!shouldWarn(uncoercibleFields, "$field:$type")) return
+    log.warn("Dataset '{}' skips a record: field '{}' declared {} got {}", name, field, declared, type)
   }
 
   fun warnShapeOverflow(version: String, fields: Set<String>, maxShapes: Int) {

@@ -13,12 +13,10 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.AssignerAgentApi
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetMetadata
-import org.jetbrains.ifed.dataset.api.TypedDatasetWriter
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorageContext
 import org.jetbrains.ifed.dataset.chronicleQueue.load
 import org.jetbrains.ifed.dataset.common.DatasetYamlSpec
-import org.jetbrains.ifed.dataset.common.ParsedDatasetRecordBuilder
 import org.jetbrains.ifed.dataset.common.canonicalTypeName
 import org.jetbrains.ifed.dataset.common.shortTypeName
 import org.jetbrains.ifed.population.Version
@@ -350,12 +348,8 @@ class AgentHiveControl {
     )
 
     config.datasets.forEach { spec ->
-      val builder = ParsedDatasetRecordBuilder(spec.name, spec.schema)
-
-      @Suppress("UNCHECKED_CAST")
-      val writer = agent.dataset(builder.clazz) as TypedDatasetWriter<Any>
-      spec.records.forEach { map ->
-        writer.write(builder.createInstance(map))
+      agent.dataset(spec.name, spec.schema).use { writer ->
+        spec.records.forEach { writer.write(it) }
       }
     }
 

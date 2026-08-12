@@ -84,7 +84,7 @@ private fun sortedNames(fields: Map<*, *>, omissions: OmissionLog): List<String>
 }
 
 // same rule as FIELD_NAME_PATTERN, without allocating a Matcher per field
-private fun isValidFieldName(name: String): Boolean {
+internal fun isValidFieldName(name: String): Boolean {
   if (name.isEmpty() || name.length > MAX_FIELD_NAME) return false
   val first = name[0]
   if (first !in 'a'..'z' && first !in 'A'..'Z' && first != '_') return false
