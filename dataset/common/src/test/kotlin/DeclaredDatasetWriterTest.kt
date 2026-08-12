@@ -114,55 +114,6 @@ class DeclaredDatasetWriterTest {
   }
 
   @Test
-  fun `tensor field coerces each list element to the declared element type`() = runTest {
-    val schema = mapOf("vec" to "float32[3]")
-    val (storage, delegate) = recordingStorage()
-    val writer = DeclaredDatasetWriterImpl("Clicks", schema, storage, RetentionPolicy())
-
-    writer.write(mapOf("vec" to listOf(1, 2, 3)))
-
-    assertEquals(1, delegate.written.size)
-    assertEquals(listOf(1.0f, 2.0f, 3.0f), delegate.written[0]["vec"])
-  }
-
-  @Test
-  fun `multi-dimensional tensor size is the product of its declared dims`() = runTest {
-    val schema = mapOf("grid" to "int32[2,3]")
-    val (storage, delegate) = recordingStorage()
-    val writer = DeclaredDatasetWriterImpl("Clicks", schema, storage, RetentionPolicy())
-
-    writer.write(mapOf("grid" to listOf(1, 2, 3, 4, 5, 6)))
-
-    assertEquals(1, delegate.written.size)
-    assertEquals(listOf(1, 2, 3, 4, 5, 6), delegate.written[0]["grid"])
-  }
-
-  @Test
-  fun `tensor field given a list of the wrong length throws and writes nothing`() = runTest {
-    val schema = mapOf("vec" to "float32[3]")
-    val (storage, delegate) = mockStorage()
-    val writer = DeclaredDatasetWriterImpl("Clicks", schema, storage, RetentionPolicy())
-
-    val ex = assertFailsWith<IllegalArgumentException> { writer.write(mapOf("vec" to listOf(1, 2))) }
-
-    assertTrue(ex.message.orEmpty().contains("vec"))
-    assertTrue(ex.message.orEmpty().contains("float32[3]"))
-    coVerify(exactly = 0) { delegate.write(any()) }
-  }
-
-  @Test
-  fun `tensor field given a non-list value throws and writes nothing`() = runTest {
-    val schema = mapOf("vec" to "float32[3]")
-    val (storage, delegate) = mockStorage()
-    val writer = DeclaredDatasetWriterImpl("Clicks", schema, storage, RetentionPolicy())
-
-    val ex = assertFailsWith<IllegalArgumentException> { writer.write(mapOf("vec" to 5)) }
-
-    assertTrue(ex.message.orEmpty().contains("vec"))
-    coVerify(exactly = 0) { delegate.write(any()) }
-  }
-
-  @Test
   fun `scalar field declared int32 given a String value throws and writes nothing`() = runTest {
     val schema = mapOf("amount" to "int32")
     val (storage, delegate) = mockStorage()
@@ -225,18 +176,6 @@ class DeclaredDatasetWriterTest {
     DeclaredDatasetWriterImpl("Clicks", schema, storage, RetentionPolicy())
 
     assertEquals(listOf("alpha", "mid", "zeta"), metadataSlot.captured.fields.keys.toList())
-  }
-
-  @Test
-  fun `meta stores canonical types for scalars and keeps tensor types in base-dims form`() {
-    val schema = mapOf("amount" to "int32", "vec" to "float32[3]")
-    val metadataSlot = slot<DatasetMetadata>()
-    val storage = mockk<DatasetStorage>(relaxed = true)
-    every { storage.openToWrite(capture(metadataSlot)) } returns mockk<DatasetWriter>(relaxed = true)
-
-    DeclaredDatasetWriterImpl("Clicks", schema, storage, RetentionPolicy())
-
-    assertEquals(mapOf("amount" to "kotlin.Int", "vec" to "float32[3]"), metadataSlot.captured.fields)
   }
 
   @Test
@@ -306,16 +245,6 @@ class DeclaredDatasetWriterTest {
   }
 
   @Test
-  fun `a tensor element outside the declared range throws`() = runTest {
-    val (storage, delegate) = mockStorage()
-    val writer = DeclaredDatasetWriterImpl("Clicks", mapOf("px" to "uint8[3]"), storage, RetentionPolicy())
-
-    assertFailsWith<IllegalArgumentException> { writer.write(mapOf("px" to listOf(1, 2, 300))) }
-
-    coVerify(exactly = 0) { delegate.write(any()) }
-  }
-
-  @Test
   fun `int64 accepts the full Long range`() = runTest {
     val (storage, delegate) = recordingStorage()
     val writer = DeclaredDatasetWriterImpl("Clicks", mapOf("amount" to "int64"), storage, RetentionPolicy())
@@ -323,6 +252,18 @@ class DeclaredDatasetWriterTest {
     writer.write(mapOf("amount" to Long.MAX_VALUE))
 
     assertEquals(Long.MAX_VALUE, delegate.written[0]["amount"])
+  }
+
+  @Test
+  fun `a bracketed tensor type is rejected at construction`() {
+    val (storage, _) = mockStorage()
+
+    val ex = assertFailsWith<IllegalArgumentException> {
+      DeclaredDatasetWriterImpl("Clicks", mapOf("vec" to "float32[3]"), storage, RetentionPolicy())
+    }
+
+    assertTrue(ex.message.orEmpty().contains("unsupported type"))
+    assertTrue(ex.message.orEmpty().contains("float32[3]"))
   }
 
   @Test
@@ -364,26 +305,14 @@ class DeclaredDatasetWriterTest {
 
   @Test
   fun `the narrow safetensors widths are accepted and coerced to their storage box`() = runTest {
-    val schema = mapOf("half" to "float16", "small" to "int8", "pixels" to "uint8[3]")
+    val schema = mapOf("half" to "float16", "small" to "int8")
     val (storage, delegate) = recordingStorage()
 
     DeclaredDatasetWriterImpl("Clicks", schema, storage, RetentionPolicy())
-      .use { it.write(mapOf("half" to 1.5, "small" to 7L, "pixels" to listOf(1, 2, 3))) }
+      .use { it.write(mapOf("half" to 1.5, "small" to 7L)) }
 
     assertEquals(1.5f, delegate.written.single()["half"])
     assertEquals(7, delegate.written.single()["small"])
-    assertEquals(listOf(1, 2, 3), delegate.written.single()["pixels"])
-  }
-
-  @Test
-  fun `a narrow width keeps its declared name in meta`() = runTest {
-    val (storage, _) = recordingStorage()
-    val slot = slot<DatasetMetadata>()
-    every { storage.openToWrite(capture(slot)) } returns mockk(relaxed = true)
-
-    DeclaredDatasetWriterImpl("Clicks", mapOf("pixels" to "uint8[3]"), storage, RetentionPolicy()).close()
-
-    assertEquals(mapOf("pixels" to "uint8[3]"), slot.captured.fields)
   }
 
   @Test

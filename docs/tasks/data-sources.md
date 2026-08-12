@@ -67,6 +67,9 @@ See [`examples/pytorch-parquet-url/`](../../examples/pytorch-parquet-url/README.
 
 Column-oriented; each field is a separate tensor inside the file. Fast loading; typical output of training pipelines.
 
+Each tensor must be rank 1 — one scalar per record. A rank 2 or higher tensor infers to an array
+column, which datasets do not support, and the agent rejects it when the dataset is created.
+
 See [`examples/pytorch-safetensors/`](../../examples/pytorch-safetensors/README.md).
 
 ## IFED datastore

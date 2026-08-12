@@ -26,14 +26,15 @@ class DeclaredDatasetWriterImpl(
       require(isValidFieldName(field)) {
         "Dataset '$name' field name '$field' must match ${FIELD_NAME_PATTERN.pattern}"
       }
-      DeclaredColumn(field, declaredType(name, field, schema.getValue(field)))
+      val declared = schema.getValue(field)
+      DeclaredColumn(field, canonicalTypeName(declared), scalarCoercer(name, field, declared))
     }
-    val canonical = LinkedHashMap<String, String>(columns.size)
-    for (column in columns) canonical[column.field] = column.type.canonical
-    val id = DatasetIdentity.of(name, canonical)
+    val types = LinkedHashMap<String, String>(columns.size)
+    for (column in columns) types[column.field] = column.canonical
+    val id = DatasetIdentity.of(name, types)
     values = arrayOfNulls(columns.size)
     mapView = ArrayBackedMap(Array(columns.size) { columns[it].field }, values)
-    delegate = datasets.openToWrite(DatasetMetadata(id, retention, canonical))
+    delegate = datasets.openToWrite(DatasetMetadata(id, retention, types))
   }
 
   // the record is projected onto the declared schema: undeclared keys are not stored
@@ -46,8 +47,8 @@ class DeclaredDatasetWriterImpl(
           // the caller declared this schema, so a record that violates it is their error, not bad data
           val raw = fields[column.field]
             ?: throw IllegalArgumentException("Dataset '$name' record is missing declared field '${column.field}'")
-          values[i] = column.type.coerce(raw) ?: throw IllegalArgumentException(
-            "Dataset '$name' field '${column.field}' is declared ${column.type.canonical}, got ${raw::class.java.name}"
+          values[i] = column.coerce(raw) ?: throw IllegalArgumentException(
+            "Dataset '$name' field '${column.field}' is declared ${column.canonical}, got ${raw::class.java.name}"
           )
         }
         delegate.write(DatasetRecord(mapView))
@@ -64,29 +65,8 @@ class DeclaredDatasetWriterImpl(
   }
 }
 
-private class DeclaredColumn(val field: String, val type: DeclaredType)
-
-private class DeclaredType(val canonical: String, private val element: (Any) -> Any?, private val size: Int?) {
-  // null means the value does not satisfy the declaration, which the caller reports as an error
-  fun coerce(value: Any): Any? {
-    if (size == null) return element(value)
-    val list = value as? List<*> ?: return null
-    if (list.size != size) return null
-    val out = ArrayList<Any>(size)
-    for (item in list) out.add(element(item ?: return null) ?: return null)
-    return out
-  }
-}
-
-private val TENSOR = Regex("^([a-zA-Z][a-zA-Z0-9]*)\\[([0-9]+(?:,[0-9]+)*)]$")
-
-private fun declaredType(dataset: String, field: String, declared: String): DeclaredType {
-  TENSOR.matchEntire(declared)?.let { match ->
-    val size = match.groupValues[2].split(",").fold(1) { acc, dim -> acc * dim.toInt() }
-    return DeclaredType(declared, scalarCoercer(dataset, field, match.groupValues[1]), size)
-  }
-  return DeclaredType(canonicalTypeName(declared), scalarCoercer(dataset, field, declared), null)
-}
+// coerce returns null when the value does not satisfy the declaration, which the caller reports as an error
+private class DeclaredColumn(val field: String, val canonical: String, val coerce: (Any) -> Any?)
 
 // an unsupported declaration is a caller error, not bad data, so it fails when the writer is built
 private fun scalarCoercer(dataset: String, field: String, declared: String): (Any) -> Any? =
