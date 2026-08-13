@@ -21,7 +21,6 @@ import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.dataset.common.ALLOWED_TYPE_PATTERN
 import org.jetbrains.ifed.dataset.api.DynamicDatasetWriter
 import org.jetbrains.ifed.dataset.common.DeclaredDatasetWriterImpl
-import org.jetbrains.ifed.dataset.common.DynamicDatasetWriterImpl
 import org.jetbrains.ifed.dataset.common.inheriting
 import org.jetbrains.ifed.dataset.common.TypedDatasetWriterImpl
 import org.jetbrains.ifed.dataset.common.shortTypeName
@@ -128,14 +127,9 @@ class AgentRuntime(
     return TypedDatasetWriterImpl(clazz, datasets, ctx.datasetRetention)
   }
 
-  override fun dataset(name: String, schema: Map<String, String>?, retention: RetentionPolicy?): DynamicDatasetWriter {
-    val resolved = resolveRetention(retention)
-    if (schema != null) {
-      datasetCache = null
-      return DeclaredDatasetWriterImpl(name, schema, datasets, resolved)
-    }
-    // shapes open lazily, so only the first .meta changes the listing, not this constructor
-    return DynamicDatasetWriterImpl(name, datasets, resolved) { datasetCache = null }
+  override fun dataset(name: String, schema: Map<String, String>, retention: RetentionPolicy?): DynamicDatasetWriter {
+    datasetCache = null
+    return DeclaredDatasetWriterImpl(name, schema, datasets, resolveRetention(retention))
   }
 
   private fun resolveRetention(override: RetentionPolicy?) =

@@ -84,21 +84,10 @@ class DatasetYamlSpecTest {
     )
   }
   @Test
-  fun `the hand-rolled field-name check agrees with the pattern`() {
-    val names = listOf(
-      // the name from a real IntelliJ trace-collector dataset that the old 64-char bound rejected
-      "postprocessing_before_filter_model_analyzed_triggered_filters_proposal_id",
-      "x", "_x", "X9", "a_b_c", "_", "a".repeat(192), "a".repeat(1024), "a".repeat(1025),
-      "", "9x", "a-b", "a.b", "a b", "a\u0007b", "Ab\u2028",
+  fun `the field name from a real trace-collector dataset is accepted`() {
+    assertTrue(
+      FIELD_NAME_PATTERN.matches("postprocessing_before_filter_model_analyzed_triggered_filters_proposal_id"),
     )
-
-    for (name in names) {
-      assertEquals(
-        FIELD_NAME_PATTERN.matches(name),
-        isValidFieldName(name),
-        "the regex and the hand-rolled check disagree on '${name.take(24)}' (length ${name.length})",
-      )
-    }
   }
 
   @Test

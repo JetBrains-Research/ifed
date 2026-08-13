@@ -28,7 +28,7 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
 // createRuntime in AgentRuntimeTest is private, so this wires AgentRuntime against a real storage directly
-class AgentRuntimeDynamicDatasetTest {
+class AgentRuntimeDatasetRetentionTest {
 
   @TempDir
   lateinit var datastoreDir: Path
@@ -39,55 +39,6 @@ class AgentRuntimeDynamicDatasetTest {
   }
 
   @Test
-  fun `writing a new dynamic dataset makes it visible in the next descriptor projection`() = runTest(timeout = 60.seconds) {
-    val assigner = mockk<AssignerClient>()
-    val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(datastoreDir))
-
-    val beforeAnyWrite = CompletableDeferred<Boolean>()
-    val writeDone = CompletableDeferred<Unit>()
-    val afterWrite = CompletableDeferred<Boolean>()
-    var roundsAfterWrite = 0
-    coEvery { assigner.assign(any()) } coAnswers {
-      val sawClicks = firstArg<AgentTaskRequest>().datasets.any { it.name == "Clicks" }
-      beforeAnyWrite.complete(sawClicks)
-      // the first round after the write may have projected before it, so judge the second one
-      if (writeDone.isCompleted && ++roundsAfterWrite >= 2) afterWrite.complete(sawClicks)
-      AgentAssignment("agent-1", emptyList())
-    }
-
-    val ctx = AgentRuntimeContext(
-      population = "test-pop",
-      version = Version(major = 1, minor = 0, patch = 0),
-      retryDelay = Duration.ofMillis(50),
-      datasetRetention = RetentionPolicy(),
-      capabilities = Capabilities(
-        system = SystemCapabilities(os = "linux", arch = "amd64"),
-        hardware = HardwareCapabilities(cpuCount = 2, memoryMb = 512, gpu = false),
-        engine = EngineCapabilities(pytorch = false),
-      ),
-    )
-    val runtime = AgentRuntime(ctx, assigner, mockk(relaxed = true), mockk(relaxed = true), storage, SystemLoadDetectorNoOp())
-    runtime.start()
-
-    assertFalse(beforeAnyWrite.await(), "no dataset exists before anything is written")
-
-    // asserted against storage, not the descriptor projection, which would return its cache either way
-    val writer = runtime.dataset("Clicks")
-    assertTrue(
-      storage.list().none { it.id.name == "Clicks" },
-      "the shape and its .meta open on first write, so constructing the writer must not create the dataset",
-    )
-
-    writer.write(mapOf("userId" to 1L))
-    writeDone.complete(Unit)
-    assertTrue(afterWrite.await(), "the write must invalidate the cache so the next projection re-lists and finds it")
-
-    runtime.stop()
-    writer.close()
-    storage.close()
-  }
-
-  @Test
   fun `a per-dataset retention override is merged over the agent-wide policy`() = runTest(timeout = 60.seconds) {
     val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(datastoreDir))
     val global = RetentionPolicy(maxSizeBytes = 1_000_000, maxAge = 30.days, maxWriteRpm = 6000)
@@ -95,7 +46,7 @@ class AgentRuntimeDynamicDatasetTest {
       contextWith(global), mockk(), mockk(relaxed = true), mockk(relaxed = true), storage, SystemLoadDetectorNoOp()
     )
 
-    runtime.dataset("Clicks", retention = RetentionPolicy(maxAge = 7.days)).use { it.write(mapOf("userId" to 1L)) }
+    runtime.dataset("Clicks", mapOf("userId" to "int64"), RetentionPolicy(maxAge = 7.days)).use { it.write(mapOf("userId" to 1L)) }
 
     val stored = storage.list().single { it.id.name == "Clicks" }.retention
     assertEquals(7.days, stored.maxAge, "the supplied field wins")
@@ -112,7 +63,7 @@ class AgentRuntimeDynamicDatasetTest {
       contextWith(global), mockk(), mockk(relaxed = true), mockk(relaxed = true), storage, SystemLoadDetectorNoOp()
     )
 
-    runtime.dataset("Clicks").use { it.write(mapOf("userId" to 1L)) }
+    runtime.dataset("Clicks", mapOf("userId" to "int64")).use { it.write(mapOf("userId" to 1L)) }
 
     assertEquals(global, storage.list().single { it.id.name == "Clicks" }.retention)
     storage.close()

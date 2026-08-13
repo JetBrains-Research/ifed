@@ -17,13 +17,8 @@ data class AgentStatus(
 
 interface AgentApi : AutoCloseable {
   fun <T : Any> dataset(clazz: KClass<T>): TypedDatasetWriter<T>
-  // without a schema the types are inferred per record shape; with one they are fixed and records are
-  // projected onto it. A null field in retention inherits the agent-wide policy, per shape.
-  fun dataset(
-    name: String,
-    schema: Map<String, String>? = null,
-    retention: RetentionPolicy? = null,
-  ): DynamicDatasetWriter
+  // records are projected onto the schema; a null field in retention inherits the agent-wide policy
+  fun dataset(name: String, schema: Map<String, String>, retention: RetentionPolicy? = null): DynamicDatasetWriter
   fun start()
   suspend fun stop()
 

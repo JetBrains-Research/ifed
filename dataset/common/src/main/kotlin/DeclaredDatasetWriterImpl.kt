@@ -13,10 +13,11 @@ class DeclaredDatasetWriterImpl(
 ) : DynamicDatasetWriter {
   companion object {
     private val log = LoggerFactory.getLogger(DeclaredDatasetWriterImpl::class.java)
+    private const val MAX_WARNINGS = 128
   }
 
   private val mutex = Mutex()
-  private val omissions = OmissionLog(name, log)
+  private val warnedFields = HashSet<String>()
   private val columns: List<DeclaredColumn>
   private val delegate: DatasetWriter
   private val values: Array<Any?>
@@ -29,7 +30,7 @@ class DeclaredDatasetWriterImpl(
     require(schema.isNotEmpty()) { "Dataset '$name' must declare at least one field" }
     // sorted so .meta field order does not depend on how the caller built the schema map
     columns = schema.keys.sorted().map { field ->
-      require(isValidFieldName(field)) {
+      require(FIELD_NAME_PATTERN.matches(field)) {
         "Dataset '$name' field name '$field' must match ${FIELD_NAME_PATTERN.pattern}"
       }
       val declared = schema.getValue(field)
@@ -58,7 +59,7 @@ class DeclaredDatasetWriterImpl(
           }
           // a value the declared type cannot hold is missing data too, but a schema typo must stay visible
           val coerced = column.coerce(raw)
-          if (coerced == null) omissions.warnUncoercible(column.field, column.canonical, raw)
+          if (coerced == null) warnUncoercible(column.field, column.canonical, raw)
           values[i] = coerced
         }
         try {
@@ -78,6 +79,13 @@ class DeclaredDatasetWriterImpl(
   override fun close() {
     closed = true
     delegate.close()
+  }
+
+  // a schema typo would otherwise be indistinguishable from missing data; capped, and once per field and type
+  private fun warnUncoercible(field: String, declared: String, value: Any) {
+    val type = value::class.java.name
+    if (warnedFields.size >= MAX_WARNINGS || !warnedFields.add("$field:$type")) return
+    log.warn("Dataset '{}' stores null for field '{}': declared {}, got {}", name, field, declared, type)
   }
 }
 
