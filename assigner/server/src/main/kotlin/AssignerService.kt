@@ -30,7 +30,8 @@ private const val REPORT_ERROR_MAX_DECOMPRESSED_BYTES: Long = 2L * 1024 * 1024
 
 private const val MAX_DESCRIPTORS = 64
 private const val MAX_DESCRIPTOR_FIELDS = 512
-private const val MAX_FIELD_TEXT_LEN = 256
+// headroom over the writer's 1024-char field-name bound so a writer bump needs no server deploy
+private const val MAX_FIELD_TEXT_LEN = 2048
 
 // Mirrors dataset:common ALLOWED_TYPE_PATTERN; keeps a code-bearing type value out of emitted source.
 private val ALLOWED_TYPE_PATTERN = Regex("^[a-zA-Z][a-zA-Z0-9.\\[\\],]*$")

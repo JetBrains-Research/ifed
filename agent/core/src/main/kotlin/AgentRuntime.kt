@@ -83,7 +83,11 @@ class AgentRuntime(
     // headroom under the assigner's 64/512/256 descriptor limits: an over-limit request is rejected whole
     private const val MAX_REPORTED_DATASETS = 48
     private const val MAX_REPORTED_FIELDS = 384
-    private const val MAX_REPORTED_FIELD_TEXT = 192
+    private const val MAX_REPORTED_FIELD_TEXT = 1024
+
+    // the assigner's HTTP body cap is 1 MB for the whole request; stay well inside it, since a
+    // PayloadTooLarge is rejected before validateDescriptors can say which dataset was at fault
+    private const val MAX_REPORTED_BYTES = 384 * 1024
 
     private val log: Logger = getLogger(AgentRuntime::class.java)
 
@@ -265,19 +269,39 @@ class AgentRuntime(
       }
       .filter { isReportable(it) }
     // an over-limit request is rejected wholesale, and the agent would never receive a task again
-    val projected = if (reportable.size <= MAX_REPORTED_DATASETS) reportable else {
-      if (!descriptorCountWarned) {
-        descriptorCountWarned = true
-        log.warn(
-          "Agent owns {} reportable datasets, reporting only the first {} to the assigner",
-          reportable.size, MAX_REPORTED_DATASETS,
-        )
-      }
-      // sorted so the surviving subset is the same across rounds, restarts and hosts
-      reportable.sortedWith(compareBy({ it.name }, { it.version })).take(MAX_REPORTED_DATASETS)
-    }
+    // sorted so the surviving subset is the same across rounds, restarts and hosts
+    val ordered = reportable.sortedWith(compareBy({ it.name }, { it.version }))
+    val projected = withinBudget(ordered)
     datasetCache = projected
     return projected
+  }
+
+  // both caps drop whole descriptors: a partial field map would misdescribe the dataset
+  private fun withinBudget(ordered: List<DatasetDescriptor>): List<DatasetDescriptor> {
+    val kept = mutableListOf<DatasetDescriptor>()
+    var bytes = 0
+    for (descriptor in ordered) {
+      if (kept.size >= MAX_REPORTED_DATASETS) break
+      val size = estimatedBytes(descriptor)
+      if (bytes + size > MAX_REPORTED_BYTES) break
+      kept.add(descriptor)
+      bytes += size
+    }
+    if (kept.size < ordered.size && !descriptorCountWarned) {
+      descriptorCountWarned = true
+      log.warn(
+        "Agent owns {} reportable datasets, reporting {} within the {}-descriptor and {}-byte budget",
+        ordered.size, kept.size, MAX_REPORTED_DATASETS, MAX_REPORTED_BYTES,
+      )
+    }
+    return kept
+  }
+
+  // approximates the JSON the descriptor serializes to: quotes, colons and commas around each entry
+  private fun estimatedBytes(descriptor: DatasetDescriptor): Int {
+    var size = descriptor.name.length + descriptor.version.length + 32
+    for ((field, type) in descriptor.fields) size += field.length + type.length + 8
+    return size
   }
 
   private fun isReportable(descriptor: DatasetDescriptor): Boolean {
