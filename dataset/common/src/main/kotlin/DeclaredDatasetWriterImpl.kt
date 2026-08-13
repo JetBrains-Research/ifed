@@ -3,6 +3,7 @@ package org.jetbrains.ifed.dataset.common
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.jetbrains.ifed.dataset.api.*
+import org.slf4j.LoggerFactory
 
 class DeclaredDatasetWriterImpl(
   private val name: String,
@@ -10,7 +11,12 @@ class DeclaredDatasetWriterImpl(
   datasets: DatasetStorage,
   retention: RetentionPolicy,
 ) : DynamicDatasetWriter {
+  companion object {
+    private val log = LoggerFactory.getLogger(DeclaredDatasetWriterImpl::class.java)
+  }
+
   private val mutex = Mutex()
+  private val omissions = OmissionLog(name, log)
   private val columns: List<DeclaredColumn>
   private val delegate: DatasetWriter
   private val values: Array<Any?>
@@ -44,12 +50,16 @@ class DeclaredDatasetWriterImpl(
       try {
         for (i in columns.indices) {
           val column = columns[i]
-          // the caller declared this schema, so a record that violates it is their error, not bad data
+          // an absent or null field is stored as a null; the reader turns it into a zero plus a null mask
           val raw = fields[column.field]
-            ?: throw IllegalArgumentException("Dataset '$name' record is missing declared field '${column.field}'")
-          values[i] = column.coerce(raw) ?: throw IllegalArgumentException(
-            "Dataset '$name' field '${column.field}' is declared ${column.canonical}, got ${raw::class.java.name}"
-          )
+          if (raw == null) {
+            values[i] = null
+            continue
+          }
+          // a value the declared type cannot hold is missing data too, but a schema typo must stay visible
+          val coerced = column.coerce(raw)
+          if (coerced == null) omissions.warnUncoercible(column.field, column.canonical, raw)
+          values[i] = coerced
         }
         try {
           delegate.write(DatasetRecord(mapView))
@@ -71,7 +81,7 @@ class DeclaredDatasetWriterImpl(
   }
 }
 
-// coerce returns null when the value does not satisfy the declaration, which the caller reports as an error
+// coerce returns null when the value does not satisfy the declaration, which is stored as a null
 private class DeclaredColumn(val field: String, val canonical: String, val coerce: (Any) -> Any?)
 
 // an unsupported declaration is a caller error, not bad data, so it fails when the writer is built
