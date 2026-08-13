@@ -256,10 +256,10 @@ class DynamicDatasetWriterTest {
   }
 
   @Test
-  fun `field name longer than 64 characters is omitted and the rest of the record is written`() = runTest {
+  fun `field name past the length bound is omitted and the rest of the record is written`() = runTest {
     val (storage, delegate) = recordingStorage()
     val writer = DynamicDatasetWriterImpl("Clicks", storage, RetentionPolicy())
-    val longName = "a".repeat(65)
+    val longName = "a".repeat(1025)
 
     writer.write(mapOf(longName to 1, "keep" to 2))
 

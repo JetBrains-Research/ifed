@@ -3,7 +3,7 @@ package org.jetbrains.ifed.dataset.common
 // the assigner rejects a descriptor over 512 fields, which starves the agent of tasks for good
 private const val MAX_RECORD_FIELDS = 256
 
-private const val MAX_FIELD_NAME = 64
+private const val MAX_FIELD_NAME = 1024
 
 internal fun normalizeRecord(fields: Map<String, Any?>, omissions: OmissionLog): Map<String, Any> {
   val record = LinkedHashMap<String, Any>()
