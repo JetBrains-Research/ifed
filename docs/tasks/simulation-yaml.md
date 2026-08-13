@@ -70,14 +70,14 @@
 
 ## Schema types
 
-Supported scalars: `float32`, `float64`, `int32`, `int64`, `string`. For multidimensional fields use a shape suffix:
+Supported scalars: `float32`, `float64`, `int32`, `int64`, `bool`, `string`. A schema inferred from
+safetensors may also use `float16`, `bfloat16`, `int8`, `int16` and `uint8`.
 
-```yaml
-schema:
-  embedding: float32[128]
-  matrix: float32[28,28]
-  tags: int64[10]
-```
+Every column holds one scalar per record. Array and tensor columns are not supported: a shape suffix
+such as `float32[128]` is rejected when the dataset is created.
+
+A value outside its declared range is rejected too — `uint8: 300` or `int32: 5000000000` fails rather
+than wrapping. Narrowing that only loses precision is allowed, so `int32: 3.9` stores `3`.
 
 When loading from parquet, the schema is **auto-inferred** — you only need to declare it when supplying `values:` inline.
 

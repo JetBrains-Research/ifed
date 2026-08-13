@@ -61,21 +61,6 @@ values:
     label: 1
 ```
 
-### Tensor Fields in Inline Data
-
-For multi-dimensional tensor fields, use YAML arrays:
-
-```yaml
-schema:
-  features: float32[4]
-  label: int32
-values:
-  - features: [5.1, 3.5, 1.4, 0.2]
-    label: 0
-  - features: [7.0, 3.2, 4.7, 1.4]
-    label: 1
-```
-
 ### Data Sources Comparison
 
 | Source | `values:` | `path:` | `url:` |
@@ -96,7 +81,8 @@ values:
 | `int64` | Integer | `1000000` |
 | `bool` | Boolean | `true` / `false` |
 | `string` | String | `"hello"` |
-| `float32[N]` | Array | `[1.0, 2.0, 3.0]` |
+
+Each column holds one scalar per record; array columns are not supported.
 
 ## When to Use Inline Values
 

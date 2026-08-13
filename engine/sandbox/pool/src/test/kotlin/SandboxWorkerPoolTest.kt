@@ -338,7 +338,7 @@ class SandboxWorkerPoolTest {
     val pool = WorkerPool(config, factory)
     pool.use {
       it.start()
-      it.start() // Should not throw, just warn
+      it.start() // Should not throw, just log
       assertEquals(0, factory.runtimes.size)
     }
   }

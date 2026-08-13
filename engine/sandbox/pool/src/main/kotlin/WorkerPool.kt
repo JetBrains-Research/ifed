@@ -63,7 +63,8 @@ class WorkerPool(
 
   suspend fun start() {
     if (!started.compareAndSet(false, true)) {
-      log.warn("Pool already started")
+      // the factory starts the pool for diagnostics, the runtime starts it again: a second call is expected
+      log.debug("Pool already started")
       return
     }
     transport = WorkerTransport()

@@ -115,16 +115,17 @@ class DatasetMaterializerTest {
   }
 
   @Test
-  fun `materialize throws on missing field`(@TempDir tempDir: Path) = runTest {
+  fun `a field missing from every record becomes an all-null column`(@TempDir tempDir: Path) = runTest {
     val outputPath = tempDir.resolve("out.safetensors")
     val schema = mapOf("x" to FieldDescriptor(DataType.FLOAT32), "y" to FieldDescriptor(DataType.FLOAT32))
     val records = listOf(DatasetRecord(mapOf("x" to 1.0f)))
 
-    val ex = assertFailsWith<IllegalArgumentException> {
-      DatasetMaterializer.materialize(records, schema, outputPath)
-    }
-    assertTrue(ex.message.orEmpty().contains("y"))
-    assertTrue(ex.message.orEmpty().contains("missing"))
+    DatasetMaterializer.materialize(records, schema, outputPath)
+
+    assertEquals("y", SafetensorsInspector.readMetadata(outputPath)["null_columns"])
+    val mask = SafetensorsInspector.readHeader(outputPath).first { it.name == "y.__null__" }
+    assertEquals(listOf<Byte>(1), readBytes(outputPath, mask.dataStart, mask.dataEnd).toList())
+    assertEquals(listOf(0.0f), readFloats(outputPath, "y").toList())
   }
 
   @Test
@@ -501,6 +502,13 @@ class DatasetMaterializerTest {
     return ShortArray(sb.remaining()).also { sb.get(it) }
   }
 
+  private fun readFloats(path: Path, field: String): FloatArray {
+    val header = SafetensorsInspector.readHeader(path).first { it.name == field }
+    val fb = ByteBuffer.wrap(readBytes(path, header.dataStart, header.dataEnd))
+      .order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
+    return FloatArray(fb.remaining()).also { fb.get(it) }
+  }
+
   private fun decodeStringColumn(path: Path, field: String, numRecords: Int): List<String> {
     val headers = SafetensorsInspector.readHeader(path).associateBy { it.name }
     val offHeader = headers["$field.__offsets__"]!!
@@ -514,4 +522,38 @@ class DatasetMaterializerTest {
       String(data, start, end - start, Charsets.UTF_8)
     }
   }
+  @Test
+  fun `a null field is written as the type zero with a null mask`(@TempDir tempDir: Path) = runTest {
+    val outputPath = tempDir.resolve("out.safetensors")
+    val schema = mapOf("x" to FieldDescriptor(DataType.FLOAT32), "n" to FieldDescriptor(DataType.INT64))
+    val records = listOf(
+      DatasetRecord(mapOf("x" to 1.5f, "n" to 7L)),
+      DatasetRecord(mapOf("x" to null, "n" to 8L)),
+      DatasetRecord(mapOf("n" to 9L)),
+    )
+
+    DatasetMaterializer.materialize(records, schema, outputPath)
+
+    val headers = SafetensorsInspector.readHeader(outputPath).associateBy { it.name }
+    assertTrue(headers.containsKey("x.__null__"), "a column with nulls gets a mask tensor")
+    assertFalse(headers.containsKey("n.__null__"), "a dense column pays for no mask")
+    assertEquals("x", SafetensorsInspector.readMetadata(outputPath)["null_columns"])
+    assertEquals(listOf(3), headers.getValue("x.__null__").shape)
+    assertEquals("BOOL", headers.getValue("x.__null__").dtype)
+    // absent and explicitly null are both null, and both leave the zero in the value slot
+    assertEquals(listOf<Byte>(0, 1, 1), readBytes(outputPath, headers.getValue("x.__null__").dataStart, headers.getValue("x.__null__").dataEnd).toList())
+    assertEquals(listOf(1.5f, 0.0f, 0.0f), readFloats(outputPath, "x").toList())
+  }
+
+  @Test
+  fun `a dataset with no nulls carries no null metadata`(@TempDir tempDir: Path) = runTest {
+    val outputPath = tempDir.resolve("out.safetensors")
+    val schema = mapOf("x" to FieldDescriptor(DataType.FLOAT32))
+
+    DatasetMaterializer.materialize(listOf(DatasetRecord(mapOf("x" to 1.0f))), schema, outputPath)
+
+    assertFalse(SafetensorsInspector.readMetadata(outputPath).containsKey("null_columns"))
+    assertFalse(SafetensorsInspector.readHeader(outputPath).any { it.name.endsWith(".__null__") })
+  }
+
 }

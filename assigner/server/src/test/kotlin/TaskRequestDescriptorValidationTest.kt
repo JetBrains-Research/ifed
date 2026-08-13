@@ -138,15 +138,23 @@ class TaskRequestDescriptorValidationTest {
     }
 
     @Test
-    fun `field key longer than 256 chars returns 400`() = runTest {
-        val fields = mapOf("k".repeat(257) to "float32")
+    fun `field key longer than the text limit returns 400`() = runTest {
+        val fields = mapOf("k".repeat(2049) to "float32")
         val response = postRequest(listOf(DatasetDescriptor("Iris", "aabbccdd11223344", fields)))
         assertEquals(HttpStatusCode.BadRequest, response.status)
     }
 
     @Test
-    fun `field value longer than 256 chars returns 400`() = runTest {
-        val fields = mapOf("x" to "v".repeat(257))
+    fun `a field key at the writer's 1024-char bound is accepted`() = runTest {
+        // the agent may now write and report a name this long, so the server must not reject it
+        val fields = mapOf("k".repeat(1024) to "float32")
+        val response = postRequest(listOf(DatasetDescriptor("Iris", "aabbccdd11223344", fields)))
+        assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    @Test
+    fun `field value longer than the text limit returns 400`() = runTest {
+        val fields = mapOf("x" to "v".repeat(2049))
         val response = postRequest(listOf(DatasetDescriptor("Iris", "aabbccdd11223344", fields)))
         assertEquals(HttpStatusCode.BadRequest, response.status)
     }

@@ -75,6 +75,8 @@ object DatasetMaterializer {
       allocateColumn(desc.dtype, totalElements)
     }
     var capacity = estimatedRecords
+    // allocated only for a column that actually sees a null, so a dense dataset pays nothing
+    val nullMasks = arrayOfNulls<ByteArray>(sortedFields.size)
 
     // Single-pass: stream records into column arrays
     val indices = IntArray(sortedFields.size)
@@ -86,10 +88,19 @@ object DatasetMaterializer {
         columns = columns.mapIndexed { colIdx, col ->
           resizeColumn(col, sortedFields[colIdx].value, capacity)
         }
+        for (colIdx in nullMasks.indices) nullMasks[colIdx] = nullMasks[colIdx]?.copyOf(capacity)
       }
       for ((colIdx, entry) in sortedFields.withIndex()) {
         val (name, desc) = entry
-        for (v in fieldValues(record, name, desc)) {
+        val values = fieldValues(record, name, desc)
+        if (values == null) {
+          // the value slot keeps the zero it was allocated with; the mask is what tells the plan
+          val mask = nullMasks[colIdx] ?: ByteArray(capacity).also { nullMasks[colIdx] = it }
+          mask[numRecords.toInt()] = 1
+          indices[colIdx] += desc.elementsPerRecord
+          continue
+        }
+        for (v in values) {
           writeToColumn(columns[colIdx], indices[colIdx], desc.dtype, v, name)
           indices[colIdx]++
         }
@@ -102,10 +113,11 @@ object DatasetMaterializer {
       columns = columns.mapIndexed { colIdx, col ->
         resizeColumn(col, sortedFields[colIdx].value, numRecords.toInt())
       }
+      for (colIdx in nullMasks.indices) nullMasks[colIdx] = nullMasks[colIdx]?.copyOf(numRecords.toInt())
     }
 
     // Write safetensors using actual record count
-    writeSafetensors(outputPath, numRecords, sortedFields, columns)
+    writeSafetensors(outputPath, numRecords, sortedFields, columns, nullMasks)
     numRecords
   }
 
@@ -173,11 +185,13 @@ object DatasetMaterializer {
     numRecords: Long,
     sortedFields: List<Map.Entry<String, FieldDescriptor>>,
     columns: List<Any>,
+    nullMasks: Array<ByteArray?>,
   ) {
     val n = numRecords.toInt()
     val outputs = mutableListOf<OutputTensor>()
     val stringColumns = mutableListOf<String>()
     val categoricalColumns = mutableListOf<String>()
+    val nullColumns = mutableListOf<String>()
 
     for ((idx, entry) in sortedFields.withIndex()) {
       val (name, desc) = entry
@@ -220,7 +234,19 @@ object DatasetMaterializer {
       }
     }
 
+    for ((idx, entry) in sortedFields.withIndex()) {
+      val mask = nullMasks[idx] ?: continue
+      val name = entry.key
+      nullColumns.add(name)
+      outputs.add(
+        OutputTensor("$name.__null__", DataType.BOOL.safetensorsName, "[$numRecords]", numRecords) { out, _ ->
+          out.write(mask, 0, n)
+        },
+      )
+    }
+
     val metadata = LinkedHashMap<String, String>()
+    if (nullColumns.isNotEmpty()) metadata["null_columns"] = nullColumns.sorted().joinToString(",")
     if (stringColumns.isNotEmpty()) metadata["string_columns"] = stringColumns.sorted().joinToString(",")
     if (categoricalColumns.isNotEmpty()) metadata["categorical_columns"] = categoricalColumns.sorted().joinToString(",")
 
@@ -269,9 +295,9 @@ object DatasetMaterializer {
     val write: (BufferedOutputStream, ByteBuffer) -> Unit,
   )
 
-  private fun fieldValues(record: DatasetRecord, name: String, desc: FieldDescriptor): List<Any?> {
-    val value = record.fields[name]
-      ?: throw IllegalArgumentException("Field '$name': missing from record")
+  // null means the field is absent or null for this record, which the caller records in the null mask
+  private fun fieldValues(record: DatasetRecord, name: String, desc: FieldDescriptor): List<Any?>? {
+    val value = record.fields[name] ?: return null
     if (desc.elementsPerRecord == 1) {
       if (value is List<*>) {
         throw IllegalArgumentException(

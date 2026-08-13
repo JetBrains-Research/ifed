@@ -3,6 +3,8 @@ package org.jetbrains.ifed.dataset.common
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class DatasetYamlSpecTest {
 
@@ -81,4 +83,19 @@ class DatasetYamlSpecTest {
       "Expected error to mention the invalid type name"
     )
   }
+  @Test
+  fun `the field name from a real trace-collector dataset is accepted`() {
+    assertTrue(
+      FIELD_NAME_PATTERN.matches("postprocessing_before_filter_model_analyzed_triggered_filters_proposal_id"),
+    )
+  }
+
+  @Test
+  fun `a writable field name can exceed what the agent will report`() {
+    // deliberate: a name up to 1024 is writable, but AgentRuntime.isReportable drops the descriptor past 192,
+    // so such a dataset stays usable by tasks while disappearing from ifed browse
+    assertTrue(FIELD_NAME_PATTERN.matches("a".repeat(1024)))
+    assertFalse(FIELD_NAME_PATTERN.matches("a".repeat(1025)))
+  }
+
 }

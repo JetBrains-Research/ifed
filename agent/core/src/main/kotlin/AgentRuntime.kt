@@ -18,6 +18,10 @@ import org.jetbrains.ifed.common.types.DataAvailabilityPolicy
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetStorage
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
+import org.jetbrains.ifed.dataset.common.ALLOWED_TYPE_PATTERN
+import org.jetbrains.ifed.dataset.api.DynamicDatasetWriter
+import org.jetbrains.ifed.dataset.common.DeclaredDatasetWriterImpl
+import org.jetbrains.ifed.dataset.common.inheriting
 import org.jetbrains.ifed.dataset.common.TypedDatasetWriterImpl
 import org.jetbrains.ifed.dataset.common.shortTypeName
 import org.jetbrains.ifed.population.Version
@@ -60,6 +64,10 @@ private data class TaskSubmittedResult(
   val task: AgentTask,
 )
 
+// mirrors the assigner's own descriptor validation (AssignerService.hasControlChars)
+private fun hasControlChars(s: String) =
+  s.any { it.code < 0x20 || it.code == 0x7F || it.code in 0x80..0x9F || it.code == 0x2028 || it.code == 0x2029 }
+
 class AgentRuntime(
   private val ctx: AgentRuntimeContext,
   private val assigner: AssignerAgentApi,
@@ -70,6 +78,16 @@ class AgentRuntime(
 ) : AgentApi {
   companion object {
     private const val EMPTY_RESPONSE_GUARD_MS = 1000L
+
+    // headroom under the assigner's 64/512/256 descriptor limits: an over-limit request is rejected whole
+    private const val MAX_REPORTED_DATASETS = 48
+    private const val MAX_REPORTED_FIELDS = 384
+    private const val MAX_REPORTED_FIELD_TEXT = 1024
+
+    // the assigner's HTTP body cap is 1 MB for the whole request; stay well inside it, since a
+    // PayloadTooLarge is rejected before validateDescriptors can say which dataset was at fault
+    private const val MAX_REPORTED_BYTES = 384 * 1024
+
     private val log: Logger = getLogger(AgentRuntime::class.java)
 
     // Agent build version baked into the jar at build time (agent/VERSION); not operator-configurable.
@@ -88,6 +106,13 @@ class AgentRuntime(
   @Volatile
   private var datasetCache: List<DatasetDescriptor>? = null
 
+  // datasetDescriptors() runs about once a second, so a dropped dataset warns once, not per round
+  @Volatile
+  private var descriptorDropWarned = false
+
+  @Volatile
+  private var descriptorCountWarned = false
+
   override fun status(): AgentStatus {
     val engines = buildSet {
       val e = ctx.capabilities.engine
@@ -101,6 +126,14 @@ class AgentRuntime(
     datasetCache = null
     return TypedDatasetWriterImpl(clazz, datasets, ctx.datasetRetention)
   }
+
+  override fun dataset(name: String, schema: Map<String, String>, retention: RetentionPolicy?): DynamicDatasetWriter {
+    datasetCache = null
+    return DeclaredDatasetWriterImpl(name, schema, datasets, resolveRetention(retention))
+  }
+
+  private fun resolveRetention(override: RetentionPolicy?) =
+    override?.inheriting(ctx.datasetRetention) ?: ctx.datasetRetention
 
   override fun start() {
     datasets.list().forEach { datasets.openToWrite(it).close() }
@@ -219,7 +252,7 @@ class AgentRuntime(
 
   private fun datasetDescriptors(): List<DatasetDescriptor> {
     datasetCache?.let { return it }
-    val projected = datasets.list()
+    val reportable = datasets.list()
       .filterNot { it.id.name.startsWith("__") }
       .map { meta ->
         DatasetDescriptor(
@@ -228,8 +261,57 @@ class AgentRuntime(
           fields = meta.fields.mapValues { (_, v) -> shortTypeName(v) },
         )
       }
+      .filter { isReportable(it) }
+    // an over-limit request is rejected wholesale, and the agent would never receive a task again
+    // sorted so the surviving subset is the same across rounds, restarts and hosts
+    val ordered = reportable.sortedWith(compareBy({ it.name }, { it.version }))
+    val projected = withinBudget(ordered)
     datasetCache = projected
     return projected
+  }
+
+  // both caps drop whole descriptors: a partial field map would misdescribe the dataset
+  private fun withinBudget(ordered: List<DatasetDescriptor>): List<DatasetDescriptor> {
+    val kept = mutableListOf<DatasetDescriptor>()
+    var bytes = 0
+    for (descriptor in ordered) {
+      if (kept.size >= MAX_REPORTED_DATASETS) break
+      val size = estimatedBytes(descriptor)
+      if (bytes + size > MAX_REPORTED_BYTES) break
+      kept.add(descriptor)
+      bytes += size
+    }
+    if (kept.size < ordered.size && !descriptorCountWarned) {
+      descriptorCountWarned = true
+      log.warn(
+        "Agent owns {} reportable datasets, reporting {} within the {}-descriptor and {}-byte budget",
+        ordered.size, kept.size, MAX_REPORTED_DATASETS, MAX_REPORTED_BYTES,
+      )
+    }
+    return kept
+  }
+
+  // approximates the JSON the descriptor serializes to: quotes, colons and commas around each entry
+  private fun estimatedBytes(descriptor: DatasetDescriptor): Int {
+    var size = descriptor.name.length + descriptor.version.length + 32
+    for ((field, type) in descriptor.fields) size += field.length + type.length + 8
+    return size
+  }
+
+  private fun isReportable(descriptor: DatasetDescriptor): Boolean {
+    val unsafe = descriptor.fields.size > MAX_REPORTED_FIELDS || descriptor.fields.any { (field, type) ->
+      field.length > MAX_REPORTED_FIELD_TEXT || type.length > MAX_REPORTED_FIELD_TEXT ||
+        hasControlChars(field) || hasControlChars(type) || !ALLOWED_TYPE_PATTERN.matches(type)
+    }
+    if (!unsafe) return true
+    if (!descriptorDropWarned) {
+      descriptorDropWarned = true
+      log.warn(
+        "Dataset '{}' version {} exceeds the assigner's descriptor limits (fields={}), dropping it from the request",
+        descriptor.name, descriptor.version, descriptor.fields.size,
+      )
+    }
+    return false
   }
 
   private fun resolveDatasets(policies: List<DataAvailabilityPolicy>): Map<String, List<String>> {

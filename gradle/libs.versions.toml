@@ -31,7 +31,6 @@ nettyNative = "4.1.119.Final"
 chronicleQueue = "5.27ea11"
 apacheCommons = "1.15.0"
 oshi = "6.6.5"
-byteBuddy = "1.17.5"
 parquetAvro = "1.15.1"
 hadoop = "3.4.1"
 mordant = "3.0.2"
@@ -99,7 +98,6 @@ apacheCompress = { module = "org.apache.commons:commons-compress", version.ref =
 chronicleQueue = { module = "net.openhft:chronicle-queue", version.ref = "chronicleQueue" }
 nettyTcnative = { module = "io.netty:netty-tcnative-boringssl-static", version.ref = "nettyTcnative" }
 oshi = { module = "com.github.oshi:oshi-core", version.ref = "oshi" }
-byteBuddy = { module = "net.bytebuddy:byte-buddy", version.ref = "byteBuddy" }
 parquetAvro = { module = "org.apache.parquet:parquet-avro", version.ref = "parquetAvro" }
 hadoopCommon = { module = "org.apache.hadoop:hadoop-common", version.ref = "hadoop" }
 hadoopMapreduce = { module = "org.apache.hadoop:hadoop-mapreduce-client-core", version.ref = "hadoop" }

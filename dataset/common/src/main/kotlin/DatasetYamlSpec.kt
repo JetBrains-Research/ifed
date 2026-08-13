@@ -33,7 +33,10 @@ private val SHORT_TYPE_MAP = mapOf(
 
 private val CANONICAL_TO_SHORT = SHORT_TYPE_MAP.entries.associate { (k, v) -> v to k }
 
-private val ALLOWED_TYPE_PATTERN = Regex("^[a-zA-Z][a-zA-Z0-9.\\[\\],]*$")
+val ALLOWED_TYPE_PATTERN = Regex("^[a-zA-Z][a-zA-Z0-9.\\[\\],]*$")
+
+// generated telemetry names run long; past MAX_REPORTED_FIELD_TEXT the dataset still works but drops out of browse
+val FIELD_NAME_PATTERN = Regex("^[a-zA-Z_][a-zA-Z0-9_]{0,1023}$")
 
 fun canonicalTypeName(shortName: String): String {
   SHORT_TYPE_MAP[shortName]?.let { return it }

@@ -20,7 +20,7 @@
 #  datasets:
 #    - name: myDataset
 #      schema:
-#        feature: float32[128]
+#        feature: float32
 #        label: int64
 #      path: '/data/train.safetensors'  # load from local file
 #      format: safetensors              # required with path/url
