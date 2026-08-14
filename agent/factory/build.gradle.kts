@@ -1,3 +1,5 @@
+import java.util.zip.ZipFile
+
 plugins {
   id("buildsrc.convention.kotlin-jvm")
   alias(libs.plugins.shadowJar)
@@ -64,6 +66,8 @@ tasks.shadowJar {
   dependencies {
     exclude { it.moduleGroup in platformProvidedGroups }
   }
+  // The IDE and its plugins ship jackson too; a second copy in the plugin classloader breaks linkage.
+  relocate("com.fasterxml.jackson", "org.jetbrains.ifed.shaded.com.fasterxml.jackson")
   // Shadow's mergeServiceFiles() misses grpc-core's PickFirstLoadBalancerProvider.
   // Create a resource that will be included in the jar with all required providers.
   from(project.provider {
@@ -80,6 +84,42 @@ tasks.shadowJar {
     temporaryDir.resolve("grpc-fix")
   })
 }
+
+// Package roots the published fat jar may define as-is. Everything else must be relocated or excluded:
+// the IDE loads this jar in a plugin classloader, and a second copy of a platform class breaks linkage.
+val allowedJarRoots = listOf(
+  "org/jetbrains/ifed/", // our own code, including org/jetbrains/ifed/shaded
+  // native or Unsafe-bound: relocation breaks library/resource lookup by package path
+  "com/kenai/", "com/sun/jna/", "jnr/", "net/openhft/", "oshi/", "software/chronicle/",
+  // annotations only, never instantiated, so a duplicate cannot constrain linkage
+  "android/annotation/", "javax/annotation/", "org/codehaus/mojo/", "org/intellij/",
+  "org/jetbrains/annotations/", "org/jspecify/",
+  // plain JVM libraries the IDE also ships: relocate them once an agent run confirms it is safe
+  "com/google/", "io/grpc/", "io/ktor/", "io/netty/", "io/perfmark/", "net/logstash/",
+  "org/apache/commons/", "org/objectweb/", "org/yaml/",
+)
+
+val checkShadowJarRoots by tasks.registering {
+  val jarFile = tasks.shadowJar.flatMap { it.archiveFile }
+  val allowed = allowedJarRoots
+  inputs.file(jarFile)
+  doLast {
+    val jar = jarFile.get().asFile
+    val offenders = ZipFile(jar).use { zip ->
+      zip.entries().asSequence()
+        .map { it.name }
+        .filter { it.endsWith(".class") && !it.startsWith("META-INF/") && allowed.none(it::startsWith) }
+        .map { it.substringBeforeLast('/') }
+        .distinct().sorted().toList()
+    }
+    check(offenders.isEmpty()) {
+      "${jar.name} bundles unrelocated packages: ${offenders.joinToString(", ")}. " +
+      "Relocate them in shadowJar, or add the root to allowedJarRoots if a duplicate is provably harmless."
+    }
+  }
+}
+
+tasks.shadowJar { finalizedBy(checkShadowJarRoots) }
 
 val sourcesJar by tasks.registering(Jar::class) {
   archiveClassifier.set("sources")
