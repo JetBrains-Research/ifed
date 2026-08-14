@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.agent.core
 
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.slf4j.MDCContext
 import org.jetbrains.ifed.agent.api.AgentApi
@@ -45,6 +46,8 @@ data class AgentRuntimeContext(
   val storageOverride: ArtifactStorageSpec? = null,
   val capabilities: Capabilities,
   val workerCount: Int = 1,
+  // shortest gap between two reissued task requests, so a burst of new datasets is reported as one change
+  val datasetChangeThrottle: Duration = Duration.ofSeconds(5),
 )
 
 private data class TaskExecutionResult(
@@ -102,11 +105,13 @@ class AgentRuntime(
   private val bg = CoroutineScope(Dispatchers.Default + SupervisorJob() + exceptionHandler)
   private val submitStorageCache = ConcurrentHashMap<ArtifactStorageSpec, ArtifactStorage>()
 
-  // Cached descriptor projection — invalidated whenever the agent opens a dataset for writing.
-  @Volatile
-  private var datasetCache: List<DatasetDescriptor>? = null
+  // signalled when the agent opens a dataset for writing; conflated, since a burst is one change to report
+  private val datasetChanges = Channel<Unit>(Channel.CONFLATED)
 
-  // datasetDescriptors() runs about once a second, so a dropped dataset warns once, not per round
+  @Volatile
+  private var lastScanAt = 0L
+
+  // datasetDescriptors() runs once per request, so a dropped dataset warns once, not per report
   @Volatile
   private var descriptorDropWarned = false
 
@@ -122,22 +127,21 @@ class AgentRuntime(
     return AgentStatus(engines = engines)
   }
 
-  override fun <T : Any> dataset(clazz: KClass<T>): TypedDatasetWriterImpl<T> {
-    datasetCache = null
-    return TypedDatasetWriterImpl(clazz, datasets, ctx.datasetRetention)
-  }
+  override fun <T : Any> dataset(clazz: KClass<T>): TypedDatasetWriterImpl<T> =
+    opening { TypedDatasetWriterImpl(clazz, datasets, ctx.datasetRetention) }
 
-  override fun dataset(name: String, schema: Map<String, String>, retention: RetentionPolicy?): DynamicDatasetWriter {
-    datasetCache = null
-    return DeclaredDatasetWriterImpl(name, schema, datasets, resolveRetention(retention))
-  }
+  override fun dataset(name: String, schema: Map<String, String>, retention: RetentionPolicy?): DynamicDatasetWriter =
+    opening { DeclaredDatasetWriterImpl(name, schema, datasets, resolveRetention(retention)) }
+
+  // openToWrite inside the writer's constructor is what makes the dataset visible to list(), so the signal
+  // goes out after the writer opens: a list read before that would not see the dataset the signal announces
+  private inline fun <W> opening(writer: () -> W): W = try { writer() } finally { datasetChanges.trySend(Unit) }
 
   private fun resolveRetention(override: RetentionPolicy?) =
     override?.inheriting(ctx.datasetRetention) ?: ctx.datasetRetention
 
   override fun start() {
     datasets.list().forEach { datasets.openToWrite(it).close() }
-    datasetCache = null
     bg.launch {
       executor.start()
       while (currentCoroutineContext().isActive) {
@@ -178,9 +182,7 @@ class AgentRuntime(
 
   private suspend fun round() {
     log.debug("Agent requests tasks")
-    val assignment = assigner.assign(
-      AgentTaskRequest(ctx.population, ctx.version, runtimeVersion, ctx.capabilities, ctx.workerCount, datasetDescriptors())
-    )
+    val assignment = pollForTasks() ?: return
     log.debug("Agent assigned with tasks: session=${assignment.agentId} count=${assignment.tasks.size}")
     if (assignment.tasks.isEmpty()) {
       delay(EMPTY_RESPONSE_GUARD_MS.milliseconds)
@@ -250,8 +252,43 @@ class AgentRuntime(
     log.debug("Round completed, re-entering long-poll")
   }
 
+  // The assigner holds an unmatched request for up to 10 minutes, so a dataset appearing meanwhile would
+  // stay unreported that long. Returns null when the request was reissued instead of answered: a signed
+  // assignment is then dropped, but the iteration stays assignable and the next request picks it up.
+  private suspend fun pollForTasks(): AgentAssignment? = coroutineScope {
+    val reported = datasetDescriptors()
+    val poll = async {
+      assigner.assign(
+        AgentTaskRequest(ctx.population, ctx.version, runtimeVersion, ctx.capabilities, ctx.workerCount, reported)
+      )
+    }
+    val changed = async { awaitDatasetChange(reported) }
+    select<AgentAssignment?> {
+      poll.onAwait {
+        changed.cancel()
+        it
+      }
+      changed.onAwait {
+        poll.cancel()
+        log.info("Reported datasets changed, reissuing the task request")
+        null
+      }
+    }
+  }
+
+  // A writer opened for an already reported dataset changes nothing, so the list decides, not the signal.
+  // One scan per throttle window keeps reopening a writer cheap, and coalesces a burst into one reissue.
+  private suspend fun awaitDatasetChange(reported: List<DatasetDescriptor>) {
+    while (true) {
+      datasetChanges.receive()
+      val quiet = ctx.datasetChangeThrottle.toMillis() - (System.currentTimeMillis() - lastScanAt)
+      if (quiet > 0) delay(quiet.milliseconds)
+      lastScanAt = System.currentTimeMillis()
+      if (datasetDescriptors() != reported) return
+    }
+  }
+
   private fun datasetDescriptors(): List<DatasetDescriptor> {
-    datasetCache?.let { return it }
     val reportable = datasets.list()
       .filterNot { it.id.name.startsWith("__") }
       .map { meta ->
@@ -265,9 +302,7 @@ class AgentRuntime(
     // an over-limit request is rejected wholesale, and the agent would never receive a task again
     // sorted so the surviving subset is the same across rounds, restarts and hosts
     val ordered = reportable.sortedWith(compareBy({ it.name }, { it.version }))
-    val projected = withinBudget(ordered)
-    datasetCache = projected
-    return projected
+    return withinBudget(ordered)
   }
 
   // both caps drop whole descriptors: a partial field map would misdescribe the dataset
