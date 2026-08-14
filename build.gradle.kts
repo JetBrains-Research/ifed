@@ -8,7 +8,7 @@ tasks.register<SetupUvVenv>("setupPytorchVenv") {
   workspaceDir = layout.projectDirectory.dir("engine/pytorch/python")
   lockFile = layout.projectDirectory.file("engine/pytorch/python/uv.lock")
   allPackages.set(true)
-  // Native bridge libs the editable ifed-native build hook copies into its wheel.
+  // Native bridge libs the editable ifed-agent-abi build hook copies into its wheel.
   extraEnv.put(
     "IFED_BRIDGE_PATH",
     project(":engine:pytorch:agent").layout.buildDirectory.dir("native-libs").map { it.asFile.absolutePath },

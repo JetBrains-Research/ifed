@@ -3,6 +3,7 @@
 #include "config.h"
 #include "dataset_reader.h"
 #include "dataset_class.h"
+#include "param_transfer.h"
 
 #include <torch/script.h>
 #include <torch/optim.h>
@@ -147,7 +148,7 @@ namespace {
       source_args.emplace_back(dataset_obj);
     }
 
-    auto result = model.get_method("source")(source_args);
+    auto result = model.get_method("source_entry")(source_args);
     if (!result.isGenericDict()) {
       throw std::runtime_error("source() must return a Dict[str, Tensor]");
     }
@@ -174,6 +175,11 @@ namespace {
     const auto& eval_schema = model.get_method("evaluate").function().getSchema();
     auto ctx_type = eval_schema.arguments().back().type()->expect<c10::TupleType>();
     std::vector<c10::IValue> ctx_elems{c10::IValue(stage), c10::IValue(epoch)};
+    // Derived flags, in EvalContext field order; scripted code cannot read enums.
+    for (int64_t flag : {EVAL_STAGE_BEFORE_TRAIN, EVAL_STAGE_AFTER_EPOCH, EVAL_STAGE_AFTER_TRAIN}) {
+      ctx_elems.emplace_back(c10::IValue((stage & flag) != 0));
+    }
+    ctx_elems.resize(ctx_type->elements().size(), c10::IValue(false));
     auto ctx = c10::ivalue::Tuple::createNamed(std::move(ctx_elems), ctx_type);
 
     for (int64_t batch_start = start; batch_start < end; batch_start += batch_size) {
@@ -336,9 +342,15 @@ extern "C" int pytorch_train(
     if (std::string(input_state_path).empty()) {
       throw std::runtime_error("input_state_path must not be empty");
     }
-    load_agent_state(model, input_state_path);
 
     auto config = load_config(config_path);
+    // Config comes first so the guard below knows whether dump_params sends gradients.
+    const bool dump_grads =
+        config.flow_kind == FlowKind::TRAIN && !config.optimizer_present;
+    ifed::CurrentModel published(model, dump_grads);
+
+    load_agent_state(model, input_state_path);
+
     if (std::string(dataset_dir).empty()) {
       throw std::runtime_error("dataset_dir must not be empty");
     }

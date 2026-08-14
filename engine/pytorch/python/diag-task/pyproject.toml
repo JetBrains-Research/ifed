@@ -3,7 +3,7 @@ name = "ifed-diag-task"
 version = "0.0.0"
 requires-python = ">=3.10"
 dependencies = [
-    "ifed-player==3.3.1",
+    "ifed-sdk==4.0.0",
 ]
 
 # Standalone (excluded from the dev workspace): the diagnostic plan is compiled

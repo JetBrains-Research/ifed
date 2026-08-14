@@ -24,6 +24,8 @@ data class PythonRuntime(
   val basePrefix: Path,
   val libpython: Path,
   val extraReadablePaths: List<Path>,
+  /** Interpreter `major.minor`, e.g. `3.13`. */
+  val version: String,
 )
 
 /**
@@ -109,6 +111,7 @@ object PythonRuntimeProbe {
       basePrefix = basePrefix,
       libpython = libpython,
       extraReadablePaths = extraReadable.toList(),
+      version = pyVersion,
     )
   }
 }

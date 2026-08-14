@@ -52,6 +52,9 @@ interface TaskPlan {
   val engine: ExecutionEngineType
   val filename: String
   val sourceName: String
+
+  /** False when init() runs at compile time and ships as the task's sourceState instead. */
+  val serverComputesInitialState: Boolean
 }
 
 fun isAllComments(path: Path): Boolean =

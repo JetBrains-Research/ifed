@@ -13,7 +13,7 @@ from ifed import (
   aggregate_metrics, classification_metrics, multiclass_metrics, regression_metrics,
   weighted_fedavg,
 )
-from ifed_player import play, play_agent   # local testing only
+from ifed.player import play, play_agent   # local testing only
 ```
 
 Contents: [Model](#model) · [Configuration](#configuration) · [Datasets](#datasets) · [Field descriptors](#field-descriptors) · [Columns](#columns) · [Tokenizer](#tokenizer) · [Parameters](#parameter-helpers) · [Metrics](#metrics) · [Server aggregation](#server-side-aggregation) · [Local testing](#local-testing)
@@ -88,14 +88,14 @@ def evaluate(self, output, data, ctx: EvalContext) -> None:
 
 ```python
 def load(self, state: AgentState) -> None:
-  load_params(self, state.params)
+  load_params(state.params)
 ```
 
 **`dump(self) -> AgentState`** — export trained weights (and metrics) back to the server. Must be named `dump`, not `save`.
 
 ```python
 def dump(self) -> AgentState:
-  return AgentState(params=dump_params(self), metrics=self.metrics.collect())
+  return AgentState(params=dump_params(), metrics=self.metrics.collect())
 ```
 
 ---
@@ -802,7 +802,7 @@ Runnable plan: [pytorch-text-classification](../../examples/README.md#pytorch).
 
 ```python
 def load(self, state: AgentState) -> None:
-  load_params(self, state.params)
+  load_params(state.params)
 ```
 
 **`dump_params(model: nn.Module) -> Dict[str, torch.Tensor]`** — return the model's parameters as detached clones. With FedSGD (`optimizer=None`), returns gradients instead of weights. Frozen parameters (`requires_grad_(False)`) are elided by the compiler, so they never travel. Use inside `dump()`.
@@ -813,7 +813,7 @@ def load(self, state: AgentState) -> None:
 def dump(self) -> AgentState:
   sc: Dict[str, float] = {}
   hist: Dict[str, List[float]] = {}
-  return AgentState(params=dump_params(self), metrics=MetricsBundle(scalars=sc, histograms=hist))
+  return AgentState(params=dump_params(), metrics=MetricsBundle(scalars=sc, histograms=hist))
 ```
 
 ---
@@ -889,7 +889,7 @@ self.metrics.track_histogram("score", [3.0, 7.0, 12.0], ctx)
 **`collect(self) -> MetricsBundle`** — bundle all tracked metrics (`scalars` + `histograms`) for `dump()`.
 
 ```python
-return AgentState(params=dump_params(self), metrics=self.metrics.collect())
+return AgentState(params=dump_params(), metrics=self.metrics.collect())
 ```
 
 ### `BinaryMetrics`
@@ -1007,7 +1007,7 @@ metrics += multiclass_metrics(metrics, 10)
 
 ## Local testing
 
-From the `ifed_player` package — eager-mode helpers for play mode and ad-hoc runs. See [server callbacks — play mode](server-callbacks.md#play-mode).
+From the `ifed.player` package — eager-mode helpers for play mode and ad-hoc runs. See [server callbacks — play mode](server-callbacks.md#play-mode).
 
 **`play(plan_dir_or_file: str, datasets: list[dict[str, list]] | None = None, parquets: list[dict[str, str]] | None = None, agents: int = 1, iterations: int = 1, work_dir: str | None = None) -> ServerState`** — compile the plan and run the full pipeline (`init` → `prepare` → agent training → `aggregate` → `finalize`) in one process.
 

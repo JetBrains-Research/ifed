@@ -44,13 +44,14 @@ plan = importlib.util.module_from_spec(spec)
 sys.modules["plan"] = plan
 spec.loader.exec_module(plan)
 
-from ifed_server.state import _make_wrapper_class
+from ifed._codec import wrapper_for
+from ifed._wire import as_plain_tuples
 
 tensors = load_file(weights_path)
 state = plan.AgentState(params=tensors, metrics={"_": 0.0})
-wrapper_cls = _make_wrapper_class(plan.AgentState, plan)
-scripted = torch.jit.script(wrapper_cls(state))
-torch.jit.save(scripted, out_path)
+codec = wrapper_for(plan.AgentState)
+codec.put_state(as_plain_tuples(state))
+torch.jit.save(codec, out_path)
 """
     val scriptFile = tmpDir.resolve("build_state_${System.nanoTime()}.py").toFile()
     scriptFile.parentFile.mkdirs()

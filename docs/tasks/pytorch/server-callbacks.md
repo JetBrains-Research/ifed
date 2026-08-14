@@ -173,11 +173,11 @@ def init(dir: Optional[Path]) -> ServerState:
 
 ## Play mode
 
-`play()` compiles the plan and runs the full federated pipeline (`init` → `prepare` → agent training → `aggregate` → `finalize`) end-to-end against synthetic data, in a single process. Used by `ifed task play <task>`. Drive it from `__main__` with `play()` from `ifed_player`:
+`play()` compiles the plan and runs the full federated pipeline (`init` → `prepare` → agent training → `aggregate` → `finalize`) end-to-end against synthetic data, in a single process. Used by `ifed task play <task>`. Drive it from `__main__` with `play()` from `ifed.player`:
 
 ```python
 if __name__ == "__main__":
-  from ifed_player import play
+  from ifed.player import play
 
   def random_iris(n: int) -> list[dict]:
     return [

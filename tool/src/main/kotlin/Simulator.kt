@@ -7,6 +7,8 @@ import io.temporal.worker.Worker
 import io.temporal.worker.WorkerFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.agent.api.AgentApi
 import org.jetbrains.ifed.agent.hive.AgentHiveControl
@@ -32,11 +34,11 @@ import org.jetbrains.ifed.driver.service.driverRoutes
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfig
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineFactory
 import org.jetbrains.ifed.engine.factory.sandbox.server.TaskEnvironmentFactoryImpl
-import org.jetbrains.ifed.engine.pytorch.server.PipInstallPolicy
 import org.jetbrains.ifed.engine.pytorch.server.PytorchTaskEnvironment
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
+import org.jetbrains.ifed.executor.api.Catalog
 import org.jetbrains.ifed.executor.api.ExecutorApi
 import org.jetbrains.ifed.meter.api.temporal.Constants.Companion.METER_TASK_QUEUE
 import org.jetbrains.ifed.meter.core.MetricsActivityImpl
@@ -66,13 +68,6 @@ class Simulator(
     private val EXECUTOR_BASE_DIR = SIMULATION_ROOT.resolve("executor")
     private val EXECUTOR_VENV_DIR = EXECUTOR_BASE_DIR.resolve("venv")
 
-    // Local simulator permits PyPI + the IFED package index for per-task venv extras
-    // (override via IFED_ALLOWED_PIP_INDEXES).
-    private val LOCAL_ALLOWED_PIP_INDEXES = listOf(
-      "https://pypi.org/simple/",
-      "https://packages.jetbrains.team/pypi/p/fed/python/simple/",
-    )
-
     val DEFAULT_ASSIGNER_CONTEXT = AssignerCoreContext(
       longPollTimeout = Duration.ofSeconds(10),
       pollerInterval = Duration.ofMillis(500),
@@ -82,10 +77,7 @@ class Simulator(
   }
 
   private val execDir = workDir.resolve("exec")
-  private val taskEnvFactory = TaskEnvironmentFactoryImpl(
-    EXECUTOR_VENV_DIR,
-    PipInstallPolicy.fromEnv(timeoutSecs = 120, default = LOCAL_ALLOWED_PIP_INDEXES),
-  )
+  private val taskEnvFactory = TaskEnvironmentFactoryImpl(EXECUTOR_VENV_DIR)
 
   private val executor = ExecutorCore(taskEnvFactory)
   private lateinit var engineFactory: SandboxServerEngineFactory
@@ -117,7 +109,7 @@ class Simulator(
     private set
 
   fun start() = runBlocking {
-    preparePytorchVenv()
+    ensurePytorchVenv()
     val pytorchRuntime = PythonRuntimeProbe.probe(EXECUTOR_VENV_DIR)
     engineFactory = SandboxServerEngineFactory(
       SandboxServerEngineConfig(
@@ -177,7 +169,22 @@ class Simulator(
   override suspend fun getIteration(taskId: String, iterationNumber: Long) = driver.getIteration(taskId, iterationNumber)
   override suspend fun cancelIteration(taskId: String, iterationNumber: Long) = driver.cancelIteration(taskId, iterationNumber)
 
-  override suspend fun catalog() = executor.catalog()
+  // Answering this probes the executor venv, and `task run` validates before start(),
+  // so the venv has to exist by now — on a fresh machine nothing has built it yet.
+  override suspend fun catalog(): Catalog {
+    ensurePytorchVenv()
+    return executor.catalog()
+  }
+
+  private var pytorchVenvPrepared = false
+  private val pytorchVenvLock = Mutex()
+
+  private suspend fun ensurePytorchVenv() = pytorchVenvLock.withLock {
+    if (!pytorchVenvPrepared) {
+      preparePytorchVenv()
+      pytorchVenvPrepared = true
+    }
+  }
 
   private suspend fun preparePytorchVenv() {
     EXECUTOR_BASE_DIR.createDirectories()

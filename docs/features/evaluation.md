@@ -21,7 +21,7 @@ class IrisClassifier(FederatedModel):
     self.metrics.update(output, data["label"].long(), ctx)
 
   def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self), metrics=self.metrics.collect())
+    return AgentState(params=dump_params(), metrics=self.metrics.collect())
 ```
 
 The accumulator is agent-local (not part of the federated state) and resets every round (each round runs in a fresh process). `collect()` packs the metrics into the dict you ship back in `dump()`.

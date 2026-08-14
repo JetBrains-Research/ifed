@@ -4,21 +4,28 @@ import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.api.server.NoopTaskEnvironment
 import org.jetbrains.ifed.engine.api.server.TaskEnvironment
 import org.jetbrains.ifed.engine.api.server.TaskEnvironmentFactory
-import org.jetbrains.ifed.engine.pytorch.server.PipInstallPolicy
+import org.jetbrains.ifed.engine.pytorch.common.PytorchRuntime
 import org.jetbrains.ifed.engine.pytorch.server.PytorchTaskEnvironment
 import java.nio.file.Path
 
 class TaskEnvironmentFactoryImpl(
   private val baseVenvDir: Path,
-  private val pipPolicy: PipInstallPolicy,
 ) : TaskEnvironmentFactory {
 
-  override fun create(engineType: ExecutionEngineType, envDir: Path): TaskEnvironment = when (engineType) {
-    ExecutionEngineType.PYTORCH -> PytorchTaskEnvironment(envDir, baseVenvDir, pipPolicy)
+  override fun create(engineType: ExecutionEngineType): TaskEnvironment = when (engineType) {
+    ExecutionEngineType.PYTORCH -> PytorchTaskEnvironment(baseVenvDir)
     else -> NoopTaskEnvironment
   }
 
-  override fun dependencies(): Map<String, Map<String, String>> = mapOf(
-    "pytorch" to PytorchTaskEnvironment.catalog,
-  )
+  // Probed, not declared: a plan is checked against the runtime that will load it, and
+  // both facts are version-locked — cloudpickled bytecode to the interpreter minor,
+  // TorchScript to the torch minor. Each costs a subprocess, so resolve once.
+  private val pytorch: Map<String, String> by lazy {
+    mapOf(
+      PytorchRuntime.PYTHON to PytorchTaskEnvironment.pythonVersion(baseVenvDir),
+      PytorchRuntime.TORCH to PytorchRuntime.torchVersion(baseVenvDir),
+    )
+  }
+
+  override fun dependencies(): Map<String, Map<String, String>> = mapOf("pytorch" to pytorch)
 }

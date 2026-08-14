@@ -39,7 +39,7 @@ class PytorchServerBridge(private val venvDir: Path) {
       }
     }
 
-    private const val runnerCode = "from ifed_server.phases import run_phase"
+    private const val runnerCode = "from ifed_server_abi import run_phase"
 
     // Supplied by the launcher (executor/Simulator/tests), which probes the venv
     // OUTSIDE the sandbox and sets PYTHONHOME. The bridge never probes — it cannot

@@ -60,28 +60,9 @@ phase() {
   return "$rc"
 }
 
-SHIM_DIR=""
-cleanup() { [[ -n "$SHIM_DIR" ]] && rm -rf "$SHIM_DIR"; }
-trap cleanup EXIT
-
-# Build the working-tree ifed CLI and shim it onto PATH so the examples test
-# the current sources, not the installed channel binary.
-build_ifed() {
-  ./gradlew :tool:shadowJar || return 1
-  local jars=("$REPO_ROOT"/tool/build/libs/tool-*-all.jar)
-  local jar="${jars[0]}"
-  [[ -f "$jar" ]] || { echo "tool shadow jar not found"; return 1; }
-  SHIM_DIR="$(mktemp -d)"
-  printf '#!/usr/bin/env bash\nexec java -jar "%s" "$@"\n' "$jar" > "$SHIM_DIR/ifed"
-  chmod +x "$SHIM_DIR/ifed"
-  export PATH="$SHIM_DIR:$PATH"
-}
-
+# examples/test.sh builds the working-tree CLI, SDK wheels and agent bridge itself, so
+# it behaves the same whether invoked from here or directly.
 run_examples() {
-  if [[ -z "$SHIM_DIR" ]]; then
-    printf "%bSkipping examples: ifed CLI build failed.%b\n" "$RED" "$NC"
-    return 1
-  fi
   if [[ ! -f "$REPO_ROOT/temporal/certs/ca.cert" ]]; then
     printf "%bMissing temporal/certs/ca.cert%b (needed for the docker stack). See docs/deploy/tls.md.\n" "$RED" "$NC"
     return 1
@@ -99,7 +80,6 @@ run_huge() {
   # cleanTest + --no-build-cache forces real execution (integration tests have untracked inputs).
   phase "Kotlin tests (huge/Docker)" ./gradlew cleanTest test -Pifed.tier=huge --no-build-cache
   phase "Python SDK tests" make -C engine/pytorch/python build-native sync test
-  phase "Build ifed CLI" build_ifed
   phase "Examples (test simulation docker)" run_examples
 }
 

@@ -37,19 +37,6 @@ class PytorchServerEngineTest {
 
   private fun engine() = PytorchServerEngine(venvDir)
 
-  private fun createMinimalPtplan(planDir: Path, serverPyContent: String): Path {
-    val planPath = planDir.resolve("plan.pt")
-    ZipOutputStream(Files.newOutputStream(planPath)).use { zos ->
-      zos.putNextEntry(ZipEntry("server.py"))
-      zos.write(serverPyContent.toByteArray())
-      zos.closeEntry()
-      zos.putNextEntry(ZipEntry("env/pyproject.toml"))
-      zos.write("[project]\nname = \"test\"\ndependencies = []\n".toByteArray())
-      zos.closeEntry()
-    }
-    return planPath
-  }
-
   private fun createMinimalAgentPlan(planDir: Path): Path {
     val modelPt = planDir.resolve("model.pt")
     val makeScript = planDir.resolve("_make_model.py")
@@ -97,16 +84,8 @@ state_path = sys.argv[1]
 
 
 def _load(path):
-    with open(path, "rb") as f:
-        magic = f.read(4)
-    if magic == b"PK\x03\x04":
-        m = torch.jit.load(path)
-        return m.get_state()
-    elif magic == b"IFED":
-        with open(path, "rb") as f:
-            buf = f.read()
-        return torch._C._pickle_load_obj(buf[8:])
-    raise RuntimeError("unrecognized state file format: " + repr(magic))
+    from ifed.phases import load_state
+    return load_state(path)
 
 
 loaded = _load(state_path)
@@ -172,21 +151,6 @@ print(json.dumps({
     }
   }
 
-  private fun createMultiFilePtplan(planDir: Path, files: Map<String, String>): Path {
-    val planPath = planDir.resolve("plan.pt")
-    ZipOutputStream(Files.newOutputStream(planPath)).use { zos ->
-      for ((name, content) in files) {
-        zos.putNextEntry(ZipEntry(name))
-        zos.write(content.toByteArray())
-        zos.closeEntry()
-      }
-      zos.putNextEntry(ZipEntry("env/pyproject.toml"))
-      zos.write("[project]\nname = \"test\"\ndependencies = []\n".toByteArray())
-      zos.closeEntry()
-    }
-    return planPath
-  }
-
   private val minimalPlanPy = """
 import torch
 import torch.nn as nn
@@ -226,18 +190,16 @@ class TinyModel(FederatedModel):
         return output.sum()
 
     def load(self, state: AgentState) -> None:
-        load_params(self, state.params)
+        load_params(state.params)
 
     def dump(self) -> AgentState:
-        return AgentState(params=dump_params(self), metrics={"_": 0.0})
+        return AgentState(params=dump_params(), metrics={"_": 0.0})
 
 def init(dir) -> ServerState:
-    return ServerState(model_params=None, round=0)
+    return ServerState(model_params=dict(TinyModel().state_dict()), round=0)
 
 def prepare(server_state: ServerState):
     params = server_state.model_params
-    if params is None:
-        params = dict(TinyModel().state_dict())
     return AgentState(params=dict(params), metrics={}), InterState(round=server_state.round)
 
 def aggregate(agent_states: list[AgentState]) -> AggrState:
@@ -251,40 +213,40 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 """.trimIndent()
 
   @Test
-  fun `init creates valid empty server state`(@TempDir tempDir: Path) = runTest {
+  fun `compiled init state has no model tensors and the server refuses init`(@TempDir tempDir: Path) = runTest {
     val engine = engine()
-    val planPath = createMinimalPtplan(tempDir, minimalPlanPy)
+    val plan = CompiledPlan.compile(venvDir, tempDir, mapOf("plan.py" to minimalPlanPy))
     val serverStatePath = tempDir.resolve("server.state")
+    CompiledPlan.seedServerState(plan, serverStatePath)
 
-    engine.init(
-      InitEngineContext(
-        planPath = planPath.toString(),
-        serverStatePath = serverStatePath.toString(),
-        agentPlanPath = createMinimalAgentPlan(tempDir).toString(),
-        taskId = "",
+    val ex = assertFailsWith<RuntimeException> {
+      engine.init(
+        InitEngineContext(
+          planPath = plan.planZip.toString(),
+          serverStatePath = tempDir.resolve("unused.state").toString(),
+          agentPlanPath = createMinimalAgentPlan(tempDir).toString(),
+          taskId = "",
+        )
       )
+    }
+    assertTrue(
+      ex.message?.contains("does not compute initial state") == true,
+      "expected the server to refuse init, got: ${ex.message}",
     )
-
     assertTrue(Files.isRegularFile(serverStatePath), "server state should be a regular file")
     val names = readStateContents(serverStatePath, tempDir).tensorNames
-    assertTrue(names.isEmpty(), "Init state should contain no model tensors (weights live in model.pt)")
+    assertTrue(names.isNotEmpty(), "compiled init state should carry the params init() seeded")
   }
 
   @Test
-  fun `full cycle init prepare aggregate finalize`(@TempDir tempDir: Path) = runTest {
+  fun `full cycle prepare aggregate finalize`(@TempDir tempDir: Path) = runTest {
     val engine = engine()
-    val planPath = createMinimalPtplan(tempDir, minimalPlanPy)
+    val plan = CompiledPlan.compile(venvDir, tempDir, mapOf("plan.py" to minimalPlanPy))
+    val planPath = plan.planZip
 
     val serverStatePath = tempDir.resolve("server.state")
-    engine.init(
-      InitEngineContext(
-        planPath = planPath.toString(),
-        serverStatePath = serverStatePath.toString(),
-        agentPlanPath = createMinimalAgentPlan(tempDir).toString(),
-        taskId = "",
-      )
-    )
-    assertTrue(Files.isRegularFile(serverStatePath), "server state should exist after init")
+    CompiledPlan.seedServerState(plan, serverStatePath)
+    assertTrue(Files.isRegularFile(serverStatePath), "server state should exist")
 
     val agentStatePath = tempDir.resolve("agent.state")
     val interStatePath = tempDir.resolve("inter.state")
@@ -377,18 +339,16 @@ class TinyModel(FederatedModel):
         return output.sum()
 
     def load(self, state: AgentState) -> None:
-        load_params(self, state.params)
+        load_params(state.params)
 
     def dump(self) -> AgentState:
-        return AgentState(params=dump_params(self), metrics={"_": 0.0})
+        return AgentState(params=dump_params(), metrics={"_": 0.0})
 
 def init(dir) -> ServerState:
-    return ServerState(model_params=None, round=0)
+    return ServerState(model_params=dict(TinyModel().state_dict()), round=0)
 
 def prepare(server_state: ServerState):
     params = server_state.model_params
-    if params is None:
-        params = dict(TinyModel().state_dict())
     return AgentState(params=dict(params), metrics={}), InterState(round=server_state.round)
 
 def aggregate(agent_states: list[AgentState]) -> AggrState:
@@ -401,18 +361,18 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
     return ServerState(model_params=dict(aggr_state.params), round=inter_state.round + 1)
 """.trimIndent()
 
-    val planPath = createMultiFilePtplan(
-      tempDir,
+    val plan = CompiledPlan.compile(
+      venvDir, tempDir,
       mapOf("state_types.py" to stateTypesPy, "callbacks.py" to callbacksPy),
     )
-    val agentPlanPath = createMinimalAgentPlan(tempDir).toString()
+    val planPath = plan.planZip
 
     val serverStatePath = tempDir.resolve("server.state")
-    engine.init(InitEngineContext(planPath = planPath.toString(), serverStatePath = serverStatePath.toString(), agentPlanPath = agentPlanPath, taskId = ""))
-    assertTrue(Files.isRegularFile(serverStatePath), "server state should exist after init")
+    CompiledPlan.seedServerState(plan, serverStatePath)
+    assertTrue(Files.isRegularFile(serverStatePath), "server state should exist")
     assertTrue(
-      readStateContents(serverStatePath, tempDir).tensorNames.isEmpty(),
-      "Init state should contain no model tensors (weights live in model.pt)",
+      readStateContents(serverStatePath, tempDir).tensorNames.isNotEmpty(),
+      "compiled init state should carry the params init() seeded",
     )
 
     val agentStatePath = tempDir.resolve("agent.state")
@@ -435,8 +395,8 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
   }
 
   @Test
-  fun `duplicate public symbol across plan files fails with RuntimeException`(@TempDir tempDir: Path) = runTest {
-    // Two files each defining `prepare` — Python duplicate guard raises ValueError, bridges to RuntimeException.
+  fun `duplicate public symbol across plan files fails compilation`(@TempDir tempDir: Path) = runTest {
+    // The server plan is a compiled callbacks bundle, so a duplicate can only surface at compile time.
     val filePy = """
 import torch
 from typing import Dict, NamedTuple
@@ -470,9 +430,9 @@ class TinyModel(FederatedModel):
     def loss(self, output, data):
         return output.sum()
     def load(self, state):
-        load_params(self, state.params)
+        load_params(state.params)
     def dump(self):
-        return AgentState(params=dump_params(self), metrics={"_": 0.0})
+        return AgentState(params=dump_params(), metrics={"_": 0.0})
 
 def init(dir) -> ServerState:
     return ServerState(model_params={}, round=0)
@@ -487,25 +447,16 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
     return ServerState(model_params=dict(aggr_state.params), round=inter_state.round + 1)
 """.trimIndent()
 
-    // extra_callbacks.py redefines `prepare` — must trigger the duplicate guard.
+    // zzz_extra.py redefines `prepare` — must trigger the duplicate guard.
     val extraPy = """
 def prepare(server_state):
     return {}, {}
 """.trimIndent()
 
-    val planPath = createMultiFilePtplan(
-      tempDir,
-      mapOf("aaa_base.py" to filePy, "zzz_extra.py" to extraPy),
-    )
-
-    val ex = assertFailsWith<RuntimeException> {
-      engine().init(
-        InitEngineContext(
-          planPath = planPath.toString(),
-          serverStatePath = tempDir.resolve("server.state").toString(),
-          agentPlanPath = createMinimalAgentPlan(tempDir).toString(),
-          taskId = "",
-        )
+    val ex = assertFailsWith<IllegalStateException> {
+      CompiledPlan.compile(
+        venvDir, tempDir,
+        mapOf("aaa_base.py" to filePy, "zzz_extra.py" to extraPy),
       )
     }
     assertTrue(ex.message?.contains("Conflicting") == true, "expected conflict error, got: ${ex.message}")

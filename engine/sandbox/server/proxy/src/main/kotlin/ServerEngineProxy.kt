@@ -1,6 +1,5 @@
 package org.jetbrains.ifed.engine.sandbox.server.proxy
 
-import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.api.server.AggregateEngineContext
 import org.jetbrains.ifed.engine.api.server.FinalizeEngineContext
@@ -13,9 +12,6 @@ import org.jetbrains.ifed.engine.sandbox.pool.CommandExecutor
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPool
 import org.jetbrains.ifed.sandbox.CommandType
 import org.slf4j.LoggerFactory
-import java.nio.file.Files
-import java.nio.file.Path
-import java.util.zip.ZipFile
 
 class ServerEngineProxy(
   private val engineType: ExecutionEngineType,
@@ -27,7 +23,7 @@ class ServerEngineProxy(
   }
   private val executor = CommandExecutor(workers, engineType)
 
-  override suspend fun init(ctx: InitEngineContext) = withEnv(ctx.planPath) { env ->
+  override suspend fun init(ctx: InitEngineContext) = withEnv { env ->
     executor.run(CommandType.CT_INIT, env, ctx.taskId) {
       InitEngineContext(
         planPath = it.source(ctx.planPath),
@@ -38,7 +34,7 @@ class ServerEngineProxy(
     }
   }
 
-  override suspend fun prepare(ctx: PrepareEngineContext) = withEnv(ctx.planPath) { env ->
+  override suspend fun prepare(ctx: PrepareEngineContext) = withEnv { env ->
     executor.run(CommandType.CT_PREPARE, env, ctx.taskId) {
       PrepareEngineContext(
         planPath = it.source(ctx.planPath),
@@ -51,7 +47,7 @@ class ServerEngineProxy(
     }
   }
 
-  override suspend fun aggregate(ctx: AggregateEngineContext) = withEnv(ctx.planPath) { env ->
+  override suspend fun aggregate(ctx: AggregateEngineContext) = withEnv { env ->
     executor.run(CommandType.CT_AGGREGATE, env, ctx.taskId) {
       AggregateEngineContext(
         planPath = it.source(ctx.planPath),
@@ -63,7 +59,7 @@ class ServerEngineProxy(
     }
   }
 
-  override suspend fun finalize(ctx: FinalizeEngineContext) = withEnv(ctx.planPath) { env ->
+  override suspend fun finalize(ctx: FinalizeEngineContext) = withEnv { env ->
     executor.run(CommandType.CT_FINALIZE, env, ctx.taskId) {
       FinalizeEngineContext(
         planPath = it.source(ctx.planPath),
@@ -76,32 +72,7 @@ class ServerEngineProxy(
     }
   }
 
-  private inline fun withEnv(planPath: String, block: (env: TaskEnvironment) -> Unit) {
-    val tmpDir = extractEnvDir(Path.of(planPath))
-    try {
-      val env = envFactory.create(engineType, tmpDir.resolve("env"))
-      block(env)
-    } finally {
-      deleteRecursivelyNoFollow(tmpDir)
-    }
-  }
-
-  private fun extractEnvDir(planPath: Path): Path {
-    val tmpDir = Files.createTempDirectory("ifed-env-")
-    if (!Files.exists(planPath)) return tmpDir
-    try {
-      ZipFile(planPath.toFile()).use { zip ->
-        for (entry in zip.entries()) {
-          if (entry.name.startsWith("env/") && !entry.isDirectory) {
-            val target = tmpDir.resolve(entry.name)
-            Files.createDirectories(target.parent)
-            zip.getInputStream(entry).use { Files.copy(it, target) }
-          }
-        }
-      }
-    } catch (e: Exception) {
-      log.warn("Failed to extract env/ from plan: {}", e.message)
-    }
-    return tmpDir
+  private inline fun withEnv(block: (env: TaskEnvironment) -> Unit) {
+    envFactory.create(engineType).use(block)
   }
 }

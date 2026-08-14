@@ -92,6 +92,7 @@ set(CORE_SOURCES
     src/main/cpp/dataset_class.cpp
     src/main/cpp/tokenizer.cpp
     src/main/cpp/torch_library.cpp
+    src/main/cpp/param_transfer.cpp
 )
 
 # JNI bridge library — for JVM System.load()

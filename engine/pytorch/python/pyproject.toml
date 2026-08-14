@@ -3,12 +3,10 @@ name = "ifed-workspace"
 version = "0.0.0"
 requires-python = ">=3.10"
 dependencies = [
+    "ifed-server-abi",
     "ifed-sdk",
-    "ifed-compiler",
-    "ifed-server",
-    "ifed-agent",
-    "ifed-player",
-    "ifed-native",
+    "ifed-agent-abi",
+    "cloudpickle>=3.0",
     "pytest>=7.0",
     "twine>=5.0,<6",
     "hatchling>=1.30.1",
@@ -16,27 +14,21 @@ dependencies = [
 
 [tool.uv.workspace]
 members = [
+    "abi/server",
     "sdk",
-    "compiler",
-    "server",
-    "agent",
-    "player",
+    "abi/agent",
     "playground",
-    "native",
     "scaffold-task",
 ]
 # diag-task is a standalone consumer project: it compiles its plan against the
 # PUBLISHED ifed packages, so it must not be a workspace member (which would
-# force local source resolution of ifed-native et al.).
+# force local source resolution of ifed-agent-abi et al.).
 exclude = ["diag-task"]
 
 [tool.uv.sources]
+ifed-server-abi = { workspace = true }
 ifed-sdk = { workspace = true }
-ifed-compiler = { workspace = true }
-ifed-server = { workspace = true }
-ifed-agent = { workspace = true }
-ifed-player = { workspace = true }
-ifed-native = { workspace = true }
+ifed-agent-abi = { workspace = true }
 
 # Resolve torch from the CPU index (avoids the multi-GB CUDA wheel and keeps the
 # build-host bridge ABI-compatible with the resolved torch).

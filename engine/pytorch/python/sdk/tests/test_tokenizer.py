@@ -6,7 +6,7 @@ import tempfile
 import pytest
 import torch
 
-from ifed_native import get_library
+from ifed_agent_abi import get_library
 get_library()
 
 Tokenizer = torch.classes.ifed.Tokenizer

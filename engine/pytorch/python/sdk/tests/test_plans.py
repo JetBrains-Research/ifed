@@ -7,7 +7,7 @@ import textwrap
 
 import torch
 
-from ifed_native import get_library
+from ifed_agent_abi import get_library
 get_library()
 
 Dataset = torch.classes.ifed.Dataset
@@ -762,19 +762,19 @@ class M(FederatedModel):
   {source}
   def forward(self, d: Dict[str, torch.Tensor]) -> torch.Tensor: return d[list(d.keys())[0]].float().sum().unsqueeze(0) * self.w
   def loss(self, o: torch.Tensor, d: Dict[str, torch.Tensor]) -> torch.Tensor: return o.square().sum()
-  def load(self, s: S) -> None: load_params(self, s.p)
-  def dump(self) -> S: return S(p=dump_params(self))
+  def load(self, s: S) -> None: load_params(s.p)
+  def dump(self) -> S: return S(p=dump_params())
 
 if __name__ == "__main__":
   import os
-  from ifed_player import play
+  from ifed.player import play
   play(os.path.dirname(__file__), datasets={data})
 """
 
 TAIL = """
 if __name__ == "__main__":
   import os
-  from ifed_player import play
+  from ifed.player import play
   play(os.path.dirname(__file__), datasets={data})
 """
 
@@ -897,8 +897,8 @@ def test_compile_free_function():
         return d.tensors()
       def forward(self, d: Dict[str, torch.Tensor]) -> torch.Tensor: return d["x"].sum().unsqueeze(0) * self.w
       def loss(self, o: torch.Tensor, d: Dict[str, torch.Tensor]) -> torch.Tensor: return o.square().sum()
-      def load(self, s: S) -> None: load_params(self, s.p)
-      def dump(self) -> S: return S(p=dump_params(self))
+      def load(self, s: S) -> None: load_params(s.p)
+      def dump(self) -> S: return S(p=dump_params())
   _compile_and_run_full(plan, '[{"D": [{"x": 1.0}, {"x": 2.0}, {"x": 3.0}]}]')
 
 
@@ -913,8 +913,8 @@ def test_compile_alias():
         return alias.tensors()
       def forward(self, d: Dict[str, torch.Tensor]) -> torch.Tensor: return d["x"].sum().unsqueeze(0) * self.w
       def loss(self, o: torch.Tensor, d: Dict[str, torch.Tensor]) -> torch.Tensor: return o.square().sum()
-      def load(self, s: S) -> None: load_params(self, s.p)
-      def dump(self) -> S: return S(p=dump_params(self))
+      def load(self, s: S) -> None: load_params(s.p)
+      def dump(self) -> S: return S(p=dump_params())
   _compile_and_run_full(plan, '[{"D": [{"x": 1.0}, {"x": 2.0}]}]')
 
 
@@ -933,8 +933,8 @@ def test_compile_free_function_transitive():
         return d.tensors()
       def forward(self, d: Dict[str, torch.Tensor]) -> torch.Tensor: return d["x"].sum().unsqueeze(0) * self.w
       def loss(self, o: torch.Tensor, d: Dict[str, torch.Tensor]) -> torch.Tensor: return o.square().sum()
-      def load(self, s: S) -> None: load_params(self, s.p)
-      def dump(self) -> S: return S(p=dump_params(self))
+      def load(self, s: S) -> None: load_params(s.p)
+      def dump(self) -> S: return S(p=dump_params())
   _compile_and_run_full(plan, '[{"D": [{"x": 1.0}, {"x": 2.0}, {"x": 3.0}]}]')
 
 
@@ -945,7 +945,7 @@ def _run_multifile(files: dict[str, str], main: str, data: str):
       f.write(textwrap.dedent(content))
   main_path = os.path.join(tmp_dir, main)
   with open(main_path, "a") as f:
-    f.write(f"\nif __name__ == '__main__':\n  from ifed_player import play\n  play('{tmp_dir}', datasets={data})\n")
+    f.write(f"\nif __name__ == '__main__':\n  from ifed.player import play\n  play('{tmp_dir}', datasets={data})\n")
   try:
     r = subprocess.run(
       [sys.executable, main_path], capture_output=True, text=True,
@@ -984,8 +984,8 @@ def test_server_constant_preserved():
           def source(self, d: D) -> Dict[str, torch.Tensor]: return d.tensors()
           def forward(self, d: Dict[str, torch.Tensor]) -> torch.Tensor: return d["x"].sum().unsqueeze(0) * self.w
           def loss(self, o: torch.Tensor, d: Dict[str, torch.Tensor]) -> torch.Tensor: return o.square().sum()
-          def load(self, s: S) -> None: load_params(self, s.p)
-          def dump(self) -> S: return S(p=dump_params(self))
+          def load(self, s: S) -> None: load_params(s.p)
+          def dump(self) -> S: return S(p=dump_params())
       """,
       "plan.py": """\
         import torch
@@ -1031,8 +1031,8 @@ def test_server_named_tuple_with_nested_dict_type():
           def source(self, d: D) -> Dict[str, torch.Tensor]: return d.tensors()
           def forward(self, d: Dict[str, torch.Tensor]) -> torch.Tensor: return d["x"].sum().unsqueeze(0) * self.w
           def loss(self, o: torch.Tensor, d: Dict[str, torch.Tensor]) -> torch.Tensor: return o.square().sum()
-          def load(self, s: AgentState) -> None: load_params(self, s.tensors)
-          def dump(self) -> AgentState: return AgentState(tensors=dump_params(self), counts={})
+          def load(self, s: AgentState) -> None: load_params(s.tensors)
+          def dump(self) -> AgentState: return AgentState(tensors=dump_params(), counts={})
       """,
       "plan.py": """\
         import torch
@@ -1077,8 +1077,8 @@ def test_server_aggregate_in_separate_file():
           def source(self, d: D) -> Dict[str, torch.Tensor]: return d.tensors()
           def forward(self, d: Dict[str, torch.Tensor]) -> torch.Tensor: return d["x"].sum().unsqueeze(0) * self.w
           def loss(self, o: torch.Tensor, d: Dict[str, torch.Tensor]) -> torch.Tensor: return o.square().sum()
-          def load(self, s: S) -> None: load_params(self, s.p)
-          def dump(self) -> S: return S(p=dump_params(self))
+          def load(self, s: S) -> None: load_params(s.p)
+          def dump(self) -> S: return S(p=dump_params())
       """,
       "plan.py": """\
         import torch
@@ -1124,8 +1124,8 @@ def test_server_helper_class_used_by_phase():
           def source(self, d: D) -> Dict[str, torch.Tensor]: return d.tensors()
           def forward(self, d: Dict[str, torch.Tensor]) -> torch.Tensor: return d["x"].sum().unsqueeze(0) * self.w
           def loss(self, o: torch.Tensor, d: Dict[str, torch.Tensor]) -> torch.Tensor: return o.square().sum()
-          def load(self, s: S) -> None: load_params(self, s.p)
-          def dump(self) -> S: return S(p=dump_params(self))
+          def load(self, s: S) -> None: load_params(s.p)
+          def dump(self) -> S: return S(p=dump_params())
       """,
       "plan.py": """\
         import torch
@@ -1172,8 +1172,8 @@ def test_server_module_level_comprehension_used_by_aggregate():
           def source(self, d: D) -> Dict[str, torch.Tensor]: return d.tensors()
           def forward(self, d: Dict[str, torch.Tensor]) -> torch.Tensor: return d["x"].sum().unsqueeze(0) * self.w
           def loss(self, o: torch.Tensor, d: Dict[str, torch.Tensor]) -> torch.Tensor: return o.square().sum()
-          def load(self, s: S) -> None: load_params(self, s.p)
-          def dump(self) -> S: return S(p=dump_params(self))
+          def load(self, s: S) -> None: load_params(s.p)
+          def dump(self) -> S: return S(p=dump_params())
       """,
       "plan.py": """\
         import torch
@@ -1221,8 +1221,8 @@ def test_compile_name_collision():
           def source(self, d: D) -> Dict[str, torch.Tensor]: return d.tensors()
           def forward(self, d: Dict[str, torch.Tensor]) -> torch.Tensor: return d["x"].sum().unsqueeze(0) * self.w
           def loss(self, o: torch.Tensor, d: Dict[str, torch.Tensor]) -> torch.Tensor: return o.square().sum()
-          def load(self, s: S) -> None: load_params(self, s.p)
-          def dump(self) -> S: return S(p=dump_params(self))
+          def load(self, s: S) -> None: load_params(s.p)
+          def dump(self) -> S: return S(p=dump_params())
       """,
       "plan.py": """\
         import torch
@@ -1274,9 +1274,9 @@ def test_compile_collect_flow():
           def source(self, d: D) -> Dict[str, torch.Tensor]:
             self.count = d.len()
             return {"x": d.get_float("x").tensor()}
-          def load(self, s: S) -> None: load_params(self, s.p)
+          def load(self, s: S) -> None: load_params(s.p)
           def dump(self) -> S:
-            return S(p=dump_params(self), stats={"count": torch.tensor([self.count])})
+            return S(p=dump_params(), stats={"count": torch.tensor([self.count])})
       """,
       "plan.py": """\
         import torch
@@ -1301,7 +1301,7 @@ def _compile_error(files: dict[str, str], main: str, data: str) -> str:
       f.write(textwrap.dedent(content))
   main_path = os.path.join(tmp_dir, main)
   with open(main_path, "a") as f:
-    f.write(f"\nif __name__ == '__main__':\n  from ifed_player import play\n  play('{tmp_dir}', datasets={data})\n")
+    f.write(f"\nif __name__ == '__main__':\n  from ifed.player import play\n  play('{tmp_dir}', datasets={data})\n")
   try:
     r = subprocess.run(
       [sys.executable, main_path], capture_output=True, text=True,
@@ -1339,8 +1339,8 @@ def test_collect_rejects_forward():
             self.w = nn.Parameter(torch.randn(1))
           def source(self, d: D) -> Dict[str, torch.Tensor]: return d.tensors()
           def forward(self, d: Dict[str, torch.Tensor]) -> torch.Tensor: return d["x"].sum().unsqueeze(0)
-          def load(self, s: S) -> None: load_params(self, s.p)
-          def dump(self) -> S: return S(p=dump_params(self))
+          def load(self, s: S) -> None: load_params(s.p)
+          def dump(self) -> S: return S(p=dump_params())
       """,
       "plan.py": """\
         from data import S, D
@@ -1383,8 +1383,8 @@ def test_collect_rejects_loss():
             self.w = nn.Parameter(torch.randn(1))
           def source(self, d: D) -> Dict[str, torch.Tensor]: return d.tensors()
           def loss(self, o: torch.Tensor, d: Dict[str, torch.Tensor]) -> torch.Tensor: return o.sum()
-          def load(self, s: S) -> None: load_params(self, s.p)
-          def dump(self) -> S: return S(p=dump_params(self))
+          def load(self, s: S) -> None: load_params(s.p)
+          def dump(self) -> S: return S(p=dump_params())
       """,
       "plan.py": """\
         from data import S, D
@@ -1420,8 +1420,8 @@ def test_error_points_to_original_source():
         bogus_undefined_var
         return d["x"].sum().unsqueeze(0) * self.w
       def loss(self, o: torch.Tensor, d: Dict[str, torch.Tensor]) -> torch.Tensor: return o.square().sum()
-      def load(self, s: S) -> None: load_params(self, s.p)
-      def dump(self) -> S: return S(p=dump_params(self))
+      def load(self, s: S) -> None: load_params(s.p)
+      def dump(self) -> S: return S(p=dump_params())
     def init(m): return S(p=dict(m.state_dict()))
     def prepare(s: S): return s, s
     def aggregate(ss: list[S]) -> S: return ss[0]
@@ -1429,7 +1429,7 @@ def test_error_points_to_original_source():
 
     if __name__ == "__main__":
       import os
-      from ifed_player import play
+      from ifed.player import play
       play(os.path.dirname(__file__), datasets=[{"D": [{"x": 1.0}]}])
   """)
   plan_path = os.path.join(tmp_dir, "plan.py")
@@ -1476,8 +1476,8 @@ def test_evaluate_reserved_name_collision_fails_at_runtime():
       def evaluate(self, o: torch.Tensor, d: Dict[str, torch.Tensor], ctx: EvalContext) -> None:
         self.metrics.update(o, d["label"], ctx)
         self.metrics.track_sum("tp", 5.0, ctx)
-      def load(self, s: S) -> None: load_params(self, s.p)
-      def dump(self) -> S: return S(p=dump_params(self), metrics=self.metrics.collect())
+      def load(self, s: S) -> None: load_params(s.p)
+      def dump(self) -> S: return S(p=dump_params(), metrics=self.metrics.collect())
     def init(d): return S(p=None, metrics=MetricsBundle(scalars={}, histograms={}))
     def prepare(s: S): return s, s
     def aggregate(ss: list[S]) -> S: return ss[0]
@@ -1485,7 +1485,7 @@ def test_evaluate_reserved_name_collision_fails_at_runtime():
 
     if __name__ == "__main__":
       import os
-      from ifed_player import play
+      from ifed.player import play
       play(os.path.dirname(__file__), datasets=[{"D": [{"x": 1.0, "label": 0.0}, {"x": 2.0, "label": 1.0}, {"x": 3.0, "label": 0.0}, {"x": 4.0, "label": 1.0}]}])
   """)
   plan_path = os.path.join(tmp_dir, "plan.py")

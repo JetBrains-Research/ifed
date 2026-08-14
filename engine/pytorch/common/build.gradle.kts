@@ -8,7 +8,6 @@ dependencies {
   implementation(project(":common:serialize"))
   implementation(project(":dataset:api"))
   implementation(libs.jacksonModule)
-  implementation(libs.jacksonToml)
   implementation(libs.kotlinxCoroutines)
   implementation(libs.bundles.logging)
 

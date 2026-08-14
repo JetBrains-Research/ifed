@@ -3,8 +3,7 @@ name = "pytorch-parquet-local"
 version = "1.0.0"
 requires-python = ">=3.10"
 dependencies = [
-    "ifed-sdk==3.3.1",
-    "ifed-player==3.3.1",
+    "ifed-sdk==4.0.0",
     "torch==2.11.0",
 ]
 

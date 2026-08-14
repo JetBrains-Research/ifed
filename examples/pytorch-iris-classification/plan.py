@@ -7,6 +7,8 @@ Demonstrates the basic federated learning workflow with FedAvg aggregation.
 
 import torch
 import torch.nn as nn
+# module scope, so it travels inside the compiled plan: the executor installs nothing
+from tabulate import tabulate
 from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional
 
@@ -63,7 +65,7 @@ class IrisClassifier(FederatedModel):
     self.register_buffer("n", torch.zeros(1))
 
   def load(self, state: AgentState) -> None:
-    load_params(self, state.params)
+    load_params(state.params)
     # Reset accuracy buffers at the start of each round.
     self.acc_sum.zero_()
     self.n.zero_()
@@ -75,7 +77,7 @@ class IrisClassifier(FederatedModel):
     accuracy = float((self.acc_sum / self.n.clamp_min(1.0)).item())
     hist: Dict[str, List[float]] = {}
     return AgentState(
-      params=dump_params(self),
+      params=dump_params(),
       metrics=MetricsBundle(scalars={"accuracy": accuracy}, histograms=hist),
     )
 
@@ -124,7 +126,6 @@ def aggregate(agent_states: list[AgentState]) -> AggrState:
 
 
 def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
-  from tabulate import tabulate
   rows = [[k, list(v.shape)] for k, v in aggr_state.params.items()]
   print(tabulate(rows, headers=["Parameter", "Shape"], tablefmt="simple"))
   return ServerState(
@@ -134,7 +135,7 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 
 
 if __name__ == "__main__":
-  from ifed_player import play
+  from ifed.player import play
 
   def make_iris(n=10):
     return [

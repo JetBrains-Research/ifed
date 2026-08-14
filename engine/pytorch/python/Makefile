@@ -4,8 +4,10 @@ REPO_ROOT := $(realpath ../../..)
 DIST := dist
 VERSION := $(shell cat VERSION)
 # Pure-python packages: one platform-independent wheel each.
-PURE_PACKAGES := sdk compiler server agent player
-# ifed-native bundles the per-platform C++ bridge, so it ships one wheel per platform.
+PURE_PACKAGES := abi/server sdk
+# The one package pinned to VERSION; both ABIs carry their own.
+STAMPED := ifed-sdk
+# ifed-agent-abi bundles the per-platform C++ bridge, so it ships one wheel per platform.
 NATIVE_WHEEL_DOCKERFILE := Dockerfile.native-wheel
 PYPI_URL := https://packages.jetbrains.team/pypi/p/fed/python/legacy/
 export IFED_BRIDGE_PATH := $(REPO_ROOT)/engine/pytorch/agent/build/native-libs
@@ -17,7 +19,7 @@ sync:
 
 # playground
 compile:
-	uv run python -m ifed_compiler $(PLAYGROUND) $(OUTPUT)
+	uv run python -m ifed.compiler $(PLAYGROUND) $(OUTPUT)
 
 play:
 	uv run python $(PLAYGROUND)/main.py
@@ -27,10 +29,10 @@ clean:
 
 # testing
 test:
-	uv run python -m pytest sdk/tests compiler/tests server/tests diag-task/plan.py scaffold-task/plan.py -v
+	uv run python -m pytest sdk/tests diag-task/plan.py scaffold-task/plan.py -v
 
 canonize:
-	uv run python compiler/tests/canonize.py
+	uv run python sdk/tests/canonize.py
 
 # packaging
 stamp-version:
@@ -38,7 +40,7 @@ stamp-version:
 	          $(REPO_ROOT)/examples/pytorch-*/pyproject.toml \
 	          */pyproject.toml \
 	          ; do \
-		sed -i '' -E 's/(ifed-[a-z-]+)==[0-9.]+/\1=='"$(VERSION)"'/g' $$f; \
+		sed -i '' -E 's/($(STAMPED))==[0-9.]+/\1=='"$(VERSION)"'/g' $$f; \
 	done
 
 build-native:
@@ -49,12 +51,12 @@ wheels-pure: stamp-version
 	@mkdir -p $(DIST)
 	@for pkg in $(PURE_PACKAGES); do uv build $$pkg --out-dir $(DIST); done
 
-# ifed-native wheel for the host platform (the only way to produce a macOS wheel).
+# ifed-agent-abi wheel for the host platform (the only way to produce a macOS wheel).
 wheel-native-host: stamp-version build-native
 	@mkdir -p $(DIST)
-	uv build native --out-dir $(DIST)
+	uv build abi/agent --out-dir $(DIST)
 
-# ifed-native wheels for linux x86_64 and aarch64. Docker layer caching keys on the
+# ifed-agent-abi wheels for linux x86_64 and aarch64. Docker layer caching keys on the
 # native layer only, so unchanged C++/native sources reuse the cached wheel.
 wheels-native-linux: stamp-version
 	@mkdir -p $(DIST)

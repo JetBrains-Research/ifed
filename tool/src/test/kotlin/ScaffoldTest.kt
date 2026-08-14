@@ -308,8 +308,8 @@ class ScaffoldTest {
       "pyproject.toml must declare [project.dependencies]"
     )
     assertTrue(
-      content.contains("ifed-player=="),
-      "pyproject.toml must pin ifed-player"
+      content.contains("ifed-sdk=="),
+      "pyproject.toml must pin ifed-sdk"
     )
   }
 

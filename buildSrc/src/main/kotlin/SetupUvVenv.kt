@@ -2,11 +2,13 @@ package buildsrc.convention
 
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.FileTree
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
@@ -28,6 +30,16 @@ abstract class SetupUvVenv : DefaultTask() {
   @get:InputFile
   @get:PathSensitive(PathSensitivity.NONE)
   abstract val lockFile: RegularFileProperty
+
+  // uv installs workspace members as copies rather than editable, so editing a member's
+  // source leaves the venv stale unless those sources are inputs too.
+  @get:InputFiles
+  @get:PathSensitive(PathSensitivity.RELATIVE)
+  val memberSources: FileTree
+    get() = workspaceDir.get().asFileTree.matching {
+      include("**/*.py", "**/*.pyi", "**/pyproject.toml")
+      exclude("**/.venv/**", "**/build/**", "**/__pycache__/**", "**/*.egg-info/**")
+    }
 
   @get:Input
   abstract val allPackages: Property<Boolean>

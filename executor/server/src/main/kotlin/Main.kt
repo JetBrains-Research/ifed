@@ -6,7 +6,6 @@ import org.jetbrains.ifed.common.pyruntime.PythonRuntimeProbe
 import org.jetbrains.ifed.common.worker.TlsContext
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfig
 import org.jetbrains.ifed.engine.factory.sandbox.server.TaskEnvironmentFactoryImpl
-import org.jetbrains.ifed.engine.pytorch.server.PipInstallPolicy
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.slf4j.LoggerFactory
@@ -27,12 +26,7 @@ fun main() {
 
   val tmpDir = Path.of(System.getenv("IFED_WORK_DIR") ?: System.getProperty("java.io.tmpdir"))
 
-  val envFactory = TaskEnvironmentFactoryImpl(
-    baseVenvDir = venvDir,
-    pipPolicy = PipInstallPolicy.fromEnv(
-      timeoutSecs = System.getenv("IFED_PIP_INSTALL_TIMEOUT_SECS")?.toLong() ?: 300L,
-    ),
-  )
+  val envFactory = TaskEnvironmentFactoryImpl(baseVenvDir = venvDir)
 
   val ctx = ExecutorContext(
     temporalEndpoint = requireEnv("IFED_TEMPORAL_ENDPOINT"),

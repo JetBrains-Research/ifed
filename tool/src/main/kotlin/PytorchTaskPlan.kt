@@ -2,6 +2,7 @@ package org.jetbrains.ifed.tool
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.jetbrains.ifed.common.pyruntime.PythonRuntimeProbe
 import org.jetbrains.ifed.common.std.resource
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.pytorch.common.*
@@ -22,7 +23,7 @@ private fun resolveWorkspace(workspace: String?, taskDir: Path): Path? {
   }
   val pyproject = root.resolve("pyproject.toml")
   require(pyproject.exists()) { "Workspace '$root' has no pyproject.toml" }
-  require(Pyproject.hasWorkspaceTable(pyproject.readText())) {
+  require(UvWorkspace.declaresWorkspace(pyproject.readText())) {
     "Workspace '$root' pyproject.toml has no [tool.uv.workspace] table"
   }
   // Compare real paths so symlinked roots (e.g. /tmp -> /private/tmp) still match.
@@ -38,23 +39,44 @@ class PytorchTaskPlan(
   workspace: String? = null,
 ) : TaskPlan {
   private val workspaceDir: Path? = resolveWorkspace(workspace, taskDir)
-  private val venvDir = (workspaceDir ?: taskDir).resolve(".venv")
+  // Local dev, mirroring IFED_BRIDGE_PATH: compile against an already-provisioned venv rather
+  // than resolving this task's pins, so repo sources can be tested before they are published.
+  private val prebuiltVenv: Path? =
+    System.getenv("IFED_PYTHON_VENV")?.takeIf { it.isNotBlank() }?.let { Path.of(it) }
+  private val venvDir = prebuiltVenv ?: (workspaceDir ?: taskDir).resolve(".venv")
   override val engine = ExecutionEngineType.PYTORCH
   override val filename = "plan.pt"   // ytodo: remove
   override val sourceName = "plan.py"
+  override val serverComputesInitialState = false
   override val simulationHint = "Hint: 'print(\"your message\")' in sources for tracing"
   private val spec by lazy { parseTaskSpec(taskDir) }
+
   private var compiledResult: PytorchCompiler.CompileResult? = null
   private fun compiled(seedDir: Path? = null): PytorchCompiler.CompileResult =
     compiledResult ?: PytorchCompiler.compile(venvDir, taskDir, tmpDir, seedDir).also { compiledResult = it }
 
   override suspend fun validate(executor: ExecutorApi, server: String) {
     val catalog = executor.catalog()
-    val pyproject = taskDir.resolve("pyproject.toml")
-    require(pyproject.exists()) { "pyproject.toml not found in $taskDir" }
     val pytorchCatalog = catalog.dependencies["pytorch"] ?: error("Catalog does not contain pytorch dependencies")
-    val deps = Pyproject.parse(pyproject.readText(), pytorchCatalog)
-    Pyproject.validateAgainstCatalog(deps, pytorchCatalog, server)
+    // Only a pre-flight: what the plan was actually built with is stamped in the bundle
+    // and enforced when the executor loads it. This just fails before the upload.
+    validatePythonVersion(pytorchCatalog[PytorchRuntime.PYTHON], server)
+  }
+
+  private fun validatePythonVersion(serverPython: String?, server: String) {
+    require(!serverPython.isNullOrBlank()) {
+      "$server does not report its Python version, so the executor is too old for this CLI. " +
+        "The server plan now carries version-specific bytecode, which cannot be published " +
+        "without knowing the Python minor that will load it. Upgrade $server, or target a " +
+        "server that reports its Python version."
+    }
+    val local = PythonRuntimeProbe.probe(venvDir).version
+    require(local == serverPython) {
+      "Python version mismatch: the task venv runs $local, $server runs $serverPython. " +
+        "The server plan is compiled for one Python minor and cannot be loaded by another. " +
+        "Recreate the task venv on Python $serverPython (set requires-python in " +
+        "$taskDir/pyproject.toml)."
+    }
   }
 
   override suspend fun compile(seedDir: Path?): PlanArtifacts {
@@ -64,20 +86,19 @@ class PytorchTaskPlan(
     val agentPlanOutput = tmpDir.resolve("agent_plan.pt")
     val serverDir = tmpDir.resolve("server")
     val serverPaths = collectServerPaths(serverDir)
-    val pyprojectPath = taskDir.resolve("pyproject.toml")
-    require(pyprojectPath.exists()) { "pyproject.toml not found in $taskDir" }
-    PytorchServerPlanBundle(serverPaths, pyprojectPath).save(serverPlanOutput)
+    PytorchServerPlanBundle(serverPaths).save(serverPlanOutput)
     PytorchAgentPlanBundle(result.modelPt, result.configJson).save(agentPlanOutput)
     return PlanArtifacts(serverPlanOutput, agentPlanOutput, initialState = result.initState)
   }
 
   private fun collectServerPaths(dir: Path): List<Path> {
-    // Package directories are passed through verbatim; PlanBundle owns content exclusion.
-    return Files.list(dir).use { stream ->
-      stream.filter { p ->
-        p.toFile().isDirectory || p.fileName.toString().substringAfterLast('.', "") == "py"
-      }.sorted().toList()
+    // The compiler owns what lands here; PlanBundle owns content exclusion.
+    val paths = Files.list(dir).use { it.sorted().toList() }
+    require(paths.any { it.fileName.toString() == PytorchServerPlanBundle.CALLBACKS_PKL }) {
+      "Compiled server plan has no ${PytorchServerPlanBundle.CALLBACKS_PKL}: the plan defines none of " +
+        "prepare(), aggregate(), finalize(). Define all three and re-run."
     }
+    return paths
   }
 
   override fun template(): Path {
@@ -92,16 +113,23 @@ class PytorchTaskPlan(
   override suspend fun export(stateFile: Path, outDir: Path) {
     val serverDir = tmpDir.resolve("server")
     if (!serverDir.exists()) return  // no compiled bundle (e.g. standalone wait) — leave raw blob
+    // export() runs where the plan source is, so it never travels in the server bundle
     val script = """
 import sys, os
-from ifed_server import load_plan_module, load_state, get_param_type
+from ifed.compiler.plan import _load_plan
+from ifed.phases import CALLBACKS_NAME, load_state, server_state_cls
 
 server_dir, state_file, out_dir = sys.argv[1], sys.argv[2], sys.argv[3]
-plan = load_plan_module(server_dir)
-if hasattr(plan, "export"):
-    state = load_state(state_file, get_param_type(plan, "prepare", 0))
+export = None
+for module in _load_plan(os.getcwd())[0]:
+    fn = getattr(module, "export", None)
+    if callable(fn):
+        export = fn
+        break
+if export is not None:
+    state = load_state(state_file, server_state_cls(os.path.join(server_dir, CALLBACKS_NAME)))
     os.makedirs(out_dir, exist_ok=True)
-    plan.export(state, out_dir)
+    export(state, out_dir)
     os.remove(state_file)  # export() produced the real output; drop the raw blob
 """
     val scriptFile = tmpDir.resolve("export_state.py").toFile()
@@ -158,6 +186,7 @@ if hasattr(plan, "export"):
   override suspend fun prepare() = prepare(verbose = true)
 
   private suspend fun prepare(verbose: Boolean) {
+    if (prebuiltVenv != null) return  // already provisioned; nothing to resolve
     try {
       Shell.run(listOf("uv", "--version"))
     } catch (e: Exception) {

@@ -305,6 +305,12 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
       "iterations must be at least 1, got ${taskSpec.iterations}. Client-driven tasks (iterationCount = 0) " +
         "are created and stepped through the driver HTTP API (POST /driver/v1/tasks{,/{id}/iterations})."
     }
+    require(plan.serverComputesInitialState || planArtifacts.initialState != null) {
+      "${plan.sourceName} defines no init() function, and the ${plan.engine} server does not " +
+        "compute one — init() is evaluated at compile time and submitted as the task's " +
+        "sourceState. Add init() to the plan, or create the task through the driver HTTP API " +
+        "with an explicit sourceState."
+    }
     val datasetFields = plan.datasetFields()
     log.debug("Extracted dataset fields from federate function: {}", datasetFields)
     val dataAvailabilityPolicies = when {

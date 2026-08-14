@@ -98,14 +98,29 @@ class Categorical(_FieldDescriptor):
 
 class _DatasetMeta(type):
   def __new__(mcs, name, bases, namespace):
-    cls = super().__new__(mcs, name, bases, namespace)
     fields = []
     for attr_name, value in namespace.items():
       if isinstance(value, _FieldDescriptor):
         value.name = attr_name
         fields.append(value)
-    cls.schema = fields
-    return cls
+
+    if namespace.get("_ifed_dataset_base"):
+      cls = super().__new__(mcs, name, bases, namespace)
+      cls.schema = fields
+      return cls
+
+    if not any(getattr(b, "_ifed_dataset_base", False) for b in bases):
+      raise TypeError(
+        f"'{name}' uses the Dataset metaclass without inheriting ifed.Dataset. "
+        f"Declare it as `class {name}(ifed.Dataset)`."
+      )
+
+    from ifed import _viewgen
+
+    view = _viewgen.build(name, [(f.name, f.dtype) for f in fields])
+    view.schema = fields
+    view._ifed_dataset = True
+    return view
 
 
 class Dataset(metaclass=_DatasetMeta):
@@ -135,4 +150,4 @@ class Dataset(metaclass=_DatasetMeta):
         label = iris.species.to_categorical(["setosa", "versicolor", "virginica"]).tensor()
         return {"features": iris.sepal_length.tensor(), "label": label}
   """
-  pass
+  _ifed_dataset_base = True

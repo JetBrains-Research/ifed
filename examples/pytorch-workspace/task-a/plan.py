@@ -35,10 +35,10 @@ class RegressionModel(FederatedModel):
     self.linear = nn.Linear(1, 1)
 
   def load(self, state: AgentState) -> None:
-    load_params(self, state.params)
+    load_params(state.params)
 
   def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self))
+    return AgentState(params=dump_params())
 
   def source(self, data: Iris) -> Dict[str, torch.Tensor]:
     return data.tensors()

@@ -10,21 +10,21 @@ import java.util.zip.ZipFile
 
 class PytorchServerPlanBundle private constructor(
   private val serverPaths: List<Path>,
-  val pyprojectFile: Path,
   private val tmpDir: Path?,
 ) : AutoCloseable {
-  constructor(
-    serverPaths: List<Path>,
-    pyprojectPath: Path,
-  ) : this(serverPaths, pyprojectPath, null)
+  constructor(serverPaths: List<Path>) : this(serverPaths, null)
 
   val serverDir: Path get() = tmpDir ?: error("serverDir is only available after load()")
 
   companion object {
+    /** The cloudpickled server callbacks — the plan itself, as the server sees it. */
+    const val CALLBACKS_PKL = "callbacks.pkl"
+
     private const val PYPROJECT_TOML = "pyproject.toml"
+
+    // Bundles compiled before the executor stopped installing per-task dependencies carry
+    // an env/pyproject.toml. Nothing reads it now, so it is skipped rather than rejected.
     private const val ENV_PREFIX = "env/"
-    private const val ENV_PYPROJECT_TOML = "$ENV_PREFIX$PYPROJECT_TOML"
-    private const val PY_EXT = "py"
 
     // Single source of bundle-exclusion rules, applied at every path depth.
     private fun isIgnoredDir(name: String) = name == "__pycache__" || name.endsWith(".egg-info")
@@ -35,13 +35,7 @@ class PytorchServerPlanBundle private constructor(
 
     suspend fun load(source: Path, scratchDir: Path): PytorchServerPlanBundle = withContext(Dispatchers.IO) {
       val targetDir = scratchDir.normalize()
-      val pyproject = targetDir.resolve(PYPROJECT_TOML)
       ZipFile(source.toFile()).use { zip ->
-        val pyprojectEntry = zip.getEntry(ENV_PYPROJECT_TOML) ?: zip.getEntry(PYPROJECT_TOML)
-          ?: throw IllegalStateException("pyproject.toml not found in server plan: $source. Upgrade your ifed CLI and re-run.")
-        zip.getInputStream(pyprojectEntry).use { input ->
-          pyproject.toFile().writeBytes(input.readBytes())
-        }
         val entries = zip.entries()
         while (entries.hasMoreElements()) {
           val e = entries.nextElement()
@@ -53,9 +47,15 @@ class PytorchServerPlanBundle private constructor(
           require(out.startsWith(targetDir)) { "Zip entry escapes target directory: $name" }
           Files.createDirectories(out.parent)
           zip.getInputStream(e).use { it.copyTo(out.toFile().outputStream()) }
+          // Python's open() follows links, so a symlinked entry would read outside the plan dir.
+          require(!Files.isSymbolicLink(out)) { "Zip entry is a symlink: $name" }
         }
       }
-      PytorchServerPlanBundle(emptyList(), pyproject, targetDir)
+      check(Files.isRegularFile(targetDir.resolve(CALLBACKS_PKL))) {
+        "$CALLBACKS_PKL not found in server plan: $source. The plan carries the server callbacks " +
+          "as a cloudpickled bundle; recompile the task with a current ifed CLI and re-submit."
+      }
+      PytorchServerPlanBundle(emptyList(), targetDir)
     }
   }
 
@@ -67,13 +67,9 @@ class PytorchServerPlanBundle private constructor(
           if (!isIgnoredDir(p.fileName.toString())) saveDir(p)
         } else {
           val name = p.fileName.toString()
-          require(name.endsWith(".$PY_EXT")) {
-            "Server file '$p' must be a .py file or a package directory."
-          }
-          entry(name, p)
+          if (!isIgnoredFile(name)) entry(name, p)
         }
       }
-      entry(ENV_PYPROJECT_TOML, pyprojectFile)
     }
   }
 

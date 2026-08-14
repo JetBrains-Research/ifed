@@ -1,0 +1,149 @@
+"""A dumped bundle must load where the SDK is not installed — that is the whole split."""
+
+import subprocess
+import sys
+import textwrap
+
+import pytest
+
+import ifed_server_abi
+from ifed._callbacks import resolve
+from ifed._adapters import BY_PHASE
+from ifed._serverplan import dump, verify
+
+# uses ifed.metrics types, so the bundle must carry SDK-owned classes by value
+_PLAN = '''
+from typing import Dict, NamedTuple, Optional
+import torch
+from ifed import MetricsBundle, aggregate_metrics
+
+
+class ServerState(NamedTuple):
+  step: int
+
+
+class AgentState(NamedTuple):
+  step: int
+  metrics: MetricsBundle
+
+
+class InterState(NamedTuple):
+  step: int
+
+
+class AggrState(NamedTuple):
+  step: int
+
+
+def prepare(server_state: ServerState):
+  return (
+    AgentState(step=server_state.step, metrics=MetricsBundle(scalars={}, histograms={})),
+    InterState(step=server_state.step),
+  )
+
+
+def aggregate(agent_states: list[AgentState]) -> AggrState:
+  pooled, _ = aggregate_metrics([s.metrics for s in agent_states])
+  return AggrState(step=sum(s.step for s in agent_states))
+
+
+def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
+  return ServerState(step=aggr_state.step + inter_state.step)
+'''
+
+# Blocks the SDK the way an executor venv does: ifed_server_abi and torch present, ifed absent.
+_READER = '''
+import sys
+
+class Blocker:
+  def find_module(self, name, path=None): return self.find_spec(name, path)
+  def find_spec(self, name, path=None, target=None):
+    if name.split(".")[0] == "ifed":
+      raise ImportError("no ifed-sdk on this reader: " + name)
+    return None
+
+sys.meta_path.insert(0, Blocker())
+
+import cloudpickle, ifed_server_abi
+with open(sys.argv[1], "rb") as f:
+  bundle = cloudpickle.loads(f.read())
+assert bundle["abi"] == ifed_server_abi.ABI_VERSION, bundle["abi"]
+assert sorted(bundle["phases"]) == sorted(ifed_server_abi.NAMES), sorted(bundle["phases"])
+for name, adapter in bundle["phases"].items():
+  assert callable(adapter), name
+  assert callable(adapter.callback), name
+leaked = [m for m in sys.modules if m.split(".")[0] == "ifed"]
+assert not leaked, leaked
+print("OK")
+'''
+
+
+def _dumped(tmp_path, monkeypatch):
+  src = tmp_path / "plan_selfcontained.py"
+  src.write_text(textwrap.dedent(_PLAN))
+  monkeypatch.syspath_prepend(str(tmp_path))
+  import importlib
+
+  module = importlib.import_module("plan_selfcontained")
+  bundle = tmp_path / "callbacks.pkl"
+  dump(resolve([module]), str(bundle))
+  del sys.modules["plan_selfcontained"]
+  return bundle
+
+
+def test_bundle_loads_with_no_sdk_on_the_reader(tmp_path, monkeypatch):
+  bundle = _dumped(tmp_path, monkeypatch)
+  reader = tmp_path / "reader.py"
+  reader.write_text(textwrap.dedent(_READER))
+
+  done = subprocess.run(
+    [sys.executable, str(reader), str(bundle)], capture_output=True, text=True
+  )
+  assert done.returncode == 0, f"stdout:\n{done.stdout}\nstderr:\n{done.stderr}"
+  assert "OK" in done.stdout
+
+
+def test_dump_rejects_a_call_time_sdk_import(tmp_path, monkeypatch):
+  src = tmp_path / "plan_late_import.py"
+  src.write_text(textwrap.dedent(_PLAN).replace(
+    "def prepare(server_state: ServerState):",
+    "def prepare(server_state: ServerState):\n  import ifed.server",
+  ))
+  monkeypatch.syspath_prepend(str(tmp_path))
+  import importlib
+
+  module = importlib.import_module("plan_late_import")
+  try:
+    with pytest.raises(ValueError, match="inside the function body"):
+      dump(resolve([module]), str(tmp_path / "callbacks.pkl"))
+  finally:
+    del sys.modules["plan_late_import"]
+
+
+def test_dry_run_catches_an_import_the_static_pass_cannot_see(tmp_path, monkeypatch):
+  """A call-time import one frame down is invisible to bytecode inspection of the callback."""
+  src = tmp_path / "plan_helper_import.py"
+  src.write_text(textwrap.dedent(_PLAN).replace(
+    "def prepare(server_state: ServerState):",
+    "def _helper():\n  from ifed.server import push_metrics\n\n\n"
+    "def prepare(server_state: ServerState):\n  _helper()",
+  ))
+  monkeypatch.syspath_prepend(str(tmp_path))
+  import importlib
+
+  module = importlib.import_module("plan_helper_import")
+  try:
+    callbacks = resolve([module])
+    # the static pass is clean: prepare()'s own body has no SDK import
+    from ifed._serverplan import _reject_call_time_imports
+
+    _reject_call_time_imports(callbacks["prepare"])
+
+    bundle = tmp_path / "callbacks.pkl"
+    ifed_server_abi.save(
+      {n: BY_PHASE[n](callbacks[n]) for n in ifed_server_abi.NAMES}, str(bundle)
+    )
+    with pytest.raises(ValueError, match="imports the SDK where it is not installed"):
+      verify(str(bundle))
+  finally:
+    del sys.modules["plan_helper_import"]

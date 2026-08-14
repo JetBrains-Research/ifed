@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-cleanup() { [[ "${DOCKER_UP:-false}" == "true" ]] && docker_stop; }
+cleanup() {
+  [[ "${DOCKER_UP:-false}" == "true" ]] && docker_stop
+  [[ -n "${SHIM_DIR:-}" ]] && rm -rf "$SHIM_DIR"
+}
 trap 'cleanup; exit 130' INT TERM
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+
 STGN_SERVER="https://stgn.ifed.jbf.app"
 PROD_SERVER="https://ifed.jbf.app"
 DOCKER_SERVER="http://localhost:15080"
@@ -22,6 +26,37 @@ YELLOW='\033[0;33m'
 CYAN='\033[0;36m'
 BOLD='\033[1m'
 NC='\033[0m'
+
+# Examples pin published ifed versions, so by default they resolve the last release
+# rather than this checkout — and an unreleased version cannot resolve at all. Build
+# the wheels and point uv at them, so every mode tests the working tree. Covers the
+# task venvs and the local simulation executor venv, which uv also resolves.
+: "${IFED_LOCAL_SDK:=true}"
+if [[ "$IFED_LOCAL_SDK" == "true" ]]; then
+  # `ifed` on PATH is whatever the developer installed, whose baked catalog is a
+  # released version: a working-tree task then fails validation against it. Shim the
+  # jar we just built, so the CLI and the SDK come from the same tree.
+  if "$REPO_ROOT/gradlew" -p "$REPO_ROOT" :tool:shadowJar -q --console=plain >/tmp/ifed_cli.log 2>&1; then
+    jar=$(ls "$REPO_ROOT"/tool/build/libs/tool-*-all.jar 2>/dev/null | head -1)
+    if [[ -f "$jar" ]]; then
+      SHIM_DIR=$(mktemp -d)
+      # -jar, not -classpath: the manifest carries the Add-Opens the CLI needs
+      printf '#!/usr/bin/env bash\nexec java -jar "%s" "$@"\n' "$jar" > "$SHIM_DIR/ifed"
+      chmod +x "$SHIM_DIR/ifed"
+      export PATH="$SHIM_DIR:$PATH"
+    fi
+  else
+    printf "${YELLOW}Warning:${NC} ifed CLI build failed, using the installed one. See /tmp/ifed_cli.log\n"
+  fi
+  if make -C "$REPO_ROOT/engine/pytorch/python" wheels-pure wheel-native-host >/tmp/ifed_wheels.log 2>&1; then
+    export UV_FIND_LINKS="$REPO_ROOT/engine/pytorch/python/dist"
+    # Same build also produced the agent bridge. Without this, simulated agents try to
+    # fetch it from the release channel and FEDERATE hangs instead of failing.
+    export IFED_BRIDGE_PATH="$REPO_ROOT/engine/pytorch/agent/build/native-libs"
+  else
+    printf "${YELLOW}Warning:${NC} SDK wheel build failed, examples will resolve published versions. See /tmp/ifed_wheels.log\n"
+  fi
+fi
 
 # Parse args
 MODES=()
@@ -90,6 +125,7 @@ should_skip() {
   return 1
 }
 
+declare -a FAILURE_LOGS=()
 declare -A MODE_FIRST
 for mode in "${MODES[@]}"; do MODE_FIRST[$mode]=true; done
 
@@ -126,7 +162,14 @@ run_one() {
       else status="FAIL"; fi ;;
   esac
 
-  rm -f "$outfile"
+  # Keep the output of a failure: the summary alone gives nothing to diagnose from.
+  if [[ "$status" != "PASS" ]]; then
+    local keep="${TMPDIR:-/tmp}/ifed-example-$name-$mode.log"
+    mv "$outfile" "$keep"
+    FAILURE_LOGS+=("$keep")
+  else
+    rm -f "$outfile"
+  fi
   end=$(date +%s)
   elapsed=$((end - start))
   cleanup_example "$name"
@@ -385,6 +428,15 @@ for mode in "${MODES[@]}"; do
   printf "  %-14s" "──────────────"
 done
 echo ""
+
+if (( ${#FAILURE_LOGS[@]} > 0 )); then
+  printf "\n${BOLD}Failure output${NC}\n"
+  for logf in "${FAILURE_LOGS[@]}"; do
+    printf "\n${RED}--- %s ---${NC}\n" "$(basename "$logf")"
+    tail -20 "$logf"
+  done
+  printf "\n"
+fi
 
 pass=0 fail=0 timed=0 skip=0 errored=0
 for name in "${EXAMPLES[@]}"; do

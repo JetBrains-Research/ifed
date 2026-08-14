@@ -62,24 +62,28 @@ val compileDiagnosticPlan by tasks.registering(JavaExec::class) {
 }
 
 val compilePytorchDiagnosticPlan by tasks.registering(Exec::class) {
-  // diag-task is a standalone uv project: it resolves ifed-native (and the rest)
-  // from the published index — which bundles the per-platform bridge in the wheel —
-  // while plan.py is used from source. No local native build is needed.
+  // Compiled with the repo's own SDK, compiler and freshly built bridge — the plan uses
+  // engine features before they are published, so the published wheels cannot compile it.
   val diagTaskDir = rootProject.file("engine/pytorch/python/diag-task")
   val planSource = diagTaskDir.resolve("plan.py")
   val diagPyproject = diagTaskDir.resolve("pyproject.toml")
   val outputDir = layout.buildDirectory.dir("generated-resources/diagnostic")
   val planZip = outputDir.map { it.file("pytorch-diag-plan.zip") }
   val statePt = outputDir.map { it.file("input-state.pt") }
+  val venvPython = rootProject.layout.buildDirectory
+    .file("pytorch-test-venv/bin/python").map { it.asFile.absolutePath }
+  val bridgeDir = project(":engine:pytorch:agent").layout.buildDirectory
+    .dir("native-libs").map { it.asFile.absolutePath }
 
+  dependsOn(rootProject.tasks.named("setupPytorchVenv"))
   inputs.file(planSource)
   inputs.file(diagPyproject)
   outputs.files(planZip, statePt)
 
   workingDir = diagTaskDir
-  environment("UV_NO_PROGRESS", "1")
+  environment("IFED_BRIDGE_PATH", bridgeDir.get())
   commandLine(
-    "uv", "run", "python", planSource.absolutePath, "compile", outputDir.get().asFile.absolutePath,
+    venvPython.get(), planSource.absolutePath, "compile", outputDir.get().asFile.absolutePath,
   )
 
   doFirst {

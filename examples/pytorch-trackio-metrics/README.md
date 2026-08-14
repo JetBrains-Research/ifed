@@ -27,7 +27,7 @@ so the charts actually move across rounds instead of pinning at a flat 100%.
 - **`weighted_fedavg(params, weights)`** — the SDK parameter-averaging helper.
 - **`classification_metrics(bundle)`** — derives `accuracy`/`precision`/`recall`/`f1`/`fpr`/
   `roc_auc`/`pr_auc` for each stage.
-- **`ifed.server.push_metrics(bundle)` from every server phase** — `aggregate()` streams the pooled
+- **`push_metrics(bundle)` from every server phase** — `aggregate()` streams the pooled
   scalars + ROC histograms; `prepare()` and `finalize()` each push a server-side weight-norm
   diagnostic (`incoming_weight_norm` / `aggregated_weight_norm`). All phases of one round log at the
   **same step**, so a round's dashboard point carries metrics from prepare, aggregate, and finalize
@@ -61,13 +61,12 @@ class IrisVirginica(FederatedModel):
     return out
 
   def evaluate(self, output, data, ctx): self.metrics.update(output, data['label'], ctx)
-  def dump(self):  return AgentState(params=dump_params(self), metrics=self.metrics.collect())
+  def dump(self):  return AgentState(params=dump_params(), metrics=self.metrics.collect())
 
 def aggregate(agent_states):
-  import ifed.server
   metrics, weights = aggregate_metrics([s.metrics for s in agent_states])  # pool + FedAvg weights
   metrics += classification_metrics(metrics)                                # derive AUC / P / R / F1
-  ifed.server.push_metrics(metrics)                                         # → Trackio, live
+  push_metrics(metrics)                                                     # → Trackio, live
   return AggrState(params=weighted_fedavg([s.params for s in agent_states], weights))
 ```
 

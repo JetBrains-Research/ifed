@@ -52,11 +52,11 @@ class TextClassifier(FederatedModel):
     self.fc = nn.Linear(16, 2)
 
   def load(self, state: AgentState) -> None:
-    load_params(self, state.params)
+    load_params(state.params)
 
   def dump(self) -> AgentState:
     m: Dict[str, float] = {}
-    return AgentState(params=dump_params(self), metrics=m)
+    return AgentState(params=dump_params(), metrics=m)
 
   def source(self, data: Reviews) -> Dict[str, torch.Tensor]:
     input_ids, attention_mask = data.text.tokenize(self.tok)
@@ -106,7 +106,7 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 
 
 if __name__ == "__main__":
-  from ifed_player import play
+  from ifed.player import play
 
   def make_reviews():
     samples = [
