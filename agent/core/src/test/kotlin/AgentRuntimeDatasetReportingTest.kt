@@ -40,6 +40,37 @@ class AgentRuntimeDatasetReportingTest {
   }
 
   @Test
+  fun `a dataset opened during a long poll is not reported until the poll ends`() = runTest(timeout = 60.seconds) {
+    val assigner = mockk<AssignerClient>()
+    val datasets = storage()
+    val polling = CompletableDeferred<Unit>()
+    val requests = CopyOnWriteArrayList<AgentTaskRequest>()
+
+    coEvery { assigner.assign(any()) } coAnswers {
+      requests += firstArg<AgentTaskRequest>()
+      polling.complete(Unit)
+      delay(600_000)
+      AgentAssignment("agent-1", emptyList())
+    }
+
+    // the production default: reissuing abandons a registration the assigner holds for the whole poll
+    val runtime = runtime(assigner, datasets)
+    try {
+      runtime.start()
+      polling.await()
+      withContext(Dispatchers.IO) {
+        runtime.dataset("Clicks", mapOf("userId" to "int64")).close()
+        delay(throttle.toMillis() * 2)
+      }
+
+      assertEquals(1, requests.size, "the long poll must run to its natural end")
+      assertEquals(emptyList(), requests.single().datasets.map { it.name })
+    } finally {
+      runtime.stop()
+    }
+  }
+
+  @Test
   fun `a dataset opened during a long poll reissues the request with the updated list`() =
     runTest(timeout = 60.seconds) {
       val assigner = mockk<AssignerClient>()
@@ -58,14 +89,17 @@ class AgentRuntimeDatasetReportingTest {
         AgentAssignment("agent-1", emptyList())
       }
 
-      val runtime = runtime(assigner, datasets)
-      runtime.start()
-      polling.await()
-      withContext(Dispatchers.IO) { runtime.dataset("Clicks", mapOf("userId" to "int64")).close() }
+      val runtime = reissuingRuntime(assigner, datasets)
+      try {
+        runtime.start()
+        polling.await()
+        withContext(Dispatchers.IO) { runtime.dataset("Clicks", mapOf("userId" to "int64")).close() }
 
-      assertEquals(listOf("Clicks"), reported.await())
-      assertEquals(2, requests.size, "the first request is reissued exactly once")
-      runtime.stop()
+        assertEquals(listOf("Clicks"), reported.await())
+        assertEquals(2, requests.size, "the first request is reissued exactly once")
+      } finally {
+        runtime.stop()
+      }
     }
 
   @Test
@@ -82,19 +116,22 @@ class AgentRuntimeDatasetReportingTest {
       AgentAssignment("agent-1", emptyList())
     }
 
-    val runtime = runtime(assigner, datasets)
-    // the dataset is already on disk and reported by the very first request
-    runtime.dataset("Clicks", mapOf("userId" to "int64")).close()
-    runtime.start()
-    polling.await()
-    withContext(Dispatchers.IO) {
+    val runtime = reissuingRuntime(assigner, datasets)
+    try {
+      // the dataset is already on disk and reported by the very first request
       runtime.dataset("Clicks", mapOf("userId" to "int64")).close()
-      delay(throttle.toMillis() * 2)
-    }
+      runtime.start()
+      polling.await()
+      withContext(Dispatchers.IO) {
+        runtime.dataset("Clicks", mapOf("userId" to "int64")).close()
+        delay(throttle.toMillis() * 2)
+      }
 
-    assertEquals(1, requests.size, "a writer over a known dataset must not cut the long poll short")
-    assertEquals(listOf("Clicks"), requests.single().datasets.map { it.name })
-    runtime.stop()
+      assertEquals(1, requests.size, "a writer over a known dataset must not cut the long poll short")
+      assertEquals(listOf("Clicks"), requests.single().datasets.map { it.name })
+    } finally {
+      runtime.stop()
+    }
   }
 
   @Test
@@ -112,18 +149,21 @@ class AgentRuntimeDatasetReportingTest {
       AgentAssignment("agent-1", emptyList())
     }
 
-    val runtime = runtime(assigner, datasets)
-    runtime.start()
-    polling.await()
-    withContext(Dispatchers.IO) {
-      names.forEach { runtime.dataset(it, mapOf("userId" to "int64")).close() }
-      delay(throttle.toMillis() * 3)
-    }
+    val runtime = reissuingRuntime(assigner, datasets)
+    try {
+      runtime.start()
+      polling.await()
+      withContext(Dispatchers.IO) {
+        names.forEach { runtime.dataset(it, mapOf("userId" to "int64")).close() }
+        delay(throttle.toMillis() * 3)
+      }
 
-    // one reissue for the first dataset, one for everything that landed inside the throttle window
-    assertTrue(requests.size <= 3, "5 datasets caused ${requests.size - 1} reissues")
-    assertEquals(names.sorted(), requests.last().datasets.map { it.name }.sorted())
-    runtime.stop()
+      // one reissue for the first dataset, one for everything that landed inside the throttle window
+      assertTrue(requests.size <= 3, "5 datasets caused ${requests.size - 1} reissues")
+      assertEquals(names.sorted(), requests.last().datasets.map { it.name }.sorted())
+    } finally {
+      runtime.stop()
+    }
   }
 
   @Test
@@ -141,26 +181,29 @@ class AgentRuntimeDatasetReportingTest {
       AgentAssignment("agent-1", emptyList())
     }
 
-    val runtime = runtime(assigner, datasets)
-    // already on disk, so none of the opens below changes what the first request reported
-    runtime.dataset("Clicks", mapOf("userId" to "int64")).close()
-    runtime.start()
-    polling.await()
-    val before = scans.get()
-    val start = System.currentTimeMillis()
-    withContext(Dispatchers.IO) {
-      repeat(50) { runtime.dataset("Clicks", mapOf("userId" to "int64")).close() }
-      delay(throttle.toMillis() * 2)
-    }
+    val runtime = reissuingRuntime(assigner, datasets)
+    try {
+      // already on disk, so none of the opens below changes what the first request reported
+      runtime.dataset("Clicks", mapOf("userId" to "int64")).close()
+      runtime.start()
+      polling.await()
+      val before = scans.get()
+      val start = System.currentTimeMillis()
+      withContext(Dispatchers.IO) {
+        repeat(50) { runtime.dataset("Clicks", mapOf("userId" to "int64")).close() }
+        delay(throttle.toMillis() * 2)
+      }
 
-    // scans follow the throttle window, not the open count: an embedder writing a record per writer
-    // must not turn every open into a datastore scan
-    val elapsed = System.currentTimeMillis() - start
-    val allowed = elapsed / throttle.toMillis() + 3
-    val scanned = scans.get() - before
-    assertTrue(scanned <= allowed, "50 opens caused $scanned scans in ${elapsed}ms, at most $allowed expected")
-    assertEquals(1, requests.size, "a known dataset never reissues the request")
-    runtime.stop()
+      // scans follow the throttle window, not the open count: an embedder writing a record per writer
+      // must not turn every open into a datastore scan
+      val elapsed = System.currentTimeMillis() - start
+      val allowed = elapsed / throttle.toMillis() + 3
+      val scanned = scans.get() - before
+      assertTrue(scanned <= allowed, "50 opens caused $scanned scans in ${elapsed}ms, at most $allowed expected")
+      assertEquals(1, requests.size, "a known dataset never reissues the request")
+    } finally {
+      runtime.stop()
+    }
   }
 
   // a writer publishes its dataset to list() only when openToWrite returns, as .meta does in real storage
@@ -176,19 +219,26 @@ class AgentRuntimeDatasetReportingTest {
     return datasets
   }
 
-  private fun runtime(assigner: AssignerClient, datasets: DatasetStorage) = AgentRuntime(
-    AgentRuntimeContext(
-      population = "test-pop",
-      version = Version(major = 1, minor = 0, patch = 0),
-      retryDelay = Duration.ofMillis(50),
-      datasetChangeThrottle = throttle,
-      datasetRetention = RetentionPolicy(),
-      capabilities = Capabilities(
-        system = SystemCapabilities(os = "linux", arch = "amd64"),
-        hardware = HardwareCapabilities(cpuCount = 2, memoryMb = 512, gpu = false),
-        engine = EngineCapabilities(pytorch = false),
-      ),
+  // datasetChangeReissue is left unset, so this runtime carries whatever the production default is
+  private fun runtime(assigner: AssignerClient, datasets: DatasetStorage) =
+    runtime(assigner, datasets, context())
+
+  private fun reissuingRuntime(assigner: AssignerClient, datasets: DatasetStorage) =
+    runtime(assigner, datasets, context().copy(datasetChangeReissue = true))
+
+  private fun runtime(assigner: AssignerClient, datasets: DatasetStorage, ctx: AgentRuntimeContext) =
+    AgentRuntime(ctx, assigner, mockk(relaxed = true), mockk(relaxed = true), datasets, SystemLoadDetectorNoOp())
+
+  private fun context() = AgentRuntimeContext(
+    population = "test-pop",
+    version = Version(major = 1, minor = 0, patch = 0),
+    retryDelay = Duration.ofMillis(50),
+    datasetChangeThrottle = throttle,
+    datasetRetention = RetentionPolicy(),
+    capabilities = Capabilities(
+      system = SystemCapabilities(os = "linux", arch = "amd64"),
+      hardware = HardwareCapabilities(cpuCount = 2, memoryMb = 512, gpu = false),
+      engine = EngineCapabilities(pytorch = false),
     ),
-    assigner, mockk(relaxed = true), mockk(relaxed = true), datasets, SystemLoadDetectorNoOp()
   )
 }

@@ -46,6 +46,8 @@ data class AgentRuntimeContext(
   val storageOverride: ArtifactStorageSpec? = null,
   val capabilities: Capabilities,
   val workerCount: Int = 1,
+  // off: a reissue abandons a registration the assigner holds for the rest of the long poll
+  val datasetChangeReissue: Boolean = false,
   // shortest gap between two reissued task requests, so a burst of new datasets is reported as one change
   val datasetChangeThrottle: Duration = Duration.ofSeconds(5),
 )
@@ -252,32 +254,30 @@ class AgentRuntime(
     log.debug("Round completed, re-entering long-poll")
   }
 
-  // The assigner holds an unmatched request for up to 10 minutes, so a dataset appearing meanwhile would
-  // stay unreported that long. Returns null when the request was reissued instead of answered: a signed
-  // assignment is then dropped, but the iteration stays assignable and the next request picks it up.
-  private suspend fun pollForTasks(): AgentAssignment? = coroutineScope {
+  // null means the request was reissued rather than answered, so the caller polls again
+  private suspend fun pollForTasks(): AgentAssignment? {
     val reported = datasetDescriptors()
-    val poll = async {
-      assigner.assign(
-        AgentTaskRequest(ctx.population, ctx.version, runtimeVersion, ctx.capabilities, ctx.workerCount, reported)
-      )
-    }
-    val changed = async { awaitDatasetChange(reported) }
-    select<AgentAssignment?> {
-      poll.onAwait {
-        changed.cancel()
-        it
-      }
-      changed.onAwait {
-        poll.cancel()
-        log.info("Reported datasets changed, reissuing the task request")
-        null
+    val request =
+      AgentTaskRequest(ctx.population, ctx.version, runtimeVersion, ctx.capabilities, ctx.workerCount, reported)
+    if (!ctx.datasetChangeReissue) return assigner.assign(request)
+    return coroutineScope {
+      val poll = async { assigner.assign(request) }
+      val changed = async { awaitDatasetChange(reported) }
+      select<AgentAssignment?> {
+        poll.onAwait {
+          changed.cancel()
+          it
+        }
+        changed.onAwait {
+          poll.cancel()
+          log.info("Reported datasets changed, reissuing the task request")
+          null
+        }
       }
     }
   }
 
-  // A writer opened for an already reported dataset changes nothing, so the list decides, not the signal.
-  // One scan per throttle window keeps reopening a writer cheap, and coalesces a burst into one reissue.
+  // the list decides, not the signal: a writer over an already reported dataset changes nothing
   private suspend fun awaitDatasetChange(reported: List<DatasetDescriptor>) {
     while (true) {
       datasetChanges.receive()
