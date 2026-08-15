@@ -1,6 +1,6 @@
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
-import org.jetbrains.ifed.engine.api.server.InitEngineContext
+import org.jetbrains.ifed.engine.api.server.PrepareEngineContext
 import org.jetbrains.ifed.engine.api.server.NoopTaskEnvironmentFactory
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfig
 import org.jetbrains.ifed.common.pyruntime.PythonRuntimeProbe
@@ -82,18 +82,23 @@ class PytorchSandboxEnvVarIntegrationTest {
   // ServerState NamedTuple, matching what PytorchServerEngine.init() expects.
   // ---------------------------------------------------------------------------
 
-  private val minimalServerPy = """
+  // A real plan, compiled by the real compiler: the sandbox loads a cloudpickled
+  // callbacks bundle, so a hand-written server.py would never be read.
+  private val minimalPlanPy = """
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple, Optional
+from ifed import Dataset, Float, FederatedModel, Flow, Optimizer, load_params, dump_params
+
+class Xs(Dataset):
+    x = Float()
+    y = Float()
 
 class AgentState(NamedTuple):
-    params: Dict[str, torch.Tensor]
-    metrics: Dict[str, float]
+    params: Optional[Dict[str, torch.Tensor]]
 
 class AggrState(NamedTuple):
     params: Dict[str, torch.Tensor]
-    metrics: Dict[str, float]
 
 class ServerState(NamedTuple):
     model_params: Optional[Dict[str, torch.Tensor]]
@@ -102,80 +107,67 @@ class ServerState(NamedTuple):
 class InterState(NamedTuple):
     round: int
 
+class TinyModel(FederatedModel):
+    def __init__(self):
+        super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.1)), batch_size=2)
+        self.fc = nn.Linear(1, 1)
+    def source(self, data: Xs) -> Dict[str, torch.Tensor]:
+        return data.tensors()
+    def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+        return self.fc(data["x"].unsqueeze(1)).squeeze(-1)
+    def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+        return torch.nn.functional.mse_loss(output, data["y"])
+    def load(self, state: AgentState) -> None:
+        load_params(state.params)
+    def dump(self) -> AgentState:
+        return AgentState(params=dump_params())
+
 def init(dir) -> ServerState:
-    return ServerState(model_params=None, round=0)
+    return ServerState(model_params=dict(TinyModel().state_dict()), round=0)
 
 def prepare(server_state: ServerState):
-    return AgentState(params=server_state.model_params, metrics={}), InterState(round=server_state.round)
+    return AgentState(params=server_state.model_params), InterState(round=server_state.round)
 
 def aggregate(agent_states: list[AgentState]) -> AggrState:
     return AggrState(
         params={k: torch.stack([s.params[k] for s in agent_states]).mean(0) for k in agent_states[0].params},
-        metrics={},
     )
 
 def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
     return ServerState(model_params=dict(aggr_state.params), round=inter_state.round + 1)
 """.trimIndent()
 
-  private val minimalPyproject = """
-[project]
-name = "sandbox-test-plan"
-version = "1.0.0"
-requires-python = ">=3.10"
-dependencies = ["ifed-sdk==3.0.0", "torch==2.11.0"]
-""".trimIndent()
+  /** Compiles the plan and returns (server plan zip, the init state a task would submit). */
+  private fun compileMinimalPlan(workDir: Path): Pair<Path, Path> {
+    val venvDir = Path.of(requireNotNull(System.getProperty("pytorch.test.venv")))
+    val srcDir = Files.createDirectories(workDir.resolve("plan-src"))
+    Files.writeString(srcDir.resolve("plan.py"), minimalPlanPy)
+    val buildDir = workDir.resolve("plan-build")
+    val process = ProcessBuilder(
+      venvDir.resolve("bin/python").toString(), "-m", "ifed.compiler",
+      srcDir.toString(), buildDir.toString(),
+    ).redirectErrorStream(true).start()
+    val output = process.inputStream.bufferedReader().readText()
+    check(process.waitFor() == 0) { "plan compilation failed:\n$output" }
 
-  private fun createMinimalPtPlan(planDir: Path): Path {
-    val planPath = planDir.resolve("plan.pt")
-    ZipOutputStream(Files.newOutputStream(planPath)).use { zos ->
-      zos.putNextEntry(ZipEntry("server.py"))
-      zos.write(minimalServerPy.toByteArray())
-      zos.closeEntry()
-      zos.putNextEntry(ZipEntry("pyproject.toml"))
-      zos.write(minimalPyproject.toByteArray())
-      zos.closeEntry()
+    val planZip = workDir.resolve("plan.pt")
+    ZipOutputStream(Files.newOutputStream(planZip)).use { zos ->
+      Files.list(buildDir.resolve("server")).use { entries ->
+        for (entry in entries) {
+          if (!Files.isRegularFile(entry)) continue
+          zos.putNextEntry(ZipEntry(entry.fileName.toString()))
+          Files.newInputStream(entry).use { it.copyTo(zos) }
+          zos.closeEntry()
+        }
+      }
     }
-    return planPath
+    return planZip to buildDir.resolve("init_state.pt")
   }
 
-  // Agent-plan zip with a real scripted model.pt; PytorchServerEngine.init
-  // uses it as the round-1 weight source.
-  private fun createMinimalAgentPlan(planDir: Path): Path {
-    val venvDir = Path.of(System.getProperty("pytorch.test.venv"))
-    val modelPt = planDir.resolve("model.pt")
-    val makeScript = planDir.resolve("_make_model.py")
-    makeScript.toFile().writeText("""
-      import torch
-      import torch.nn as nn
-
-      class TinyModel(nn.Module):
-          def __init__(self):
-              super().__init__()
-              self.fc = nn.Linear(2, 1)
-          def forward(self, x):
-              return self.fc(x)
-
-      torch.jit.save(torch.jit.script(TinyModel()), "${modelPt.toAbsolutePath()}")
-    """.trimIndent())
-    val python = venvDir.resolve("bin/python").toString()
-    val proc = ProcessBuilder(python, makeScript.toString()).redirectErrorStream(true).start()
-    val out = proc.inputStream.bufferedReader().readText()
-    val exit = proc.waitFor()
-    check(exit == 0) { "model.pt creation failed (exit=$exit): $out" }
-
-    val agentPlanPath = planDir.resolve("agent.plan")
-    ZipOutputStream(Files.newOutputStream(agentPlanPath)).use { zos ->
-      zos.putNextEntry(ZipEntry("model.pt"))
-      Files.newInputStream(modelPt).use { it.copyTo(zos) }
-      zos.closeEntry()
-    }
-    return agentPlanPath
-  }
 
   // ---------------------------------------------------------------------------
   // Test 1 (core regression guard): sandbox worker with IFED_LIBPYTHON_PATH
-  //         wired via extraEnv must complete a PyTorch Init phase.
+  //         wired via extraEnv must complete a PyTorch Prepare phase.
   //
   // This is the exact wiring path exercised by Simulator.serverSandboxSetup()
   // and executor/server Main.kt. Failure here == regression in the portable
@@ -183,7 +175,7 @@ dependencies = ["ifed-sdk==3.0.0", "torch==2.11.0"]
   // ---------------------------------------------------------------------------
 
   @Test
-  fun `sandbox worker with IFED_LIBPYTHON_PATH in extraEnv successfully runs pytorch init`(
+  fun `sandbox worker with IFED_LIBPYTHON_PATH in extraEnv successfully runs pytorch prepare`(
     @TempDir tempDir: Path,
   ) = runTest(timeout = 120.seconds) {
     val venvDir = Path.of(requireNotNull(System.getProperty("pytorch.test.venv")))
@@ -222,31 +214,33 @@ dependencies = ["ifed-sdk==3.0.0", "torch==2.11.0"]
     factory.start()
     val engine = factory.create(ExecutionEngineType.PYTORCH)
 
-    // Step 5: run Init — the worker process will call PytorchServerBridge.setup() which
-    //         reads IFED_LIBPYTHON_PATH, calls nativePreloadLibpython, then Py_Initialize,
-    //         then evaluates server.py::init(). Any libpython resolution failure surfaces
-    //         here as a RuntimeException or process crash.
-    val planPath = createMinimalPtPlan(tempDir)
-    val agentPlanPath = createMinimalAgentPlan(tempDir)
+    // Step 5: run a real phase — the worker calls PytorchServerBridge.setup(), which reads
+    //         IFED_LIBPYTHON_PATH, calls nativePreloadLibpython, then Py_Initialize, then
+    //         run_phase. Any libpython resolution failure surfaces here as a
+    //         RuntimeException or a process crash. (init() is evaluated at compile time
+    //         and the server refuses it, so prepare is the phase that exercises this.)
+    val (planPath, initState) = compileMinimalPlan(tempDir)
     val serverStatePath = tempDir.resolve("server.state")
+    Files.copy(initState, serverStatePath)
+    val agentStatePath = tempDir.resolve("agent.state")
+    val interStatePath = tempDir.resolve("inter.state")
 
-    engine.init(
-      InitEngineContext(
+    engine.prepare(
+      PrepareEngineContext(
         planPath = planPath.toString(),
         serverStatePath = serverStatePath.toString(),
-        agentPlanPath = agentPlanPath.toString(),
+        agentStatePath = agentStatePath.toString(),
+        interStatePath = interStatePath.toString(),
         taskId = "test-task",
       )
     )
 
-    assertTrue(
-      Files.isRegularFile(serverStatePath),
-      "server state file must exist after a successful Init; expected at $serverStatePath"
-    )
-    assertTrue(
-      Files.size(serverStatePath) > 0L,
-      "server state file must be non-empty; got ${Files.size(serverStatePath)} bytes"
-    )
+    for (produced in listOf(agentStatePath, interStatePath)) {
+      assertTrue(
+        Files.isRegularFile(produced) && Files.size(produced) > 0L,
+        "phase must have written $produced; got ${if (Files.exists(produced)) Files.size(produced) else -1} bytes",
+      )
+    }
   }
 
   // ---------------------------------------------------------------------------
