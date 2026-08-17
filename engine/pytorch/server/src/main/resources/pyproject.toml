@@ -1,7 +1,8 @@
 [project]
 name = "ifed-pytorch-engine"
 version = "1.0.0"
-requires-python = ">=3.11"
+# A plan carries minor-specific bytecode, so clients must compile on this exact minor.
+requires-python = "==3.13.*"
 # Exactly what ifed_server_abi.BY_REFERENCE promises the reader. A plan brings its own
 # code and its pure-python dependencies inside the bundle, so nothing else is installed
 # here; the rest of this list used to exist for the SDK and for per-task extras.

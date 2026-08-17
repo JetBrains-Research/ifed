@@ -1,4 +1,8 @@
 # check=skip=FromPlatformFlagConstDisallowed
+# `seeded` takes the diagnostic plan's agent bridge from bridge-seed, which builds against
+# pip torch and so works on linux/arm64, where Gradle has no prebuilt libtorch to build one.
+ARG IFED_BRIDGE=none
+
 FROM --platform=linux/amd64 alpine:3 AS seccomp-x86-amd64
 RUN apk add --no-cache gcc musl-dev linux-headers
 COPY engine/sandbox/isolation/linux/src/main/c/seccomp-exec.c /src/seccomp-exec.c
@@ -49,6 +53,15 @@ RUN : > /libseccomp_lock-aarch64.so
 
 FROM seccomp-lock-arm-${TARGETARCH} AS seccomp-lock-arm
 
+FROM alpine:3 AS bridge-none
+RUN mkdir -p /bridge
+
+FROM alpine:3 AS bridge-seeded
+COPY --from=seedbridge /seed/bridge.tar.gz /tmp/bridge.tar.gz
+RUN mkdir -p /bridge && tar -xzf /tmp/bridge.tar.gz -C /bridge
+
+FROM bridge-${IFED_BRIDGE} AS bridge
+
 FROM gradle:9.1.0-jdk17 AS build
 RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ python3-pip curl ca-certificates && rm -rf /var/lib/apt/lists/*
 # uv is needed to compile the bundled pytorch diagnostic plan (uv run ...).
@@ -61,6 +74,7 @@ COPY --from=seccomp-x86 /seccomp-exec-x86_64 engine/sandbox/isolation/linux/buil
 COPY --from=seccomp-arm /seccomp-exec-aarch64 engine/sandbox/isolation/linux/build/generated-resources/seccomp-exec-aarch64
 COPY --from=seccomp-lock-x86 /libseccomp_lock-x86_64.so engine/sandbox/isolation/linux/build/generated-resources/libseccomp_lock-x86_64.so
 COPY --from=seccomp-lock-arm /libseccomp_lock-aarch64.so engine/sandbox/isolation/linux/build/generated-resources/libseccomp_lock-aarch64.so
+COPY --from=bridge /bridge engine/pytorch/agent/build/native-libs
 # netrc secret authenticates uv to the private index when the diagnostic-plan
 # compile pulls the published ifed packages.
 RUN --mount=type=cache,id=gradle-agent-hive,target=/home/gradle/.gradle,sharing=locked \

@@ -16,6 +16,9 @@ class CustomBuildHook(BuildHookInterface):
     PLUGIN_NAME = "custom"
 
     def initialize(self, version, build_data):
+        # Editable installs resolve the bridge at run time, so they carry no payload.
+        if version == "editable":
+            return
         repo_root = Path(self.root) / "../../../../.."
         native_libs = repo_root / "engine/pytorch/agent/build/native-libs"
         # Empty (not just unset) IFED_BRIDGE_PATH falls back to the default build output.
