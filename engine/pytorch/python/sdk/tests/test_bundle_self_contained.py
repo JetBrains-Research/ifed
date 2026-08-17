@@ -67,7 +67,7 @@ sys.meta_path.insert(0, Blocker())
 import cloudpickle, ifed_server_abi
 with open(sys.argv[1], "rb") as f:
   bundle = cloudpickle.loads(f.read())
-assert bundle["abi"] == ifed_server_abi.ABI_VERSION, bundle["abi"]
+assert bundle["abi"] == ifed_server_abi.abi_tag(), bundle["abi"]
 assert sorted(bundle["phases"]) == sorted(ifed_server_abi.NAMES), sorted(bundle["phases"])
 for name, adapter in bundle["phases"].items():
   assert callable(adapter), name

@@ -53,7 +53,7 @@ class PytorchServerPlanBundle private constructor(
       }
       check(Files.isRegularFile(targetDir.resolve(CALLBACKS_PKL))) {
         "$CALLBACKS_PKL not found in server plan: $source. The plan carries the server callbacks " +
-          "as a cloudpickled bundle; recompile the task with a current ifed CLI and re-submit."
+          "as a cloudpickled bundle; recompile the plan with a current ifed client and re-submit."
       }
       PytorchServerPlanBundle(emptyList(), targetDir)
     }

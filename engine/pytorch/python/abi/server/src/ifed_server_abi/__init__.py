@@ -10,12 +10,12 @@ import os
 import sys
 
 __all__ = [
-  "ABI_VERSION",
   "CALLBACKS_NAME",
   "MAX_BUNDLE_BYTES",
   "NAMES",
   "BY_REFERENCE",
   "ServerAbi",
+  "abi_tag",
   "channel",
   "check_phases",
   "python_tag",
@@ -26,8 +26,6 @@ __all__ = [
   "save",
 ]
 
-ABI_VERSION = 2
-
 CALLBACKS_NAME = "callbacks.pkl"
 
 NAMES = ("prepare", "aggregate", "finalize")
@@ -37,7 +35,8 @@ MAX_BUNDLE_BYTES = 64 * 1024 * 1024
 
 # Top-level module names this ABI guarantees on the reader, so they may be named rather
 # than embedded; everything else, the SDK included, travels inside the bundle. Part of the
-# contract: changing it changes ABI_VERSION. Import names, not distribution names, because
+# contract: changing it is a major release of this package. Import names, not distribution
+# names, because
 # that is what cloudpickle keys on and because packages_distributions() does not map
 # editable installs. torch and numpy cannot be pickled by value at all, and cloudpickle
 # pickling itself would recurse.
@@ -136,6 +135,18 @@ def run_phase(phase, plan_dir, context_json) -> None:
     )
 
 
+def abi_tag() -> str:
+  """This package's version. Compatibility is keyed on major, so a patch or minor
+  release never invalidates a bundle already compiled against it."""
+  from importlib.metadata import version
+
+  return version("ifed-server-abi")
+
+
+def _abi_major(tag) -> str:
+  return str(tag).split(".")[0]
+
+
 def python_tag() -> str:
   """The interpreter minor. Bundles carry code objects, which are minor-specific."""
   return f"{sys.version_info.major}.{sys.version_info.minor}"
@@ -166,7 +177,7 @@ def save(phases: dict, path) -> None:
   try:
     payload = cloudpickle.dumps(
       {
-        "abi": ABI_VERSION,
+        "abi": abi_tag(),
         "python": python_tag(),
         "torch": torch_tag(),
         "phases": dict(phases),
@@ -245,10 +256,11 @@ def _check(bundle, path) -> dict:
   if not isinstance(bundle, dict):
     raise ValueError(f"{context}: expected a dict, got {type(bundle).__name__}.")
   version = bundle.get("abi")
-  if version != ABI_VERSION:
+  if version is None or _abi_major(version) != _abi_major(abi_tag()):
     raise ValueError(
-      f"{context}: it declares ABI version {version!r}, this runtime speaks "
-      f"{ABI_VERSION}. Recompile the task with a current ifed CLI and re-submit."
+      f"{context}: it declares ABI {version!r}, this runtime speaks {abi_tag()}. "
+      f"Recompile the plan with an ifed client whose ifed-server-abi major matches, "
+      f"then re-submit."
     )
   built_with = bundle.get("python")
   if built_with != python_tag():

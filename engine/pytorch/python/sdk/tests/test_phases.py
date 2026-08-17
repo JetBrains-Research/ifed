@@ -8,7 +8,7 @@ import pytest
 import ifed._adapters as phases_module
 from ifed._callbacks import resolve
 from ifed._serverplan import CALLBACKS_NAME, dump
-from ifed_server_abi import ABI_VERSION, ServerAbi, python_tag, torch_tag
+from ifed_server_abi import ServerAbi, abi_tag, python_tag, torch_tag
 from ifed._wire import CODEC_NAME
 
 
@@ -99,7 +99,7 @@ _THREE = ["aggregate", "finalize", "prepare"]
 def _bundle(path, phases) -> str:
   path.write_bytes(
     pickle.dumps({
-      "abi": ABI_VERSION,
+      "abi": abi_tag(),
       "python": python_tag(),
       "torch": torch_tag(),
       "phases": phases,
@@ -264,11 +264,34 @@ def test_load_rejects_a_non_callable_callback(tmp_path):
     ServerAbi(path)
 
 
-def test_load_rejects_a_bundle_with_a_foreign_abi_version(tmp_path):
+def test_load_rejects_a_bundle_from_a_different_abi_major(tmp_path):
   path = tmp_path / CALLBACKS_NAME
-  path.write_bytes(pickle.dumps({"abi": 99, "phases": {}}))
-  with pytest.raises(ValueError, match="declares ABI version 99"):
+  major = int(abi_tag().split(".")[0])
+  path.write_bytes(pickle.dumps({"abi": f"{major + 1}.0.0", "phases": {}}))
+  with pytest.raises(ValueError, match="declares ABI"):
     ServerAbi(str(path))
+
+
+def test_load_rejects_a_bundle_with_no_abi_marker(tmp_path):
+  path = tmp_path / CALLBACKS_NAME
+  path.write_bytes(pickle.dumps({"phases": {}}))
+  with pytest.raises(ValueError, match="declares ABI"):
+    ServerAbi(str(path))
+
+
+def test_load_accepts_another_patch_of_the_same_abi_major(tmp_path):
+  # compatibility is keyed on major, so a patch release must not invalidate a built plan
+  import cloudpickle
+
+  mod = _module(tmp_path, "plan_logic", _SIMPLE_SRC)
+  built = tmp_path / "build" / CALLBACKS_NAME
+  dump(resolve([mod]), str(built))
+  raw = cloudpickle.loads(built.read_bytes())
+  raw["abi"] = f"{abi_tag().split('.')[0]}.99.99"
+  path = tmp_path / CALLBACKS_NAME
+  path.write_bytes(cloudpickle.dumps(raw))
+
+  assert sorted(ServerAbi(str(path)).phases) == _THREE
 
 
 def test_dumped_bundle_declares_the_abi_version_and_three_adapters(tmp_path):
@@ -278,7 +301,7 @@ def test_dumped_bundle_declares_the_abi_version_and_three_adapters(tmp_path):
 
   import cloudpickle
   raw = cloudpickle.loads(path.read_bytes())
-  assert raw["abi"] == ABI_VERSION
+  assert raw["abi"] == abi_tag()
   assert raw["python"] == python_tag()
   assert raw["torch"] == torch_tag()
   assert sorted(raw["phases"]) == _THREE
@@ -364,7 +387,7 @@ def test_payload_of_rejects_a_truncated_header(tmp_path):
 def test_load_rejects_a_bundle_built_on_another_python_minor(tmp_path):
   path = tmp_path / CALLBACKS_NAME
   path.write_bytes(pickle.dumps(
-    {"abi": ABI_VERSION, "python": "3.4", "torch": torch_tag(), "phases": {}}
+    {"abi": abi_tag(), "python": "3.4", "torch": torch_tag(), "phases": {}}
   ))
   with pytest.raises(ValueError, match="compiled for Python 3.4"):
     ServerAbi(str(path))
@@ -373,7 +396,7 @@ def test_load_rejects_a_bundle_built_on_another_python_minor(tmp_path):
 def test_load_rejects_a_bundle_built_against_another_torch_minor(tmp_path):
   path = tmp_path / CALLBACKS_NAME
   path.write_bytes(pickle.dumps(
-    {"abi": ABI_VERSION, "python": python_tag(), "torch": "1.9", "phases": {}}
+    {"abi": abi_tag(), "python": python_tag(), "torch": "1.9", "phases": {}}
   ))
   with pytest.raises(ValueError, match="compiled against torch 1.9"):
     ServerAbi(str(path))
