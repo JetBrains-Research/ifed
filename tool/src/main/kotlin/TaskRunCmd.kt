@@ -167,7 +167,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
   private val os by option(ArgType.String, fullName = "os", description = "allowed agent OS values, comma-separated (any of) [overrides task.yaml]")
   private val arch by option(ArgType.String, fullName = "arch", description = "allowed agent architectures, comma-separated (any of) [overrides task.yaml]")
   private val gpuName by option(ArgType.String, fullName = "gpu-name", description = "allowed GPU model names, comma-separated (any of) [overrides task.yaml]")
-  private val engineVersion by option(ArgType.String, fullName = "engine-version", description = "PyTorch agent-abi version(s), comma-separated, or '*' to opt out of auto-pin [overrides task.yaml]")
+  private val engineVersion by option(ArgType.String, fullName = "engine-version", description = "PyTorch agent-abi version range(s) e.g. 2.* or 2.0.0..3.0.0, comma-separated, or '*' to opt out of auto-pin [overrides task.yaml]")
   private val runtimeVersion by option(ArgType.String, fullName = "runtime-version", description = "IFED agent runtime version range [overrides task.yaml]")
 
   private val runId = UUID.randomUUID().toString().take(7)
@@ -390,7 +390,9 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
       log.warn("No bundled agent-abi-version.txt found; skipping engineVersion auto-pin")
       return null
     }
-    return listOf(abi)
+    // Major is the compatibility axis, so pin the whole major: a patch or minor release of
+    // ifed-agent-abi must not strand a fleet that can still run this plan.
+    return listOf("${abi.substringBefore('.')}.*")
   }
 
   private fun toolAgentAbiVersion(): String? =

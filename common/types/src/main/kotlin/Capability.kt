@@ -26,7 +26,7 @@ data class HardwareCapabilities(
 data class EngineCapabilities(
   val kotlin: Boolean? = null,
   val pytorch: Boolean? = null,
-  val pytorchAbi: String? = null,
+  val pytorchAbi: String? = null,   // published ifed-agent-abi version, matched as a VersionRange
 )
 
 @NoArg

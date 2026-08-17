@@ -37,6 +37,13 @@ fun Routing.driverRoutes(driver: DriverApi) {
         val status = driver.createTask(spec)
         call.respond(status)
       }
+      // The same checks the real submission runs, offered before the client compiles and
+      // uploads. Artifact references are not among them, so a caller may leave them empty.
+      post(":dry-run") {
+        val spec = call.receive<FederatedTask>()
+        validateTask(spec) ?: return@post
+        call.respond(HttpStatusCode.NoContent)
+      }
       get("/{task-id}") {
         val taskId = call.parameters["task-id"]
         validateNe("task-id", taskId, null) ?: return@get

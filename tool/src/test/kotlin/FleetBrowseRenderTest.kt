@@ -18,7 +18,7 @@ class FleetBrowseRenderTest {
         replicasTotal = 3,
         byPopulation = mapOf("us/east" to 3, "eu/west" to 2),
         byVersion = mapOf("1.4.0" to 5),
-        byEngine = mapOf("kotlin" to 4, "pytorch:9f3a1c" to 2),
+        byEngine = mapOf("kotlin" to 4, "pytorch:2.0.0" to 2),
         byRuntimeVersion = mapOf("2.1.0" to 5),
         byGpu = mapOf("yes" to 2, "no" to 3),
         byOs = mapOf("linux" to 4, "darwin" to 1),
@@ -61,7 +61,7 @@ class FleetBrowseRenderTest {
     fun `rendered lines include engine bucket keys including pytorch bridge`() {
         val all = renderFleet(FleetFilter(), sampleSnapshot()).joinToString("\n")
         assertContains(all, "kotlin")
-        assertContains(all, "pytorch:9f3a1c")
+        assertContains(all, "pytorch:2.0.0")
     }
 
     @Test
@@ -230,10 +230,10 @@ class FleetBrowseRenderTest {
     }
 
     @Test
-    fun `rendered header folds bridge ids into the engine filter`() {
-        val filter = FleetFilter(engine = ExecutionEngineType.PYTORCH, engineVersion = listOf("9f3a1c", "aabbcc"))
+    fun `rendered header folds abi versions into the engine filter`() {
+        val filter = FleetFilter(engine = ExecutionEngineType.PYTORCH, engineVersion = listOf("2.0.0", "1.0.0"))
         val header = renderFleet(filter, sampleSnapshot()).first()
-        assertContains(header, "engine=pytorch:9f3a1c,pytorch:aabbcc")
+        assertContains(header, "engine=pytorch:2.0.0,pytorch:1.0.0")
     }
 
     @Test
@@ -251,7 +251,7 @@ class FleetBrowseRenderTest {
             replicasTotal = 1,
             byPopulation = emptyMap(),
             byVersion = emptyMap(),
-            byEngine = mapOf("kotlin" to 4, "pytorch:9f3a1c" to 2),
+            byEngine = mapOf("kotlin" to 4, "pytorch:2.0.0" to 2),
             byRuntimeVersion = emptyMap(),
             byGpu = emptyMap(),
             byOs = emptyMap(),
@@ -259,7 +259,7 @@ class FleetBrowseRenderTest {
             schemas = emptyMap(),
         )
         val all = renderFleet(FleetFilter(), snap).joinToString("\n")
-        assertContains(all, "pytorch:9f3a1c")
+        assertContains(all, "pytorch:2.0.0")
         assertFalse(all.contains("engine-version"), "no standalone engine-version dimension should appear")
     }
 

@@ -265,6 +265,63 @@ val agentAbiVersion = tasks.register("agentAbiVersion") {
   }
 }
 
+// The advertised ABI version is hand-written while the hash is derived, so nothing otherwise
+// stops a bridge source change from shipping under an unchanged ABI id. The lock ties them.
+val bridgeAbiLockFile = layout.projectDirectory.file("bridge-abi.lock").asFile
+val agentAbiPyprojectFile = rootProject.layout.projectDirectory
+  .file("engine/pytorch/python/abi/agent/pyproject.toml").asFile
+val bridgeHashFile = layout.buildDirectory.file("generated-resources/bridge-version.txt")
+
+val checkBridgeAbiLock = tasks.register("checkBridgeAbiLock") {
+  dependsOn(computeBridgeVersion)
+  val lockFile = bridgeAbiLockFile
+  val pyproject = agentAbiPyprojectFile
+  val hashFile = bridgeHashFile
+  inputs.file(hashFile)
+  inputs.file(lockFile)
+  inputs.file(pyproject)
+  doLast {
+    val hash = hashFile.get().asFile.readText().trim()
+    val version = Regex("""(?m)^version\s*=\s*"([^"]+)"""")
+      .find(pyproject.readText())?.groupValues?.get(1)
+      ?: throw GradleException("No version found in $pyproject")
+    val locked = lockFile.takeIf { it.exists() }?.readLines()
+      ?.firstOrNull { it.isNotBlank() && !it.startsWith("#") }
+      ?.trim()?.split(Regex("\\s+"))?.takeIf { it.size == 2 }
+      ?: throw GradleException("$lockFile is missing or malformed")
+    if (locked[0] == version && locked[1] == hash) return@doLast
+    val why = if (locked[1] != hash && locked[0] == version) {
+      "the bridge sources changed (hash $hash, locked ${locked[1]}) but ifed-agent-abi is still $version"
+    } else {
+      "the lock records ${locked[0]}/${locked[1]}, the tree has $version/$hash"
+    }
+    throw GradleException(
+      "bridge ABI lock is stale: $why.\n" +
+        "Agents advertise the ifed-agent-abi version, so a changed bridge under an unchanged " +
+        "version cannot be detected at run time. Bump `version` in " +
+        "engine/pytorch/python/abi/agent/pyproject.toml if the change is contract-visible, then run:\n" +
+        "  ./gradlew :engine:pytorch:agent:updateBridgeAbiLock"
+    )
+  }
+}
+
+tasks.register("updateBridgeAbiLock") {
+  dependsOn(computeBridgeVersion)
+  val lockFile = bridgeAbiLockFile
+  val pyproject = agentAbiPyprojectFile
+  val hashFile = bridgeHashFile
+  doLast {
+    val hash = hashFile.get().asFile.readText().trim()
+    val version = Regex("""(?m)^version\s*=\s*"([^"]+)"""")
+      .find(pyproject.readText())?.groupValues?.get(1)
+      ?: throw GradleException("No version found in $pyproject")
+    val header = lockFile.takeIf { it.exists() }?.readLines()
+      ?.takeWhile { it.isBlank() || it.startsWith("#") } ?: emptyList()
+    lockFile.writeText((header + "$version $hash").joinToString("\n") + "\n")
+    logger.lifecycle("bridge-abi.lock updated: $version $hash")
+  }
+}
+
 val agentAbiVersionElements: Configuration by configurations.creating {
   isCanBeConsumed = true
   isCanBeResolved = false
@@ -272,7 +329,7 @@ val agentAbiVersionElements: Configuration by configurations.creating {
 
 artifacts {
   add("agentAbiVersionElements", layout.buildDirectory.file("generated-resources/agent-abi-version.txt")) {
-    builtBy(agentAbiVersion)
+    builtBy(agentAbiVersion, checkBridgeAbiLock)
   }
 }
 

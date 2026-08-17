@@ -8,7 +8,7 @@ data class FleetFilter(
   val population: String? = null,   // hierarchical; expanded like the poller
   val version: String? = null,      // VersionRange spec: "1.4.*", "1.2.3..", "1.2.3..1.5.0"
   val engine: ExecutionEngineType? = null,
-  val engineVersion: List<String>? = null, // pytorch agent-abi version set membership
+  val engineVersion: List<String>? = null, // pytorch agent-abi VersionRange specs; any may match
   val runtimeVersion: String? = null,      // VersionRange spec for agent runtime version
   val gpu: Boolean? = null,
   val os: String? = null,

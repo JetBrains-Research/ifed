@@ -1,8 +1,17 @@
 package org.jetbrains.ifed.common.types
 
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
+import org.jetbrains.ifed.population.Version
+import org.jetbrains.ifed.population.VersionRange
 
 object CapabilityMatcher {
+  // engineVersion entries are VersionRange specs over the agent's engine ABI version, so a
+  // task can accept a window ("2.*") rather than one exact build. An agent that advertises
+  // something unparseable - anything older than semver ABI ids - matches no range.
+  private fun engineAbiMatches(advertised: String?, specs: List<String>): Boolean {
+    val version = advertised?.let { runCatching { Version.parse(it) }.getOrNull() } ?: return false
+    return specs.any { spec -> runCatching { VersionRange.of(spec).contains(version) }.getOrDefault(false) }
+  }
   fun matches(
     capabilities: Capabilities,
     requirements: Requirements,
@@ -36,7 +45,7 @@ object CapabilityMatcher {
     requirements.os?.let { if (sys.os !in it) return false }
     requirements.arch?.let { if (sys.arch !in it) return false }
     requirements.gpuName?.let { if (hw.gpuName !in it) return false }
-    requirements.engineVersion?.let { if (eng.pytorchAbi !in it) return false }
+    requirements.engineVersion?.let { if (!engineAbiMatches(eng.pytorchAbi, it)) return false }
 
     return true
   }
