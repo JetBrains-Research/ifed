@@ -73,5 +73,7 @@ private fun detectLibc(): String? {
   }
 }
 
+// Throwable, not Exception: oshi reads hardware through JNA on Windows and Linux, and an unloadable JNA
+// raises UnsatisfiedLinkError — capability detection may degrade, but it must not fail agent creation.
 private inline fun <T> tryOrNull(block: () -> T): T? =
-  try { block() } catch (_: Exception) { null }
+  try { block() } catch (_: Throwable) { null }

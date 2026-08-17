@@ -56,6 +56,11 @@ val platformProvidedGroups = setOf(
   "org.jetbrains.kotlinx",
   "org.slf4j",
   "ch.qos.logback",
+  // JNA must come from the host: its jnidispatch native can only be loaded by one classloader, and the IDE
+  // loads it early from `jna.boot.library.path` with `jna.nosys`/`jna.noclasspath` set. A second copy in the
+  // plugin classloader can then never link ("Unable to locate JNA native support library"). oshi stays
+  // bundled and binds to whichever JNA the host provides.
+  "net.java.dev.jna",
 )
 
 tasks.shadowJar {
@@ -90,7 +95,8 @@ tasks.shadowJar {
 val allowedJarRoots = listOf(
   "org/jetbrains/ifed/", // our own code, including org/jetbrains/ifed/shaded
   // native or Unsafe-bound: relocation breaks library/resource lookup by package path
-  "com/kenai/", "com/sun/jna/", "jnr/", "net/openhft/", "oshi/", "software/chronicle/",
+  // (com/sun/jna is absent on purpose — see platformProvidedGroups)
+  "com/kenai/", "jnr/", "net/openhft/", "oshi/", "software/chronicle/",
   // annotations only, never instantiated, so a duplicate cannot constrain linkage
   "android/annotation/", "javax/annotation/", "org/codehaus/mojo/", "org/intellij/",
   "org/jetbrains/annotations/", "org/jspecify/",

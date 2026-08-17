@@ -173,7 +173,10 @@ object AgentFactory {
       maxAge = config.historyMaxAgeDays.days,
     )
     val history = TaskHistoryStorage(datasets, historyRetention).also { opened += it }
-    val supervisor = config.supervisor?.let { CpuAwareSystemLoadDetector(it, pidCollector) } ?: SystemLoadDetectorNoOp()
+    // A configured supervisor that cannot read CPU counters degrades to no-op: the agent keeps working, it
+    // just stops yielding to user load. See CpuAwareSystemLoadDetector.createOrNull.
+    val supervisor = config.supervisor?.let { CpuAwareSystemLoadDetector.createOrNull(it, pidCollector) }
+                     ?: SystemLoadDetectorNoOp()
 
     val ctx = AgentRuntimeContext(
       population = config.population,

@@ -30,19 +30,31 @@ data class LoadProfile(
   val pollInterval: Duration,
 )
 
-class CpuLoadStatistics(
-  private val sys: SystemInfo = SystemInfo(),
-  private val os: OperatingSystem = sys.operatingSystem,
-  private val proc: CentralProcessor = sys.hardware.processor
-) {
-  fun getTotalBusyAndIdleCount(): Pair<Long, Long> {
+/** CPU counters the load detector samples, split out from oshi so the polling logic is testable. */
+interface CpuStatsSource {
+  /** Busy and idle time summed over all logical cores, in milliseconds since boot. */
+  fun getTotalBusyAndIdleCount(): Pair<Long, Long>
+
+  /** CPU time consumed by [pid], in milliseconds; 0 when the process is gone. */
+  fun getProcessBusyCount(pid: Long): Long
+}
+
+class CpuLoadStatistics : CpuStatsSource {
+  // oshi reaches for JNA on first access (sysctl on macOS, WMI on Windows), and JNA cannot initialize in a
+  // process that already loaded jnidispatch in another classloader. Resolving lazily keeps that failure out
+  // of the constructor, so it surfaces from a probe the caller can handle instead of from object creation.
+  private val sys: SystemInfo by lazy { SystemInfo() }
+  private val os: OperatingSystem by lazy { sys.operatingSystem }
+  private val proc: CentralProcessor by lazy { sys.hardware.processor }
+
+  override fun getTotalBusyAndIdleCount(): Pair<Long, Long> {
     val times = proc.systemCpuLoadTicks
     val timeInLoad = times[CentralProcessor.TickType.USER.index] + times[CentralProcessor.TickType.SYSTEM.index]
     val timeInIdle = times[CentralProcessor.TickType.IDLE.index] + times[CentralProcessor.TickType.IOWAIT.index]
     return timeInLoad to timeInIdle
   }
 
-  fun getProcessBusyCount(pid: Long): Long {
+  override fun getProcessBusyCount(pid: Long): Long {
     val process = os.getProcess(pid.toInt()) ?: return 0L
     return process.userTime + process.kernelTime
   }
@@ -73,29 +85,58 @@ class WorkloadPidCollector : WorkloadPidProvider, WorkloadPidObserver {
 class CpuAwareSystemLoadDetector(
   private val config: CpuAwareSystemLoadDetectorConfig,
   private val workloadPids: WorkloadPidProvider,
+  private val cpuLoadStatistics: CpuStatsSource = CpuLoadStatistics(),
 ) : SystemLoadDetector {
   companion object {
     private val log = LoggerFactory.getLogger(CpuAwareSystemLoadDetector::class.java)
+
+    /**
+     * Probes the CPU counters once and returns `null` when they are unavailable, so the caller can fall back
+     * to [SystemLoadDetectorNoOp] instead of failing agent creation. oshi reads them through JNA, which
+     * cannot initialize when the host process already loaded jnidispatch in another classloader (IDE
+     * plugins) — an [Error], so no `catch (e: Exception)` upstream would contain it.
+     */
+    fun createOrNull(
+      config: CpuAwareSystemLoadDetectorConfig,
+      workloadPids: WorkloadPidProvider,
+      cpuLoadStatistics: CpuStatsSource = CpuLoadStatistics(),
+    ): CpuAwareSystemLoadDetector? = try {
+      cpuLoadStatistics.getTotalBusyAndIdleCount()
+      cpuLoadStatistics.getProcessBusyCount(ProcessHandle.current().pid())
+      CpuAwareSystemLoadDetector(config, workloadPids, cpuLoadStatistics)
+    } catch (t: Throwable) {
+      log.warn("CPU load statistics are unavailable, the load-aware scheduler cannot start: {}", t.toString())
+      null
+    }
   }
 
-  private val cpuLoadStatistics = CpuLoadStatistics()
+  // Sampling failed at runtime: from here on this detector behaves like SystemLoadDetectorNoOp, so a native
+  // failure degrades the scheduler instead of killing the round loop that races these two waits.
+  @Volatile
+  private var degraded = false
 
   override suspend fun waitForLowLoad() {
+    if (degraded) return
     log.debug("Waiting for system idle with config: {}", config.idleProfile)
-    waitFor(config.idleProfile) { busyPerc ->
+    val conditionSet = waitFor(config.idleProfile) { busyPerc ->
       if (busyPerc <= config.idleProfile.loadThresholdPerc) ConditionResult.MET else ConditionResult.UNMET
     }
-    log.debug("System is idle according to {}", config.idleProfile)
+    if (conditionSet) {
+      log.debug("System is idle according to {}", config.idleProfile)
+    }
   }
 
   override suspend fun waitForHighLoad() {
+    if (degraded) return delay(Duration.INFINITE)
     log.debug("Waiting for system busy with config: {}", config.busyProfile)
     val conditionSet = waitFor(config.busyProfile) { busyPerc ->
       if (busyPerc >= config.busyProfile.loadThresholdPerc) ConditionResult.MET else ConditionResult.UNMET
     }
 
-    if (conditionSet) {
-      log.debug("System is busy according to {}", config.busyProfile)
+    when {
+      conditionSet -> log.debug("System is busy according to {}", config.busyProfile)
+      // never report a load spike we cannot observe: that would cancel every round of the agent
+      degraded -> delay(Duration.INFINITE)
     }
   }
 
@@ -103,14 +144,14 @@ class CpuAwareSystemLoadDetector(
     profile: LoadProfile,
     condition: suspend (Double) -> ConditionResult
   ): Boolean = withContext(Dispatchers.IO) {
-    var (startBusy, startIdle) = cpuLoadStatistics.getTotalBusyAndIdleCount()
-    var startWorkloadBusy = workloadPids.getPids().sumOf { cpuLoadStatistics.getProcessBusyCount(it) }
+    var (startBusy, startIdle) = sample() ?: return@withContext false
+    var startWorkloadBusy = sampleWorkload() ?: return@withContext false
     var conditionPeriod = Duration.ZERO
 
     while (conditionPeriod < profile.loadPeriod && coroutineContext.isActive) {
       delay(profile.pollInterval)
-      val (endBusy, endIdle) = cpuLoadStatistics.getTotalBusyAndIdleCount()
-      val endProcBusy = workloadPids.getPids().sumOf { cpuLoadStatistics.getProcessBusyCount(it) }
+      val (endBusy, endIdle) = sample() ?: return@withContext false
+      val endProcBusy = sampleWorkload() ?: return@withContext false
       val idlePeriod = endIdle - startIdle
       val busyPeriod = endBusy - startBusy
       val procBusyPeriod = max(endProcBusy - startWorkloadBusy, 0)
@@ -130,6 +171,23 @@ class CpuAwareSystemLoadDetector(
     }
 
     return@withContext true
+  }
+
+  private fun sample(): Pair<Long, Long>? = contained { cpuLoadStatistics.getTotalBusyAndIdleCount() }
+
+  private suspend fun sampleWorkload(): Long? {
+    val pids = workloadPids.getPids()
+    return contained { pids.sumOf { cpuLoadStatistics.getProcessBusyCount(it) } }
+  }
+
+  private inline fun <T : Any> contained(read: () -> T): T? = try {
+    read()
+  } catch (t: Throwable) {
+    if (!degraded) {
+      degraded = true
+      log.warn("CPU load statistics stopped working, the load-aware scheduler is disabled: {}", t.toString())
+    }
+    null
   }
 
   private enum class ConditionResult {

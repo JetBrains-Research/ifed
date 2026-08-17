@@ -51,7 +51,9 @@ dependencies {
 </dependencies>
 ```
 
-The shadowed jar excludes IntelliJ-platform-provided groups (`org.jetbrains.kotlin`, `org.jetbrains.kotlinx`, `org.slf4j`, `ch.qos.logback`) — bring those in yourself if your runtime doesn't already provide them.
+The shadowed jar excludes IntelliJ-platform-provided groups (`org.jetbrains.kotlin`, `org.jetbrains.kotlinx`, `org.slf4j`, `ch.qos.logback`, `net.java.dev.jna`) — bring those in yourself if your runtime doesn't already provide them.
+
+JNA is excluded for a hard reason, not just size: its `jnidispatch` native can only be loaded by one classloader per process, and the IDE loads it at startup from `jna.boot.library.path` with `jna.nosys`/`jna.noclasspath` set. A second copy inside the plugin classloader can then never link, and every JNA user in the agent (oshi in `CpuAwareSystemLoadDetector` and `CapabilityCollector`, Chronicle's posix/affinity helpers) fails with `UnsatisfiedLinkError: Unable to locate JNA native support library`. The bundled oshi binds to whichever JNA the host provides — the IntelliJ platform ships 5.19.1 in its core classloader, and `agent/core`'s oshi version is kept in sync with the platform's.
 
 ## Obtain an agent
 
@@ -103,7 +105,7 @@ agent.close()                  // on application shutdown
 | `datasetRetention`             | unlimited            | Default `RetentionPolicy` (`maxSizeBytes`, `maxAge`, `maxWriteRpm`) applied to datasets that don't override on `@Dataset`. |
 | `historyMaxSizeBytes`          | `100 MB`             | Cap on the local task-history dataset (records of past iterations the agent participated in). |
 | `historyMaxAgeDays`            | `7`                  | Max age of task-history records. |
-| `supervisor`                   | `null`               | If set to a `CpuAwareSystemLoadDetectorConfig`, the agent samples system-wide CPU load and pauses polling when the host is busy. Useful when IFED shares a machine with interactive workloads. |
+| `supervisor`                   | `null`               | If set to a `CpuAwareSystemLoadDetectorConfig`, the agent samples system-wide CPU load (via oshi, excluding its own worker processes) and pauses polling when the host is busy. Useful when IFED shares a machine with interactive workloads. When the CPU counters cannot be read the agent logs a warning and runs without the scheduler instead of failing to start. |
 | `allowPytorchCuda`             | `false`              | If `true`, the agent may download and run the CUDA-enabled libtorch variant on Linux. macOS MPS works regardless of this flag. |
 | `shareLog`                     | `false`              | If `true`, stream agent logs to the server so they show up in `ifed task logs <task-id>`. |
 | `shareLogLevel`                | `"INFO"`             | Minimum logback level forwarded when `shareLog=true`. |
