@@ -55,9 +55,9 @@ object FleetAggregator {
       byPopulation.bump(agent.population)
       byVersion.bump(agent.version.toString())
       if (agent.capabilities.engine.kotlin == true) byEngine.bump("kotlin")
-      // pytorch agents carry their bridge id inline so engine rows read "pytorch:<bridge>".
+      // pytorch agents carry their agent-abi version inline so engine rows read "pytorch:<abi>".
       if (agent.capabilities.engine.pytorch == true) {
-        val bridge = agent.capabilities.engine.pytorchBridge
+        val bridge = agent.capabilities.engine.pytorchAbi
         byEngine.bump(if (bridge != null) "pytorch:$bridge" else "pytorch")
       }
       byRuntimeVersion.bump(agent.runtimeVersion.toString())

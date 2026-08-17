@@ -167,7 +167,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
   private val os by option(ArgType.String, fullName = "os", description = "allowed agent OS values, comma-separated (any of) [overrides task.yaml]")
   private val arch by option(ArgType.String, fullName = "arch", description = "allowed agent architectures, comma-separated (any of) [overrides task.yaml]")
   private val gpuName by option(ArgType.String, fullName = "gpu-name", description = "allowed GPU model names, comma-separated (any of) [overrides task.yaml]")
-  private val engineVersion by option(ArgType.String, fullName = "engine-version", description = "PyTorch bridge id(s), comma-separated, or '*' to opt out of auto-pin [overrides task.yaml]")
+  private val engineVersion by option(ArgType.String, fullName = "engine-version", description = "PyTorch agent-abi version(s), comma-separated, or '*' to opt out of auto-pin [overrides task.yaml]")
   private val runtimeVersion by option(ArgType.String, fullName = "runtime-version", description = "IFED agent runtime version range [overrides task.yaml]")
 
   private val runId = UUID.randomUUID().toString().take(7)
@@ -385,16 +385,16 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
 
   private fun autoPinEngineVersion(engine: ExecutionEngineType): List<String>? {
     if (engine != ExecutionEngineType.PYTORCH) return null
-    val bridge = toolBridgeId()
-    if (bridge == null) {
-      log.warn("No bundled bridge-version.txt found; skipping engineVersion auto-pin")
+    val abi = toolAgentAbiVersion()
+    if (abi == null) {
+      log.warn("No bundled agent-abi-version.txt found; skipping engineVersion auto-pin")
       return null
     }
-    return listOf(bridge)
+    return listOf(abi)
   }
 
-  private fun toolBridgeId(): String? =
-    resourceOrNull(javaClass.classLoader, "bridge-version.txt")
+  private fun toolAgentAbiVersion(): String? =
+    resourceOrNull(javaClass.classLoader, "agent-abi-version.txt")
 
   private fun setLogDir(dir: Path) {
     val ctx = LoggerFactory.getILoggerFactory() as LoggerContext

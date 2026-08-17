@@ -26,7 +26,7 @@ class FleetAggregatorTest {
         runtimeVersion: Version = Version(2, 1, 0),
         kotlinEngine: Boolean? = true,
         pytorchEngine: Boolean? = null,
-        pytorchBridge: String? = null,
+        pytorchAbi: String? = null,
         gpu: Boolean? = null,
         os: String? = "linux",
         arch: String? = "x86_64",
@@ -42,7 +42,7 @@ class FleetAggregatorTest {
             capabilities = Capabilities(
                 system = SystemCapabilities(os = os, arch = arch),
                 hardware = HardwareCapabilities(gpu = gpu),
-                engine = EngineCapabilities(kotlin = kotlinEngine, pytorch = pytorchEngine, pytorchBridge = pytorchBridge),
+                engine = EngineCapabilities(kotlin = kotlinEngine, pytorch = pytorchEngine, pytorchAbi = pytorchAbi),
             ),
             capacity = 1,
             datasets = datasets,
@@ -170,21 +170,21 @@ class FleetAggregatorTest {
 
     @Test
     fun `localSnapshot engineVersion filter includes agent whose bridge is in the set`() {
-        val agent = makeAgent(pytorchEngine = true, pytorchBridge = "9f3a1c")
+        val agent = makeAgent(pytorchEngine = true, pytorchAbi = "9f3a1c")
         val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter(engineVersion = listOf("9f3a1c")))
         assertEquals(1, snap.totalAvailable)
     }
 
     @Test
     fun `localSnapshot engineVersion filter excludes agent whose bridge is not in the set`() {
-        val agent = makeAgent(pytorchEngine = true, pytorchBridge = "deadbeef")
+        val agent = makeAgent(pytorchEngine = true, pytorchAbi = "deadbeef")
         val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter(engineVersion = listOf("9f3a1c")))
         assertEquals(0, snap.totalAvailable)
     }
 
     @Test
     fun `localSnapshot null engineVersion filter is unconstrained`() {
-        val agent = makeAgent(pytorchEngine = true, pytorchBridge = "anything")
+        val agent = makeAgent(pytorchEngine = true, pytorchAbi = "anything")
         val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter())
         assertEquals(1, snap.totalAvailable)
     }
@@ -262,7 +262,7 @@ class FleetAggregatorTest {
 
     @Test
     fun `localSnapshot byEngine dual-engine agent increments both kotlin and pytorch bridge key`() {
-        val dualAgent = makeAgent(kotlinEngine = true, pytorchEngine = true, pytorchBridge = "9f3a1c")
+        val dualAgent = makeAgent(kotlinEngine = true, pytorchEngine = true, pytorchAbi = "9f3a1c")
         val snap = FleetAggregator.localSnapshot(listOf(dualAgent), FleetFilter())
         assertEquals(1, snap.byEngine["kotlin"])
         assertEquals(1, snap.byEngine["pytorch:9f3a1c"])
@@ -288,9 +288,9 @@ class FleetAggregatorTest {
 
     @Test
     fun `localSnapshot byEngine counts pytorch agents by bridge id as pytorch colon bridge`() {
-        val agentA = makeAgent(population = "us/east", pytorchEngine = true, pytorchBridge = "9f3a1c")
-        val agentB = makeAgent(population = "eu/west", pytorchEngine = true, pytorchBridge = "9f3a1c")
-        val agentC = makeAgent(population = "ap/south", pytorchEngine = true, pytorchBridge = "aabbcc")
+        val agentA = makeAgent(population = "us/east", pytorchEngine = true, pytorchAbi = "9f3a1c")
+        val agentB = makeAgent(population = "eu/west", pytorchEngine = true, pytorchAbi = "9f3a1c")
+        val agentC = makeAgent(population = "ap/south", pytorchEngine = true, pytorchAbi = "aabbcc")
         val snap = FleetAggregator.localSnapshot(listOf(agentA, agentB, agentC), FleetFilter())
         assertEquals(2, snap.byEngine["pytorch:9f3a1c"])
         assertEquals(1, snap.byEngine["pytorch:aabbcc"])
@@ -298,7 +298,7 @@ class FleetAggregatorTest {
 
     @Test
     fun `localSnapshot byEngine counts pytorch agent with null bridge under plain pytorch key`() {
-        val agent = makeAgent(pytorchEngine = true, pytorchBridge = null)
+        val agent = makeAgent(pytorchEngine = true, pytorchAbi = null)
         val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter())
         assertEquals(1, snap.byEngine["pytorch"])
     }

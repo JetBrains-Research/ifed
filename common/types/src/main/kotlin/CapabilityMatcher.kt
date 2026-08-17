@@ -36,7 +36,7 @@ object CapabilityMatcher {
     requirements.os?.let { if (sys.os !in it) return false }
     requirements.arch?.let { if (sys.arch !in it) return false }
     requirements.gpuName?.let { if (hw.gpuName !in it) return false }
-    requirements.engineVersion?.let { if (eng.pytorchBridge !in it) return false }
+    requirements.engineVersion?.let { if (eng.pytorchAbi !in it) return false }
 
     return true
   }

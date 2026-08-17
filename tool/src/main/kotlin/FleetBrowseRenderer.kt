@@ -252,7 +252,7 @@ private fun filterSummary(filter: FleetFilter): String {
   val parts = buildList {
     filter.population?.let { add("population=$it") }
     filter.version?.let { add("version=$it") }
-    // Fold the bridge id into the engine echo: engine=pytorch:9f3a1c,pytorch:a2b4
+    // Fold the agent-abi version into the engine echo: engine=pytorch:2.0.0,pytorch:1.0.0
     val eng = filter.engine
     val ev = filter.engineVersion
     when {

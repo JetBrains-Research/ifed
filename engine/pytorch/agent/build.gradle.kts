@@ -248,6 +248,34 @@ artifacts {
   }
 }
 
+// The published ifed-agent-abi version: what an agent advertises and a task pins. Distinct
+// from the bridge hash above, which identifies the binary to download rather than the
+// execution contract.
+val agentAbiVersion = tasks.register("agentAbiVersion") {
+  val source = rootProject.layout.projectDirectory
+    .file("engine/pytorch/python/abi/agent/pyproject.toml")
+  val target = layout.buildDirectory.file("generated-resources/agent-abi-version.txt")
+  inputs.file(source)
+  outputs.file(target)
+  doLast {
+    val version = Regex("""(?m)^version\s*=\s*"([^"]+)"""")
+      .find(source.asFile.readText())?.groupValues?.get(1)
+      ?: throw GradleException("No version found in ${source.asFile}")
+    target.get().asFile.apply { parentFile.mkdirs() }.writeText(version)
+  }
+}
+
+val agentAbiVersionElements: Configuration by configurations.creating {
+  isCanBeConsumed = true
+  isCanBeResolved = false
+}
+
+artifacts {
+  add("agentAbiVersionElements", layout.buildDirectory.file("generated-resources/agent-abi-version.txt")) {
+    builtBy(agentAbiVersion)
+  }
+}
+
 // Native libs ship via System.load() from pytorch.agent.bridge.path (not classpath);
 // @loader_path / $ORIGIN resolves co-located libtorch deps.
 

@@ -13,8 +13,14 @@ val bridgeVersion: Configuration by configurations.creating {
   isCanBeResolved = true
 }
 
+val agentAbiVersion: Configuration by configurations.creating {
+  isCanBeConsumed = false
+  isCanBeResolved = true
+}
+
 tasks.processResources {
   from(bridgeVersion)
+  from(agentAbiVersion)
 }
 
 dependencies {
@@ -30,6 +36,7 @@ dependencies {
   implementation(libs.bundles.logging)
   implementation(libs.kotlinxCoroutines)
   bridgeVersion(project(path = ":engine:pytorch:agent", configuration = "bridgeVersionElements"))
+  agentAbiVersion(project(path = ":engine:pytorch:agent", configuration = "agentAbiVersionElements"))
 
   testImplementation(kotlin("test"))
   testImplementation(platform(libs.junitBom))

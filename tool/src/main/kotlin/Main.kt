@@ -16,8 +16,8 @@ private fun printVersion() {
   val version = VersionChecker.getCurrentVersion()
   val buildTime = getBuildTime()
   val channel = VersionChecker.getChannel()
-  // Bundled pytorch bridge build id — what `task run` auto-pins and `browse --engine pytorch:<id>` matches.
-  val bridge = resourceOrNull(object {}.javaClass.classLoader, "bridge-version.txt")
+  // Bundled ifed-agent-abi version — what `task run` auto-pins and `browse --engine pytorch:<v>` matches.
+  val bridge = resourceOrNull(object {}.javaClass.classLoader, "agent-abi-version.txt")
   println("Version: $version")
   println("Channel: $channel")
   println("Built: $buildTime")

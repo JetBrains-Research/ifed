@@ -12,6 +12,11 @@ val bridgeVersion: Configuration by configurations.creating {
   isCanBeResolved = true
 }
 
+val agentAbiVersion: Configuration by configurations.creating {
+  isCanBeConsumed = false
+  isCanBeResolved = true
+}
+
 dependencies {
   implementation(libs.kotlinxCli)
   implementation(libs.kotlinxCoroutines)
@@ -55,6 +60,7 @@ dependencies {
   implementation(project(":engine:pytorch:server"))
   implementation(project(":common:safetensors"))
   bridgeVersion(project(path = ":engine:pytorch:agent", configuration = "bridgeVersionElements"))
+  agentAbiVersion(project(path = ":engine:pytorch:agent", configuration = "agentAbiVersionElements"))
   implementation(kotlin("compiler-embeddable"))
   implementation(platform(libs.gcloudBom))
   implementation(libs.gcloudLogging)
@@ -213,6 +219,7 @@ tasks.processResources {
   dependsOn(generateBuildInfo, syncPytorchTemplates)
   from(generateBuildInfo)
   from(bridgeVersion)
+  from(agentAbiVersion)
 }
 
 // logback.xml is excluded from the fat jar, then re-added afterwards.

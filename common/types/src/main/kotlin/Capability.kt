@@ -26,7 +26,7 @@ data class HardwareCapabilities(
 data class EngineCapabilities(
   val kotlin: Boolean? = null,
   val pytorch: Boolean? = null,
-  val pytorchBridge: String? = null,
+  val pytorchAbi: String? = null,
 )
 
 @NoArg
