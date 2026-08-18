@@ -166,8 +166,15 @@ private suspend fun RoutingContext.validateTask(
     validateGe("$field (vs minCount=${policy.minCount})", slice, policy.minCount) ?: return null
     validateLe("$field (max $MAX_SLICE)", slice, MAX_SLICE) ?: return null
   }
-  task.computation.policy.require.runtimeVersion?.let {
-    validateVersionRange("policy.require.runtime-version", it) ?: return null
+  // Engine-independent: every agent has a runtime version, so every task states which ones
+  // it accepts. The tool fills it from its own agent build; a bare HTTP client must say.
+  task.computation.policy.require.runtimeVersion.let { spec ->
+    validateThat(
+      "policy.require.runtime-version",
+      "is required: the task must declare which agent runtime versions it accepts " +
+        "(e.g. \"2.*\"); use \"*\" to accept any",
+    ) { !spec.isNullOrBlank() } ?: return null
+    validateVersionRange("policy.require.runtime-version", spec!!) ?: return null
   }
   validatePlanRuntime(task, engineRuntime) ?: return null
   return Unit
@@ -194,6 +201,20 @@ private suspend fun RoutingContext.validatePlanRuntime(
     return null
   }
   if (server.isEmpty()) return Unit
+  // An engine whose plan format has an ABI has one on the agent side too, so the task must
+  // say which agents can run it. Defaulting that server-side would let a stale client's
+  // pin pass silently; an omission is a client bug and is reported as one.
+  if (server.containsKey(PytorchRuntime.ABI)) {
+    val required = task.computation.policy.require.engineVersion
+    validateThat(
+      "policy.require.engine-version",
+      "is required for ${engine.type.name.lowercase()}: the task must declare which agent ABI " +
+        "versions can run this plan (e.g. \"2.*\"); use \"*\" to accept any",
+    ) { !required.isNullOrEmpty() } ?: return null
+    for (spec in required!!) {
+      validateVersionRange("policy.require.engine-version", spec) ?: return null
+    }
+  }
   for ((fact, expected) in server) {
     val declared = engine.runtime[fact]
     val field = "computation.engine.runtime.$fact"

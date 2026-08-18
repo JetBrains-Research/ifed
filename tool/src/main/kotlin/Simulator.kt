@@ -166,8 +166,16 @@ class Simulator(
   // The local stack runs the same comparison the remote driver does, so a mismatched task
   // venv fails here rather than inside the first iteration.
   override suspend fun validateTask(task: FederatedTask) {
+    require(!task.computation.policy.require.runtimeVersion.isNullOrBlank()) {
+      "the task must declare require.runtime-version: which agent runtime versions it accepts"
+    }
     val engine = task.computation.engine
     val server = catalog().dependencies[engine.type.name.lowercase()].orEmpty()
+    if (server.containsKey(PytorchRuntime.ABI)) {
+      require(!task.computation.policy.require.engineVersion.isNullOrEmpty()) {
+        "the task must declare require.engine-version: which agent ABI versions can run this plan"
+      }
+    }
     for ((fact, expected) in server) {
       val declared = engine.runtime[fact]
       val matches =

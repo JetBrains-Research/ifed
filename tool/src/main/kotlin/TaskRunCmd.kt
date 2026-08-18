@@ -377,14 +377,17 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
 
   private fun makeRequirements(spec: TaskSpec, engine: ExecutionEngineType): Requirements {
     spec.runtimeVersion?.let { VersionRange.of(it) } // fail-fast on a malformed range
+    val runtimeVersion = spec.runtimeVersion ?: autoPinRuntimeVersion()
     val explicit = spec.engineVersion
     val engineVersion = when {
       explicit == null -> autoPinEngineVersion(engine)
-      explicit.contains("*") -> null
       engine != ExecutionEngineType.PYTORCH ->
         error("engineVersion is only valid for PyTorch plans (plan engine is $engine)")
       else -> explicit
     }
+    // Ranges are the wire format, so a wildcard is a declaration ("any") rather than an
+    // opt-out; fail here on a malformed one instead of at submit.
+    engineVersion?.forEach { VersionRange.of(it) }
     return Requirements(
       cpuCount = spec.cpuCount,
       memoryMb = spec.memoryMb,
@@ -392,7 +395,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
       gpu = spec.gpu,
       gpuMemoryMb = spec.gpuMemoryMb,
       sandboxHeapMb = spec.sandboxHeapMb,
-      runtimeVersion = spec.runtimeVersion,
+      runtimeVersion = runtimeVersion,
       os = spec.os,
       arch = spec.arch,
       gpuName = spec.gpuName,
@@ -410,6 +413,17 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     // Major is the compatibility axis, so pin the whole major: a patch or minor release of
     // ifed-agent-abi must not strand a fleet that can still run this plan.
     return listOf("${abi.substringBefore('.')}.*")
+  }
+
+  // The CLI ships from the same tree as the agent, so its own agent build version is the
+  // runtime this plan expects; major is the compatibility axis, as with the engine ABI.
+  private fun autoPinRuntimeVersion(): String? {
+    val agent = resourceOrNull(javaClass.classLoader, "agent-version.txt")
+    if (agent == null) {
+      log.warn("No bundled agent-version.txt found; skipping runtimeVersion auto-pin")
+      return null
+    }
+    return "${agent.substringBefore('.')}.*"
   }
 
   private fun toolAgentAbiVersion(): String? =
