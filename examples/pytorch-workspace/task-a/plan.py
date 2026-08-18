@@ -64,3 +64,24 @@ def aggregate(agent_states: list[AgentState]) -> AgentState:
 
 def finalize(aggr_state: AgentState, inter_state: InterState) -> ServerState:
   return ServerState(params=aggr_state.params, round=inter_state.round + 1)
+
+
+if __name__ == "__main__":
+  from ifed.player import play
+
+  def make_iris():
+    return [
+      {
+        "sepal_length": torch.tensor(5.0 + i * 0.2),
+        "sepal_width": torch.tensor(3.0 + i * 0.1),
+        "petal_length": torch.tensor(1.5),
+        "petal_width": torch.tensor(0.2),
+        "species": torch.tensor(0),
+      }
+      for i in range(10)
+    ]
+
+  play(__file__, datasets=[
+    {"Iris": make_iris()},
+    {"Iris": make_iris()},
+  ])

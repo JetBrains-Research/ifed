@@ -116,9 +116,26 @@ setup_example() {
   return 0
 }
 
+# How an example is invoked, as argv in EXAMPLE_ARGV: `timeout` runs a command, not a
+# shell function. Most examples are the task directory itself; one whose plan is a
+# workspace member needs different arguments, so it ships a run.sh and the harness stays
+# ignorant of why. Output is still the harness's to interpret.
+example_argv() {
+  local mode="$1" server="${2:-}"
+  if [[ -x ./run.sh ]]; then
+    EXAMPLE_ARGV=(./run.sh "$mode" "$server")
+    return
+  fi
+  case "$mode" in
+    test) EXAMPLE_ARGV=(ifed task play .) ;;
+    simulation) EXAMPLE_ARGV=(ifed task run . --server simulation --plain) ;;
+    *) EXAMPLE_ARGV=(ifed task run . --server "$server" --no-wait --plain) ;;
+  esac
+}
+
 cleanup_example() {
   local name="$1"
-  rm -rf "$SCRIPT_DIR/$name/runs"
+  rm -rf "$SCRIPT_DIR/$name/runs" "$SCRIPT_DIR/$name"/*/runs
 }
 
 should_skip() {
@@ -156,8 +173,10 @@ run_one() {
   start=$(date +%s)
 
   case "$mode" in
-    test)  timeout --foreground "$t" ifed task play . >"$outfile" 2>&1 && status="PASS" || status="FAIL" ;;
-    simulation) timeout --foreground "$t" ifed task run . --server simulation --plain >"$outfile" 2>&1 || true
+    test)  example_argv test
+      timeout --foreground "$t" "${EXAMPLE_ARGV[@]}" >"$outfile" 2>&1 && status="PASS" || status="FAIL" ;;
+    simulation) example_argv simulation
+      timeout --foreground "$t" "${EXAMPLE_ARGV[@]}" >"$outfile" 2>&1 || true
       # Success marker in plain mode is the `Result: <path>` line printed after the
       # task finishes and the result state is downloaded. Only emitted on success.
       if grep -q "^Result: " "$outfile" 2>/dev/null; then status="PASS"
@@ -211,7 +230,8 @@ run_remote() {
     local output
     # `--plain` forces line-based output (Mordant otherwise stays in pretty mode
     # under shell capture, which buries the task id in the panel title).
-    output=$(ifed task run . --server "$server" --no-wait --plain 2>&1)
+    example_argv remote "$server"
+    output=$("${EXAMPLE_ARGV[@]}" 2>&1)
     local tid
     tid=$(echo "$output" | grep -o 'Task created: [a-f0-9-]*' | head -1 | cut -d' ' -f3)
 
