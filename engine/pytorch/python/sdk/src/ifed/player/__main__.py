@@ -5,7 +5,7 @@ print(
   "Example:\n"
   "  if __name__ == '__main__':\n"
   "      from ifed.player import play\n"
-  "      play(__file__, datasets=[{'MyDataset': records}])",
+  "      play(datasets=[{'MyDataset': records}])",
   file=sys.stderr,
 )
 sys.exit(1)

@@ -169,4 +169,4 @@ if __name__ == "__main__":
     for _ in range(32)
   ]
 
-  play(__file__, datasets=[{"Iris": dataset}])
+  play(datasets=[{"Iris": dataset}])

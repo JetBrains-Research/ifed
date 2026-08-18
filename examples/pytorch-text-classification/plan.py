@@ -117,7 +117,7 @@ if __name__ == "__main__":
     ]
     return [{"text": t, "label": torch.tensor(y)} for t, y in samples]
 
-  play(__file__, datasets=[
+  play(datasets=[
     {"Reviews": make_reviews()},
     {"Reviews": make_reviews()},
   ])

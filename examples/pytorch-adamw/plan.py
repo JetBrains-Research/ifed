@@ -124,7 +124,7 @@ if __name__ == "__main__":
       for _ in range(n)
     ]
 
-  play(__file__, datasets=[
+  play(datasets=[
     {"Iris": make_iris()},
     {"Iris": make_iris()},
   ])

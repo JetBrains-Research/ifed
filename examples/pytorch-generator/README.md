@@ -98,7 +98,7 @@ if __name__ == "__main__":
   def make_noise(n=50):
     return [{"x": torch.randn(4)} for _ in range(n)]
 
-  play(__file__, datasets=[
+  play(datasets=[
     {"Noise": make_noise()},
     {"Noise": make_noise()},
   ])

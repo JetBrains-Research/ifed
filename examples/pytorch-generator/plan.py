@@ -143,4 +143,4 @@ def export(state: ServerState, dir) -> None:
 if __name__ == "__main__":
   from ifed.player import play
 
-  play(__file__, agents=2)
+  play(agents=2)

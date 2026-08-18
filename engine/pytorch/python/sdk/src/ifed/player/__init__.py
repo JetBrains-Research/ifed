@@ -141,10 +141,39 @@ def _materialize_agent(agent_data: dict[str, list], out_dir: str, meta_map: dict
     save_file(tensors, os.path.join(out_dir, f"{ds_name}.safetensors"), metadata=metadata)
 
 
-def _compile(plan_path: str, work_dir: str, seed_dir: str | None = None):
+def _project_dir() -> str:
+  """The task directory of the script being run: its nearest ancestor holding a
+  pyproject.toml. Read from __main__ rather than the call stack, so it does not matter how
+  far inside the player the question is asked."""
+  import sys
+
+  main = getattr(sys.modules.get("__main__"), "__file__", None)
+  if not main:
+    raise RuntimeError(
+      "play() cannot tell which task to run: there is no __main__ script to locate it "
+      "from. Call play('<task-dir>') with the directory instead."
+    )
+  directory = os.path.dirname(os.path.abspath(main))
+  while True:
+    if os.path.isfile(os.path.join(directory, "pyproject.toml")):
+      return directory
+    parent = os.path.dirname(directory)
+    if parent == directory:
+      raise RuntimeError(
+        f"play() found no pyproject.toml at or above '{os.path.dirname(main)}', so it "
+        f"cannot tell where the task is. Call play('<task-dir>') with the directory."
+      )
+    directory = parent
+
+
+def _compile(task_dir: str, work_dir: str, seed_dir: str | None = None):
   from ifed.compiler import Compiler, load, report
 
-  plan_path = os.path.realpath(plan_path)
+  # A task is submitted as a directory, so play one as a directory too: loading a single
+  # file would pick up siblings only by import side effect, in a different order.
+  plan_path = os.path.realpath(task_dir)
+  if os.path.isfile(plan_path):
+    plan_path = os.path.dirname(plan_path)
   output_dir = os.path.join(work_dir, "build")
   print(f"Compiling {plan_path}")
   plan = load(plan_path)
@@ -176,8 +205,8 @@ def _run_agents(model_pt, config_json, agent_state_path, agent_dirs, work_dir, d
   return agent_result_paths
 
 
-def play_agent(plan_dir_or_file: str, agent_state, dataset: tuple[str, list]):
-  plan_path = os.path.abspath(plan_dir_or_file)
+def play_agent(task_dir: str, agent_state, dataset: tuple[str, list]):
+  plan_path = os.path.abspath(task_dir)
   work_dir = tempfile.mkdtemp(prefix="ifed-play-agent-")
   device = detect_device()
 
@@ -214,11 +243,16 @@ def play_agent(plan_dir_or_file: str, agent_state, dataset: tuple[str, list]):
   return result
 
 
-def play(plan_dir_or_file: str, datasets: list[dict[str, list]] | None = None,
+def play(task_dir: str | None = None, datasets: list[dict[str, list]] | None = None,
          parquets: list[dict[str, str]] | None = None,
          agents: int = 1, iterations: int = 1, work_dir: str | None = None,
          input_dir: str | None = None, output_dir: str | None = None):
-  plan_path = os.path.abspath(plan_dir_or_file)
+  """Rehearses how a plan is really executed, discovery over the task directory included.
+
+  With no argument the task directory is found from the script being run, so a plan says
+  `play()` rather than restating where it lives. Pass one to override.
+  """
+  plan_path = os.path.abspath(task_dir) if task_dir is not None else _project_dir()
   if datasets is None and parquets is None:
     datasets = [{} for _ in range(agents)]
   cleanup = work_dir is None

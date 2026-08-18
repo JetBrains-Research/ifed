@@ -123,6 +123,6 @@ if __name__ == "__main__":
     },
   ]
 
-  play(__file__, datasets=[
+  play(datasets=[
     {"Iris": dataset},
   ])

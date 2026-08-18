@@ -741,7 +741,7 @@ Native text tokenization for `String()` columns. You load a HuggingFace `tokeniz
 
 **`Tokenizer.from_file(path: str, max_len: int) -> Tokenizer`** — load a HuggingFace `tokenizer.json`. Call in `__init__` and store on the model.
 
-- `path` — path to a `tokenizer.json`, relative to the plan directory.
+- `path` — path to a `tokenizer.json`. A relative path resolves against the compile's assets directory, which is the plan directory in directory mode and `Compiler(assets_dir=...)` otherwise.
 - `max_len` — fixed sequence length. `tokenize()` pads shorter sequences and right-truncates longer ones to this length.
 - **Returns** — a native `torch.classes.ifed.Tokenizer`. The vocabulary is frozen at load time.
 
@@ -1021,7 +1021,7 @@ From the `ifed.player` package — eager-mode helpers for play mode and ad-hoc r
 
 ```python
 if __name__ == "__main__":
-  play(__file__, datasets=[{"Iris": [
+  play(datasets=[{"Iris": [
     {"sepal_length": 5.1, "sepal_width": 3.5, "petal_length": 1.4, "petal_width": 0.2, "species": 0},
   ]}], iterations=2)
 ```

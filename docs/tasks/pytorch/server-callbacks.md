@@ -191,7 +191,7 @@ if __name__ == "__main__":
       for _ in range(n)
     ]
 
-  play(__file__, datasets=[{"Iris": random_iris(30)}, {"Iris": random_iris(20)}])
+  play(datasets=[{"Iris": random_iris(30)}, {"Iris": random_iris(20)}])
 ```
 
 `play()` arguments:
