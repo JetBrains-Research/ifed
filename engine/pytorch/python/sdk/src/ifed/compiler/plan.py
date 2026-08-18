@@ -12,11 +12,6 @@ import sys
 import textwrap
 from typing import get_type_hints
 
-try:
-  import tomllib
-except ImportError:
-  import tomli as tomllib
-
 import torch.nn as nn
 
 from ifed.compiler.duck import (
@@ -30,76 +25,6 @@ from ifed.compiler.duck import (
 
 def _normalize_dist(name: str) -> str:
   return name.strip().lower().replace("-", "_")
-
-
-def _member_src_dir(dep_dir: str) -> str:
-  dep_pyproject = os.path.join(dep_dir, "pyproject.toml")
-  if os.path.exists(dep_pyproject):
-    with open(dep_pyproject, "rb") as f:
-      dep_cfg = tomllib.load(f)
-    where = dep_cfg.get("tool", {}).get("setuptools", {}).get("packages", {}).get("find", {}).get("where", [])
-    if where:
-      return os.path.join(dep_dir, where[0])
-  return dep_dir
-
-
-def _find_workspace_root(start_dir: str):
-  d = os.path.realpath(start_dir)
-  while True:
-    pp = os.path.join(d, "pyproject.toml")
-    if os.path.exists(pp):
-      with open(pp, "rb") as f:
-        cfg = tomllib.load(f)
-      if cfg.get("tool", {}).get("uv", {}).get("workspace"):
-        return d, cfg
-    parent = os.path.dirname(d)
-    if parent == d:
-      return None, None
-    d = parent
-
-
-def _resolve_workspace_member(plan_dir: str, dep_name: str):
-  root, cfg = _find_workspace_root(plan_dir)
-  if root is None:
-    return None
-  members = cfg.get("tool", {}).get("uv", {}).get("workspace", {}).get("members", [])
-  target = _normalize_dist(dep_name)
-  member_dirs = []
-  for m in members:
-    if any(c in m for c in "*?["):
-      member_dirs.extend(sorted(glob.glob(os.path.join(root, m))))
-    else:
-      member_dirs.append(os.path.join(root, m))
-  for member_dir in member_dirs:
-    member_pp = os.path.join(member_dir, "pyproject.toml")
-    if not os.path.exists(member_pp):
-      continue
-    with open(member_pp, "rb") as f:
-      mcfg = tomllib.load(f)
-    mname = mcfg.get("project", {}).get("name", "")
-    if mname and _normalize_dist(mname) == target:
-      return _member_src_dir(os.path.realpath(member_dir))
-  return None
-
-
-def _find_local_packages(plan_dir: str) -> list[tuple[str, str]]:
-  pyproject = os.path.join(plan_dir, "pyproject.toml")
-  if not os.path.exists(pyproject):
-    return []
-  with open(pyproject, "rb") as f:
-    cfg = tomllib.load(f)
-  uv_sources = cfg.get("tool", {}).get("uv", {}).get("sources", {})
-  result = []
-  for name, spec in uv_sources.items():
-    if not isinstance(spec, dict):
-      continue
-    if "path" in spec:
-      result.append((name, _member_src_dir(os.path.realpath(os.path.join(plan_dir, spec["path"])))))
-    elif spec.get("workspace") is True:
-      src_dir = _resolve_workspace_member(plan_dir, name)
-      if src_dir:
-        result.append((name, src_dir))
-  return result
 
 
 def _load_plan(*sources: str):
@@ -118,9 +43,6 @@ def _load_plan(*sources: str):
   for d in dirs | {plan_dir}:
     if d not in sys.path:
       sys.path.insert(0, d)
-  for _, src_dir in _find_local_packages(plan_dir):
-    if src_dir not in sys.path:
-      sys.path.insert(0, src_dir)
   unique: list[pathlib.Path] = []
   seen_paths: set[str] = set()
   for py_file in py_files:
@@ -174,9 +96,9 @@ def _import_plan_module(py_file: pathlib.Path):
   sys.modules[mod_name] = mod
   # siblings import by plain name, so alias it to this very object; loading in
   # dependency order means the alias is already executed when they reach it
-  stale = sys.modules.get(py_file.stem)
-  if stale is not None and os.path.realpath(getattr(stale, "__file__", "")) != real:
-    del sys.modules[py_file.stem]
+  # Siblings import by plain name, so alias this very object onto the stem: loading in
+  # dependency order means the alias is already executed when they reach it, and the plan
+  # keeps one identity instead of a second copy imported through sys.path.
   sys.modules[py_file.stem] = mod
   spec.loader.exec_module(mod)
   return mod
@@ -366,66 +288,6 @@ def _inspect_source(model_class) -> list[tuple[str, str, type]]:
   return result
 
 
-def _is_local_path(path: str, plan_dir: str) -> bool:
-  try:
-    rp = os.path.realpath(path)
-    if os.path.commonpath([plan_dir, rp]) != plan_dir:
-      return False
-  except ValueError:
-    return False
-  # A task's own virtualenv lives inside plan_dir; its installed packages
-  # (site-packages) are dependencies, not plan source.
-  parts = rp.split(os.sep)
-  return "site-packages" not in parts and ".venv" not in parts
-
-
-def _is_user_named_tuple(cls, plan_dir: str | None = None) -> bool:
-  if not isinstance(cls, type):
-    return False
-  if cls is tuple:
-    return False
-  if not (issubclass(cls, tuple) and hasattr(cls, "_fields")):
-    return False
-  if plan_dir is None:
-    return False
-  try:
-    source_file = inspect.getsourcefile(cls)
-  except (OSError, TypeError):
-    source_file = None
-  if not source_file:
-    return False
-  try:
-    is_plan_side = (
-      os.path.commonpath([plan_dir, os.path.realpath(source_file)]) == plan_dir
-    )
-  except ValueError:
-    is_plan_side = False
-  if not is_plan_side:
-    return False
-  qualname = getattr(cls, "__qualname__", "") or ""
-  if qualname.endswith(".Record"):
-    return False
-  return True
-
-
-def _named_tuple_field_classes(cls, plan_dir: str | None = None) -> list:
-  try:
-    hints = get_type_hints(cls)
-  except Exception:
-    return []
-  out = []
-  for hint in hints.values():
-    if isinstance(hint, type) and _is_user_named_tuple(hint, plan_dir):
-      out.append(hint)
-      continue
-    args = getattr(hint, "__args__", None)
-    if args:
-      for arg in args:
-        if isinstance(arg, type) and _is_user_named_tuple(arg, plan_dir):
-          out.append(arg)
-  return out
-
-
 def _topo_sort(items: dict, get_deps) -> list:
   ordered = []
   visited: set = set()
@@ -447,49 +309,6 @@ def _topo_sort(items: dict, get_deps) -> list:
   for key in items:
     _visit(key)
   return ordered
-
-
-def _collect_user_named_tuples(model_class, plan_dir: str | None = None) -> list:
-  if plan_dir is None:
-    return []
-
-  collected: list = []
-  seen: set = set()
-  for mod in sys.modules.values():
-    src = getattr(mod, '__file__', None)
-    if not src or not _is_local_path(src, plan_dir):
-      continue
-    for name in dir(mod):
-      obj = getattr(mod, name, None)
-      if not _is_user_named_tuple(obj, plan_dir):
-        continue
-      if obj is model_class:
-        continue
-      if id(obj) in seen:
-        continue
-      seen.add(id(obj))
-      collected.append(obj)
-
-  if not collected:
-    return []
-
-  by_id = {id(c): c for c in collected}
-
-  def _deps(cid):
-    return {id(d) for d in _named_tuple_field_classes(by_id[cid], plan_dir) if id(d) in by_id and id(d) != cid}
-
-  return _topo_sort(by_id, _deps)
-
-
-def _collect_user_named_tuple_sources(model_class, plan_dir: str | None = None) -> list[str]:
-  ordered = _collect_user_named_tuples(model_class, plan_dir)
-  sources: list[str] = []
-  for cls in ordered:
-    try:
-      sources.append(textwrap.dedent(inspect.getsource(cls)))
-    except (OSError, TypeError):
-      continue
-  return sources
 
 
 def _extract_dataset_schema(dataset_class) -> list[dict]:

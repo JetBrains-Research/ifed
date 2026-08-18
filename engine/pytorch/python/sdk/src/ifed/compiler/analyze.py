@@ -14,7 +14,7 @@ from ifed.compiler.plan import (
 from ifed.compiler.symbols import AnalysisResult
 
 
-def analyze(loaded, plan_dir, model_class) -> AnalysisResult:
+def analyze(loaded, model_class) -> AnalysisResult:
   _reject_reserved_method_names(model_class)
   _prepare_load_dump_methods(model_class)
   config = _validate_federate_config(model_class)

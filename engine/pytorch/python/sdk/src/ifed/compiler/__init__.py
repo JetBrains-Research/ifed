@@ -37,7 +37,7 @@ def compile_plan(
   if callbacks:
     dump_callbacks(callbacks, os.path.join(server_dir, CALLBACKS_NAME))
   build_codec(model_class, os.path.join(server_dir, CODEC_NAME))
-  analysis = analyze(loaded, plan_dir, model_class)
+  analysis = analyze(loaded, model_class)
   entry = transpile(model_class, analysis=analysis)
   scripted = torch.jit.script(entry)
 
