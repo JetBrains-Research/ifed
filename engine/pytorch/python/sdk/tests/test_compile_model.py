@@ -1,0 +1,64 @@
+"""Compiling a plan that lives in an installed package, with no plan directory."""
+
+import os
+import sys
+
+import pytest
+
+from ifed.compiler import Compiler
+
+FIXTURE = os.path.join(os.path.dirname(__file__), "fixtures", "libplan")
+
+
+@pytest.fixture(scope="module")
+def lib():
+  sys.path.insert(0, FIXTURE)
+  try:
+    import mylib
+
+    yield mylib
+  finally:
+    sys.path.remove(FIXTURE)
+
+
+@pytest.fixture(scope="module")
+def compiled(lib, tmp_path_factory):
+  out = tmp_path_factory.mktemp("libplan-out")
+  # A directory unrelated to the plan: nothing may be inferred from the working directory.
+  previous = os.getcwd()
+  os.chdir(os.path.dirname(out))
+  try:
+    return out, Compiler(output_dir=str(out)).compile(
+      model=lib.Tiny, init=lib.init,
+      prepare=lib.prepare, aggregate=lib.aggregate, finalize=lib.finalize,
+    )
+  finally:
+    os.chdir(previous)
+
+
+def test_agent_bundle_is_written(compiled):
+  out, result = compiled
+  assert os.path.getsize(result.model_pt) > 0
+  assert os.path.getsize(result.config_json) > 0
+
+
+def test_server_bundle_is_written(compiled):
+  _, result = compiled
+  assert sorted(os.listdir(result.server_dir)) == ["callbacks.pkl", "state_codec.pt"]
+
+
+def test_init_state_is_written(compiled):
+  _, result = compiled
+  assert result.init_state and os.path.getsize(result.init_state) > 0
+
+
+def test_compile_leaves_the_working_directory_alone(lib, tmp_path):
+  before = os.getcwd()
+  Compiler(output_dir=str(tmp_path / "out")).compile(model=lib.Tiny)
+  assert os.getcwd() == before
+
+
+def test_annotation_from_another_top_level_package_is_imported(lib, tmp_path):
+  """`rescale(self, data: Xs, k: Knob)` names otherlib, which the model's own import of
+  mylib does not bind: the generated entry has to import it itself."""
+  Compiler(output_dir=str(tmp_path / "out")).compile(model=lib.Tiny)

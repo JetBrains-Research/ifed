@@ -42,6 +42,17 @@ def _annotation_source(hint) -> str:
   return str(hint).replace("typing.", "")
 
 
+def _annotation_module(hint) -> str | None:
+  """The module a rendered annotation names, so the entry can import it.
+
+  A model and the types in its signatures need not share a package once a plan lives in a
+  library, and a dotted name only resolves if its root is bound in the entry's namespace.
+  """
+  if isinstance(hint, type) and hint.__module__ not in ("builtins", "typing"):
+    return hint.__module__
+  return None
+
+
 def _classify(model_class):
   """Methods needing a raw-handle entry, and methods exported under their own name.
 
@@ -102,11 +113,17 @@ def _export(model_class, attr) -> None:
 
 def _render(model_class, dataset_methods, needs_dummy_forward: bool) -> str:
   plan_mod = model_class.__module__
-  view_mods = sorted(
-    {v.__module__ for _, ds, _ in dataset_methods.values() for v in ds.values()}
-  )
+  view_mods = {v.__module__ for _, ds, _ in dataset_methods.values() for v in ds.values()}
+  annotation_mods = {
+    m
+    for _, ds, hints in dataset_methods.values()
+    for p, hint in hints.items()
+    if p not in ds
+    for m in [_annotation_module(hint)]
+    if m
+  }
   lines = ["import torch", "from typing import Dict, List, Optional, Tuple"]
-  lines += [f"import {m}" for m in [plan_mod] + view_mods]
+  lines += [f"import {m}" for m in sorted({plan_mod} | view_mods | annotation_mods)]
   lines.append(f"class Entry({plan_mod}.{model_class.__name__}):")
   for attr, (params, datasets, hints) in dataset_methods.items():
     # The agent loads config.json's datasets into a map and binds source()'s arguments
