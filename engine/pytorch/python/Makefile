@@ -38,6 +38,7 @@ canonize:
 stamp-version:
 	@for f in $(REPO_ROOT)/engine/pytorch/server/src/main/resources/pyproject.toml \
 	          $(REPO_ROOT)/examples/pytorch-*/pyproject.toml \
+	          $(REPO_ROOT)/examples/pytorch-*/*/pyproject.toml \
 	          */pyproject.toml \
 	          ; do \
 		sed -i '' -E 's/($(STAMPED))==[0-9.]+/\1=='"$(VERSION)"'/g' $$f; \
