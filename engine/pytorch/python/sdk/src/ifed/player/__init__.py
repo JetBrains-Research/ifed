@@ -1,7 +1,6 @@
 """IFED local player — compiles a plan and runs the full federated pipeline."""
 
 import json
-import contextlib
 import os
 import tempfile
 
@@ -143,29 +142,12 @@ def _materialize_agent(agent_data: dict[str, list], out_dir: str, meta_map: dict
     save_file(tensors, os.path.join(out_dir, f"{ds_name}.safetensors"), metadata=metadata)
 
 
-@contextlib.contextmanager
-def _assets_dir(plan_dir: str):
-  """Point relative asset reads at this plan for the compile only; a repeated call in one
-  process must not inherit the previous plan's directory."""
-  from ifed.tokenizer import ASSETS_DIR_ENV
-  previous = os.environ.get(ASSETS_DIR_ENV)
-  os.environ[ASSETS_DIR_ENV] = plan_dir
-  try:
-    yield
-  finally:
-    if previous is None:
-      os.environ.pop(ASSETS_DIR_ENV, None)
-    else:
-      os.environ[ASSETS_DIR_ENV] = previous
-
-
 def _compile(plan_path: str, work_dir: str, seed_dir: str | None = None):
   plan_path = os.path.realpath(plan_path)
   plan_dir = os.path.dirname(plan_path) if os.path.isfile(plan_path) else plan_path
   output_dir = os.path.join(work_dir, "build")
   print(f"Compiling {plan_path}")
-  with _assets_dir(plan_dir):
-    compile_plan(plan_path, output_dir=output_dir, seed_dir=seed_dir)
+  compile_plan(plan_path, output_dir=output_dir, seed_dir=seed_dir)
   export_fn = _plan_export(plan_path)
   import sys
   venv_root = os.path.realpath(sys.prefix) + os.sep

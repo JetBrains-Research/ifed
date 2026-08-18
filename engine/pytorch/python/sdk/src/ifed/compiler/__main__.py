@@ -20,19 +20,9 @@ def _cmd_compile():
 
   plan_path = os.path.abspath(args[0])
   output_dir = os.path.abspath(args[1])
-  _default_assets_dir(plan_path)
 
   from ifed.compiler import compile_plan
   compile_plan(plan_path, output_dir=output_dir, seed_dir=seed_dir)
-
-
-# This entry was given the plan's location, so it can state where the plan's assets are;
-# an explicit value from the environment always wins.
-def _default_assets_dir(plan_path: str) -> None:
-  from ifed.tokenizer import ASSETS_DIR_ENV
-  plan_dir = plan_path if os.path.isdir(plan_path) else os.path.dirname(plan_path)
-  if not os.environ.get(ASSETS_DIR_ENV):
-    os.environ[ASSETS_DIR_ENV] = plan_dir
 
 
 def _cmd_analyze():
@@ -41,7 +31,6 @@ def _cmd_analyze():
     sys.exit(1)
 
   plan_path = os.path.abspath(sys.argv[2])
-  _default_assets_dir(plan_path)
 
   from ifed.compiler.analyze import analyze
   from ifed.compiler.plan import _load_plan, detect

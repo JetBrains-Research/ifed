@@ -1,0 +1,94 @@
+"""Compiles a plan into the artifacts a task uploads."""
+
+import contextlib
+import io
+import json
+import os
+import pathlib
+import shutil
+
+CALLBACK_NAMES = ("prepare", "aggregate", "finalize")
+
+
+class CompileResult:
+  def __init__(self, model_pt: str, config_json: str, server_dir: str, init_state: str | None):
+    self.model_pt = model_pt
+    self.config_json = config_json
+    self.server_dir = server_dir
+    self.init_state = init_state
+
+
+@contextlib.contextmanager
+def _in(directory: str | None):
+  """Run with the plan's assets as the working directory.
+
+  A plan reads its own files with plain relative paths, and it is compiled wherever it
+  happens to live, so the directory is declared rather than inferred. Restored on exit:
+  a caller compiling twice in one process must not inherit the first plan's location.
+  """
+  if directory is None:
+    yield
+    return
+  previous = os.getcwd()
+  os.chdir(directory)
+  try:
+    yield
+  finally:
+    os.chdir(previous)
+
+
+class Compiler:
+  """Knows only where things go; what to compile is given per call."""
+
+  def __init__(self, *, output_dir: str, assets_dir: str | None = None, seed_dir: str | None = None):
+    self.output_dir = os.path.realpath(output_dir)
+    self.assets_dir = os.path.realpath(assets_dir) if assets_dir else None
+    self.seed_dir = os.path.realpath(seed_dir) if seed_dir else None
+
+  def compile(self, *, model, init=None, prepare=None, aggregate=None, finalize=None) -> CompileResult:
+    import torch
+
+    from ifed._callbacks import resolve as resolve_callbacks
+    from ifed._serverplan import CALLBACKS_NAME, dump as dump_callbacks
+    from ifed.compiler.analyze import analyze
+    from ifed.compiler.codec import CODEC_NAME, build as build_codec
+    from ifed.compiler.transpile import transpile
+
+    agent_dir = os.path.join(self.output_dir, "agent")
+    server_dir = os.path.join(self.output_dir, "server")
+    shutil.rmtree(self.output_dir, ignore_errors=True)
+    for d in (agent_dir, server_dir):
+      os.makedirs(d, exist_ok=True)
+
+    with _in(self.assets_dir):
+      callbacks = resolve_callbacks([], prepare=prepare, aggregate=aggregate, finalize=finalize)
+      if callbacks:
+        dump_callbacks(callbacks, os.path.join(server_dir, CALLBACKS_NAME))
+      build_codec(model, os.path.join(server_dir, CODEC_NAME))
+
+      analysis = analyze(model)
+      scripted = torch.jit.script(transpile(model, analysis=analysis))
+      buf = io.BytesIO()
+      torch.jit.save(scripted, buf)
+      model_pt = os.path.join(agent_dir, "model.pt")
+      with open(model_pt, "wb") as f:
+        f.write(buf.getvalue())
+
+      config_json = os.path.join(agent_dir, "config.json")
+      with open(config_json, "w") as f:
+        json.dump(analysis.config_json, f, indent=2)
+
+      init_state = None
+      if init is not None:
+        state = init(pathlib.Path(self.seed_dir) if self.seed_dir else None)
+        init_state = os.path.join(self.output_dir, "init_state.pt")
+        _save_init_state(state, init_state)
+
+    return CompileResult(model_pt, config_json, server_dir, init_state)
+
+
+def _save_init_state(state, path):
+  """Scripted archive: the agent may be handed this state directly."""
+  from ifed.compiler.codec import save_state
+
+  save_state(state, path)
