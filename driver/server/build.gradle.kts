@@ -15,6 +15,8 @@ dependencies {
   implementation(project(":driver:api:temporal"))
   implementation(project(":driver:core"))
   implementation(project(":artifactStorage:factory"))
+  implementation(project(":executor:client"))
+  implementation(project(":engine:pytorch:common"))
 
   testImplementation(kotlin("test"))
   testImplementation(platform(libs.junitBom))

@@ -21,7 +21,9 @@ import org.jetbrains.ifed.common.types.AssignSeparationPolicy
 import org.jetbrains.ifed.common.types.ComputationPolicy
 import org.jetbrains.ifed.common.types.Requirements
 import org.jetbrains.ifed.driver.api.http.*
+import org.jetbrains.ifed.driver.service.EngineRuntimeSource
 import org.jetbrains.ifed.driver.service.driverRoutes
+import org.jetbrains.ifed.engine.pytorch.common.PytorchRuntime
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.population.Population
@@ -46,7 +48,18 @@ class DriverValidationTest {
         .registerModule(durationModule)
         .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
 
+    // What the executor would report; these tests pin validation, not discovery.
+    private val stubRuntime = object : EngineRuntimeSource {
+        override suspend fun of(engine: String) = mapOf(
+            PytorchRuntime.ABI to "1.0.0",
+            PytorchRuntime.PYTHON to "3.13",
+            PytorchRuntime.TORCH to "2.11",
+        )
+    }
+
     private val stubDriver = object : DriverApi {
+        override suspend fun validateTask(task: FederatedTask) = Unit
+
         override suspend fun createTask(task: FederatedTask): FederatedTaskStatus =
             FederatedTaskStatus(taskId = "stub", result = null, error = null)
 
@@ -97,7 +110,7 @@ class DriverValidationTest {
                     configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
                 }
             }
-            routing { driverRoutes(stubDriver) }
+            routing { driverRoutes(stubDriver, stubRuntime) }
         }.start(wait = false)
         serverPort = runBlocking { server.engine.resolvedConnectors().first().port }
         client = HttpClient(CIO)
@@ -272,7 +285,7 @@ class DriverValidationTest {
                     configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
                 }
             }
-            routing { driverRoutes(driver) }
+            routing { driverRoutes(driver, stubRuntime) }
         }.start(wait = false)
         val port = runBlocking { s.engine.resolvedConnectors().first().port }
         try {

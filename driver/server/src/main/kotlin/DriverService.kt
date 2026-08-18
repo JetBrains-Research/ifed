@@ -18,9 +18,11 @@ import org.jetbrains.ifed.driver.api.http.AbortRequest
 import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedIterationSpec
 import org.jetbrains.ifed.driver.api.http.FederatedTask
+import org.jetbrains.ifed.engine.pytorch.common.PytorchRuntime
 import org.jetbrains.ifed.driver.api.http.IterationConflictException
 import org.jetbrains.ifed.driver.api.temporal.Constants
 import org.jetbrains.ifed.driver.core.DriverCore
+import org.jetbrains.ifed.executor.client.ExecutorClient
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.driver.core.FederatedTaskWorkflowImpl
 import org.jetbrains.ifed.population.VersionRange
@@ -28,21 +30,14 @@ import org.slf4j.LoggerFactory
 
 private val log = LoggerFactory.getLogger("org.jetbrains.ifed.driver.service.DriverRoutes")
 
-fun Routing.driverRoutes(driver: DriverApi) {
+fun Routing.driverRoutes(driver: DriverApi, engineRuntime: EngineRuntimeSource) {
   route("/driver/v1") {
     route("/tasks") {
       post {
         val spec = call.receive<FederatedTask>()
-        validateTask(spec) ?: return@post
+        validateTask(spec, engineRuntime) ?: return@post
         val status = driver.createTask(spec)
         call.respond(status)
-      }
-      // The same checks the real submission runs, offered before the client compiles and
-      // uploads. Artifact references are not among them, so a caller may leave them empty.
-      post(":dry-run") {
-        val spec = call.receive<FederatedTask>()
-        validateTask(spec) ?: return@post
-        call.respond(HttpStatusCode.NoContent)
       }
       get("/{task-id}") {
         val taskId = call.parameters["task-id"]
@@ -100,6 +95,13 @@ fun Routing.driverRoutes(driver: DriverApi) {
         }
       }
     }
+    // The same checks the real submission runs, offered before the client compiles and
+    // uploads. Artifact references are not among them, so a caller may leave them empty.
+    post("/tasks:validate") {
+      val spec = call.receive<FederatedTask>()
+      validateTask(spec, engineRuntime) ?: return@post
+      call.respond(HttpStatusCode.NoContent)
+    }
     get("/uploads") {
       val targets = call.parameters.getAll("target")
       if (targets == null) {
@@ -141,7 +143,10 @@ private suspend fun RoutingContext.reportingNotFound(message: String, body: susp
   }
 }
 
-private suspend fun RoutingContext.validateTask(task: FederatedTask): Unit? {
+private suspend fun RoutingContext.validateTask(
+  task: FederatedTask,
+  engineRuntime: EngineRuntimeSource,
+): Unit? {
   validateGe("iterationCount", task.iterationCount, 0) ?: return null
   // Scoped to the client-driven branch: a managed task legitimately seeds its own state.
   if (task.iterationCount == 0L) {
@@ -163,6 +168,44 @@ private suspend fun RoutingContext.validateTask(task: FederatedTask): Unit? {
   }
   task.computation.policy.require.runtimeVersion?.let {
     validateVersionRange("policy.require.runtime-version", it) ?: return null
+  }
+  validatePlanRuntime(task, engineRuntime) ?: return null
+  return Unit
+}
+
+/**
+ * The plan states what it was compiled against; the executor states what it runs. A bundle
+ * carries interpreter-specific bytecode and torch-specific TorchScript, so a mismatch cannot
+ * be recovered at load time — it is refused here, before the client compiles and uploads.
+ *
+ * Driven by whatever the executor reports for the engine, so an engine that declares nothing
+ * is simply unchecked and gains a gate the moment it starts declaring.
+ */
+private suspend fun RoutingContext.validatePlanRuntime(
+  task: FederatedTask,
+  engineRuntime: EngineRuntimeSource,
+): Unit? {
+  val engine = task.computation.engine
+  val server = try {
+    engineRuntime.of(engine.type.name.lowercase())
+  } catch (e: Exception) {
+    log.error("Cannot read the executor runtime, refusing to validate the plan", e)
+    call.respond(HttpStatusCode.ServiceUnavailable, "executor runtime is unavailable; retry later")
+    return null
+  }
+  if (server.isEmpty()) return Unit
+  for ((fact, expected) in server) {
+    val declared = engine.runtime[fact]
+    val field = "computation.engine.runtime.$fact"
+    validateThat(field, "is missing: upgrade the ifed client, which predates this contract") {
+      declared != null
+    } ?: return null
+    // The ABI promises compatibility across a major, so a patch or minor release of it must
+    // not invalidate a plan already compiled. Everything else is version-locked exactly.
+    val matches =
+      if (fact == PytorchRuntime.ABI) declared!!.substringBefore('.') == expected.substringBefore('.')
+      else declared == expected
+    validateThat(field, "is $declared, this server runs $expected") { matches } ?: return null
   }
   return Unit
 }
@@ -201,9 +244,10 @@ class DriverService(ctx: DriverContext) : WorkerService(
   log = LoggerFactory.getLogger(DriverService::class.java)
 ) {
   private val core = DriverCore(client, ctx.storage, ctx.temporalUiUrl, ctx.metricsUiUrl, ctx.accessTtl)
+  private val engineRuntime = ExecutorRuntimeSource(ExecutorClient(ctx.executorEndpoint))
 
   override fun Application.httpRoutes() {
-    routing { driverRoutes(core) }
+    routing { driverRoutes(core, engineRuntime) }
   }
 
   override fun temporalJobs(worker: Worker) {

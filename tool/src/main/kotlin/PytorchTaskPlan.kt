@@ -6,7 +6,6 @@ import org.jetbrains.ifed.common.pyruntime.PythonRuntimeProbe
 import org.jetbrains.ifed.common.std.resource
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.pytorch.common.*
-import org.jetbrains.ifed.executor.api.ExecutorApi
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.exists
@@ -55,29 +54,13 @@ class PytorchTaskPlan(
   private fun compiled(seedDir: Path? = null): PytorchCompiler.CompileResult =
     compiledResult ?: PytorchCompiler.compile(venvDir, taskDir, tmpDir, seedDir).also { compiledResult = it }
 
-  override suspend fun validate(executor: ExecutorApi, server: String) {
-    val catalog = executor.catalog()
-    val pytorchCatalog = catalog.dependencies["pytorch"] ?: error("Catalog does not contain pytorch dependencies")
-    // Only a pre-flight: what the plan was actually built with is stamped in the bundle
-    // and enforced when the executor loads it. This just fails before the upload.
-    validatePythonVersion(pytorchCatalog[PytorchRuntime.PYTHON], server)
-  }
-
-  private fun validatePythonVersion(serverPython: String?, server: String) {
-    require(!serverPython.isNullOrBlank()) {
-      "$server does not report its Python version, so the executor is too old for this CLI. " +
-        "The server plan now carries version-specific bytecode, which cannot be published " +
-        "without knowing the Python minor that will load it. Upgrade $server, or target a " +
-        "server that reports its Python version."
-    }
-    val local = PythonRuntimeProbe.probe(venvDir).version
-    require(local == serverPython) {
-      "Python version mismatch: the task venv runs $local, $server runs $serverPython. " +
-        "The server plan is compiled for one Python minor and cannot be loaded by another. " +
-        "Recreate the task venv on Python $serverPython (set requires-python in " +
-        "$taskDir/pyproject.toml)."
-    }
-  }
+  // Probed from the venv that compiles the plan, not from a declared pin: these are the
+  // facts the bundle envelope stamps, and the server refuses a plan that disagrees with it.
+  override fun runtime() = mapOf(
+    PytorchRuntime.ABI to PytorchRuntime.abiVersion(venvDir),
+    PytorchRuntime.PYTHON to PythonRuntimeProbe.probe(venvDir).version,
+    PytorchRuntime.TORCH to PytorchRuntime.torchVersion(venvDir),
+  )
 
   override suspend fun compile(seedDir: Path?): PlanArtifacts {
     prepare(verbose = false)

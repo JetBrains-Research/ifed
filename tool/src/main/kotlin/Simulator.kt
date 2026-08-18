@@ -39,6 +39,9 @@ import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
 import org.jetbrains.ifed.executor.api.Catalog
+import org.jetbrains.ifed.driver.service.ExecutorRuntimeSource
+import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
+import org.jetbrains.ifed.engine.pytorch.common.PytorchRuntime
 import org.jetbrains.ifed.executor.api.ExecutorApi
 import org.jetbrains.ifed.meter.api.temporal.Constants.Companion.METER_TASK_QUEUE
 import org.jetbrains.ifed.meter.core.MetricsActivityImpl
@@ -150,7 +153,7 @@ class Simulator(
   fun startHttpServer(port: Int, host: String = "127.0.0.1") = runBlocking {
     httpServer = createServer(port, host) {
       routing {
-        driverRoutes(driver)
+        driverRoutes(driver, ExecutorRuntimeSource(this@Simulator))
         assignerRoutes(assigner)
         executorCatalogRoutes(executor)
       }
@@ -158,6 +161,20 @@ class Simulator(
     httpServer!!.start(wait = false)
     resolvedPort = httpServer!!.engine.resolvedConnectors().first().port
     log.info("HTTP server started on $host:$resolvedPort")
+  }
+
+  // The local stack runs the same comparison the remote driver does, so a mismatched task
+  // venv fails here rather than inside the first iteration.
+  override suspend fun validateTask(task: FederatedTask) {
+    val engine = task.computation.engine
+    val server = catalog().dependencies[engine.type.name.lowercase()].orEmpty()
+    for ((fact, expected) in server) {
+      val declared = engine.runtime[fact]
+      val matches =
+        if (fact == PytorchRuntime.ABI) declared?.substringBefore('.') == expected.substringBefore('.')
+        else declared == expected
+      require(matches) { "the task venv reports $fact=$declared, simulation runs $expected" }
+    }
   }
 
   override suspend fun createTask(task: FederatedTask): FederatedTaskStatus = driver.createTask(task)

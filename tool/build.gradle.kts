@@ -39,7 +39,6 @@ dependencies {
   implementation(project(":assigner:api:http"))
   implementation(project(":executor:server"))
   implementation(project(":executor:core"))
-  implementation(project(":executor:client"))
   implementation(project(":executor:api"))
   implementation(project(":meter:core"))
   implementation(project(":meter:api:temporal"))

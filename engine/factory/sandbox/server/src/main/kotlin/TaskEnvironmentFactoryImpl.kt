@@ -17,13 +17,15 @@ class TaskEnvironmentFactoryImpl(
     else -> NoopTaskEnvironment
   }
 
-  // Probed, not declared: a plan is checked against the runtime that will load it, and
-  // both facts are version-locked — cloudpickled bytecode to the interpreter minor,
-  // TorchScript to the torch minor. Each costs a subprocess, so resolve once.
+  // Probed, not declared: a plan is checked against the runtime that will load it, and every
+  // fact is version-locked — cloudpickled bytecode to the interpreter minor, TorchScript to
+  // the torch minor, the bundle envelope to the ABI major. Each costs a subprocess, so
+  // resolve once.
   private val pytorch: Map<String, String> by lazy {
     mapOf(
       PytorchRuntime.PYTHON to PytorchTaskEnvironment.pythonVersion(baseVenvDir),
       PytorchRuntime.TORCH to PytorchRuntime.torchVersion(baseVenvDir),
+      PytorchRuntime.ABI to PytorchRuntime.abiVersion(baseVenvDir),
     )
   }
 

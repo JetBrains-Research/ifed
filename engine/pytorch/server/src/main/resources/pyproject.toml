@@ -8,7 +8,7 @@ requires-python = "==3.13.*"
 # here; the rest of this list used to exist for the SDK and for per-task extras.
 dependencies = [
   "cloudpickle==3.1.2",
-  "ifed-server-abi==1.0.0",
+  "ifed-server-abi==2.0.0",
   "numpy==2.4.4",
   "torch==2.11.0",
 ]

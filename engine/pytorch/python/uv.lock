@@ -310,7 +310,7 @@ provides-extras = ["test"]
 
 [[package]]
 name = "ifed-server-abi"
-version = "1.0.0"
+version = "2.0.0"
 source = { editable = "abi/server" }
 dependencies = [
     { name = "cloudpickle" },

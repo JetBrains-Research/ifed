@@ -14,7 +14,6 @@ class ServerAliasesTest {
   fun `dev alias resolves per-service host ports plus http storage`() {
     val t = resolveServer("dev", devMode = true)
     assertEquals("http://localhost:55004", t.driver)
-    assertEquals("http://localhost:55006", t.executor)
     assertEquals("http://localhost:55005", t.assigner)
     assertEquals(ArtifactStorageSpec.Http("http://localhost:55003"), t.storage)
   }
@@ -23,7 +22,6 @@ class ServerAliasesTest {
   fun `docker alias resolves to the gateway plus http storage`() {
     val t = resolveServer("docker", devMode = true)
     assertEquals("http://localhost:15080", t.driver)
-    assertEquals("http://localhost:15080", t.executor)
     assertEquals("http://localhost:15080", t.assigner)
     assertEquals(ArtifactStorageSpec.Http("http://localhost:15003"), t.storage)
   }
@@ -38,7 +36,6 @@ class ServerAliasesTest {
   fun `named remote aliases are uniform with server-provided storage regardless of dev mode`() {
     val t = resolveServer("stgn", devMode = false)
     assertEquals("https://stgn.ifed.jbf.app", t.driver)
-    assertEquals("https://stgn.ifed.jbf.app", t.executor)
     assertEquals("https://stgn.ifed.jbf.app", t.assigner)
     assertNull(t.storage)
   }
@@ -47,7 +44,6 @@ class ServerAliasesTest {
   fun `a raw url resolves uniformly with no storage override`() {
     val t = resolveServer("http://example.com:8080", devMode = false)
     assertEquals("http://example.com:8080", t.driver)
-    assertEquals("http://example.com:8080", t.executor)
     assertEquals("http://example.com:8080", t.assigner)
     assertNull(t.storage)
   }

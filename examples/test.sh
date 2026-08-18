@@ -53,6 +53,8 @@ if [[ "$IFED_LOCAL_SDK" == "true" ]]; then
     # Same build also produced the agent bridge. Without this, simulated agents try to
     # fetch it from the release channel and FEDERATE hangs instead of failing.
     export IFED_BRIDGE_PATH="$REPO_ROOT/engine/pytorch/agent/build/native-libs"
+    # A lock resolved against published versions pins away the wheels just built, so drop it.
+    rm -f "$SCRIPT_DIR"/*/uv.lock
   else
     printf "${YELLOW}Warning:${NC} SDK wheel build failed, examples will resolve published versions. See /tmp/ifed_wheels.log\n"
   fi

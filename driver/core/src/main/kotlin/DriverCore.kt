@@ -69,6 +69,10 @@ class DriverCore(
     storage.close()
   }
 
+  // Validation is the HTTP layer's, and it runs before this is reached, so validation has
+  // nothing left to do by the time it gets here.
+  override suspend fun validateTask(task: FederatedTask) = Unit
+
   override suspend fun createTask(task: FederatedTask): FederatedTaskStatus {
     val wfTask = WorkflowTask.of(task, storageSpec, accessTtl)
     val execution = WorkflowClient.start {

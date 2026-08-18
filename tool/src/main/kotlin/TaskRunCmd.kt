@@ -8,6 +8,7 @@ import kotlinx.cli.Subcommand
 import kotlinx.cli.default
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.api.withOverride
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
@@ -43,6 +44,9 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     private val log: Logger = LoggerFactory.getLogger(TaskRunCmd::class.java)
 
     private const val MAX_POLL_RETRIES = 5
+
+    // Stand-ins for validation, which does not look at artifact references.
+    private val EMPTY_REF = ArtifactReference("", "")
 
     suspend fun waitForTask(
       taskId: String,
@@ -177,7 +181,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
   private val storageOverride by lazy { parseStorageFromEnv() ?: target?.storage }
   // Grafana rides the same gateway as the server; only uniform targets (stgn/prod/docker/URL) route /grafana.
   private val grafanaUrl by lazy {
-    target?.takeIf { it.driver == it.executor && it.driver == it.assigner }
+    target?.takeIf { it.driver == it.assigner }
       ?.let { "${it.driver}/grafana/d/ifed-overview" }
   }
 
@@ -218,11 +222,12 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
           waitForTask(resumeId, env.driver, outDir, storageOverride, screen, controller, plan)
         } else {
           screen.toolPhase("Validating")
-          plan.validate(env.executor, env.name)
+          env.start()
+          // Artifacts do not exist yet and are not validated, so validation sees the task
+          // that will be submitted with empty references in their place.
+          env.driver.validateTask(buildTask(taskSpec, plan, UploadedArtifacts(EMPTY_REF, EMPTY_REF, null)))
           screen.toolPhase("Compiling")
           val planArtifacts = plan.compile(taskSpec.init)
-          screen.toolPhase("Starting")
-          env.start()
           val task = makeTask(taskSpec, plan, planArtifacts, env, screen)
           runTask(env.driver, task, env.wait, plan, screen, controller)
         }
@@ -246,7 +251,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
   }
 
   private fun makeEnv(taskDir: Path): RunEnvironment {
-    target?.let { return ExternalEnvironment(it.driver, it.executor, !noWait) }
+    target?.let { return ExternalEnvironment(it.driver, !noWait) }
     require(resume == null) { "--resume needs a remote server; it cannot attach to a --server $SIMULATION run" }
     return SimulationEnvironment(
       taskDir.resolve("simulation.yaml"),
@@ -301,6 +306,12 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     env: RunEnvironment,
     screen: TaskRunningScreen,
   ): FederatedTask {
+    validateTaskSpec(taskSpec, plan, planArtifacts)
+    val artifacts = uploadArtifacts(env.driver, planArtifacts, plan.filename, planArtifacts.initialState, screen)
+    return buildTask(taskSpec, plan, artifacts)
+  }
+
+  private fun validateTaskSpec(taskSpec: TaskSpec, plan: TaskPlan, planArtifacts: PlanArtifacts) {
     require(taskSpec.iterations >= 1) {
       "iterations must be at least 1, got ${taskSpec.iterations}. Client-driven tasks (iterationCount = 0) " +
         "are created and stepped through the driver HTTP API (POST /driver/v1/tasks{,/{id}/iterations})."
@@ -311,6 +322,13 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
         "sourceState. Add init() to the plan, or create the task through the driver HTTP API " +
         "with an explicit sourceState."
     }
+  }
+
+  private fun buildTask(
+    taskSpec: TaskSpec,
+    plan: TaskPlan,
+    artifacts: UploadedArtifacts,
+  ): FederatedTask {
     val datasetFields = plan.datasetFields()
     log.debug("Extracted dataset fields from federate function: {}", datasetFields)
     val dataAvailabilityPolicies = when {
@@ -330,7 +348,6 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
       else -> emptyList()
     }
 
-    val artifacts = uploadArtifacts(env.driver, planArtifacts, plan.filename, planArtifacts.initialState, screen)
     return FederatedTask(
       population = Population(
         name = taskSpec.population,
@@ -338,7 +355,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
         version = VersionRange.of(taskSpec.version ?: "*")
       ),
       computation = Computation(
-        engine = ComputationEngine(type = plan.engine),
+        engine = ComputationEngine(type = plan.engine, runtime = plan.runtime()),
         workDir = "",
         serverPlan = artifacts.serverPlanRef,
         agentPlan = artifacts.agentPlanRef,

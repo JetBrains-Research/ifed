@@ -64,18 +64,6 @@ abstract class FederatedTestBase {
       required = true
     )
     storage = gcs.storage()
-    driver = DriverService(
-      DriverContext(
-        temporalEndpoint = temporal.endpoint,
-        tls = tlsContext,
-        storage = ArtifactStorageSpec.Gcs(
-          bucketName = "test-bucket",
-          projectId = "test-project",
-          prefix = "",
-          endpoint = gcs.endpoint
-        )
-      )
-    ).also { it.start() }
     executor = ExecutorService(
       ExecutorContext(
         temporalEndpoint = temporal.endpoint,
@@ -92,6 +80,19 @@ abstract class FederatedTestBase {
           ),
           envFactory = NoopTaskEnvironmentFactory,
         ),
+      )
+    ).also { it.start() }
+    driver = DriverService(
+      DriverContext(
+        temporalEndpoint = temporal.endpoint,
+        tls = tlsContext,
+        executorEndpoint = "http://localhost:${executor.port()}",
+        storage = ArtifactStorageSpec.Gcs(
+          bucketName = "test-bucket",
+          projectId = "test-project",
+          prefix = "",
+          endpoint = gcs.endpoint
+        )
       )
     ).also { it.start() }
     assigner = AssignerService(

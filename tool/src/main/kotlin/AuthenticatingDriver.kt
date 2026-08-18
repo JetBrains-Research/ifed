@@ -18,6 +18,10 @@ class AuthenticatingDriver(
     return withAuth { it.createTask(task) }
   }
 
+  override suspend fun validateTask(task: FederatedTask) {
+    withAuth { it.validateTask(task) }
+  }
+
   override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus {
     return withAuth { it.getTaskStatus(taskId) }
   }

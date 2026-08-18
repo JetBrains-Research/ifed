@@ -50,6 +50,19 @@ class DriverClient(
     return response.bodyOrThrow()
   }
 
+  override suspend fun validateTask(task: FederatedTask) {
+    val response = client.post("$endpoint/driver/v1/tasks:validate") {
+      applyAuth()
+      contentType(ContentType.Application.Json)
+      setBody(task)
+    }
+    if (!response.status.isSuccess()) {
+      throw DriverClientException(
+        response.request.url.toString(), response.request.method, response.status, response.bodyAsText(),
+      )
+    }
+  }
+
   override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus {
     val response = client.get("$endpoint/driver/v1/tasks/$taskId") {
       applyAuth()

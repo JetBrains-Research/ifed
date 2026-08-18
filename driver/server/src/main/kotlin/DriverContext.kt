@@ -12,6 +12,9 @@ data class DriverContext(
   val temporalUiUrl: String? = null,
   val metricsUiUrl: String? = null,
   val storage: ArtifactStorageSpec,
+  // Cluster-internal: the executor is not routed externally, so the driver reads its
+  // installed runtime on the client's behalf.
+  val executorEndpoint: String,
   val accessTtl: Duration = Duration.ofMinutes(15),
 ) {
   init {

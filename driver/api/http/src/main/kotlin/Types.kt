@@ -17,9 +17,6 @@ data class Computation(
   val agentPlan: ArtifactReference,
   val sourceState: ArtifactReference?,
   val policy: ComputationPolicy,
-  // The plan ABI the client compiled against, empty for engines that have none. A client
-  // predating the ABI contract sends nothing, which reads as empty and is refused.
-  val abi: String = "",
 )
 
 @NoArg
