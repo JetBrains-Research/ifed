@@ -40,8 +40,12 @@ def _in(directory: str | None):
 class Compiler:
   """Knows only where things go; what to compile is given per call."""
 
-  def __init__(self, *, output_dir: str, assets_dir: str | None = None, seed_dir: str | None = None):
+  def __init__(
+    self, *, output_dir: str, assets_dir: str | None = None, seed_dir: str | None = None,
+    verify: bool = True,
+  ):
     self.output_dir = os.path.realpath(output_dir)
+    self.verify = verify
     self.assets_dir = os.path.realpath(assets_dir) if assets_dir else None
     self.seed_dir = os.path.realpath(seed_dir) if seed_dir else None
 
@@ -49,7 +53,7 @@ class Compiler:
     import torch
 
     from ifed._callbacks import resolve as resolve_callbacks
-    from ifed._serverplan import CALLBACKS_NAME, dump as dump_callbacks
+    from ifed._serverplan import CALLBACKS_NAME, dryrun, dump as dump_callbacks
     from ifed.compiler.analyze import analyze
     from ifed.compiler.codec import CODEC_NAME, build as build_codec
     from ifed.compiler.transpile import transpile
@@ -63,7 +67,12 @@ class Compiler:
     with _in(self.assets_dir):
       callbacks = resolve_callbacks([], prepare=prepare, aggregate=aggregate, finalize=finalize)
       if callbacks:
-        dump_callbacks(callbacks, os.path.join(server_dir, CALLBACKS_NAME))
+        bundle = os.path.join(server_dir, CALLBACKS_NAME)
+        dump_callbacks(callbacks, bundle)
+        # dump already rejected a call-time SDK import in a callback body; this proves the
+        # same for helpers it calls, before the bundle is ever uploaded.
+        if self.verify:
+          dryrun(bundle)
       build_codec(model, os.path.join(server_dir, CODEC_NAME))
 
       analysis = analyze(model)

@@ -21,19 +21,23 @@ def dump(callbacks: dict, path) -> None:
   save({name: _adapters.BY_PHASE[name](callbacks[name]) for name in NAMES}, path)
 
 
-def verify(bundle_path) -> None:
-  """Dry-run a compiled bundle the way the executor will. Raises with the reason.
+def dryrun(bundle_path) -> None:
+  """Run the bundle the way the executor will: phases on dummy state, SDK not installed.
 
-  Two things make a bundle that works locally fail on the executor: a callback that
-  imports the SDK at call time, and a reference left pointing at a module only the writer
-  has. The static pass is exhaustive over each callback's own body; the dry-run reaches
-  deeper — helpers and nested code — but only along the path dummy state carries it.
+  Reaches where a bytecode scan cannot - helpers and nested code - but only along the path
+  dummy state carries it. `dump` already rejected a call-time import written directly in a
+  callback, so this is the deeper half of the same question.
   """
-  for adapter in ServerAbi(bundle_path).phases.values():
-    _reject_call_time_imports(adapter.callback)
   if _SDK_ROOT in ifed_server_abi.BY_REFERENCE:
     return  # the contract still promises the SDK on the reader, so nothing to prove
   _dryrun.exercise(bundle_path, _SDK_ROOT)
+
+
+def verify(bundle_path) -> None:
+  """Check a bundle nothing local wrote: both halves, since `dump` never ran on it."""
+  for adapter in ServerAbi(bundle_path).phases.values():
+    _reject_call_time_imports(adapter.callback)
+  dryrun(bundle_path)
 
 
 def server_state_cls(bundle_path) -> type:

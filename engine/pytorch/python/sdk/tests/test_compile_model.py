@@ -74,3 +74,21 @@ def test_path_mode_restores_the_process_state(tmp_path):
   compile_plan(plan_dir, output_dir=str(tmp_path / "out"))
   assert os.getcwd() == before_cwd
   assert sys.path == before_path
+
+
+def test_dryrun_catches_a_call_time_import_inside_a_helper(lib, tmp_path):
+  """`dump`'s bytecode scan only sees the callback's own body, so an import one frame
+  down reaches the executor and fails there. The dry-run is what closes that gap."""
+  import sneaky
+
+  from ifed.compiler import Compiler
+
+  def compile_to(sub, verify):
+    Compiler(output_dir=str(tmp_path / sub), verify=verify).compile(
+      model=sneaky.Tiny, prepare=sneaky.prepare,
+      aggregate=sneaky.aggregate, finalize=sneaky.finalize,
+    )
+
+  compile_to("unchecked", False)
+  with pytest.raises(ValueError, match="fails when run without"):
+    compile_to("checked", True)
