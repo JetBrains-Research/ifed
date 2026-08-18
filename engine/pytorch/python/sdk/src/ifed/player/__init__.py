@@ -9,7 +9,6 @@ from safetensors.torch import save_file
 
 from ifed_server_abi import CALLBACKS_NAME, ServerAbi
 
-from ifed.compiler import compile_plan
 from ifed._wire import CODEC_NAME
 from ifed.phases import load_state, save_agent_state, server_state_cls
 from ifed.agent import train as agent_train, detect_device
@@ -143,48 +142,20 @@ def _materialize_agent(agent_data: dict[str, list], out_dir: str, meta_map: dict
 
 
 def _compile(plan_path: str, work_dir: str, seed_dir: str | None = None):
+  from ifed.compiler import Compiler, load, report
+
   plan_path = os.path.realpath(plan_path)
-  plan_dir = os.path.dirname(plan_path) if os.path.isfile(plan_path) else plan_path
   output_dir = os.path.join(work_dir, "build")
   print(f"Compiling {plan_path}")
-  compile_plan(plan_path, output_dir=output_dir, seed_dir=seed_dir)
-  export_fn = _plan_export(plan_path)
-  import sys
-  venv_root = os.path.realpath(sys.prefix) + os.sep
-  purge_root = plan_dir + os.sep
-  for mod_name in list(sys.modules):
-    mod = sys.modules[mod_name]
-    src = getattr(mod, '__file__', None)
-    # generated modules carry a synthetic "<ifed view ...>" __file__ that realpath
-    # would resolve against the plan dir the compiler chdir'd into
-    if not src or not os.path.isfile(src):
-      continue
-    rsrc = os.path.realpath(src)
-    if rsrc.startswith(purge_root) and not rsrc.startswith(venv_root):
-      sys.modules.pop(mod_name, None)
-  if plan_dir in sys.path:
-    sys.path.remove(plan_dir)
-  model_pt = os.path.join(output_dir, "agent", "model.pt")
-  config_json = os.path.join(output_dir, "agent", "config.json")
-  server_dir = os.path.join(output_dir, "server")
-  init_state = os.path.join(output_dir, "init_state.pt")
+  plan = load(plan_path)
+  result = Compiler(
+    output_dir=output_dir, assets_dir=plan.plan_dir, seed_dir=seed_dir,
+  ).compile(model=plan.model, init=plan.init, **plan.callbacks)
+  report(result)
   return (
-    model_pt, config_json, server_dir,
-    init_state if os.path.exists(init_state) else None,
-    export_fn,
+    result.model_pt, result.config_json, result.server_dir, result.init_state,
+    plan.export,
   )
-
-
-def _plan_export(plan_path: str):
-  """export() runs where the plan source is, so it never travels in the server bundle."""
-  from ifed.compiler.plan import _load_plan
-
-  modules, _ = _load_plan(plan_path)
-  for module in modules:
-    fn = getattr(module, "export", None)
-    if callable(fn):
-      return fn
-  return None
 
 
 def _run_agents(model_pt, config_json, agent_state_path, agent_dirs, work_dir, device):

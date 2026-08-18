@@ -53,22 +53,24 @@ def _load_plan(*sources: str):
   ordered = _topo_sort(by_stem, lambda stem: _sibling_imports(by_stem[stem], by_stem.keys()))
 
   modules: dict[str, object] = {}
-  with _importable(plan_dir, dirs):
+  with _importable(plan_dir, dirs, [f.stem for f in ordered]):
     for py_file in ordered:
       modules[py_file.stem] = _import_plan_module(py_file)
   return [modules[f.stem] for f in unique], plan_dir
 
 
 @contextlib.contextmanager
-def _importable(plan_dir: str, dirs: set):
+def _importable(plan_dir: str, dirs: set, stems: list):
   """Make the plan importable, and leave the process as it was found.
 
-  A plan may read its own files while its module body runs, and its siblings import by
-  plain name, so both the working directory and sys.path matter - but only while loading.
-  Leaking either means a second compile in the same process inherits the first plan's.
+  A plan may read its own files while its module body runs, and its siblings import each
+  other by plain name, so the working directory, sys.path and the plain-name aliases all
+  matter - but only while loading. The plan's modules keep their own unique names
+  afterwards, which is what pickling and the state codec refer to.
   """
   previous_cwd = os.getcwd()
   added = [d for d in dirs | {plan_dir} if d not in sys.path]
+  previous_aliases = {stem: sys.modules.get(stem) for stem in stems}
   sys.path[:0] = added
   os.chdir(plan_dir)
   try:
@@ -78,6 +80,11 @@ def _importable(plan_dir: str, dirs: set):
     for d in added:
       if d in sys.path:
         sys.path.remove(d)
+    for stem, previous in previous_aliases.items():
+      if previous is None:
+        sys.modules.pop(stem, None)
+      else:
+        sys.modules[stem] = previous
 
 
 def _module_name(py_file: pathlib.Path) -> str:
