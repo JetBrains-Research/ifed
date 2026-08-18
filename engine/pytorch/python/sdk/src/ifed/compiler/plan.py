@@ -1,6 +1,7 @@
 """Plan loading, detection, validation, and config extraction."""
 
 import ast
+import contextlib
 import glob
 import hashlib
 import importlib.util
@@ -39,10 +40,6 @@ def _load_plan(*sources: str):
       py_files.extend(sorted(pathlib.Path(src).glob("*.py")))
       dirs.add(src)
   plan_dir = dirs.pop() if len(dirs) == 1 else os.path.commonpath(list(dirs)) if dirs else os.getcwd()
-  os.chdir(plan_dir)
-  for d in dirs | {plan_dir}:
-    if d not in sys.path:
-      sys.path.insert(0, d)
   unique: list[pathlib.Path] = []
   seen_paths: set[str] = set()
   for py_file in py_files:
@@ -56,9 +53,31 @@ def _load_plan(*sources: str):
   ordered = _topo_sort(by_stem, lambda stem: _sibling_imports(by_stem[stem], by_stem.keys()))
 
   modules: dict[str, object] = {}
-  for py_file in ordered:
-    modules[py_file.stem] = _import_plan_module(py_file)
+  with _importable(plan_dir, dirs):
+    for py_file in ordered:
+      modules[py_file.stem] = _import_plan_module(py_file)
   return [modules[f.stem] for f in unique], plan_dir
+
+
+@contextlib.contextmanager
+def _importable(plan_dir: str, dirs: set):
+  """Make the plan importable, and leave the process as it was found.
+
+  A plan may read its own files while its module body runs, and its siblings import by
+  plain name, so both the working directory and sys.path matter - but only while loading.
+  Leaking either means a second compile in the same process inherits the first plan's.
+  """
+  previous_cwd = os.getcwd()
+  added = [d for d in dirs | {plan_dir} if d not in sys.path]
+  sys.path[:0] = added
+  os.chdir(plan_dir)
+  try:
+    yield
+  finally:
+    os.chdir(previous_cwd)
+    for d in added:
+      if d in sys.path:
+        sys.path.remove(d)
 
 
 def _module_name(py_file: pathlib.Path) -> str:

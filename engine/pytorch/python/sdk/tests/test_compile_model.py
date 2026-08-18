@@ -62,3 +62,15 @@ def test_annotation_from_another_top_level_package_is_imported(lib, tmp_path):
   """`rescale(self, data: Xs, k: Knob)` names otherlib, which the model's own import of
   mylib does not bind: the generated entry has to import it itself."""
   Compiler(output_dir=str(tmp_path / "out")).compile(model=lib.Tiny)
+
+
+def test_path_mode_restores_the_process_state(tmp_path):
+  """Directory mode has to chdir and extend sys.path to import a plan, but a second
+  compile in the same process must not inherit the first plan's location."""
+  from ifed.compiler import compile_plan
+
+  plan_dir = os.path.join(os.path.dirname(__file__), "fixtures", "split_namedtuple")
+  before_cwd, before_path = os.getcwd(), list(sys.path)
+  compile_plan(plan_dir, output_dir=str(tmp_path / "out"))
+  assert os.getcwd() == before_cwd
+  assert sys.path == before_path
