@@ -278,6 +278,27 @@ class CapabilityMatcherTest {
   }
 
   @Test
+  fun `a pre-semver bridge id is still selectable by its own text`() {
+    assertTrue(CapabilityMatcher.matches(
+      caps(pytorchAbi = "9f3a1c"),
+      req(engineVersion = listOf("9f3a1c")),
+    ))
+  }
+
+  @Test
+  fun `an absent abi is selectable as null and excluded from every range`() {
+    assertTrue(CapabilityMatcher.matches(caps(pytorchAbi = null), req(engineVersion = listOf("null"))))
+    assertFalse(CapabilityMatcher.matches(caps(pytorchAbi = null), req(engineVersion = listOf("*"))))
+    assertFalse(CapabilityMatcher.matches(caps(pytorchAbi = null), req(engineVersion = listOf("2.*"))))
+  }
+
+  @Test
+  fun `a wildcard accepts any declared version but nothing undeclared`() {
+    assertTrue(CapabilityMatcher.matches(caps(pytorchAbi = "2.0.0"), req(engineVersion = listOf("*"))))
+    assertFalse(CapabilityMatcher.matches(caps(pytorchAbi = "9f3a1c"), req(engineVersion = listOf("*"))))
+  }
+
+  @Test
   fun `engineVersion rejects a malformed spec rather than matching everything`() {
     assertFalse(CapabilityMatcher.matches(
       caps(pytorchAbi = "2.0.0"),

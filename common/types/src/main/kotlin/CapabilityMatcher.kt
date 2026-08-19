@@ -6,11 +6,16 @@ import org.jetbrains.ifed.population.VersionRange
 
 object CapabilityMatcher {
   // engineVersion entries are VersionRange specs over the agent's engine ABI version, so a
-  // task can accept a window ("2.*") rather than one exact build. An agent that advertises
-  // something unparseable - anything older than semver ABI ids - matches no range.
+  // task can accept a window ("2.*") rather than one exact build. Either side may be
+  // something that is not a version at all - a bridge hash from an agent predating semver
+  // ABI ids, or an absent value - and those compare as the plain text they are, so they
+  // fall outside every range including "*" while staying selectable by name.
   private fun engineAbiMatches(advertised: String?, specs: List<String>): Boolean {
-    val version = advertised?.let { runCatching { Version.parse(it) }.getOrNull() } ?: return false
-    return specs.any { spec -> runCatching { VersionRange.of(spec).contains(version) }.getOrDefault(false) }
+    val version = advertised?.let { runCatching { Version.parse(it) }.getOrNull() }
+    return specs.any { spec ->
+      val range = runCatching { VersionRange.of(spec) }.getOrNull()
+      if (range != null && version != null) range.contains(version) else spec == advertised.toString()
+    }
   }
   fun matches(
     capabilities: Capabilities,

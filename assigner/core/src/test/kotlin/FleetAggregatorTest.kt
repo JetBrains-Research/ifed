@@ -297,10 +297,11 @@ class FleetAggregatorTest {
     }
 
     @Test
-    fun `localSnapshot byEngine counts pytorch agent with null bridge under plain pytorch key`() {
+    fun `localSnapshot byEngine reports an undeclared abi as pytorch null, not as bare pytorch`() {
         val agent = makeAgent(pytorchEngine = true, pytorchAbi = null)
         val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter())
-        assertEquals(1, snap.byEngine["pytorch"])
+        assertEquals(1, snap.byEngine["pytorch:null"])
+        assertEquals(null, snap.byEngine["pytorch"], "a bare key would read as 'any version'")
     }
 
     @Test
