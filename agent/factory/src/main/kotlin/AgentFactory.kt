@@ -104,6 +104,7 @@ object AgentFactory {
     log.info("System capabilities: {}", system)
 
     // Stage 2: Hardware capabilities (from config limits + oshi)
+    log.info("Native provenance: {}", CapabilityCollector.describeNativeProvenance())
     val hardware = CapabilityCollector.collectHardware(config.memoryLimitMb, config.cpuLimit, config.datastoreDir)
     log.info("Hardware capabilities: {}", hardware)
 

@@ -1,7 +1,5 @@
 package org.jetbrains.ifed.agent.core
 
-import org.jetbrains.ifed.agent.core.CapabilityCollector.collectHardware
-import org.jetbrains.ifed.agent.core.CapabilityCollector.collectSystem
 import org.jetbrains.ifed.common.std.Os
 import org.jetbrains.ifed.common.std.Platform
 import org.jetbrains.ifed.common.types.HardwareCapabilities
@@ -9,6 +7,7 @@ import org.jetbrains.ifed.common.types.SystemCapabilities
 import oshi.SystemInfo
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.Collections
 import java.util.concurrent.TimeUnit
 
 /**
@@ -41,6 +40,27 @@ object CapabilityCollector {
       gpuName = gpuInfo?.name,
       gpuMemoryMb = gpuInfo?.let { it.vRam / (1024 * 1024) }?.takeIf { it > 0 },
     )
+  }
+
+  /**
+   * Which native-backed libraries the agent actually linked against. The published fat jar bundles oshi and
+   * expects JNA from the host, but an IntelliJ plugin classloader can see a second oshi through
+   * `intellij.libraries.oshi.core` — so the copy that wins is delegation-order dependent, not something our
+   * build pins. Reported once at startup so a host-side version move is visible in the agent's own log
+   * instead of being inferred from a crash.
+   */
+  fun describeNativeProvenance(): String {
+    val oshiClass = SystemInfo::class.java
+    val loadedFrom = tryOrNull { oshiClass.protectionDomain?.codeSource?.location?.toString() } ?: "unknown"
+    // every copy the classloader can see, not just the winner: two entries here is the ambiguity itself
+    val visible = tryOrNull {
+      oshiClass.classLoader?.let { Collections.list(it.getResources("oshi/SystemInfo.class")).map(Any::toString) }
+    }.orEmpty()
+    // initialize=false: loading Native runs the jnidispatch link, which is exactly what may be broken
+    val jnaClass = tryOrNull { Class.forName("com.sun.jna.Native", false, oshiClass.classLoader) }
+    val jnaFrom = tryOrNull { jnaClass?.protectionDomain?.codeSource?.location?.toString() } ?: "absent"
+    val duplicates = if (visible.size > 1) ", copies=$visible" else ""
+    return "oshi=$loadedFrom (visible=${visible.size}$duplicates), jna=$jnaFrom"
   }
 }
 
