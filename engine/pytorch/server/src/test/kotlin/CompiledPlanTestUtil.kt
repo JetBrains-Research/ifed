@@ -39,9 +39,6 @@ object CompiledPlan {
           zos.closeEntry()
         }
       }
-      zos.putNextEntry(ZipEntry("env/pyproject.toml"))
-      zos.write("[project]\nname = \"test\"\ndependencies = []\n".toByteArray())
-      zos.closeEntry()
     }
     return Artifacts(planZip, buildDir.resolve("init_state.pt"))
   }

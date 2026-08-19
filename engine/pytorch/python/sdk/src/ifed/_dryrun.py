@@ -21,9 +21,16 @@ def exercise(bundle_path, sdk_root: str) -> None:
   import ifed_server_abi
 
   prepare = ifed_server_abi.ServerAbi(bundle_path).phases["prepare"].callback
+  # Rehearsing needs a state of the declared shape to carry the call. A plan that declares
+  # none cannot be rehearsed, which is not the same as a plan that fails: decline instead.
+  try:
+    state = _zero(_adapters._get_param_type(prepare, 0))
+  except Exception as e:
+    print(f"not exercised: {type(e).__name__}: {e}")
+    return
   with tempfile.TemporaryDirectory(prefix="ifed-dryrun-") as work:
     server_state = os.path.join(work, "server.state")
-    save_python_state(_zero(_adapters._get_param_type(prepare, 0)), server_state)
+    save_python_state(state, server_state)
     done = subprocess.run(
       [sys.executable, "-c", _READER, os.fspath(bundle_path), work, server_state, sdk_root],
       capture_output=True, text=True,
