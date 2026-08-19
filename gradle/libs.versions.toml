@@ -30,7 +30,8 @@ nettyTcnative = "2.0.68.Final"
 nettyNative = "4.1.119.Final"
 chronicleQueue = "5.27ea11"
 apacheCommons = "1.15.0"
-# kept in sync with the IntelliJ platform's oshi (community/libraries/oshi-core), which pairs it with JNA 5.19
+# governs hive and the CLI only: the published agent-factory jar takes oshi from the host alongside JNA, so
+# this no longer has to track the IntelliJ platform (see platformProvidedGroups in agent/factory)
 oshi = "6.9.2"
 parquetAvro = "1.15.1"
 hadoop = "3.4.1"

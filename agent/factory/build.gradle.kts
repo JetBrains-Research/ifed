@@ -58,9 +58,14 @@ val platformProvidedGroups = setOf(
   "ch.qos.logback",
   // JNA must come from the host: its jnidispatch native can only be loaded by one classloader, and the IDE
   // loads it early from `jna.boot.library.path` with `jna.nosys`/`jna.noclasspath` set. A second copy in the
-  // plugin classloader can then never link ("Unable to locate JNA native support library"). oshi stays
-  // bundled and binds to whichever JNA the host provides.
+  // plugin classloader can then never link ("Unable to locate JNA native support library").
   "net.java.dev.jna",
+  // oshi follows JNA for the same reason, one level up: a bundled oshi is what binds to the host's JNA, so
+  // pinning it here means re-pinning every time the platform moves JNA. Taking oshi from the host makes that
+  // pairing the host's problem — it ships and tests them together. Requires the plugin to keep declaring
+  // `intellij.libraries.oshi.core`. The version in libs.versions.toml still governs hive and the CLI, where
+  // Gradle resolves oshi and JNA as one consistent set.
+  "com.github.oshi",
 )
 
 tasks.shadowJar {
@@ -95,8 +100,9 @@ tasks.shadowJar {
 val allowedJarRoots = listOf(
   "org/jetbrains/ifed/", // our own code, including org/jetbrains/ifed/shaded
   // native or Unsafe-bound: relocation breaks library/resource lookup by package path
-  // (com/sun/jna is absent on purpose — see platformProvidedGroups)
-  "com/kenai/", "jnr/", "net/openhft/", "oshi/", "software/chronicle/",
+  // (com/sun/jna and oshi are absent on purpose — see platformProvidedGroups; keeping them out of this list
+  // makes checkShadowJarRoots fail if either exclusion ever silently stops working)
+  "com/kenai/", "jnr/", "net/openhft/", "software/chronicle/",
   // annotations only, never instantiated, so a duplicate cannot constrain linkage
   "android/annotation/", "javax/annotation/", "org/codehaus/mojo/", "org/intellij/",
   "org/jetbrains/annotations/", "org/jspecify/",
