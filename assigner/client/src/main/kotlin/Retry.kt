@@ -38,15 +38,22 @@ internal suspend fun <T> retryWithBackoff(
       // the next attempt re-mints a fresh one from the refresh/id token.
       if (e is AssignerClientException && e.status == HttpStatusCode.Unauthorized) onUnauthorized()
       if (attempt < maxRetries - 1) {
-        log.warn("Connection attempt ${attempt + 1} failed: ${e.message}. Retrying in $currentDelay...")
+        log.warn("Connection attempt ${attempt + 1} failed: ${describe(e)}. Retrying in $currentDelay...")
         delay(currentDelay)
         currentDelay = minOf(currentDelay * 2, maxDelay)
       } else {
         // the stack travels with the thrown exception, so the caller decides how loudly to report it
-        log.warn("Connection attempt ${attempt + 1} failed: ${e.message}. Giving up.")
+        log.warn("Connection attempt ${attempt + 1} failed: ${describe(e)}. Giving up.")
       }
     }
   }
 
   throw AssignerUnavailableException(maxRetries, lastException ?: IllegalStateException("no attempt was made"))
 }
+
+/**
+ * Names the failure well enough to skip its stack: the callers report an outage as a plain warning, and a
+ * connect failure often carries no message at all (`UnresolvedAddressException`), which alone reads as "null".
+ */
+internal fun describe(e: Throwable): String =
+  e.message?.takeIf { it.isNotBlank() }?.let { "${e::class.simpleName}: $it" } ?: (e::class.simpleName ?: "failure")

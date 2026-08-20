@@ -1,0 +1,157 @@
+package org.jetbrains.ifed.agent.core
+
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
+import io.mockk.clearAllMocks
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import org.jetbrains.ifed.assigner.api.http.AgentAssignment
+import org.jetbrains.ifed.assigner.api.http.AssignerAgentApi
+import org.jetbrains.ifed.assigner.client.AssignerUnavailableException
+import org.jetbrains.ifed.common.types.Capabilities
+import org.jetbrains.ifed.common.types.EngineCapabilities
+import org.jetbrains.ifed.common.types.HardwareCapabilities
+import org.jetbrains.ifed.common.types.SystemCapabilities
+import org.jetbrains.ifed.dataset.api.DatasetMetadata
+import org.jetbrains.ifed.dataset.api.DatasetStorage
+import org.jetbrains.ifed.dataset.api.RetentionPolicy
+import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
+import org.jetbrains.ifed.population.Version
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Test
+import org.slf4j.LoggerFactory
+import java.io.IOException
+import java.time.Duration
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * Covers the bootstrap the factory could not finish because the assigner was down: the loop retries it
+ * with a growing wait, adopts the capabilities it finally proves, and never blocks dataset writing.
+ */
+class AgentRuntimeBootstrapRetryTest {
+
+  private val runtimeLogger = LoggerFactory.getLogger(AgentRuntime::class.java) as Logger
+  private val events = ListAppender<ILoggingEvent>().also { it.start() }
+
+  @AfterEach
+  fun cleanup() {
+    runtimeLogger.detachAppender(events)
+    clearAllMocks()
+  }
+
+  @Test
+  fun `a failing bootstrap is retried with a growing wait and adopts the capabilities it proves`() =
+    runTest(timeout = 30.seconds) {
+      val assigner = mockk<AssignerAgentApi>(relaxed = true)
+      coEvery { assigner.assign(any()) } returns AgentAssignment("agent-1", emptyList())
+      val attempts = AtomicInteger()
+      val bootstrap: suspend () -> Capabilities = {
+        if (attempts.incrementAndGet() <= 2) throw AssignerUnavailableException(5, IOException("connect timed out"))
+        capabilities(EngineCapabilities(kotlin = true, pytorch = true))
+      }
+
+      val runtime = runtime(assigner, storage(), bootstrap)
+      runtimeLogger.addAppender(events)
+      try {
+        // nothing has proved an engine yet, so a readiness probe must not claim one
+        assertEquals(emptySet(), runtime.status().engines)
+        runtime.start()
+        // the waits are real, not virtual: the loop retries on Dispatchers.Default
+        withContext(Dispatchers.IO) {
+          withTimeout(20.seconds) { while (runtime.status().engines.isEmpty()) delay(10) }
+        }
+      } finally {
+        runtime.stop()
+      }
+
+      assertEquals(setOf(ExecutionEngineType.KOTLIN, ExecutionEngineType.PYTORCH), runtime.status().engines)
+      val logged = events.list.toList()
+      assertTrue(logged.none { it.level == Level.ERROR }, "unexpected ERROR: ${logged.map { it.formattedMessage }}")
+      val retries = logged.filter { it.formattedMessage.startsWith("Engine bootstrap failed") }
+      assertEquals(2, retries.size, "expected two retry lines, got ${retries.map { it.formattedMessage }}")
+      assertTrue(retries[0].formattedMessage.contains("category=NETWORK"), retries[0].formattedMessage)
+      assertTrue(retries[0].formattedMessage.contains("retrying in 100ms"), retries[0].formattedMessage)
+      assertTrue(retries[1].formattedMessage.contains("failures=2"), retries[1].formattedMessage)
+      assertTrue(retries[1].formattedMessage.contains("retrying in 200ms"), retries[1].formattedMessage)
+      // an outage is not a defect: its stack names ktor, and it repeats once per attempt
+      assertTrue(retries.none { it.throwableProxy != null }, "an outage warning must carry no stack")
+    }
+
+  @Test
+  fun `datasets keep collecting while the bootstrap is still failing`() = runTest(timeout = 30.seconds) {
+    val assigner = mockk<AssignerAgentApi>(relaxed = true)
+    val attempts = AtomicInteger()
+    val secondAttempt = CompletableDeferred<Unit>()
+    val bootstrap: suspend () -> Capabilities = {
+      if (attempts.incrementAndGet() == 2) secondAttempt.complete(Unit)
+      throw AssignerUnavailableException(5, IOException("connect timed out"))
+    }
+
+    val datasets = storage()
+    val runtime = runtime(assigner, datasets, bootstrap)
+    try {
+      runtime.start()
+      secondAttempt.await()
+      withContext(Dispatchers.IO) { runtime.dataset("Clicks", mapOf("userId" to "int64")).close() }
+
+      assertEquals(listOf("Clicks"), datasets.list().map { it.id.name }, "the writer never reached the storage")
+    } finally {
+      runtime.stop()
+    }
+
+    // the loop never polls on unproven capabilities, so no task can be assigned or filtered
+    coVerify(exactly = 0) { assigner.assign(any()) }
+  }
+
+  private fun capabilities(engine: EngineCapabilities) = Capabilities(
+    system = SystemCapabilities(os = "linux", arch = "amd64"),
+    hardware = HardwareCapabilities(cpuCount = 2, memoryMb = 512, gpu = false),
+    engine = engine,
+  )
+
+  // a writer publishes its dataset to list() only when openToWrite returns, as .meta does in real storage
+  private fun storage(): DatasetStorage {
+    val datasets = mockk<DatasetStorage>(relaxed = true)
+    val visible = AtomicReference(emptyList<DatasetMetadata>())
+    every { datasets.list() } answers { visible.get() }
+    every { datasets.openToWrite(any()) } answers {
+      val meta = firstArg<DatasetMetadata>()
+      visible.updateAndGet { live -> if (live.any { it.id == meta.id }) live else live + meta }
+      mockk(relaxed = true)
+    }
+    return datasets
+  }
+
+  private fun runtime(
+    assigner: AssignerAgentApi,
+    datasets: DatasetStorage,
+    bootstrap: suspend () -> Capabilities,
+  ): AgentRuntime {
+    val ctx = AgentRuntimeContext(
+      population = "test-pop",
+      version = Version(major = 1, minor = 0, patch = 0),
+      retryDelay = Duration.ofMillis(100),
+      datasetRetention = RetentionPolicy(),
+      // what the factory could prove without the assigner: no engine
+      capabilities = capabilities(EngineCapabilities()),
+    )
+    return AgentRuntime(
+      ctx, assigner, mockk(relaxed = true), mockk(relaxed = true), datasets, SystemLoadDetectorNoOp(),
+      bootstrap = bootstrap,
+    )
+  }
+}

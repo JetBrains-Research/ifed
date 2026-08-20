@@ -16,6 +16,7 @@ import org.jetbrains.ifed.engine.api.agent.DiagnosticRecord
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.AssignerAgentApi
 import org.jetbrains.ifed.assigner.client.AssignerClient
+import org.jetbrains.ifed.assigner.client.AssignerUnavailableException
 import org.jetbrains.ifed.assigner.client.AuthAgentClient
 import org.jetbrains.ifed.common.types.Capabilities
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage
@@ -29,6 +30,7 @@ import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.seconds
 
@@ -140,7 +142,6 @@ object AgentFactory {
 
     // Resolve dependencies using system capabilities
     val resolver = DependencyResolver(config.cacheDir, assigner, system, allowGpu = config.allowPytorchCuda, resourceClassLoader = config.resourceClassLoader, localBridgeDir = config.localBridgeDir)
-    resolver.resolveAll()
 
     val pidCollector = WorkloadPidCollector()
     // Persistent (survives worker recycling) + sandbox-writable dir for durable worker logs.
@@ -167,21 +168,40 @@ object AgentFactory {
       pidObserver = pidCollector
     ).also { opened += it }
 
-    // Stage 3: Engine capabilities (from sandbox diagnostics)
-    val diagVersion = writeDiagnosticDataset(datastoreDir, datasets)
-    engines.start()
-    val (engine, updatedHardware) = runDiagnostics(engines, hardware, "Diag", diagVersion)
+    // Stage 3: dependencies and engine capabilities (from sandbox diagnostics). The dependency manifest
+    // comes from the assigner, so this is the only stage an outage can block. Everything above is local,
+    // which is why the block is a retriable unit instead of straight-line code: datasets are already
+    // writable, and failing create() here would stop collection over a server the collectors never need.
+    val gpuDevice = AtomicReference<String?>()
+    val bootstrap: suspend () -> Capabilities = {
+      resolver.resolveAll()
+      val diagVersion = writeDiagnosticDataset(datastoreDir, datasets)
+      engines.start()
+      val (engine, updatedHardware) = runDiagnostics(engines, hardware, "Diag", diagVersion)
 
-    // Only meaningful when pytorch actually came up in diagnostics.
-    val pytorchAbi =
-      if (engine.pytorch == true) resourceOrNull(config.resourceClassLoader, "agent-abi-version.txt") else null
-    val engineWithBridge = engine.copy(pytorchAbi = pytorchAbi)
-    log.info("Engine capabilities: {}", engineWithBridge)
+      // Only meaningful when pytorch actually came up in diagnostics.
+      val pytorchAbi =
+        if (engine.pytorch == true) resourceOrNull(config.resourceClassLoader, "agent-abi-version.txt") else null
+      val engineWithBridge = engine.copy(pytorchAbi = pytorchAbi)
+      log.info("Engine capabilities: {}", engineWithBridge)
 
-    val capabilities = Capabilities(system, updatedHardware, engineWithBridge)
-    log.info("Final capabilities: {}", capabilities)
+      gpuDevice.set(updatedHardware.gpuDevice)
+      Capabilities(system, updatedHardware, engineWithBridge).also { log.info("Final capabilities: {}", it) }
+    }
 
-    val executor = TaskExecutor(config.cacheDir.resolve("executor"), engines, config.storageOverride, updatedHardware.gpuDevice)
+    // A retried outage arrives typed and without a useful stack, so it is reported as a plain warning.
+    // Anything else (an unreadable cache dir, a sandbox that cannot spawn) is a real defect and still fails.
+    val capabilities = try {
+      bootstrap()
+    } catch (e: AssignerUnavailableException) {
+      log.warn(
+        "The assigner is unreachable, so no dependency or engine is resolved yet: {}. Datasets keep " +
+        "collecting locally; the runtime retries the bootstrap with backoff before its first round.", e.message
+      )
+      null
+    }
+
+    val executor = TaskExecutor(config.cacheDir.resolve("executor"), engines, config.storageOverride) { gpuDevice.get() }
     val historyRetention = RetentionPolicy(
       maxSizeBytes = config.historyMaxSizeBytes,
       maxAge = config.historyMaxAgeDays.days,
@@ -207,7 +227,7 @@ object AgentFactory {
       retryDelay = config.retryDelay,
       storageOverride = config.storageOverride,
       datasetRetention = config.datasetRetention,
-      capabilities = capabilities,
+      capabilities = capabilities ?: Capabilities(system, hardware, EngineCapabilities()),
       workerCount = config.workerCount,
     )
 
@@ -215,7 +235,10 @@ object AgentFactory {
       installRemoteLogAppender(assigner, config.shareLogLevel)
     }
 
-    return AgentRuntime(ctx, assigner, executor, history, datasets, supervisor)
+    return AgentRuntime(
+      ctx, assigner, executor, history, datasets, supervisor,
+      bootstrap = if (capabilities == null) bootstrap else null,
+    )
   }
 
   private suspend fun runDiagnostics(

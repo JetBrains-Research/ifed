@@ -198,4 +198,4 @@ class AssignerClientException(
 class AssignerUnavailableException(
   val attempts: Int,
   cause: Throwable,
-) : IOException("Assigner unavailable after $attempts attempts: ${cause.message}", cause)
+) : IOException("Assigner unavailable after $attempts attempts: ${describe(cause)}", cause)
