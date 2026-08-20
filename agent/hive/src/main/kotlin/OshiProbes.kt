@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.agent.probeOshi
+package org.jetbrains.ifed.agent.hive
 
 import org.jetbrains.ifed.agent.api.CpuStatsSource
 import org.jetbrains.ifed.agent.api.GpuInfo
@@ -34,8 +34,9 @@ class OshiCpuStatsSource : CpuStatsSource {
 
   override fun getTotalBusyAndIdleCount(): Pair<Long, Long> {
     val times = processor.systemCpuLoadTicks
-    val timeInLoad = times[CentralProcessor.TickType.USER.index] + times[CentralProcessor.TickType.SYSTEM.index]
-    val timeInIdle = times[CentralProcessor.TickType.IDLE.index] + times[CentralProcessor.TickType.IOWAIT.index]
+    fun tick(type: CentralProcessor.TickType) = unsignedTick(times[type.index])
+    val timeInLoad = tick(CentralProcessor.TickType.USER) + tick(CentralProcessor.TickType.SYSTEM)
+    val timeInIdle = tick(CentralProcessor.TickType.IDLE) + tick(CentralProcessor.TickType.IOWAIT)
     return timeInLoad to timeInIdle
   }
 
@@ -55,6 +56,9 @@ class OshiHardwareProbe : HardwareProbe {
 
   override fun describe(): String = describeOshi()
 }
+
+// macOS reports CPU ticks as unsigned 32-bit (host_cpu_load_info), which oshi sign-extends past 2^31.
+internal fun unsignedTick(raw: Long): Long = if (raw < 0) raw + (1L shl 32) else raw
 
 /**
  * Which oshi and JNA this process actually linked against. Reports a version per visible copy rather than a

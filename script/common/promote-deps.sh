@@ -7,7 +7,10 @@
 : "${IFED_STGN_DEPS_BUCKET:=ifed-stgn-deps}"
 : "${IFED_PROD_DEPS_BUCKET:=ifed-prod-deps}"
 
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/gcloud-account.sh"
+
 promote_deps() {
+  ensure_gcloud_account
   local src="gs://${IFED_STGN_DEPS_BUCKET}/"
   local dst="gs://${IFED_PROD_DEPS_BUCKET}/"
   echo "Promoting pytorch native deps: $src -> $dst ..."

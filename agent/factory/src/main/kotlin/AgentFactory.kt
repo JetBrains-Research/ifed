@@ -49,9 +49,9 @@ data class AgentConfig(
   val historyMaxAgeDays: Long = 7,
   val supervisor: CpuAwareSystemLoadDetectorConfig? = null,
   // Native-backed probes are the embedder's to supply, so this build pins neither the library nor the JNA it
-  // binds to. hive and the CLI pass the oshi-backed pair from :agent:probeOshi; a host that already ships
-  // oshi (an IDE) passes implementations compiled against its own copy. Both default to absent, and absent
-  // degrades rather than fails: no cpuStats means the scheduler stops yielding to user load, no
+  // binds to. hive passes the oshi-backed pair it owns; a host that already ships oshi (an IDE) passes
+  // implementations compiled against its own copy; the CLI passes neither. Both default to absent, and
+  // absent degrades rather than fails: no cpuStats means the scheduler stops yielding to user load, no
   // hardwareProbe means GPU name and VRAM are unreported (presence still comes from sandbox diagnostics).
   val cpuStats: CpuStatsSource? = null,
   val hardwareProbe: HardwareProbe? = null,

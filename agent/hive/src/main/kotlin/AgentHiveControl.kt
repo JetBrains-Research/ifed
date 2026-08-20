@@ -9,8 +9,6 @@ import kotlinx.coroutines.*
 import org.jetbrains.ifed.agent.api.AgentApi
 import org.jetbrains.ifed.agent.factory.AgentConfig
 import org.jetbrains.ifed.agent.factory.AgentFactory
-import org.jetbrains.ifed.agent.probeOshi.OshiCpuStatsSource
-import org.jetbrains.ifed.agent.probeOshi.OshiHardwareProbe
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.AssignerAgentApi
 import org.jetbrains.ifed.dataset.api.DatasetIdentity

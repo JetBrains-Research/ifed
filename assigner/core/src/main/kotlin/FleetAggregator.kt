@@ -48,6 +48,7 @@ object FleetAggregator {
     val byGpu = mutableMapOf<String, Int>()
     val byOs = mutableMapOf<String, Int>()
     val byDataset = mutableMapOf<String, Int>()
+    val truncated = mutableSetOf<String>()
     // Per-key tally of reported field maps; the schema is the one a majority of agents share (anti-poisoning).
     val schemaVotes = mutableMapOf<String, MutableMap<Map<String, String>, Int>>()
 
@@ -67,6 +68,11 @@ object FleetAggregator {
       for (descriptor in agent.datasets) {
         val key = datasetKey(descriptor.name, descriptor.version)
         byDataset.bump(key)
+        // A truncated descriptor carries no fields, so it must not vote: an empty map could win the ballot.
+        if (descriptor.truncated) {
+          truncated += key
+          continue
+        }
         // Schemas are scoped to what was asked about: named selectors, or everything on request.
         if (filter.describeAll || selectors.any { descriptor.matches(it) }) {
           val votes = schemaVotes.getOrPut(key) { mutableMapOf() }
@@ -75,6 +81,7 @@ object FleetAggregator {
       }
     }
 
+    val cappedByDataset = byDataset.capTopN { it.value }
     return FleetSnapshot(
       totalAvailable = matched.size,
       replicasReached = 1,
@@ -85,13 +92,15 @@ object FleetAggregator {
       byRuntimeVersion = byRuntimeVersion,
       byGpu = byGpu,
       byOs = byOs,
-      byDataset = byDataset.capTopN { it.value },
+      byDataset = cappedByDataset,
       schemas = schemaVotes.mapValues { pickMajority(it.value) }.capTopN { byDataset[it.key] ?: 0 },
+      truncatedDatasets = truncated.withinTable(cappedByDataset),
     )
   }
 
   fun merge(parts: List<FleetSnapshot>, replicasTotal: Int): FleetSnapshot {
     val mergedByDataset = parts.mergeCounts { it.byDataset }
+    val cappedByDataset = mergedByDataset.capTopN { it.value }
     return FleetSnapshot(
       totalAvailable = parts.sumOf { it.totalAvailable },
       replicasReached = parts.size,
@@ -102,8 +111,9 @@ object FleetAggregator {
       byRuntimeVersion = parts.mergeCounts { it.byRuntimeVersion },
       byGpu = parts.mergeCounts { it.byGpu },
       byOs = parts.mergeCounts { it.byOs },
-      byDataset = mergedByDataset.capTopN { it.value },
+      byDataset = cappedByDataset,
       schemas = parts.mergeSchemas().capTopN { mergedByDataset[it.key] ?: 0 },
+      truncatedDatasets = parts.flatMapTo(mutableSetOf()) { it.truncatedDatasets }.withinTable(cappedByDataset),
     )
   }
 
@@ -144,6 +154,10 @@ object FleetAggregator {
       compareByDescending<Map.Entry<Map<String, String>, Int>> { it.value }
         .thenBy { it.key.entries.sortedBy { e -> e.key }.joinToString(",") { e -> "${e.key}=${e.value}" } }
     ).first().key
+
+  // A truncated key only means something next to its row, so it follows the capped key set.
+  private fun Set<String>.withinTable(table: Map<String, Int>): Set<String> =
+    filterTo(mutableSetOf()) { it in table }
 
   // Keep the top-N keys by descending weight then key — bounds the map under a descriptor flood.
   private fun <V> Map<String, V>.capTopN(weight: (Map.Entry<String, V>) -> Int): Map<String, V> =

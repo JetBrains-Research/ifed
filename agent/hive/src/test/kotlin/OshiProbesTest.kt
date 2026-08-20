@@ -1,7 +1,8 @@
-package org.jetbrains.ifed.agent.probeOshi
+package org.jetbrains.ifed.agent.hive
 
 import kotlin.test.Test
 import kotlin.test.assertContains
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 // These exercise the real oshi/JNA link, which is the point: a build where it cannot load should fail here
@@ -24,6 +25,14 @@ class OshiProbesTest {
     val (laterBusy, laterIdle) = stats.getTotalBusyAndIdleCount()
     assertTrue(laterBusy >= busy, "busy went backwards: $busy -> $laterBusy")
     assertTrue(laterIdle >= idle, "idle went backwards: $idle -> $laterIdle")
+  }
+
+  // The live counter only reads negative past 2^31, so the sign fix needs a value test to stay covered.
+  @Test
+  fun `sign-extended ticks read back as unsigned`() {
+    assertEquals(3_374_870_986L, unsignedTick(-920_096_310L))
+    assertEquals(1_397_826_953L, unsignedTick(1_397_826_953L))
+    assertEquals(0L, unsignedTick(0L))
   }
 
   @Test

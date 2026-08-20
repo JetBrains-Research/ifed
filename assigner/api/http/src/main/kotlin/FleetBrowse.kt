@@ -62,6 +62,8 @@ data class FleetSnapshot(
   val byOs: Map<String, Int>,
   val byDataset: Map<String, Int>,  // key "name:version", always present
   val schemas: Map<String, Map<String, String>>, // key "name:version" -> field -> type; only for filter.datasets
+  // keys "name:version" whose holders reported no schema; never present in `schemas`
+  val truncatedDatasets: Set<String> = emptySet(),
 )
 
 interface AssignerFleetApi {

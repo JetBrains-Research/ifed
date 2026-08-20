@@ -9,8 +9,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.agent.factory.AgentConfig
 import org.jetbrains.ifed.agent.factory.AgentFactory
-import org.jetbrains.ifed.agent.probeOshi.OshiCpuStatsSource
-import org.jetbrains.ifed.agent.probeOshi.OshiHardwareProbe
 import org.jetbrains.ifed.common.std.awaitTermSignal
 import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.jetbrains.ifed.population.Version
@@ -134,8 +132,6 @@ class AgentCmd : Subcommand("agent", "Start IFED agent") {
           version = Version.parse(version),
           cacheDir = cacheDir,
           datastoreDir = datastore,
-          hardwareProbe = OshiHardwareProbe(),
-          cpuStats = OshiCpuStatsSource(),
           shareLog = logSharingEnabled,
           shareLogLevel = shareLogLevel,
           shareLogToken = effectiveLogKey,

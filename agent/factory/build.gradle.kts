@@ -70,8 +70,8 @@ val platformProvidedGroups = setOf(
   // no agent code calls JNA directly any more.
   "net.java.dev.jna",
   // oshi needs no entry here: the native-backed probes live behind interfaces in :agent:api, implemented in
-  // :agent:probeOshi for hive and the CLI, and by the embedder for an IDE. Nothing on this jar's classpath
-  // depends on oshi, and `allowedJarRoots` omits `oshi/` so checkShadowJarRoots fails if that ever changes.
+  // :agent:hive for the fleet, and by the embedder for an IDE. Nothing on this jar's classpath depends on
+  // oshi, and `allowedJarRoots` omits `oshi/` so checkShadowJarRoots fails if that ever changes.
 )
 
 tasks.shadowJar {

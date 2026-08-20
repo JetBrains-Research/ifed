@@ -103,6 +103,27 @@ Reading the table:
 
 Output is piped-friendly: bold styling is applied only on an interactive terminal, so redirecting or piping yields plain text.
 
+### Datasets
+
+Datasets the matched agents hold are listed in a second table, one row per `name` + `version`. Names are
+sorted alphabetically, and a name holding several versions is written once, with its versions below it in
+count-descending order:
+
+```
+┌───────────────────────────┬─────────┬───────┬───────────┐
+│ Datasets                  │ Version │ Count │ Schema    │
+├───────────────────────────┼─────────┼───────┼───────────┤
+│ InlineCompletionV2Session │ v3      │     5 │ truncated │
+│                           │ v2      │     1 │ truncated │
+│ SpellCheckerHits          │ v1      │     2 │           │
+└───────────────────────────┴─────────┴───────┴───────────┘
+```
+
+`Count` is how many matched agents hold that dataset. The `Schema` column only appears when some dataset is
+marked `truncated`: the agents hold it, but could not describe it within the descriptor limits (a schema of at
+most 5000 fields, and at most 1 MB of schemas per agent). Such a dataset is still selectable with `--dataset`,
+and a task can still run on it — only `--describe` has nothing to show, and says so instead of failing.
+
 ### Replica warning
 
 The assigner runs as multiple replicas, each holding its own slice of connected agents. `browse` scatter-gathers across all replicas and merges the counts. If a replica can't be reached, a warning is printed and the totals are an undercount:
@@ -120,6 +141,7 @@ warning: reached only 1/3 replicas — counts may be undercounted
 - **Idle agents only**, as above — counts move as agents pick up and finish work.
 - **Dataset versions are opaque.** An agent reports its own version token, so `--dataset Name:version` is an exact string match; there is no range syntax as there is for `--version`.
 - **Schemas are majority-voted.** When agents disagree about a dataset's fields, `--describe` reports the schema most of the matching agents share.
+- **A very wide dataset may have no schema at all.** It shows as `truncated` (see [Datasets](#datasets)) and `--describe` prints a note in place of its fields.
 
 ## See also
 

@@ -16,6 +16,7 @@ import io.temporal.worker.WorkerFactory
 import io.temporal.worker.WorkerOptions
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.common.telemetry.AppTelemetry
+import org.jetbrains.ifed.common.server.DEFAULT_MAX_BODY_SIZE_BYTES
 import org.jetbrains.ifed.common.server.createServer
 import org.slf4j.Logger
 import java.io.File
@@ -29,6 +30,7 @@ abstract class WorkerService(
   private val tls: TlsContext,
   protected val log: Logger,
   responseWriteTimeoutSeconds: Int = 120,
+  maxBodySizeBytes: Long = DEFAULT_MAX_BODY_SIZE_BYTES,
 ) : AutoCloseable {
   abstract fun Application.httpRoutes()
   abstract fun temporalJobs(worker: Worker)
@@ -42,6 +44,7 @@ abstract class WorkerService(
   private val httpServer = createServer(
     port,
     responseWriteTimeoutSeconds = responseWriteTimeoutSeconds,
+    maxBodySizeBytes = maxBodySizeBytes,
     telemetry = appTelemetry,
   ) {
     httpRoutes()

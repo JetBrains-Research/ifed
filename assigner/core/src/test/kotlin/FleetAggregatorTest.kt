@@ -704,6 +704,67 @@ class FleetAggregatorTest {
         assertEquals(mapOf("x" to "float32"), snap.schemas["Train:v1"])
     }
 
+    // ---- truncated descriptors --------------------------------------------
+
+    @Test
+    fun `a truncated descriptor is counted and flagged but never described`() {
+        val agent = makeAgent(datasets = listOf(DatasetDescriptor("Wide", "v1", emptyMap(), truncated = true)))
+        val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter(describeAll = true))
+        assertEquals(1, snap.byDataset["Wide:v1"])
+        assertEquals(setOf("Wide:v1"), snap.truncatedDatasets)
+        assertTrue(snap.schemas.isEmpty(), "a truncated descriptor carries no schema to report")
+    }
+
+    @Test
+    fun `a truncated descriptor cannot outvote agents that did describe the dataset`() {
+        val described = mapOf("x" to "float32")
+        val a1 = makeAgent(population = "us/east", datasets = listOf(DatasetDescriptor("Train", "v1", described)))
+        val blind = makeAgent(
+            population = "eu/west",
+            datasets = listOf(DatasetDescriptor("Train", "v1", emptyMap(), truncated = true)),
+        )
+        val other = makeAgent(
+            population = "ap/south",
+            datasets = listOf(DatasetDescriptor("Train", "v1", emptyMap(), truncated = true)),
+        )
+        val snap = FleetAggregator.localSnapshot(listOf(a1, blind, other), FleetFilter(datasets = listOf("Train")))
+        assertEquals(described, snap.schemas["Train:v1"], "an empty field map must not win the schema ballot")
+        assertEquals(setOf("Train:v1"), snap.truncatedDatasets)
+    }
+
+    @Test
+    fun `a dataset every agent described is not flagged as truncated`() {
+        val agent = makeAgent(datasets = listOf(DatasetDescriptor("Train", "v1", mapOf("x" to "float32"))))
+        val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter(describeAll = true))
+        assertTrue(snap.truncatedDatasets.isEmpty())
+    }
+
+    @Test
+    fun `a truncated dataset is flagged even without a selector or describeAll`() {
+        val agent = makeAgent(datasets = listOf(DatasetDescriptor("Wide", "v1", emptyMap(), truncated = true)))
+        val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter())
+        assertEquals(setOf("Wide:v1"), snap.truncatedDatasets)
+    }
+
+    @Test
+    fun `merge unions truncated keys across replicas`() {
+        val p1 = snap(byDataset = mapOf("A:v1" to 1), truncatedDatasets = setOf("A:v1"))
+        val p2 = snap(byDataset = mapOf("B:v1" to 1), truncatedDatasets = setOf("B:v1"))
+        val merged = FleetAggregator.merge(listOf(p1, p2), replicasTotal = 2)
+        assertEquals(setOf("A:v1", "B:v1"), merged.truncatedDatasets)
+    }
+
+    @Test
+    fun `merge drops a truncated key that the byDataset cap removed`() {
+        val overflow = (1..MAX_DATASET_KEYS + 5).associate { "D$it:v1" to 1 }
+        val merged = FleetAggregator.merge(
+            listOf(snap(byDataset = overflow, truncatedDatasets = overflow.keys)),
+            replicasTotal = 1,
+        )
+        assertEquals(MAX_DATASET_KEYS, merged.byDataset.size)
+        assertEquals(merged.byDataset.keys, merged.truncatedDatasets, "a flag without a row would be unreadable")
+    }
+
     // ---- merge: byDataset and schemas -------------------------------------
 
     @Test
@@ -761,6 +822,7 @@ class FleetAggregatorTest {
         byOs: Map<String, Int> = emptyMap(),
         byDataset: Map<String, Int> = emptyMap(),
         schemas: Map<String, Map<String, String>> = emptyMap(),
+        truncatedDatasets: Set<String> = emptySet(),
     ) = FleetSnapshot(
         totalAvailable = total,
         replicasReached = 1,
@@ -773,5 +835,6 @@ class FleetAggregatorTest {
         byOs = byOs,
         byDataset = byDataset,
         schemas = schemas,
+        truncatedDatasets = truncatedDatasets,
     )
 }

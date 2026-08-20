@@ -47,28 +47,56 @@ private fun renderAgents(snap: FleetSnapshot, bold: (String) -> String): List<St
 // Empty datasets table is omitted by the caller; here it returns empty lines when there is nothing to show.
 private fun renderDatasets(snap: FleetSnapshot, bold: (String) -> String): List<String> {
   if (snap.byDataset.isEmpty()) return emptyList()
-  val sorted = snap.byDataset.entries.sortedWith(byCountThenKey())
+  // The Schema column earns its width only when something is missing a schema.
+  val anyTruncated = snap.truncatedDatasets.any { it in snap.byDataset }
+  // Names alphabetical; a name's versions follow it, count-descending, with the name written once.
+  val byName = snap.byDataset.entries.groupBy { splitDatasetKey(it.key).first }.toSortedMap()
   // All dataset rows in one group so the table renders flat (no inter-row rules).
-  val rows = sorted.map { e ->
-    val (name, version) = splitDatasetKey(e.key)
-    listOf(name, version ?: "", e.value.toString())
+  val rows = byName.entries.flatMap { (name, entries) ->
+    entries.sortedWith(byCountThenKey()).mapIndexed { i, e ->
+      val row = listOf(if (i == 0) name else "", splitDatasetKey(e.key).second ?: "", e.value.toString())
+      if (!anyTruncated) row else row + (if (e.key in snap.truncatedDatasets) TRUNCATED_MARKER else "")
+    }
   }
-  return renderTable("Datasets", listOf("", "Version", "Count"), listOf(rows), setOf(2), bold)
+  val headers = listOf("", "Version", "Count") + (if (anyTruncated) listOf("Schema") else emptyList())
+  return renderTable("Datasets", headers, listOf(rows), setOf(2), bold)
 }
+
+private const val TRUNCATED_MARKER = "truncated"
+
+// An unpinned selector (pinned == null) matches every version of that dataset.
+private fun matchesSelector(key: String, name: String, pinned: String?): Boolean {
+  val (n, v) = splitDatasetKey(key)
+  return n == name && (pinned == null || v == pinned)
+}
+
+private fun matchingSchemas(selector: String, snap: FleetSnapshot): Map<String, Map<String, String>> {
+  val (name, pinned) = splitDatasetKey(selector)
+  return snap.schemas.filterKeys { matchesSelector(it, name, pinned) }
+}
+
+// Versions of `selector` whose holders reported no schema: they are absent from `schemas` by construction.
+private fun truncatedVersions(selector: String, snap: FleetSnapshot): List<String> {
+  val (name, pinned) = splitDatasetKey(selector)
+  return snap.truncatedDatasets.filter { matchesSelector(it, name, pinned) }
+    .map { splitDatasetKey(it).second ?: "" }
+    .sorted()
+}
+
+private fun truncatedNotice(selector: String, versions: List<String>): List<String> = listOf(
+  "${splitDatasetKey(selector).first}: no schema reported for version(s) ${versions.joinToString(", ")} " +
+    "— the holding agents could not describe it within the descriptor limits"
+)
 
 // Resolves a "Name[:version]" selector against the schemas, failing with a filter-aware error when empty.
 private data class ResolvedSchemas(val name: String, val matching: Map<String, Map<String, String>>)
 
 private fun resolveSchemas(selector: String, snap: FleetSnapshot): ResolvedSchemas {
-  val (name, pinned) = splitDatasetKey(selector)
-  val matching = snap.schemas.filterKeys { key ->
-    val (n, v) = splitDatasetKey(key)
-    n == name && (pinned == null || v == pinned)
-  }
+  val matching = matchingSchemas(selector, snap)
   if (matching.isEmpty()) {
     error("no dataset $selector among agents matching your filter")
   }
-  return ResolvedSchemas(name, matching)
+  return ResolvedSchemas(splitDatasetKey(selector).first, matching)
 }
 
 /**
@@ -82,7 +110,7 @@ fun renderDescribeSections(
   bold: (String) -> String = { it },
 ): List<String> {
   val targets = selectors.ifEmpty {
-    snap.schemas.keys.map { splitDatasetKey(it).first }.distinct().sorted()
+    (snap.schemas.keys + snap.truncatedDatasets).map { splitDatasetKey(it).first }.distinct().sorted()
   }
   // Schemas absent while datasets are present means the server did not honour the request —
   // most likely one that predates --describe. Say so rather than printing nothing.
@@ -107,6 +135,10 @@ fun renderDescribe(
   snap: FleetSnapshot,
   bold: (String) -> String = { it },
 ): List<String> {
+  val truncated = truncatedVersions(selector, snap)
+  if (truncated.isNotEmpty() && matchingSchemas(selector, snap).isEmpty()) {
+    return truncatedNotice(selector, truncated)
+  }
   val (name, matching) = resolveSchemas(selector, snap)
 
   // Row keyed by (field, type) so type drift surfaces as separate rows; Versions lists membership.
@@ -125,7 +157,8 @@ fun renderDescribe(
     .sortedWith(compareBy<Map.Entry<FieldType, MutableList<String>>> { it.key.field }.thenBy { it.key.type })
     .map { e -> listOf(e.key.field, e.key.type, e.value.sorted().joinToString(", ")) }
   // The filter line is printed once by renderFleet above this section.
-  return renderTable(name, listOf("", "Type", "Versions"), listOf(rows), emptySet(), bold)
+  return renderTable(name, listOf("", "Type", "Versions"), listOf(rows), emptySet(), bold) +
+    (if (truncated.isEmpty()) emptyList() else truncatedNotice(selector, truncated))
 }
 
 fun renderSnippet(
@@ -133,6 +166,12 @@ fun renderSnippet(
   snap: FleetSnapshot,
   target: DescribeFormat,
 ): List<String> {
+  // one schema-less dataset must not abort the whole --describe run, so it renders as a comment
+  val truncated = truncatedVersions(selector, snap)
+  if (truncated.isNotEmpty() && matchingSchemas(selector, snap).isEmpty()) {
+    val lead = if (target == DescribeFormat.PYTORCH) "#" else "//"
+    return listOf("$lead ${splitDatasetKey(selector).first}: no schema reported, cannot generate a declaration")
+  }
   val (name, matching) = resolveSchemas(selector, snap)
   require(matching.size == 1) {
     "dataset $name has multiple versions; pin one with --dataset $name:<version>"

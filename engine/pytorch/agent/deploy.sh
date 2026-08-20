@@ -26,6 +26,7 @@ set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 REPO_ROOT=$(realpath "$SCRIPT_DIR/../../..")
+source "$REPO_ROOT/script/common/gcloud-account.sh"
 
 NAME="pytorch-agent-bridge"
 VARIANT="cpu"
@@ -124,6 +125,7 @@ mirror_gcs_to_http() {
 if [[ "$FORCE" != true ]]; then
   http_ok=false
   gcs_ok=false
+  ensure_gcloud_account
   curl -sfI "$HTTP_SHA_URL" > /dev/null 2>&1 && http_ok=true
   gsutil -q stat "$GCS_SHA_URI" 2>/dev/null && gcs_ok=true
   if $http_ok && $gcs_ok; then
