@@ -2,6 +2,8 @@ package org.jetbrains.ifed.agent.factory
 
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.ifed.agent.api.AgentApi
+import org.jetbrains.ifed.agent.api.CpuStatsSource
+import org.jetbrains.ifed.agent.api.HardwareProbe
 import org.jetbrains.ifed.agent.core.*
 import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.jetbrains.ifed.common.std.resourceOrNull
@@ -46,6 +48,13 @@ data class AgentConfig(
   val historyMaxSizeBytes: Long = 100L * 1024 * 1024,
   val historyMaxAgeDays: Long = 7,
   val supervisor: CpuAwareSystemLoadDetectorConfig? = null,
+  // Native-backed probes are the embedder's to supply, so this build pins neither the library nor the JNA it
+  // binds to. hive and the CLI pass the oshi-backed pair from :agent:probeOshi; a host that already ships
+  // oshi (an IDE) passes implementations compiled against its own copy. Both default to absent, and absent
+  // degrades rather than fails: no cpuStats means the scheduler stops yielding to user load, no
+  // hardwareProbe means GPU name and VRAM are unreported (presence still comes from sandbox diagnostics).
+  val cpuStats: CpuStatsSource? = null,
+  val hardwareProbe: HardwareProbe? = null,
   val datasetRetention: RetentionPolicy = RetentionPolicy(),
   val datastoreDir: Path = cacheDir.resolve("datastore"),
   val allowPytorchCuda: Boolean = false,
@@ -103,8 +112,12 @@ object AgentFactory {
     val system = CapabilityCollector.collectSystem()
     log.info("System capabilities: {}", system)
 
-    // Stage 2: Hardware capabilities (from config limits + oshi)
-    val hardware = CapabilityCollector.collectHardware(config.memoryLimitMb, config.cpuLimit, config.datastoreDir)
+    // Stage 2: Hardware capabilities (from config limits + the embedder's hardware probe)
+    config.hardwareProbe?.let { log.info("Hardware probe: {}", it.describe()) }
+    config.cpuStats?.let { log.info("CPU stats source: {}", it.describe()) }
+    val hardware = CapabilityCollector.collectHardware(
+      config.memoryLimitMb, config.cpuLimit, config.datastoreDir, config.hardwareProbe,
+    )
     log.info("Hardware capabilities: {}", hardware)
 
     // Single per-request credential source. accessTokenProvider (a short-lived JBA token) is exchanged
@@ -173,7 +186,19 @@ object AgentFactory {
       maxAge = config.historyMaxAgeDays.days,
     )
     val history = TaskHistoryStorage(datasets, historyRetention).also { opened += it }
-    val supervisor = config.supervisor?.let { CpuAwareSystemLoadDetector(it, pidCollector) } ?: SystemLoadDetectorNoOp()
+    // A supervisor with no CPU stats source, or one whose source cannot read the counters, degrades to no-op:
+    // the agent keeps working, it just stops yielding to user load. See CpuAwareSystemLoadDetector.createOrNull.
+    val supervisorConfig = config.supervisor
+    val cpuStats = config.cpuStats
+    val supervisor = when {
+      supervisorConfig == null -> SystemLoadDetectorNoOp()
+      cpuStats == null -> {
+        log.warn("A supervisor is configured but no cpuStats source was supplied, load-aware scheduling is off")
+        SystemLoadDetectorNoOp()
+      }
+      else -> CpuAwareSystemLoadDetector.createOrNull(supervisorConfig, pidCollector, cpuStats)
+              ?: SystemLoadDetectorNoOp()
+    }
 
     val ctx = AgentRuntimeContext(
       population = config.population,

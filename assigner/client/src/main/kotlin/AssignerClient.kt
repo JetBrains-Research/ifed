@@ -18,6 +18,7 @@ import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.common.serialize.durationModule
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -91,6 +92,11 @@ class AssignerClient(
     repeat(maxRetries) { attempt ->
       try {
         return operation()
+      } catch (e: CancellationException) {
+        // The caller cancelled us — the load-aware scheduler cancels the in-flight long-poll on every
+        // load spike. That is not a connection failure: reporting it as one, and claiming a retry the
+        // cancelled scope will never run, makes normal load-yielding look like network trouble.
+        throw e
       } catch (e: Exception) {
         lastException = e
         // A 401 means the session token was rejected (e.g. expired between refreshes); drop it so
@@ -193,6 +199,9 @@ class AssignerClient(
       if (!resp.status.isSuccess()) {
         log.warn("{} failed: {} {}", label, resp.status, resp.bodyAsText().take(200))
       }
+    } catch (e: CancellationException) {
+      // Swallowing this would break the caller's cancellation, and a shutdown is not a request failure.
+      throw e
     } catch (e: Exception) {
       log.warn("{} request failed: {}", label, e.message)
     }

@@ -56,6 +56,15 @@ val platformProvidedGroups = setOf(
   "org.jetbrains.kotlinx",
   "org.slf4j",
   "ch.qos.logback",
+  // JNA must come from the host: its jnidispatch native can only be loaded by one classloader, and the IDE
+  // loads it early from `jna.boot.library.path` with `jna.nosys`/`jna.noclasspath` set. A second copy in the
+  // plugin classloader can then never link ("Unable to locate JNA native support library"). Chronicle Queue
+  // drags it in transitively (net.openhft:posix -> jna-platform -> jna), so this stays necessary even though
+  // no agent code calls JNA directly any more.
+  "net.java.dev.jna",
+  // oshi needs no entry here: the native-backed probes live behind interfaces in :agent:api, implemented in
+  // :agent:probeOshi for hive and the CLI, and by the embedder for an IDE. Nothing on this jar's classpath
+  // depends on oshi, and `allowedJarRoots` omits `oshi/` so checkShadowJarRoots fails if that ever changes.
 )
 
 tasks.shadowJar {
@@ -90,7 +99,9 @@ tasks.shadowJar {
 val allowedJarRoots = listOf(
   "org/jetbrains/ifed/", // our own code, including org/jetbrains/ifed/shaded
   // native or Unsafe-bound: relocation breaks library/resource lookup by package path
-  "com/kenai/", "com/sun/jna/", "jnr/", "net/openhft/", "oshi/", "software/chronicle/",
+  // (com/sun/jna and oshi are absent on purpose — see platformProvidedGroups; keeping them out of this list
+  // makes checkShadowJarRoots fail if either exclusion ever silently stops working)
+  "com/kenai/", "jnr/", "net/openhft/", "software/chronicle/",
   // annotations only, never instantiated, so a duplicate cannot constrain linkage
   "android/annotation/", "javax/annotation/", "org/codehaus/mojo/", "org/intellij/",
   "org/jetbrains/annotations/", "org/jspecify/",
