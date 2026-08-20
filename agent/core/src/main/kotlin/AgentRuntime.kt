@@ -93,6 +93,9 @@ class AgentRuntime(
     // PayloadTooLarge is rejected before validateDescriptors can say which dataset was at fault
     private const val MAX_REPORTED_BYTES = 1024 * 1024
 
+    // ceiling for the round-level retry wait; not operator-configurable
+    private const val MAX_ROUND_RETRY_MS = 120_000L
+
     private val log: Logger = getLogger(AgentRuntime::class.java)
 
     // Agent build version baked into the jar at build time (agent/VERSION); not operator-configurable.
@@ -146,26 +149,56 @@ class AgentRuntime(
     datasets.list().forEach { datasets.openToWrite(it).close() }
     bg.launch {
       executor.start()
+      var failures = 0
       while (currentCoroutineContext().isActive) {
         try {
-          val roundJob = bg.launch { round() }
-          val busyJob = bg.launch { supervisor.waitForHighLoad() }
-          select {
-            roundJob.onJoin { busyJob.cancel() }
-            busyJob.onJoin {
-              log.info("System load is high, cancelling the current round")
-              roundJob.cancel()
-              supervisor.waitForLowLoad()
+          // the round is a child of this loop, not of bg: as a root job of bg's SupervisorJob its
+          // failure would reach onJoin as a normal completion and the retry below would never run
+          coroutineScope {
+            val roundJob = launch { round() }
+            val busyJob = launch { supervisor.waitForHighLoad() }
+            select {
+              roundJob.onJoin { busyJob.cancel() }
+              busyJob.onJoin {
+                log.info("System load is high, cancelling the current round")
+                roundJob.cancel()
+                supervisor.waitForLowLoad()
+              }
             }
           }
+          failures = 0
         } catch (e: CancellationException) {
           log.info("Agent round loop is terminated")
           throw e
         } catch (e: Exception) {
-          log.warn("Round failed: ", e)
-          delay(ctx.retryDelay.toMillis().milliseconds)
+          failures++
+          val retryIn = roundRetryMillis(failures).milliseconds
+          reportRoundFailure(e, failures, retryIn)
+          delay(retryIn)
         }
       }
+    }
+  }
+
+  // an outage outlives a round, so the wait doubles per consecutive failure instead of staying at
+  // retryDelay: an agent offline for an hour must not poll the assigner every second for an hour
+  private fun roundRetryMillis(failures: Int): Long {
+    val base = ctx.retryDelay.toMillis().coerceAtLeast(0)
+    val doublings = (failures - 1).coerceIn(0, 20)
+    return minOf(base shl doublings, maxOf(base, MAX_ROUND_RETRY_MS))
+  }
+
+  // an outage repeats one failure per round: only the first carries a stack, and only an unexpected
+  // category is an error — a host that went offline is not an agent defect for the crash reporter
+  private fun reportRoundFailure(e: Exception, failures: Int, retryIn: kotlin.time.Duration) {
+    val category = ErrorClassifier.classify(e)
+    when {
+      failures > 1 -> log.warn(
+        "Round still failing [category={}, failures={}]: {}, retrying in {}", category, failures, e.message, retryIn
+      )
+      category == ErrorCategory.NETWORK || category == ErrorCategory.TIMEOUT ->
+        log.warn("Round failed [category=$category], retrying in $retryIn", e)
+      else -> log.error("Round failed [category=$category], retrying in $retryIn", e)
     }
   }
 
