@@ -4,8 +4,7 @@ version = "1.0.0"
 requires-python = ">=3.10"
 dependencies = [
     "iris-shared",
-    "ifed-sdk==2.1.0",
-    "ifed-player==2.1.0",
+    "ifed-sdk==4.1.0",
     "torch==2.11.0",
 ]
 

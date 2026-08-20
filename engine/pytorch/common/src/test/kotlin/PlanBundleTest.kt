@@ -29,75 +29,62 @@ class PlanBundleTest {
 
   @Test
   fun `server plan bundle round-trips`(@TempDir tempDir: Path) = runTest {
-    val serverPy = tempDir.resolve("server.py").also { it.writeText("# server code") }
-    val pyproject = tempDir.resolve("pyproject.toml").also { it.writeText("[project]\nname = \"test\"\n") }
+    val callbacks = tempDir.resolve("callbacks.pkl").also { it.writeText("# pickled callbacks") }
+    val codec = tempDir.resolve("state_codec.pt").also { it.writeText("# codec") }
 
-    val bundle = PytorchServerPlanBundle(listOf(serverPy), pyprojectPath = pyproject)
+    val bundle = PytorchServerPlanBundle(listOf(callbacks, codec))
     val zipPath = tempDir.resolve("server_plan.zip")
     bundle.save(zipPath)
 
     PytorchServerPlanBundle.load(zipPath).use { loaded ->
-      val out = loaded.serverDir.resolve("server.py")
+      val out = loaded.serverDir.resolve("callbacks.pkl")
       assertTrue(out.toFile().exists())
-      assertEquals("# server code", out.toFile().readText())
+      assertEquals("# pickled callbacks", out.toFile().readText())
+      assertEquals("# codec", loaded.serverDir.resolve("state_codec.pt").readText())
     }
   }
 
   @Test
-  fun `server plan bundle ships sibling files and package directories`(@TempDir tempDir: Path) = runTest {
-    val serverPy = tempDir.resolve("server.py").also { it.writeText("from trigger_data import X") }
-    val agentPy = tempDir.resolve("agent.py").also { it.writeText("# agent") }
-    val pyproject = tempDir.resolve("pyproject.toml").also { it.writeText("[project]\nname = \"test\"\n") }
-    val pkg = tempDir.resolve("trigger_data").also { it.createDirectories() }
-    pkg.resolve("__init__.py").writeText("X = 1")
-    pkg.resolve("__pycache__").createDirectories()
-    pkg.resolve("__pycache__/junk.pyc").writeText("noise")
-    // nested .egg-info inside a shipped package must be excluded at any depth
-    pkg.resolve("trigger_data.egg-info").createDirectories()
-    pkg.resolve("trigger_data.egg-info/PKG-INFO").writeText("meta")
-    // a top-level .egg-info sibling dir must be excluded too
-    val egg = tempDir.resolve("trigger_data.egg-info").also { it.createDirectories() }
-    egg.resolve("PKG-INFO").writeText("meta")
+  fun `server plan bundle without callbacks fails to load`(@TempDir tempDir: Path) = runTest {
+    val codec = tempDir.resolve("state_codec.pt").also { it.writeText("# codec") }
 
-    val bundle = PytorchServerPlanBundle(listOf(serverPy, agentPy, pkg, egg), pyprojectPath = pyproject)
     val zipPath = tempDir.resolve("server_plan.zip")
-    bundle.save(zipPath)
+    PytorchServerPlanBundle(listOf(codec)).save(zipPath)
 
-    val scratch = tempDir.resolve("scratch").also { it.createDirectories() }
-    PytorchServerPlanBundle.load(zipPath, scratch).use { loaded ->
-      assertEquals("from trigger_data import X", loaded.serverDir.resolve("server.py").toFile().readText())
-      assertTrue(scratch.resolve("agent.py").toFile().exists())
-      assertTrue(scratch.resolve("trigger_data/__init__.py").toFile().exists())
-      assertEquals("X = 1", scratch.resolve("trigger_data/__init__.py").toFile().readText())
-      assertTrue(!scratch.resolve("trigger_data/__pycache__/junk.pyc").toFile().exists(), "pycache must be skipped")
-      assertTrue(!scratch.resolve("trigger_data/trigger_data.egg-info/PKG-INFO").toFile().exists(), "nested egg-info must be skipped")
-      assertTrue(!scratch.resolve("trigger_data.egg-info/PKG-INFO").toFile().exists(), "top-level egg-info must be skipped")
-    }
+    val ex = assertFailsWith<IllegalStateException> { PytorchServerPlanBundle.load(zipPath) }
+    assertTrue(ex.message!!.contains("callbacks.pkl"), "error must name the missing bundle: ${ex.message}")
   }
 
   @Test
-  fun `server plan bundle with no privileged entry round-trips all files`(@TempDir tempDir: Path) = runTest {
-    val modelPy = tempDir.resolve("model.py").also { it.writeText("# model") }
-    val callbacksPy = tempDir.resolve("callbacks.py").also { it.writeText("# callbacks") }
-    val datasetsPy = tempDir.resolve("datasets.py").also { it.writeText("# datasets") }
-    val pyproject = tempDir.resolve("pyproject.toml").also { it.writeText("[project]\nname = \"test\"\n") }
+  fun `server plan bundle ships every compiler artifact`(@TempDir tempDir: Path) = runTest {
+    val callbacks = tempDir.resolve("callbacks.pkl").also { it.writeText("# callbacks") }
+    val codec = tempDir.resolve("state_codec.pt").also { it.writeText("# codec") }
 
-    val bundle = PytorchServerPlanBundle(listOf(modelPy, callbacksPy, datasetsPy), pyprojectPath = pyproject)
+    val bundle = PytorchServerPlanBundle(listOf(callbacks, codec))
     val zipPath = tempDir.resolve("server_plan.zip")
     bundle.save(zipPath)
 
     PytorchServerPlanBundle.load(zipPath).use { loaded ->
-      assertEquals("# model", loaded.serverDir.resolve("model.py").readText())
-      assertEquals("# callbacks", loaded.serverDir.resolve("callbacks.py").readText())
-      assertEquals("# datasets", loaded.serverDir.resolve("datasets.py").readText())
+      assertEquals("# callbacks", loaded.serverDir.resolve("callbacks.pkl").readText())
+      assertEquals("# codec", loaded.serverDir.resolve("state_codec.pt").readText())
     }
+  }
+
+  @Test
+  fun `server plan bundle refuses a directory`(@TempDir tempDir: Path) = runTest {
+    val callbacks = tempDir.resolve("callbacks.pkl").also { it.writeText("# callbacks") }
+    val pkg = tempDir.resolve("some_pkg").also { it.createDirectories() }
+
+    val error = assertFailsWith<IllegalArgumentException> {
+      PytorchServerPlanBundle(listOf(callbacks, pkg)).save(tempDir.resolve("server_plan.zip"))
+    }
+    assertTrue(error.message!!.contains("flat"), error.message)
   }
 
   @Test
   fun `serverDir before load throws`(@TempDir tempDir: Path) {
-    val serverPy = tempDir.resolve("server.py").also { it.writeText("# code") }
-    val pyproject = tempDir.resolve("pyproject.toml").also { it.writeText("[project]\nname = \"test\"\n") }
-    val bundle = PytorchServerPlanBundle(listOf(serverPy), pyprojectPath = pyproject)
+    val callbacks = tempDir.resolve("callbacks.pkl").also { it.writeText("# callbacks") }
+    val bundle = PytorchServerPlanBundle(listOf(callbacks))
     assertFailsWith<IllegalStateException> { bundle.serverDir }
   }
 

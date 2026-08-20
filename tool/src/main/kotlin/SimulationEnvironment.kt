@@ -27,7 +27,6 @@ class SimulationEnvironment(
 
   private val simulator = Simulator(workDir, parseAgents(agentsConfig.toFile()))
   override val driver = simulator
-  override val executor = simulator
   override val wait: Boolean = true
   override val name = "simulator"
 

@@ -15,6 +15,7 @@ fun main() {
     temporalUiUrl = System.getenv("IFED_TEMPORAL_UI_URL"),
     metricsUiUrl = System.getenv("IFED_TRACKIO_UI_URL"),
     storage = parseStorageFromEnv() ?: throw IllegalArgumentException("Storage configuration is required"),
+    executorEndpoint = requireEnv("IFED_EXECUTOR_URL"),
     accessTtl = durationEnv("IFED_ACCESS_REF_TTL_MINUTES", 15, ChronoUnit.MINUTES),
   )
 

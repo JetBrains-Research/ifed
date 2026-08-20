@@ -35,10 +35,10 @@ class ClassifierModel(FederatedModel):
     self.net = nn.Sequential(nn.Linear(4, 16), nn.ReLU(), nn.Linear(16, 3))
 
   def load(self, state: AgentState) -> None:
-    load_params(self, state.params)
+    load_params(state.params)
 
   def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self))
+    return AgentState(params=dump_params())
 
   def source(self, data: Iris) -> Dict[str, torch.Tensor]:
     return data.tensors()

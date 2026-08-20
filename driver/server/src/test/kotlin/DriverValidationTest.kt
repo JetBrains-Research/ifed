@@ -21,7 +21,9 @@ import org.jetbrains.ifed.common.types.AssignSeparationPolicy
 import org.jetbrains.ifed.common.types.ComputationPolicy
 import org.jetbrains.ifed.common.types.Requirements
 import org.jetbrains.ifed.driver.api.http.*
+import org.jetbrains.ifed.driver.service.EngineRuntimeSource
 import org.jetbrains.ifed.driver.service.driverRoutes
+import org.jetbrains.ifed.engine.pytorch.common.PytorchRuntime
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.population.Population
@@ -46,7 +48,20 @@ class DriverValidationTest {
         .registerModule(durationModule)
         .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
 
+    // What the executor would report. Only pytorch declares anything, as in production:
+    // an engine with no entry is unchecked, which is what makes the kotlin cases valid.
+    private val stubRuntime = object : EngineRuntimeSource {
+        override suspend fun of(engine: String) =
+            if (engine == "pytorch") mapOf(
+                PytorchRuntime.ABI to "1.0.0",
+                PytorchRuntime.PYTHON to "3.13",
+                PytorchRuntime.TORCH to "2.11",
+            ) else emptyMap()
+    }
+
     private val stubDriver = object : DriverApi {
+        override suspend fun validateTask(task: FederatedTask) = Unit
+
         override suspend fun createTask(task: FederatedTask): FederatedTaskStatus =
             FederatedTaskStatus(taskId = "stub", result = null, error = null)
 
@@ -97,7 +112,7 @@ class DriverValidationTest {
                     configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
                 }
             }
-            routing { driverRoutes(stubDriver) }
+            routing { driverRoutes(stubDriver, stubRuntime) }
         }.start(wait = false)
         serverPort = runBlocking { server.engine.resolvedConnectors().first().port }
         client = HttpClient(CIO)
@@ -109,7 +124,7 @@ class DriverValidationTest {
         server.stop(gracePeriodMillis = 0, timeoutMillis = 0)
     }
 
-    private fun validTask(runtimeVersion: String? = null): FederatedTask = FederatedTask(
+    private fun validTask(runtimeVersion: String? = "2.*"): FederatedTask = FederatedTask(
         population = Population(
             name = "test/pop",
             cardinality = 1,
@@ -187,6 +202,13 @@ class DriverValidationTest {
         assertEquals(HttpStatusCode.OK, response.status)
         val body = mapper.readTree(response.bodyAsText())
         assertEquals(true, body.get("cancelled").asBoolean())
+    }
+
+    @Test
+    fun `creating task without runtimeVersion is rejected with 400`() = runTest {
+        // Every agent has a runtime version, so every task states which ones it accepts.
+        val response = postTask(validTask(runtimeVersion = null))
+        assertEquals(HttpStatusCode.BadRequest, response.status)
     }
 
     @Test
@@ -272,7 +294,7 @@ class DriverValidationTest {
                     configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
                 }
             }
-            routing { driverRoutes(driver) }
+            routing { driverRoutes(driver, stubRuntime) }
         }.start(wait = false)
         val port = runBlocking { s.engine.resolvedConnectors().first().port }
         try {

@@ -25,12 +25,12 @@ object PytorchCompiler {
     val python = venvDir.resolve("bin/python").toString()
 
     val command = buildList {
-      add(python); add("-m"); add("ifed_compiler")
+      add(python); add("-m"); add("ifed.compiler")
       add(planDir.toString()); add(outputDir.toString())
       if (seedDir != null) { add("--seed-dir"); add(seedDir.toString()) }
     }
 
-    log.debug("Running ifed_compiler: {}", command)
+    log.debug("Running ifed.compiler: {}", command)
     val process = ProcessBuilder(command).start()
     // Streams are read concurrently: draining one to EOF first deadlocks once the other fills its pipe buffer.
     val stdout = StringBuilder()
@@ -42,15 +42,14 @@ object PytorchCompiler {
     errPump.join()
     val errorOutput = stderr.toString()
     if (exitCode != 0) {
-      log.error("ifed_compiler failed:\nstdout:\n{}\nstderr:\n{}", stdout, errorOutput)
-      if (errorOutput.contains("No module named 'ifed_compiler'") || // ytodo: very brittle error check
-          errorOutput.contains("No module named 'ifed'")) {
+      log.error("ifed.compiler failed:\nstdout:\n{}\nstderr:\n{}", stdout, errorOutput)
+      if (errorOutput.contains("No module named 'ifed'")) { // ytodo: very brittle error check
         error("IFED Python packages not installed in venv. Re-run ifed task run/test so the PyTorch env can be prepared.")
       }
       error("Plan compilation failed: ${pythonError(errorOutput)}")
     }
     if (stdout.isNotBlank()) {
-      log.debug("ifed_compiler output:\n{}", stdout)
+      log.debug("ifed.compiler output:\n{}", stdout)
     }
 
     val agentDir = outputDir.resolve("agent")

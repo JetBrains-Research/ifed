@@ -134,7 +134,7 @@ Play mode feeds one synthetic rollout per agent via `play(...)`, passing
 plain dicts (no `Record` construction):
 
 ```python
-play(__file__, datasets=[
+play(datasets=[
   {"Experience": make_experiences()},
   {"Experience": make_experiences()},
 ])

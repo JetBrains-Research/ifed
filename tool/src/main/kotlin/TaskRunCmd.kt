@@ -8,6 +8,7 @@ import kotlinx.cli.Subcommand
 import kotlinx.cli.default
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.api.withOverride
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
@@ -43,6 +44,9 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     private val log: Logger = LoggerFactory.getLogger(TaskRunCmd::class.java)
 
     private const val MAX_POLL_RETRIES = 5
+
+    // Stand-ins for validation, which does not look at artifact references.
+    private val EMPTY_REF = ArtifactReference("", "")
 
     suspend fun waitForTask(
       taskId: String,
@@ -167,7 +171,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
   private val os by option(ArgType.String, fullName = "os", description = "allowed agent OS values, comma-separated (any of) [overrides task.yaml]")
   private val arch by option(ArgType.String, fullName = "arch", description = "allowed agent architectures, comma-separated (any of) [overrides task.yaml]")
   private val gpuName by option(ArgType.String, fullName = "gpu-name", description = "allowed GPU model names, comma-separated (any of) [overrides task.yaml]")
-  private val engineVersion by option(ArgType.String, fullName = "engine-version", description = "PyTorch bridge id(s), comma-separated, or '*' to opt out of auto-pin [overrides task.yaml]")
+  private val engineVersion by option(ArgType.String, fullName = "engine-version", description = "PyTorch agent-abi version range(s) e.g. 2.* or 2.0.0..3.0.0, comma-separated, or '*' to opt out of auto-pin [overrides task.yaml]")
   private val runtimeVersion by option(ArgType.String, fullName = "runtime-version", description = "IFED agent runtime version range [overrides task.yaml]")
 
   private val runId = UUID.randomUUID().toString().take(7)
@@ -177,7 +181,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
   private val storageOverride by lazy { parseStorageFromEnv() ?: target?.storage }
   // Grafana rides the same gateway as the server; only uniform targets (stgn/prod/docker/URL) route /grafana.
   private val grafanaUrl by lazy {
-    target?.takeIf { it.driver == it.executor && it.driver == it.assigner }
+    target?.takeIf { it.driver == it.assigner }
       ?.let { "${it.driver}/grafana/d/ifed-overview" }
   }
 
@@ -218,11 +222,12 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
           waitForTask(resumeId, env.driver, outDir, storageOverride, screen, controller, plan)
         } else {
           screen.toolPhase("Validating")
-          plan.validate(env.executor, env.name)
+          env.start()
+          // Artifacts do not exist yet and are not validated, so validation sees the task
+          // that will be submitted with empty references in their place.
+          env.driver.validateTask(buildTask(taskSpec, plan, UploadedArtifacts(EMPTY_REF, EMPTY_REF, null)))
           screen.toolPhase("Compiling")
           val planArtifacts = plan.compile(taskSpec.init)
-          screen.toolPhase("Starting")
-          env.start()
           val task = makeTask(taskSpec, plan, planArtifacts, env, screen)
           runTask(env.driver, task, env.wait, plan, screen, controller)
         }
@@ -246,7 +251,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
   }
 
   private fun makeEnv(taskDir: Path): RunEnvironment {
-    target?.let { return ExternalEnvironment(it.driver, it.executor, !noWait) }
+    target?.let { return ExternalEnvironment(it.driver, !noWait) }
     require(resume == null) { "--resume needs a remote server; it cannot attach to a --server $SIMULATION run" }
     return SimulationEnvironment(
       taskDir.resolve("simulation.yaml"),
@@ -301,10 +306,29 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     env: RunEnvironment,
     screen: TaskRunningScreen,
   ): FederatedTask {
+    validateTaskSpec(taskSpec, plan, planArtifacts)
+    val artifacts = uploadArtifacts(env.driver, planArtifacts, plan.filename, planArtifacts.initialState, screen)
+    return buildTask(taskSpec, plan, artifacts)
+  }
+
+  private fun validateTaskSpec(taskSpec: TaskSpec, plan: TaskPlan, planArtifacts: PlanArtifacts) {
     require(taskSpec.iterations >= 1) {
       "iterations must be at least 1, got ${taskSpec.iterations}. Client-driven tasks (iterationCount = 0) " +
         "are created and stepped through the driver HTTP API (POST /driver/v1/tasks{,/{id}/iterations})."
     }
+    require(plan.serverComputesInitialState || planArtifacts.initialState != null) {
+      "${plan.sourceName} defines no init() function, and the ${plan.engine} server does not " +
+        "compute one — init() is evaluated at compile time and submitted as the task's " +
+        "sourceState. Add init() to the plan, or create the task through the driver HTTP API " +
+        "with an explicit sourceState."
+    }
+  }
+
+  private fun buildTask(
+    taskSpec: TaskSpec,
+    plan: TaskPlan,
+    artifacts: UploadedArtifacts,
+  ): FederatedTask {
     val datasetFields = plan.datasetFields()
     log.debug("Extracted dataset fields from federate function: {}", datasetFields)
     val dataAvailabilityPolicies = when {
@@ -324,7 +348,6 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
       else -> emptyList()
     }
 
-    val artifacts = uploadArtifacts(env.driver, planArtifacts, plan.filename, planArtifacts.initialState, screen)
     return FederatedTask(
       population = Population(
         name = taskSpec.population,
@@ -332,7 +355,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
         version = VersionRange.of(taskSpec.version ?: "*")
       ),
       computation = Computation(
-        engine = ComputationEngine(type = plan.engine),
+        engine = ComputationEngine(type = plan.engine, runtime = plan.runtime()),
         workDir = "",
         serverPlan = artifacts.serverPlanRef,
         agentPlan = artifacts.agentPlanRef,
@@ -354,14 +377,17 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
 
   private fun makeRequirements(spec: TaskSpec, engine: ExecutionEngineType): Requirements {
     spec.runtimeVersion?.let { VersionRange.of(it) } // fail-fast on a malformed range
+    val runtimeVersion = spec.runtimeVersion ?: autoPinRuntimeVersion()
     val explicit = spec.engineVersion
     val engineVersion = when {
       explicit == null -> autoPinEngineVersion(engine)
-      explicit.contains("*") -> null
       engine != ExecutionEngineType.PYTORCH ->
         error("engineVersion is only valid for PyTorch plans (plan engine is $engine)")
       else -> explicit
     }
+    // Ranges are the wire format, so a wildcard is a declaration ("any") rather than an
+    // opt-out; fail here on a malformed one instead of at submit.
+    engineVersion?.forEach { VersionRange.of(it) }
     return Requirements(
       cpuCount = spec.cpuCount,
       memoryMb = spec.memoryMb,
@@ -369,7 +395,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
       gpu = spec.gpu,
       gpuMemoryMb = spec.gpuMemoryMb,
       sandboxHeapMb = spec.sandboxHeapMb,
-      runtimeVersion = spec.runtimeVersion,
+      runtimeVersion = runtimeVersion,
       os = spec.os,
       arch = spec.arch,
       gpuName = spec.gpuName,
@@ -379,16 +405,29 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
 
   private fun autoPinEngineVersion(engine: ExecutionEngineType): List<String>? {
     if (engine != ExecutionEngineType.PYTORCH) return null
-    val bridge = toolBridgeId()
-    if (bridge == null) {
-      log.warn("No bundled bridge-version.txt found; skipping engineVersion auto-pin")
+    val abi = toolAgentAbiVersion()
+    if (abi == null) {
+      log.warn("No bundled agent-abi-version.txt found; skipping engineVersion auto-pin")
       return null
     }
-    return listOf(bridge)
+    // Major is the compatibility axis, so pin the whole major: a patch or minor release of
+    // ifed-agent-abi must not strand a fleet that can still run this plan.
+    return listOf("${abi.substringBefore('.')}.*")
   }
 
-  private fun toolBridgeId(): String? =
-    resourceOrNull(javaClass.classLoader, "bridge-version.txt")
+  // The CLI ships from the same tree as the agent, so its own agent build version is the
+  // runtime this plan expects; major is the compatibility axis, as with the engine ABI.
+  private fun autoPinRuntimeVersion(): String? {
+    val agent = resourceOrNull(javaClass.classLoader, "agent-version.txt")
+    if (agent == null) {
+      log.warn("No bundled agent-version.txt found; skipping runtimeVersion auto-pin")
+      return null
+    }
+    return "${agent.substringBefore('.')}.*"
+  }
+
+  private fun toolAgentAbiVersion(): String? =
+    resourceOrNull(javaClass.classLoader, "agent-abi-version.txt")
 
   private fun setLogDir(dir: Path) {
     val ctx = LoggerFactory.getILoggerFactory() as LoggerContext

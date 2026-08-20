@@ -56,8 +56,8 @@ class IrisClassifier(FederatedModel):
 
   def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor: ...
   def loss(self, output, data: Dict[str, torch.Tensor]) -> torch.Tensor: ...
-  def load(self, state): load_params(self, state.params)
-  def dump(self): return AgentState(params=dump_params(self), metrics={})
+  def load(self, state): load_params(state.params)
+  def dump(self): return AgentState(params=dump_params(), metrics={})
 ```
 
 The model subclasses `FederatedModel` and declares its training config in `__init__`. `source()` turns the raw dataset into the `Dict[str, Tensor]` the model trains on — `forward()`/`loss()` consume that dict. The loss is a method you define, not a config field.

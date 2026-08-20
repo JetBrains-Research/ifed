@@ -3,7 +3,6 @@ package org.jetbrains.ifed.tool
 import org.jetbrains.ifed.common.serialize.yamlMapper
 import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
-import org.jetbrains.ifed.executor.api.ExecutorApi
 import java.nio.file.Path
 import kotlin.io.path.exists
 import kotlin.io.path.readLines
@@ -39,7 +38,8 @@ interface TaskPlan {
   }
 
   suspend fun prepare()
-  suspend fun validate(executor: ExecutorApi, server: String)
+  /** What this plan is compiled against, keyed as the executor catalog reports it. */
+  fun runtime(): Map<String, String>
   suspend fun compile(seedDir: Path? = null): PlanArtifacts
   fun template(): Path
 
@@ -52,6 +52,9 @@ interface TaskPlan {
   val engine: ExecutionEngineType
   val filename: String
   val sourceName: String
+
+  /** False when init() runs at compile time and ships as the task's sourceState instead. */
+  val serverComputesInitialState: Boolean
 }
 
 fun isAllComments(path: Path): Boolean =

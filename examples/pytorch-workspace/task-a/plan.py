@@ -35,10 +35,10 @@ class RegressionModel(FederatedModel):
     self.linear = nn.Linear(1, 1)
 
   def load(self, state: AgentState) -> None:
-    load_params(self, state.params)
+    load_params(state.params)
 
   def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self))
+    return AgentState(params=dump_params())
 
   def source(self, data: Iris) -> Dict[str, torch.Tensor]:
     return data.tensors()
@@ -64,3 +64,24 @@ def aggregate(agent_states: list[AgentState]) -> AgentState:
 
 def finalize(aggr_state: AgentState, inter_state: InterState) -> ServerState:
   return ServerState(params=aggr_state.params, round=inter_state.round + 1)
+
+
+if __name__ == "__main__":
+  from ifed.player import play
+
+  def make_iris():
+    return [
+      {
+        "sepal_length": torch.tensor(5.0 + i * 0.2),
+        "sepal_width": torch.tensor(3.0 + i * 0.1),
+        "petal_length": torch.tensor(1.5),
+        "petal_width": torch.tensor(0.2),
+        "species": torch.tensor(0),
+      }
+      for i in range(10)
+    ]
+
+  play(datasets=[
+    {"Iris": make_iris()},
+    {"Iris": make_iris()},
+  ])

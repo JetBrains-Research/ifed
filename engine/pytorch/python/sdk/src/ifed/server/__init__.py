@@ -32,35 +32,49 @@ def _check_key(key, kind: str) -> None:
 # cap total histogram elements, mirroring the meter Constants
 MAX_HISTOGRAM_ELEMENTS = 1_000_000
 
-_ACTIVE = False
-_ACC_SCALARS: dict[str, float] = {}
-_ACC_HIST: dict[str, list[float]] = {}
-_ACC_EDGES: dict[str, list[float]] = {}
+# this module travels inside the plan bundle, so a module global would be a per-copy
+# fork; the channel lives in ifed_server_abi, which always travels by reference
+_NS = "ifed.metrics/1"
+
+
+def _section():
+  # imported in-body: a module-scope binding would be captured by value with this module
+  import ifed_server_abi
+
+  channel = ifed_server_abi.channel()
+  if channel is None:
+    return None
+  section = channel.get(_NS)
+  if section is None:
+    section = {"scalars": {}, "histograms": {}, "edges": {}}
+    channel[_NS] = section
+  return section
+
+
+def _envelope_of(channel) -> dict:
+  section = (channel or {}).get(_NS) or {}
+  envelope = {
+    "schema": _SCHEMA,
+    "scalars": dict(section.get("scalars", {})),
+    "histograms": dict(section.get("histograms", {})),
+  }
+  # optional section: absent when no producer emitted edges (keeps the wire minimal)
+  edges = section.get("edges")
+  if edges:
+    envelope["histogram_edges"] = dict(edges)
+  return envelope
 
 
 def _begin() -> None:
-  global _ACTIVE, _ACC_SCALARS, _ACC_HIST, _ACC_EDGES
-  _ACTIVE = True
-  _ACC_SCALARS = {}
-  _ACC_HIST = {}
-  _ACC_EDGES = {}
+  import ifed_server_abi
+
+  ifed_server_abi.open_channel()
 
 
 def _end() -> dict:
-  global _ACTIVE, _ACC_SCALARS, _ACC_HIST, _ACC_EDGES
-  envelope = {
-    "schema": _SCHEMA,
-    "scalars": dict(_ACC_SCALARS),
-    "histograms": dict(_ACC_HIST),
-  }
-  # optional section: absent when no producer emitted edges (keeps the wire minimal)
-  if _ACC_EDGES:
-    envelope["histogram_edges"] = dict(_ACC_EDGES)
-  _ACTIVE = False
-  _ACC_SCALARS = {}
-  _ACC_HIST = {}
-  _ACC_EDGES = {}
-  return envelope
+  import ifed_server_abi
+
+  return _envelope_of(ifed_server_abi.close_channel())
 
 
 def _validate_scalars(scalars) -> dict[str, float]:
@@ -112,18 +126,20 @@ def _validate_histogram_edges(edges, histograms) -> dict[str, list[float]]:
 
 
 def push_metrics(bundle: "MetricsBundle") -> None:
-  if not _ACTIVE:
+  section = _section()
+  if section is None:
     return
+  acc_scalars, acc_hist, acc_edges = section["scalars"], section["histograms"], section["edges"]
   scalars = _validate_scalars(bundle.scalars)
   histograms = _validate_histograms(bundle.histograms)
-  edges = _validate_histogram_edges(bundle.histogram_edges or {}, {**_ACC_HIST, **histograms})
-  if len(_ACC_SCALARS.keys() | _ACC_HIST.keys() | scalars.keys() | histograms.keys()) > MAX_METRIC_KEYS:
+  edges = _validate_histogram_edges(bundle.histogram_edges or {}, {**acc_hist, **histograms})
+  if len(acc_scalars.keys() | acc_hist.keys() | scalars.keys() | histograms.keys()) > MAX_METRIC_KEYS:
     raise ValueError(f"metric key count exceeds cap {MAX_METRIC_KEYS}")
-  merged_hist = {**_ACC_HIST, **histograms}
-  merged_edges = {**_ACC_EDGES, **edges}
+  merged_hist = {**acc_hist, **histograms}
+  merged_edges = {**acc_edges, **edges}
   total_elements = sum(len(v) for v in merged_hist.values()) + sum(len(v) for v in merged_edges.values())
   if total_elements > MAX_HISTOGRAM_ELEMENTS:
     raise ValueError(f"histogram element count exceeds cap {MAX_HISTOGRAM_ELEMENTS}")
-  _ACC_SCALARS.update(scalars)
-  _ACC_HIST.update(histograms)
-  _ACC_EDGES.update(edges)
+  acc_scalars.update(scalars)
+  acc_hist.update(histograms)
+  acc_edges.update(edges)

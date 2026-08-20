@@ -32,16 +32,17 @@ class DiagModel(FederatedModel):
   def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
     return torch.nn.functional.mse_loss(output, data['y'])
 
-  def load(self, state: AgentState) -> None: load_params(self, state.params)
+  def load(self, state: AgentState) -> None: load_params(state.params)
   def dump(self) -> AgentState:
     sc: Dict[str, float] = {}
     hist: Dict[str, List[float]] = {}
-    return AgentState(params=dump_params(self), metrics=MetricsBundle(scalars=sc, histograms=hist))
+    return AgentState(params=dump_params(), metrics=MetricsBundle(scalars=sc, histograms=hist))
 
 
 def compile(output_dir: str):
-  from ifed_compiler import compile_plan
-  from ifed_server import save_state
+  from ifed.compiler import compile_plan
+  from ifed._wire import CODEC_NAME
+  from ifed.phases import save_agent_state
 
   out = Path(output_dir)
   out.mkdir(parents=True, exist_ok=True)
@@ -55,14 +56,15 @@ def compile(output_dir: str):
       zf.write(agent_dir / "model.pt", "model.pt")
       zf.write(agent_dir / "config.json", "config.json")
 
-  state = AgentState(params=dict(DiagModel().state_dict()), metrics=MetricsBundle(scalars={}, histograms={}))
-  save_state(state, str(out / "input-state.pt"), sys.modules[__name__])
+    # written through the compiled codec, so it must happen before tmp is removed
+    state = AgentState(params=dict(DiagModel().state_dict()), metrics=MetricsBundle(scalars={}, histograms={}))
+    save_agent_state(state, str(out / "input-state.pt"), str(build_dir / "server" / CODEC_NAME))
 
 
 def main(argv: list[str] | None = None):
   args = sys.argv[1:] if argv is None else argv
   if not args:
-    from ifed_player import play_agent
+    from ifed.player import play_agent
 
     state = AgentState(params=dict(DiagModel().state_dict()), metrics=MetricsBundle(scalars={}, histograms={}))
     data = [{"x": torch.randint(0, 10, (1,)).squeeze(), "y": torch.randn(1).squeeze()} for _ in range(20)]

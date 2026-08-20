@@ -65,10 +65,10 @@ class TrivialModel(FederatedModel):
         return F.mse_loss(output.squeeze(), data['y'].float())
 
     def load(self, state: AgentState) -> None:
-        load_params(self, state.params)
+        load_params(state.params)
 
     def dump(self) -> AgentState:
-        return AgentState(params=dump_params(self), metrics={"_": 0.0})
+        return AgentState(params=dump_params(), metrics={"_": 0.0})
 
 def init(dir) -> AgentState:
     return AgentState(params=None, metrics={"_": 0.0})
@@ -115,10 +115,10 @@ class MultiModel(FederatedModel):
         return F.mse_loss(output.squeeze(), data['y'].float())
 
     def load(self, state: AgentState) -> None:
-        load_params(self, state.params)
+        load_params(state.params)
 
     def dump(self) -> AgentState:
-        return AgentState(params=dump_params(self), metrics={"_": 0.0})
+        return AgentState(params=dump_params(), metrics={"_": 0.0})
 
 def init(dir) -> AgentState:
     return AgentState(params=None, metrics={"_": 0.0})
@@ -165,10 +165,10 @@ class MultiDatasetModel(FederatedModel):
         return F.mse_loss(output.squeeze(), data['y'].float())
 
     def load(self, state: AgentState) -> None:
-        load_params(self, state.params)
+        load_params(state.params)
 
     def dump(self) -> AgentState:
-        return AgentState(params=dump_params(self), metrics={"_": 0.0})
+        return AgentState(params=dump_params(), metrics={"_": 0.0})
 
 def init(dir) -> AgentState:
     return AgentState(params=None, metrics={"_": 0.0})
@@ -257,10 +257,10 @@ class GenModel(FederatedModel):
         return F.cross_entropy(output, data['label'].long())
 
     def load(self, state: AgentState) -> None:
-        load_params(self, state.params)
+        load_params(state.params)
 
     def dump(self) -> AgentState:
-        return AgentState(params=dump_params(self), metrics={"_": 0.0})
+        return AgentState(params=dump_params(), metrics={"_": 0.0})
 
 def init(dir) -> AgentState:
     return AgentState(params=None, metrics={"_": 0.0})
@@ -386,10 +386,10 @@ class L1RegModel(FederatedModel):
         return mse + 0.001 * l1
 
     def load(self, state: AgentState) -> None:
-        load_params(self, state.params)
+        load_params(state.params)
 
     def dump(self) -> AgentState:
-        return AgentState(params=dump_params(self), metrics={"_": 0.0})
+        return AgentState(params=dump_params(), metrics={"_": 0.0})
 
 def init(dir) -> AgentState:
     return AgentState(params=None, metrics={"_": 0.0})
@@ -472,10 +472,10 @@ class ClassifierModel(FederatedModel):
         return F.cross_entropy(output, data['label'].long())
 
     def load(self, state: AgentState) -> None:
-        load_params(self, state.params)
+        load_params(state.params)
 
     def dump(self) -> AgentState:
-        return AgentState(params=dump_params(self), metrics={"_": 0.0})
+        return AgentState(params=dump_params(), metrics={"_": 0.0})
 
 def init(dir) -> AgentState:
     return AgentState(params=None, metrics={"_": 0.0})
@@ -768,13 +768,13 @@ class EvalModel(FederatedModel):
         self.n += float(data['y'].numel())
 
     def load(self, state: AgentState) -> None:
-        load_params(self, state.params)
+        load_params(state.params)
         self.loss_sum.zero_()
         self.n.zero_()
 
     def dump(self) -> AgentState:
         avg_loss = float((self.loss_sum / self.n.clamp_min(1.0)).item())
-        return AgentState(params=dump_params(self), metrics={"eval_loss": avg_loss})
+        return AgentState(params=dump_params(), metrics={"eval_loss": avg_loss})
 
 def init(dir) -> AgentState:
     return AgentState(params=None, metrics={"_": 0.0})
@@ -867,10 +867,10 @@ class NoShuffleModel(FederatedModel):
         return F.mse_loss(output.squeeze(), data['y'].float())
 
     def load(self, state: AgentState) -> None:
-        load_params(self, state.params)
+        load_params(state.params)
 
     def dump(self) -> AgentState:
-        return AgentState(params=dump_params(self), metrics={"_": 0.0})
+        return AgentState(params=dump_params(), metrics={"_": 0.0})
 
 def init(dir) -> AgentState:
     return AgentState(params=None, metrics={"_": 0.0})

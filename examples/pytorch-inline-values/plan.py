@@ -49,12 +49,12 @@ class IrisClassifier(FederatedModel):
     self.fc2 = nn.Linear(8, 3)
 
   def load(self, state: AgentState) -> None:
-    load_params(self, state.params)
+    load_params(state.params)
 
   def dump(self) -> AgentState:
     sc: Dict[str, float] = {}
     hist: Dict[str, List[float]] = {}
-    return AgentState(params=dump_params(self), metrics=MetricsBundle(scalars=sc, histograms=hist))
+    return AgentState(params=dump_params(), metrics=MetricsBundle(scalars=sc, histograms=hist))
 
   def source(self, data: Iris) -> Dict[str, torch.Tensor]:
     return data.tensors()
@@ -103,7 +103,7 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 
 
 if __name__ == "__main__":
-  from ifed_player import play
+  from ifed.player import play
 
   dataset = [
     {
@@ -123,6 +123,6 @@ if __name__ == "__main__":
     },
   ]
 
-  play(__file__, datasets=[
+  play(datasets=[
     {"Iris": dataset},
   ])

@@ -4,19 +4,17 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 
 data class ServerTarget(
   val driver: String,
-  val executor: String,
   val assigner: String,
   val storage: ArtifactStorageSpec? = null,
 ) {
   companion object {
     fun uniform(url: String, storage: ArtifactStorageSpec? = null) =
-      ServerTarget(url, url, url, storage)
+      ServerTarget(url, url, storage)
   }
 }
 
 private fun dev(base: Int, storagePort: Int) = ServerTarget(
   driver = "http://localhost:${base + 4}",
-  executor = "http://localhost:${base + 6}",
   assigner = "http://localhost:${base + 5}",
   storage = ArtifactStorageSpec.Http("http://localhost:$storagePort"),
 )

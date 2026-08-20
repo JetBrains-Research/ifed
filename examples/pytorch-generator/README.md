@@ -93,12 +93,12 @@ list of row dicts:
 
 ```python
 if __name__ == "__main__":
-  from ifed_player import play
+  from ifed.player import play
 
   def make_noise(n=50):
     return [{"x": torch.randn(4)} for _ in range(n)]
 
-  play(__file__, datasets=[
+  play(datasets=[
     {"Noise": make_noise()},
     {"Noise": make_noise()},
   ])

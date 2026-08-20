@@ -1,4 +1,4 @@
-# Builds a platform-tagged ifed-native wheel for the build platform's arch.
+# Builds a platform-tagged ifed-agent-abi wheel for the build platform's arch.
 # libtorch comes from the pip torch wheel, so this works on linux/amd64 and
 # linux/arm64 without a standalone libtorch download.
 #
@@ -36,7 +36,7 @@ RUN cmake -B /tmp/bridge -S engine/pytorch/agent \
 # Cheap layer: only the wheel packaging depends on the python sources.
 ENV IFED_BRIDGE_PATH=/workspace/engine/pytorch/agent/build/native-libs
 COPY engine/pytorch/python engine/pytorch/python
-RUN cd engine/pytorch/python && uv build --no-sources native --out-dir /wheels
+RUN cd engine/pytorch/python && uv build --no-sources abi/agent --out-dir /wheels
 
 FROM scratch AS export
 COPY --from=build /wheels/ /

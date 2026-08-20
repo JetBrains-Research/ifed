@@ -20,33 +20,43 @@ import torch
 import torch.nn as nn
 
 
-def load_params(model: nn.Module, params: Optional[Dict[str, torch.Tensor]]) -> None:
-  """Load model parameters from a state dict. Use inside ``load()``::
+_TRANSFERRED_BY_AGENT = (
+  "the agent transfers parameters itself; the compiler points this call at the "
+  "bridge op, so it is not callable from plain Python"
+)
+
+
+def load_params(params: Optional[Dict[str, torch.Tensor]]) -> None:
+  """Copy server-sent parameters into the model. Use inside ``load()``::
 
     def load(self, state: AgentState) -> None:
-      load_params(self, state.params)
+      load_params(state.params)
 
   ``None`` leaves the model's own initialized weights untouched (iteration-1 seeding).
   """
-  if params is not None:
-    model.load_state_dict(params, strict=False)
+  raise NotImplementedError(f"load_params: {_TRANSFERRED_BY_AGENT}")
 
 
-def dump_params(model: nn.Module) -> Dict[str, torch.Tensor]:
-  """Dump model parameters as a state dict. Use inside ``dump()``::
+def dump_params() -> Dict[str, torch.Tensor]:
+  """Return the trainable parameters to send back. Use inside ``dump()``::
 
     def dump(self) -> AgentState:
-      return AgentState(params=dump_params(self))
+      return AgentState(params=dump_params())
 
-  With FedSGD (``optimizer=None``), returns gradients instead of weights.
+  Frozen parameters are excluded. With FedSGD (``optimizer=None``) these are gradients.
   """
-  from ifed.config import _federated_configs
-  config = _federated_configs.get(type(model))
-  flow = config.flow if config is not None else None
-  if isinstance(flow, Flow.Train) and flow.optimizer is None:
-    return {n: p.grad.detach().clone()
-            for n, p in model.named_parameters() if p.grad is not None}
-  return {n: p.detach().clone() for n, p in model.named_parameters()}
+  raise NotImplementedError(f"dump_params: {_TRANSFERRED_BY_AGENT}")
+
+
+def _register_param_ops() -> None:
+  """Bind the two stubs to the bridge ops so TorchScript compiles them directly."""
+  from torch.jit._builtins import _register_builtin
+
+  _register_builtin(load_params, "ifed::load_params")
+  _register_builtin(dump_params, "ifed::dump_params")
+
+
+_register_param_ops()
 
 
 __all__ = [

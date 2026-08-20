@@ -118,12 +118,12 @@ class KTOModel(FederatedModel):
     self.lambda_u = nn.Parameter(torch.tensor(1.0))
 
   def load(self, state: AgentState) -> None:
-    load_params(self, state.params)
+    load_params(state.params)
 
   def dump(self) -> AgentState:
     sc: Dict[str, float] = {}
     hist: Dict[str, List[float]] = {}
-    return AgentState(params=dump_params(self), metrics=MetricsBundle(scalars=sc, histograms=hist))
+    return AgentState(params=dump_params(), metrics=MetricsBundle(scalars=sc, histograms=hist))
 
   def _policy_score(self, prompt: torch.Tensor, completion: torch.Tensor) -> torch.Tensor:
     x = torch.cat([prompt, completion], dim=-1)
@@ -280,6 +280,6 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 # ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
-  from ifed_player import play
+  from ifed.player import play
 
-  play(__file__, agents=2)
+  play(agents=2)

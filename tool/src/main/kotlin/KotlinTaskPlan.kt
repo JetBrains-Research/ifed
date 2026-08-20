@@ -6,7 +6,6 @@ import org.jetbrains.ifed.common.serialize.jsonMapper
 import org.jetbrains.ifed.common.std.resource
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.kotlin.common.ParsedPlan
-import org.jetbrains.ifed.executor.api.ExecutorApi
 import java.nio.file.Path
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -20,6 +19,7 @@ class KotlinTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Task
   override val engine = ExecutionEngineType.KOTLIN
   override val filename = "plan.jar"
   override val sourceName = "Plan.kt"
+  override val serverComputesInitialState = true
 
   private val jsonMapper = jsonMapper()
 
@@ -38,7 +38,8 @@ class KotlinTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Task
   }
 
   override suspend fun prepare() {}
-  override suspend fun validate(executor: ExecutorApi, server: String) {}
+  // The Kotlin plan format is unversioned, so there is nothing to declare.
+  override fun runtime() = emptyMap<String, String>()
 
   override suspend fun compile(seedDir: Path?): PlanArtifacts = withContext(Dispatchers.IO) {
     val jar = compileJar()

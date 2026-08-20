@@ -73,6 +73,8 @@ services:
     build:
       context: .
       dockerfile: executor/server/Dockerfile
+      args:
+        IFED_WHEELS: ${IFED_WHEELS:-local}
       secrets:
         - netrc
     env_file:
@@ -169,6 +171,10 @@ services:
     build:
       context: .
       dockerfile: agent/hive/Dockerfile
+      args:
+        IFED_BRIDGE: ${IFED_BRIDGE:-seeded}
+      additional_contexts:
+        seedbridge: service:bridge-seed
       secrets:
         - netrc
     healthcheck:

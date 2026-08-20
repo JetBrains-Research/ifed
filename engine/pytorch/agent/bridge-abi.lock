@@ -1,0 +1,9 @@
+# Pins the ifed-agent-abi version to the bridge sources it was built from.
+#
+# Agents advertise the ifed-agent-abi version; tasks pin a range over it. That version is
+# hand-written, so without this lock a change to the C++/CMake sources would ship a different
+# binary under an unchanged ABI id - and no agent or task could tell.
+#
+# On a bridge source change: bump `version` in abi/agent/pyproject.toml, then run
+#   ./gradlew :engine:pytorch:agent:updateBridgeAbiLock
+2.0.0 fd677af9

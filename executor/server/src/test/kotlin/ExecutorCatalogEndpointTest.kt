@@ -20,7 +20,6 @@ import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.api.server.TaskEnvironment
 import org.jetbrains.ifed.engine.api.server.TaskEnvironmentFactory
-import org.jetbrains.ifed.engine.pytorch.server.PytorchTaskEnvironment
 import org.jetbrains.ifed.executor.api.Catalog
 import org.jetbrains.ifed.executor.core.ExecutorCore
 import org.junit.jupiter.api.AfterAll
@@ -44,9 +43,9 @@ class ExecutorCatalogEndpointTest {
     .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
 
   private val envFactory = object : TaskEnvironmentFactory {
-    override fun create(engineType: ExecutionEngineType, envDir: Path): TaskEnvironment = error("not used")
+    override fun create(engineType: ExecutionEngineType): TaskEnvironment = error("not used")
     override fun dependencies(): Map<String, Map<String, String>> = mapOf(
-      "pytorch" to PytorchTaskEnvironment.catalog,
+      "pytorch" to mapOf("python" to "3.13", "torch" to "2.11"),
       "kotlin" to mapOf("stdlib" to "2.2.0"),
     )
   }
@@ -132,9 +131,26 @@ class ExecutorCatalogEndpointTest {
   }
 
   @Test
+  fun `GET executor v1 catalog reports the engine python minor`() = runBlocking {
+    val client = HttpClient(CIO)
+    try {
+      val httpCatalog: Catalog = mapper.readValue(
+        client.get("${serverUrl()}/executor/v1/catalog").bodyAsText()
+      )
+      assertEquals(
+        "3.13",
+        httpCatalog.dependencies["pytorch"]?.get("python"),
+        "the interpreter minor is a catalog entry",
+      )
+    } finally {
+      client.close()
+    }
+  }
+
+  @Test
   fun `GET executor v1 catalog pytorch torch version matches engine pyproject`() = runBlocking {
     val rawCatalog = Catalog(
-      dependencies = mapOf("pytorch" to PytorchTaskEnvironment.catalog),
+      dependencies = mapOf("pytorch" to mapOf("python" to "3.13", "torch" to "2.11")),
     )
     val client = HttpClient(CIO)
     try {
@@ -146,9 +162,9 @@ class ExecutorCatalogEndpointTest {
         "torch version from HTTP must match engine pyproject.toml",
       )
       assertEquals(
-        rawCatalog.dependencies["pytorch"],
-        httpCatalog.dependencies["pytorch"],
-        "Full pytorch map from HTTP must match engine pyproject.toml",
+        rawCatalog.dependencies["pytorch"]?.minus("python"),
+        httpCatalog.dependencies["pytorch"]?.minus("python"),
+        "Package versions from HTTP must match engine pyproject.toml",
       )
     } finally {
       client.close()

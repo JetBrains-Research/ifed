@@ -1,10 +1,11 @@
 # Multi-File PyTorch Plan
 
 Demonstrates that a PyTorch plan can be split across multiple `.py` files
-in the same directory. IFED loads and merges every `.py` in the plan
-directory (server side) and adds the plan directory to `sys.path` at both
-compile time and agent runtime, so sibling-file imports like
+in the same directory. The compiler loads every `.py` in the plan directory
+and adds that directory to `sys.path`, so sibling-file imports like
 `from model import ...` / `from datasets import ...` resolve transparently.
+The server plan it emits carries the callbacks as a pickled bundle — no
+sources travel to the server.
 
 There is no required `plan.py`. The server callbacks
 (`init` / `prepare` / `aggregate` / `finalize`) live in `server.py`,

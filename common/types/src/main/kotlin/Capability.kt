@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.common.types
 
+import com.fasterxml.jackson.annotation.JsonAlias
 import com.fasterxml.jackson.annotation.JsonFormat
 import org.jetbrains.ifed.common.std.NoArg
 
@@ -26,7 +27,10 @@ data class HardwareCapabilities(
 data class EngineCapabilities(
   val kotlin: Boolean? = null,
   val pytorch: Boolean? = null,
-  val pytorchBridge: String? = null,
+  // The published ifed-agent-abi version. Agents predating the rename report a bridge hash
+  // under the old name; accept it so the value shows up as itself instead of vanishing.
+  @field:JsonAlias("pytorchBridge")
+  val pytorchAbi: String? = null,
 )
 
 @NoArg

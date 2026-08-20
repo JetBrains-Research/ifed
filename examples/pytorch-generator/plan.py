@@ -63,10 +63,10 @@ class BinaryClassifier(FederatedModel):
     self.metrics = BinaryMetrics(auc_bins=AUC_BINS)
 
   def load(self, state: AgentState) -> None:
-    load_params(self, state.params)
+    load_params(state.params)
 
   def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self), metrics=self.metrics.collect())
+    return AgentState(params=dump_params(), metrics=self.metrics.collect())
 
   def source(self) -> Dict[str, torch.Tensor]:
     n = 128
@@ -141,6 +141,6 @@ def export(state: ServerState, dir) -> None:
 
 
 if __name__ == "__main__":
-  from ifed_player import play
+  from ifed.player import play
 
-  play(__file__, agents=2)
+  play(agents=2)

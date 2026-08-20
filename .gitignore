@@ -93,7 +93,7 @@ examples/*/*.pt
 # Synced at build time from engine/pytorch/python/scaffold-task/ (single source of truth)
 tool/src/main/resources/templates/pytorch/plan.py
 tool/src/main/resources/templates/pytorch/pyproject.toml
-engine/pytorch/python/native/src/ifed_native/_native/*
+engine/pytorch/python/abi/agent/src/ifed_agent_abi/_native/*
 
 # Generated egg-info and run-output artifacts
 **/*.egg-info/

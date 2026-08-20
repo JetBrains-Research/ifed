@@ -17,11 +17,11 @@ private fun caps(
   arch: String = "amd64",
   kotlin: Boolean = true,
   sandboxHeapMb: Int? = null,
-  pytorchBridge: String? = null,
+  pytorchAbi: String? = null,
 ) = Capabilities(
   system = SystemCapabilities(os, arch),
   hardware = HardwareCapabilities(cpuCount, memoryMb, diskAvailableMb, gpu, gpuName, null, gpuMemoryMb, sandboxHeapMb),
-  engine = EngineCapabilities(kotlin, pytorch, pytorchBridge),
+  engine = EngineCapabilities(kotlin, pytorch, pytorchAbi),
 )
 
 private fun req(
@@ -227,52 +227,105 @@ class CapabilityMatcherTest {
     assertTrue(CapabilityMatcher.matches(caps(pytorch = false, kotlin = false), req(), ExecutionEngineType.UNKNOWN))
   }
 
-  // ── engineVersion set membership ──────────────────────────────────────────
+  // ── engineVersion range matching ──────────────────────────────────────────
 
   @Test
-  fun `engineVersion single element matches when agent pytorchBridge equals the element`() {
+  fun `engineVersion exact spec matches the same agent abi`() {
     assertTrue(CapabilityMatcher.matches(
-      caps(pytorchBridge = "9f3a1c"),
+      caps(pytorchAbi = "2.0.0"),
+      req(engineVersion = listOf("2.0.0")),
+    ))
+  }
+
+  @Test
+  fun `engineVersion multi-element spec matches when any range contains the agent abi`() {
+    assertTrue(CapabilityMatcher.matches(
+      caps(pytorchAbi = "1.4.0"),
+      req(engineVersion = listOf("2.0.0", "1.*")),
+    ))
+  }
+
+  @Test
+  fun `engineVersion wildcard minor accepts any patch of that minor`() {
+    assertTrue(CapabilityMatcher.matches(
+      caps(pytorchAbi = "2.0.7"),
+      req(engineVersion = listOf("2.0.*")),
+    ))
+  }
+
+  @Test
+  fun `engineVersion open-ended range accepts a newer agent abi`() {
+    assertTrue(CapabilityMatcher.matches(
+      caps(pytorchAbi = "3.1.0"),
+      req(engineVersion = listOf("2.0.0..")),
+    ))
+  }
+
+  @Test
+  fun `engineVersion rejects an agent abi outside every range`() {
+    assertFalse(CapabilityMatcher.matches(
+      caps(pytorchAbi = "3.0.0"),
+      req(engineVersion = listOf("1.*", "2.*")),
+    ))
+  }
+
+  @Test
+  fun `engineVersion rejects an agent advertising a pre-semver bridge id`() {
+    assertFalse(CapabilityMatcher.matches(
+      caps(pytorchAbi = "9f3a1c"),
+      req(engineVersion = listOf("2.*")),
+    ))
+  }
+
+  @Test
+  fun `a pre-semver bridge id is still selectable by its own text`() {
+    assertTrue(CapabilityMatcher.matches(
+      caps(pytorchAbi = "9f3a1c"),
       req(engineVersion = listOf("9f3a1c")),
     ))
   }
 
   @Test
-  fun `engineVersion multi-element set matches when agent pytorchBridge is a member`() {
-    assertTrue(CapabilityMatcher.matches(
-      caps(pytorchBridge = "aabbcc"),
-      req(engineVersion = listOf("9f3a1c", "aabbcc")),
-    ))
+  fun `an absent abi is selectable as null and excluded from every range`() {
+    assertTrue(CapabilityMatcher.matches(caps(pytorchAbi = null), req(engineVersion = listOf("null"))))
+    assertFalse(CapabilityMatcher.matches(caps(pytorchAbi = null), req(engineVersion = listOf("*"))))
+    assertFalse(CapabilityMatcher.matches(caps(pytorchAbi = null), req(engineVersion = listOf("2.*"))))
   }
 
   @Test
-  fun `engineVersion rejects when agent pytorchBridge is not in set`() {
+  fun `a wildcard accepts any declared version but nothing undeclared`() {
+    assertTrue(CapabilityMatcher.matches(caps(pytorchAbi = "2.0.0"), req(engineVersion = listOf("*"))))
+    assertFalse(CapabilityMatcher.matches(caps(pytorchAbi = "9f3a1c"), req(engineVersion = listOf("*"))))
+  }
+
+  @Test
+  fun `engineVersion rejects a malformed spec rather than matching everything`() {
     assertFalse(CapabilityMatcher.matches(
-      caps(pytorchBridge = "deadbeef"),
-      req(engineVersion = listOf("9f3a1c", "aabbcc")),
+      caps(pytorchAbi = "2.0.0"),
+      req(engineVersion = listOf("not-a-version")),
     ))
   }
 
   @Test
-  fun `engineVersion rejects when agent pytorchBridge is null and set is required`() {
+  fun `engineVersion rejects when agent pytorchAbi is null and a spec is required`() {
     assertFalse(CapabilityMatcher.matches(
-      caps(pytorchBridge = null),
-      req(engineVersion = listOf("9f3a1c")),
+      caps(pytorchAbi = null),
+      req(engineVersion = listOf("2.0.0")),
     ))
   }
 
   @Test
-  fun `null engineVersion is unconstrained and matches any agent pytorchBridge`() {
+  fun `null engineVersion is unconstrained and matches any agent pytorchAbi`() {
     assertTrue(CapabilityMatcher.matches(
-      caps(pytorchBridge = "any-bridge-id"),
+      caps(pytorchAbi = "any-bridge-id"),
       req(engineVersion = null),
     ))
   }
 
   @Test
-  fun `null engineVersion also matches agent with null pytorchBridge`() {
+  fun `null engineVersion also matches agent with null pytorchAbi`() {
     assertTrue(CapabilityMatcher.matches(
-      caps(pytorchBridge = null),
+      caps(pytorchAbi = null),
       req(engineVersion = null),
     ))
   }
@@ -280,7 +333,7 @@ class CapabilityMatcherTest {
   @Test
   fun `engineVersion set membership is case-sensitive`() {
     assertFalse(CapabilityMatcher.matches(
-      caps(pytorchBridge = "9F3A1C"),
+      caps(pytorchAbi = "9F3A1C"),
       req(engineVersion = listOf("9f3a1c")),
     ))
   }

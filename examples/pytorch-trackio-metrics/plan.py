@@ -10,7 +10,7 @@ It uses the SDK's `BinaryMetrics(auc_bins=...)` to build a federated ROC at thre
 built-in helpers — `aggregate_metrics()` (sum/avg the agents' scalars, sum the ROC histograms,
 derive FedAvg weights), `weighted_fedavg()` (parameter averaging), and `classification_metrics()`
 (derive AUC / precision / recall / F1 per stage) — and streams the pooled metrics live to Trackio
-via `ifed.server.push_metrics()`. With `metrics: { backend: trackio }` in task.yaml, `ifed task run`
+via `push_metrics()`. With `metrics: { backend: trackio }` in task.yaml, `ifed task run`
 prints the dashboard URL.
 """
 
@@ -24,6 +24,7 @@ from ifed import (
   BinaryMetrics, MetricsBundle, aggregate_metrics, classification_metrics,
   weighted_fedavg, load_params, dump_params,
 )
+from ifed.server import push_metrics
 
 AUC_BINS = 16
 
@@ -75,10 +76,10 @@ class IrisVirginica(FederatedModel):
     self.metrics = BinaryMetrics(auc_bins=AUC_BINS)
 
   def load(self, state: AgentState) -> None:
-    load_params(self, state.params)
+    load_params(state.params)
 
   def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self), metrics=self.metrics.collect())
+    return AgentState(params=dump_params(), metrics=self.metrics.collect())
 
   def source(self, data: Iris) -> Dict[str, torch.Tensor]:
     d = data.tensors()
@@ -125,13 +126,11 @@ def init(dir: Optional[Path]) -> ServerState:
 
 
 def prepare(server_state: ServerState):
-  import ifed.server
-
   # push_metrics also works from prepare()/finalize(); here prepare reports the global-model norm
   # shipped to the agents this round (absent on round 1, where model.pt holds the initial weights).
   norm = _weight_norm(server_state.model_params)
   if norm is not None:
-    ifed.server.push_metrics(MetricsBundle(scalars={"incoming_weight_norm": norm}, histograms={}))
+    push_metrics(MetricsBundle(scalars={"incoming_weight_norm": norm}, histograms={}))
   return (
     AgentState(params=server_state.model_params, metrics=MetricsBundle(scalars={}, histograms={})),
     InterState(round=server_state.round),
@@ -139,29 +138,25 @@ def prepare(server_state: ServerState):
 
 
 def aggregate(agent_states: list[AgentState]) -> AggrState:
-  import ifed.server
-
   # Pool the agents' metrics (scalars reduced by suffix; ROC histograms summed element-wise)
   # and derive FedAvg weights from the per-agent sample counts.
   metrics, weights = aggregate_metrics([s.metrics for s in agent_states])
   # Derive AUC / precision / recall / F1 per stage from the pooled confusion matrix + ROC histograms.
   metrics += classification_metrics(metrics)
   # Stream this round's metrics (scalars + ROC histograms, at every stage) live to Trackio.
-  ifed.server.push_metrics(metrics)
+  push_metrics(metrics)
   return AggrState(params=weighted_fedavg([s.params for s in agent_states], weights))
 
 
 def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
-  import ifed.server
-
   norm = _weight_norm(aggr_state.params)
   if norm is not None:
-    ifed.server.push_metrics(MetricsBundle(scalars={"aggregated_weight_norm": norm}, histograms={}))
+    push_metrics(MetricsBundle(scalars={"aggregated_weight_norm": norm}, histograms={}))
   return ServerState(model_params=aggr_state.params, round=inter_state.round + 1)
 
 
 if __name__ == "__main__":
-  from ifed_player import play
+  from ifed.player import play
 
   # Local `make play` uses synthetic records; the federated run fetches the real Iris parquet
   # (see simulation.yaml).
@@ -174,4 +169,4 @@ if __name__ == "__main__":
     for _ in range(32)
   ]
 
-  play(__file__, datasets=[{"Iris": dataset}])
+  play(datasets=[{"Iris": dataset}])

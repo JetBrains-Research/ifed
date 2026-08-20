@@ -5,7 +5,7 @@ BUILD_DIR = os.path.join(PLAN_DIR, ".build")
 
 
 if __name__ == "__main__":
-  from ifed_player import play
+  from ifed.player import play
 
   datasets = [{
     "SampleDataset": [

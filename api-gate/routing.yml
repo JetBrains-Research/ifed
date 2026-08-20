@@ -98,15 +98,6 @@ http:
         - auth-bearer
 {{- end }}
 
-    executor-route:
-      rule: "PathPrefix(`/executor/`)"
-      service: executor
-      entryPoints: [ web ]
-{{- if ne (env "IFED_AUTH_DISABLED") "true" }}
-      middlewares:
-        - auth-bearer
-{{- end }}
-
     temporal-route:
       rule: "PathPrefix(`/temporal/`)"
       service: temporal
@@ -146,10 +137,6 @@ http:
       loadBalancer:
         servers:
           - url: {{env "IFED_DRIVER_URL"}}
-    executor:
-      loadBalancer:
-        servers:
-          - url: {{env "IFED_EXECUTOR_URL"}}
     temporal:
       loadBalancer:
         servers:

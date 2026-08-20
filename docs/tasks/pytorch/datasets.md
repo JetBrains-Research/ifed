@@ -160,7 +160,7 @@ When you smoke-test a plan with `ifed task play`, you supply records as plain di
 
 ```python
 if __name__ == "__main__":
-  from ifed_player import play
+  from ifed.player import play
 
   def random_iris(n: int) -> list[dict]:
     return [
@@ -174,7 +174,7 @@ if __name__ == "__main__":
       for _ in range(n)
     ]
 
-  play(__file__, datasets=[{"Iris": random_iris(30)}, {"Iris": random_iris(20)}])
+  play(datasets=[{"Iris": random_iris(30)}, {"Iris": random_iris(20)}])
 ```
 
 There is no auto-generated `Record` class — values are plain Python scalars or tensors per field. See [server callbacks](server-callbacks.md#play-mode).

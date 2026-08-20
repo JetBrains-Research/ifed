@@ -10,8 +10,8 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --pr
 ENV PATH="/root/.cargo/bin:${PATH}"
 WORKDIR /workspace
 COPY . .
-# Bound CMake parallelism: under QEMU emulation an unbounded -j spawns one
-# memory-hungry compile per core and thrashes swap.
-ENV IFED_CMAKE_JOBS=4
+# Serial: parallel jobs under emulation thrash swap and corrupt the in-process shell
+# binary (cargo takes its slots from this jobserver too), which shows up as "Error 127".
+ENV IFED_CMAKE_JOBS=1
 RUN --mount=type=cache,id=gradle-bridge-linux,target=/home/gradle/.gradle,sharing=locked \
     ./gradlew :engine:pytorch:agent:copyLibtorchDeps --no-daemon --no-configuration-cache

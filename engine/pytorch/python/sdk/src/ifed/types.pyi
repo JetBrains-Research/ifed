@@ -1,6 +1,10 @@
-from typing import Dict, List, Tuple
+from typing import Dict, List, Tuple, TypeVar
 
 import torch
+
+# Row-preserving Dataset methods return the caller's own subclass, so chained
+# calls keep the declared field surface (typing.Self needs 3.11; floor is 3.10).
+_D = TypeVar("_D", bound="Dataset")
 
 
 class Tokenizer:
@@ -640,7 +644,7 @@ class Dataset:
       return raw.tensors()  # quick passthrough in source()
     """
     ...
-  def filter(self, mask: torch.Tensor) -> "Dataset":
+  def filter(self: _D, mask: torch.Tensor) -> _D:
     """Filter rows by bool mask.
 
     Example::
@@ -648,7 +652,7 @@ class Dataset:
       valid = raw.filter(raw.get_float("score").tensor() > 0)
     """
     ...
-  def select(self, columns: List[str]) -> "Dataset":
+  def select(self: _D, columns: List[str]) -> _D:
     """Select columns by name. Returns new Dataset.
 
     Example::
@@ -656,7 +660,7 @@ class Dataset:
       subset = raw.select(["score", "age", "target"])
     """
     ...
-  def join(self, other: "Dataset", on: str, how: str) -> "Dataset":
+  def join(self: _D, other: "Dataset", on: str, how: str) -> _D:
     """Join two datasets on a shared key column. how: inner/left/right/outer.
 
     Example::
@@ -664,7 +668,7 @@ class Dataset:
       merged = raw.join(labels, "request_id", "inner")
     """
     ...
-  def join_on(self, other: "Dataset", left_on: str, right_on: str, how: str) -> "Dataset":
+  def join_on(self: _D, other: "Dataset", left_on: str, right_on: str, how: str) -> _D:
     """Join on differently-named key columns.
 
     Example::

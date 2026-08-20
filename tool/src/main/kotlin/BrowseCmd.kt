@@ -23,7 +23,7 @@ class BrowseCmd : Subcommand("browse", "Browse available agents and datasets by 
   ).default(DEFAULT_SERVER)
   private val population by option(ArgType.String, fullName = "population", description = "Population (hierarchical)")
   private val version by option(ArgType.String, fullName = "version", description = "Version range spec (e.g. 1.4.*)")
-  private val engine by option(ArgType.String, fullName = "engine", description = "Engine: pytorch | kotlin; pin a pytorch bridge as pytorch:<id>, comma-separate for a set")
+  private val engine by option(ArgType.String, fullName = "engine", description = "Engine: pytorch | kotlin; filter by pytorch agent-abi version range as pytorch:<range> (e.g. pytorch:2.*), comma-separate for a set")
   private val runtimeVersion by option(ArgType.String, fullName = "runtime-version", description = "Agent runtime version range spec (e.g. 2.*)")
   private val gpu by option(ArgType.Boolean, fullName = "gpu", description = "Require GPU")
   private val os by option(ArgType.String, fullName = "os", description = "Operating system (e.g. linux)")
@@ -40,14 +40,14 @@ class BrowseCmd : Subcommand("browse", "Browse available agents and datasets by 
   )
 
   override fun execute() = runBlocking {
-    // --engine accepts `type` or `type:<bridge>` tokens (e.g. pytorch:9f3a1c,pytorch:a2b4); the bridge ids form a set.
+    // --engine accepts `type` or `type:<abi-range>` tokens (e.g. pytorch:2.*); an agent matches any of them.
     val engineTokens = engine?.csvOrNull()
     val engineType = engineTokens?.map { it.substringBefore(":") }?.distinct()?.let { types ->
       require(types.size == 1) { "--engine must use a single engine type, got: ${types.joinToString(",")}" }
       ExecutionEngineType.valueOf(types.single().uppercase())
     }
     val engineVersions = engineTokens?.mapNotNull { it.substringAfter(":", "").ifBlank { null } }?.takeIf { it.isNotEmpty() }
-    require(engineVersions == null || engineType == ExecutionEngineType.PYTORCH) { "a bridge id (pytorch:<id>) is only valid with engine pytorch" }
+    require(engineVersions == null || engineType == ExecutionEngineType.PYTORCH) { "an agent-abi version range (pytorch:<range>) is only valid with engine pytorch" }
     val format = describe?.let {
       DescribeFormat.parse(it) ?: error("Invalid --describe value '$it'. Valid values: ${DescribeFormat.values}")
     }

@@ -77,10 +77,10 @@ class NoLossModel(FederatedModel):
     return self.fc(data['x'].unsqueeze(-1)).squeeze(-1)
 
   def load(self, state: AgentState) -> None:
-    load_params(self, state.params)
+    load_params(state.params)
 
   def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self), metrics={"_": 0.0})
+    return AgentState(params=dump_params(), metrics={"_": 0.0})
 
 def init(dir) -> ServerState:
   return ServerState(model_params=None, round=0)
@@ -178,10 +178,10 @@ class ClassifierModel(FederatedModel):
     return torch.nn.functional.cross_entropy(output, data['species'].long())
 
   def load(self, state: AgentState) -> None:
-    load_params(self, state.params)
+    load_params(state.params)
 
   def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self), metrics={"_": 0.0})
+    return AgentState(params=dump_params(), metrics={"_": 0.0})
 
 def init(dir) -> ServerState:
   return ServerState(model_params=None, round=0)
@@ -275,10 +275,10 @@ class SimpleModel(FederatedModel):
     return torch.nn.functional.cross_entropy(output, data['species'].long())
 
   def load(self, state: AgentState) -> None:
-    load_params(self, state.params)
+    load_params(state.params)
 
   def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self), metrics={"_": 0.0})
+    return AgentState(params=dump_params(), metrics={"_": 0.0})
 
 def init(dir) -> ServerState:
   return ServerState(model_params=None, round=0)
@@ -386,10 +386,10 @@ class SimpleModel(FederatedModel):
     return torch.nn.functional.cross_entropy(output, data['species'].long())
 
   def load(self, state: AgentState) -> None:
-    load_params(self, state.params)
+    load_params(state.params)
 
   def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self), metrics={"_": 0.0})
+    return AgentState(params=dump_params(), metrics={"_": 0.0})
 
 def init(dir) -> ServerState:
   return ServerState(model_params=None, round=0)

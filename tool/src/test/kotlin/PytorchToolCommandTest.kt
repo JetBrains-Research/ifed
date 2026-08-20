@@ -242,10 +242,10 @@ class Model(FederatedModel):
     return F.cross_entropy(output, data['label'].long())
 
   def load(self, state: AgentState) -> None:
-    load_params(self, state.params)
+    load_params(state.params)
 
   def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self), metrics={"_": 0.0})
+    return AgentState(params=dump_params(), metrics={"_": 0.0})
 
 
 def init(dir) -> ServerState:
@@ -332,10 +332,10 @@ class Model(FederatedModel):
     return F.cross_entropy(output, data['label'].long())
 
   def load(self, state: AgentState) -> None:
-    load_params(self, state.params)
+    load_params(state.params)
 
   def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self), metrics={"_": 0.0})
+    return AgentState(params=dump_params(), metrics={"_": 0.0})
 
 
 def init(dir) -> ServerState:

@@ -20,7 +20,44 @@ The scaffolded `my_task/` directory contains:
 | `pyproject.toml` | Python deps for `plan.py` — catalog packages plus any extras you add. See [dependencies](dependencies.md). |
 | `type` | Engine marker — contains `PYTORCH`. Drives engine routing in the CLI. |
 
-A plan may also be split across several `.py` files in the task directory — IFED loads and merges all of them on the server, so callbacks, the model, and `Dataset` subclasses can live wherever you like. Files (and package directories) whose names start with `_` are ignored by the loader; use that for local helper scripts that shouldn't run on the server (see [pitfalls](pitfalls.md#helper-scripts-run-on-the-server--prefix-them-with-_)).
+A plan may also be split across several `.py` files in the task directory — the compiler loads all of them, so callbacks, the model, and `Dataset` subclasses can live wherever you like. Files (and package directories) whose names start with `_` are ignored by the loader; use that for local helper scripts that are not part of the plan (see [pitfalls](pitfalls.md#helper-scripts-run-at-compile-time--prefix-them-with-_)).
+
+## Plans that are not a directory
+
+A task directory is one way in, not the only one. The compiler also takes the model class
+directly, which is what you want when the plan lives inside a library you already import:
+
+```python
+from ifed.compiler import Compiler
+from mylib import MyModel, prepare, aggregate, finalize, init
+
+Compiler(output_dir="build").compile(
+    model=MyModel, init=init,
+    prepare=prepare, aggregate=aggregate, finalize=finalize,
+)
+```
+
+`ifed.player.play` stays path-based on purpose: it rehearses how a plan is really executed,
+discovery included, so what it runs is what a submitted task runs.
+
+Nothing is inferred from the layout in this mode: no directory is globbed, the working
+directory is not consulted, and the model may sit in any package alongside any other
+imports. Two consequences follow.
+
+**Relative file reads need an anchor.** A plan that opens its own asset (`open("tokenizer.json")`)
+resolves it against the working directory, so state one:
+
+```python
+Compiler(output_dir="build", assets_dir="/where/the/assets/live")
+```
+
+In directory mode that is filled in for you — the plan directory is its own assets directory.
+
+**The bundle carries your code.** Everything the callbacks reach travels inside the bundle
+by value, except `cloudpickle`, `ifed_server_abi`, `numpy` and `torch`, which the executor
+already has. Compiling then dry-runs the bundle with the SDK uninstalled, so a reference to
+something only your machine has fails at compile time rather than mid-iteration on the
+server. Pass `verify=False` to skip that check.
 
 Walkthrough with sample data and assertions: [quickstart](../quickstart.md#pytorch-quickstart).
 
@@ -108,11 +145,11 @@ class IrisClassifier(FederatedModel):
 
   # Restore weights received from the server at the start of a round.
   def load(self, state: AgentState) -> None:
-    load_params(self, state.params)
+    load_params(state.params)
 
   # Export trained weights + collected metrics back to the server at the end of a round.
   def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self), metrics=self.metrics.collect())
+    return AgentState(params=dump_params(), metrics=self.metrics.collect())
 
 # --- Server callbacks: module-level functions forming the FedAvg loop ---
 
@@ -146,7 +183,7 @@ What's happening:
 
 - `source()` turns the raw `Iris` dataset into the `Dict[str, Tensor]` your model trains on. It runs **once per round** (before training), under `no_grad`, over the agent's full local data. `forward()`, `loss()`, and `evaluate()` all receive a batch sliced from that dict — not the `Iris` object.
 - `forward()` / `loss()` are TorchScript-compiled and run every training batch. `evaluate()` runs on the held-out test split at the configured stage and feeds a `MulticlassMetrics` accumulator.
-- `load()` / `dump()` move weights (and metrics) between the agent and the server. `dump_params(self)` returns the trainable weights; `load_params(self, ...)` restores them.
+- `load()` / `dump()` move weights (and metrics) between the agent and the server. `dump_params()` returns the trainable weights; `load_params(...)` restores them.
 - The constructor declares the training config — optimizer, batch size, evaluation — by calling `super().__init__(flow=..., batch_size=...)`.
 - The server callbacks (`init` → `prepare` → `aggregate` → `finalize`) form the FedAvg loop: ship weights to agents, average the trained weights (weighted by sample count via `weighted_fedavg`), fold the averaged metrics into `AggrState`, and produce the next `ServerState`.
 

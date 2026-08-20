@@ -10,10 +10,11 @@ def test_dataset_metaclass_name():
   assert type(Dataset).__name__ == "_DatasetMeta"
 
 
-def test_dataset_subclass_metaclass():
+def test_dataset_subclass_becomes_marked_view():
   class Foo(Dataset):
     pass
-  assert type(Foo).__name__ == "_DatasetMeta"
+  assert Foo._ifed_dataset is True
+  assert Foo.__module__.startswith("_ifed_view_Foo_")
 
 
 def test_schema_less_dataset_has_empty_fields():

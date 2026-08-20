@@ -12,10 +12,16 @@ val bridgeVersion: Configuration by configurations.creating {
   isCanBeResolved = true
 }
 
+val agentAbiVersion: Configuration by configurations.creating {
+  isCanBeConsumed = false
+  isCanBeResolved = true
+}
+
 dependencies {
   implementation(libs.kotlinxCli)
   implementation(libs.kotlinxCoroutines)
   implementation(libs.bundles.jackson)
+  implementation(libs.jacksonToml)
   implementation(libs.bundles.ktorClient)
   implementation(libs.bundles.ktorServer)
   implementation(project(":common:server"))
@@ -33,7 +39,6 @@ dependencies {
   implementation(project(":assigner:api:http"))
   implementation(project(":executor:server"))
   implementation(project(":executor:core"))
-  implementation(project(":executor:client"))
   implementation(project(":executor:api"))
   implementation(project(":meter:core"))
   implementation(project(":meter:api:temporal"))
@@ -54,6 +59,7 @@ dependencies {
   implementation(project(":engine:pytorch:server"))
   implementation(project(":common:safetensors"))
   bridgeVersion(project(path = ":engine:pytorch:agent", configuration = "bridgeVersionElements"))
+  agentAbiVersion(project(path = ":engine:pytorch:agent", configuration = "agentAbiVersionElements"))
   implementation(kotlin("compiler-embeddable"))
   implementation(platform(libs.gcloudBom))
   implementation(libs.gcloudLogging)
@@ -94,7 +100,7 @@ val setupPytorchTestHome by tasks.registering {
     Files.createSymbolicLink(venvLink, target)
     val python = target.resolve("bin/python").toString()
     val pkgDir = pythonPackagesDir.absolutePath
-    for (pkg in listOf("sdk", "compiler", "server", "agent", "player", "native")) {
+    for (pkg in listOf("sdk", "abi/server", "abi/agent")) {
       val proc = ProcessBuilder("uv", "pip", "install", "--python", python, "--no-deps", "-q", "$pkgDir/$pkg")
         .redirectErrorStream(true).start()
       val out = proc.inputStream.bufferedReader().readText()
@@ -114,6 +120,12 @@ tasks.withType<Test> {
   if (tierNeedsNative) dependsOn(":engine:pytorch:agent:copyLibtorchDeps")
   systemProperty(
     "pytorch.test.venv",
+    rootProject.layout.buildDirectory.dir("pytorch-test-venv").get().asFile.absolutePath
+  )
+  // Compile plans against the repo's own SDK and compiler rather than the task's published
+  // pins, so tests cover engine changes before they are published.
+  environment(
+    "IFED_PYTHON_VENV",
     rootProject.layout.buildDirectory.dir("pytorch-test-venv").get().asFile.absolutePath
   )
   // Production code resolves the venv via PytorchPaths.IFED_PYTORCH_HOME which
@@ -206,6 +218,7 @@ tasks.processResources {
   dependsOn(generateBuildInfo, syncPytorchTemplates)
   from(generateBuildInfo)
   from(bridgeVersion)
+  from(agentAbiVersion)
 }
 
 // logback.xml is excluded from the fat jar, then re-added afterwards.

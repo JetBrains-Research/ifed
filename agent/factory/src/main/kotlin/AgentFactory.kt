@@ -172,9 +172,10 @@ object AgentFactory {
     engines.start()
     val (engine, updatedHardware) = runDiagnostics(engines, hardware, "Diag", diagVersion)
 
-    // Bridge id is only meaningful when pytorch actually came up in diagnostics.
-    val pytorchBridge = if (engine.pytorch == true) resourceOrNull(config.resourceClassLoader, "bridge-version.txt") else null
-    val engineWithBridge = engine.copy(pytorchBridge = pytorchBridge)
+    // Only meaningful when pytorch actually came up in diagnostics.
+    val pytorchAbi =
+      if (engine.pytorch == true) resourceOrNull(config.resourceClassLoader, "agent-abi-version.txt") else null
+    val engineWithBridge = engine.copy(pytorchAbi = pytorchAbi)
     log.info("Engine capabilities: {}", engineWithBridge)
 
     val capabilities = Capabilities(system, updatedHardware, engineWithBridge)

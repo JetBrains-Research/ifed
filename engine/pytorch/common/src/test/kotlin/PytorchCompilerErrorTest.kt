@@ -123,10 +123,10 @@ class InitFailsModel(FederatedModel):
         return F.mse_loss(output.squeeze(), data['y'])
 
     def load(self, state: AgentState) -> None:
-        load_params(self, state.params)
+        load_params(state.params)
 
     def dump(self) -> AgentState:
-        return AgentState(params=dump_params(self))
+        return AgentState(params=dump_params())
 
 def init(dir):
     raise ValueError('seed data missing: expected train.csv')

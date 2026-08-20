@@ -10,52 +10,40 @@ import java.util.zip.ZipFile
 
 class PytorchServerPlanBundle private constructor(
   private val serverPaths: List<Path>,
-  val pyprojectFile: Path,
   private val tmpDir: Path?,
 ) : AutoCloseable {
-  constructor(
-    serverPaths: List<Path>,
-    pyprojectPath: Path,
-  ) : this(serverPaths, pyprojectPath, null)
+  constructor(serverPaths: List<Path>) : this(serverPaths, null)
 
   val serverDir: Path get() = tmpDir ?: error("serverDir is only available after load()")
 
   companion object {
-    private const val PYPROJECT_TOML = "pyproject.toml"
-    private const val ENV_PREFIX = "env/"
-    private const val ENV_PYPROJECT_TOML = "$ENV_PREFIX$PYPROJECT_TOML"
-    private const val PY_EXT = "py"
-
-    // Single source of bundle-exclusion rules, applied at every path depth.
-    private fun isIgnoredDir(name: String) = name == "__pycache__" || name.endsWith(".egg-info")
-    private fun isIgnoredFile(name: String) = name.endsWith(".pyc")
+    /** The cloudpickled server callbacks — the plan itself, as the server sees it. */
+    const val CALLBACKS_PKL = "callbacks.pkl"
 
     suspend fun load(source: Path): PytorchServerPlanBundle =
       load(source, Files.createTempDirectory("server-plan").toRealPath())
 
+    // Flat by contract: the plan's code travels inside callbacks.pkl, so the bundle is a
+    // handful of files with fixed names and never a package tree to import.
     suspend fun load(source: Path, scratchDir: Path): PytorchServerPlanBundle = withContext(Dispatchers.IO) {
       val targetDir = scratchDir.normalize()
-      val pyproject = targetDir.resolve(PYPROJECT_TOML)
       ZipFile(source.toFile()).use { zip ->
-        val pyprojectEntry = zip.getEntry(ENV_PYPROJECT_TOML) ?: zip.getEntry(PYPROJECT_TOML)
-          ?: throw IllegalStateException("pyproject.toml not found in server plan: $source. Upgrade your ifed CLI and re-run.")
-        zip.getInputStream(pyprojectEntry).use { input ->
-          pyproject.toFile().writeBytes(input.readBytes())
-        }
         val entries = zip.entries()
         while (entries.hasMoreElements()) {
           val e = entries.nextElement()
           if (e.isDirectory) continue
-          val name = e.name
-          if (name == PYPROJECT_TOML || name.startsWith(ENV_PREFIX)) continue
-          // Preserve package directory structure so `import <pkg>` resolves against the plan dir.
-          val out = targetDir.resolve(name).normalize()
-          require(out.startsWith(targetDir)) { "Zip entry escapes target directory: $name" }
-          Files.createDirectories(out.parent)
+          val out = targetDir.resolve(e.name).normalize()
+          require(out.parent == targetDir) { "Zip entry is not a flat bundle file: ${e.name}" }
           zip.getInputStream(e).use { it.copyTo(out.toFile().outputStream()) }
+          // Python's open() follows links, so a symlinked entry would read outside the plan dir.
+          require(!Files.isSymbolicLink(out)) { "Zip entry is a symlink: ${e.name}" }
         }
       }
-      PytorchServerPlanBundle(emptyList(), pyproject, targetDir)
+      check(Files.isRegularFile(targetDir.resolve(CALLBACKS_PKL))) {
+        "$CALLBACKS_PKL not found in server plan: $source. The plan carries the server callbacks " +
+          "as a cloudpickled bundle; recompile the plan with a current ifed client and re-submit."
+      }
+      PytorchServerPlanBundle(emptyList(), targetDir)
     }
   }
 
@@ -63,29 +51,8 @@ class PytorchServerPlanBundle private constructor(
     check(tmpDir == null) { "save() is not supported on a bundle produced by load()" }
     Zip.create(target) {
       for (p in serverPaths) {
-        if (p.toFile().isDirectory) {
-          if (!isIgnoredDir(p.fileName.toString())) saveDir(p)
-        } else {
-          val name = p.fileName.toString()
-          require(name.endsWith(".$PY_EXT")) {
-            "Server file '$p' must be a .py file or a package directory."
-          }
-          entry(name, p)
-        }
-      }
-      entry(ENV_PYPROJECT_TOML, pyprojectFile)
-    }
-  }
-
-  private fun Zip.ZipBuilder.saveDir(dir: Path) {
-    val base = dir.toAbsolutePath().normalize()
-    val dirName = dir.fileName.toString()
-    Files.walk(dir).use { stream ->
-      stream.filter { it.toFile().isFile }.forEach { f ->
-        val rel = base.relativize(f.toAbsolutePath().normalize())
-        val parts = (0 until rel.nameCount).map { rel.getName(it).toString() }
-        if (parts.dropLast(1).any { isIgnoredDir(it) } || isIgnoredFile(parts.last())) return@forEach
-        entry("$dirName/${parts.joinToString("/")}", f)
+        require(!p.toFile().isDirectory) { "Server plan is flat; not a directory: $p" }
+        entry(p.fileName.toString(), p)
       }
     }
   }

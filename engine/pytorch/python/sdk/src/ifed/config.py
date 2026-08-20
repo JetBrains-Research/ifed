@@ -6,6 +6,11 @@ from typing import NamedTuple, Optional, Union
 class EvalContext(NamedTuple):
   stage: int
   epoch: int = -1
+  # Derived flags: TorchScript resolves NamedTuple fields but not enum members,
+  # so scripted code tests these instead of comparing stage to EvalStage.
+  is_before_train: bool = False
+  is_after_epoch: bool = False
+  is_after_train: bool = False
 
 
 class EvalStage(IntFlag):

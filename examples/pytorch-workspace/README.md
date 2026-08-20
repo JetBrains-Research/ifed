@@ -30,6 +30,7 @@ ifed task run task-b --workspace . --server simulation
 ```
 
 `--workspace` makes IFED locate `.venv` at the workspace root, run `uv sync
---all-packages` there, compile against that environment, and ship the
-`iris_shared` source inside the server plan bundle so the simulated/remote
-server can import it.
+--all-packages` there, and compile against that environment. `iris_shared` is a
+path dependency the server cannot install, so the compiler pickles the code the
+callbacks reach into the server plan bundle by value — the simulated/remote
+server never imports `iris_shared` by name.

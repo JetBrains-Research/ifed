@@ -55,10 +55,11 @@ object FleetAggregator {
       byPopulation.bump(agent.population)
       byVersion.bump(agent.version.toString())
       if (agent.capabilities.engine.kotlin == true) byEngine.bump("kotlin")
-      // pytorch agents carry their bridge id inline so engine rows read "pytorch:<bridge>".
+      // Always "pytorch:<abi>", so the row reads as the same thing the --engine filter takes.
+      // An agent that declares no ABI shows as "pytorch:null" rather than merging into a
+      // bucket that would otherwise be read as "any version".
       if (agent.capabilities.engine.pytorch == true) {
-        val bridge = agent.capabilities.engine.pytorchBridge
-        byEngine.bump(if (bridge != null) "pytorch:$bridge" else "pytorch")
+        byEngine.bump("pytorch:${agent.capabilities.engine.pytorchAbi}")
       }
       byRuntimeVersion.bump(agent.runtimeVersion.toString())
       byGpu.bump(if (agent.capabilities.hardware.gpu == true) "yes" else "no")
