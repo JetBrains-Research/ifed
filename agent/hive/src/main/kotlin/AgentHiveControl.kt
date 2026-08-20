@@ -9,6 +9,8 @@ import kotlinx.coroutines.*
 import org.jetbrains.ifed.agent.api.AgentApi
 import org.jetbrains.ifed.agent.factory.AgentConfig
 import org.jetbrains.ifed.agent.factory.AgentFactory
+import org.jetbrains.ifed.agent.probeOshi.OshiCpuStatsSource
+import org.jetbrains.ifed.agent.probeOshi.OshiHardwareProbe
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.AssignerAgentApi
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
@@ -340,6 +342,8 @@ class AgentHiveControl {
         workerCount = System.getenv("IFED_SANDBOX_WORKER_COUNT")?.toIntOrNull() ?: 1,
         workerIdleTimeout = Duration.ofMinutes(10),
         datasetRetentionFrequency = 100,
+        hardwareProbe = OshiHardwareProbe(),
+        cpuStats = OshiCpuStatsSource(),
         allowPytorchCuda = System.getenv("IFED_ALLOW_PYTORCH_CUDA")?.lowercase() == "true",
         shareLog = true,
         accessToken = accessToken,

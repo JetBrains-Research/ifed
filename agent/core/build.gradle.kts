@@ -31,7 +31,6 @@ dependencies {
   implementation(libs.kotlinCoroutinesSlf4j)
   implementation(libs.bundles.logging)
   implementation(libs.bundles.ktorClient)
-  implementation(libs.oshi)
   implementation(project(":assigner:client"))
   implementation(project(":artifactStorage:factory"))
 

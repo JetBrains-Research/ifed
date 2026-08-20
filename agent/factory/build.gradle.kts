@@ -58,14 +58,13 @@ val platformProvidedGroups = setOf(
   "ch.qos.logback",
   // JNA must come from the host: its jnidispatch native can only be loaded by one classloader, and the IDE
   // loads it early from `jna.boot.library.path` with `jna.nosys`/`jna.noclasspath` set. A second copy in the
-  // plugin classloader can then never link ("Unable to locate JNA native support library").
+  // plugin classloader can then never link ("Unable to locate JNA native support library"). Chronicle Queue
+  // drags it in transitively (net.openhft:posix -> jna-platform -> jna), so this stays necessary even though
+  // no agent code calls JNA directly any more.
   "net.java.dev.jna",
-  // oshi follows JNA for the same reason, one level up: a bundled oshi is what binds to the host's JNA, so
-  // pinning it here means re-pinning every time the platform moves JNA. Taking oshi from the host makes that
-  // pairing the host's problem — it ships and tests them together. Requires the plugin to keep declaring
-  // `intellij.libraries.oshi.core`. The version in libs.versions.toml still governs hive and the CLI, where
-  // Gradle resolves oshi and JNA as one consistent set.
-  "com.github.oshi",
+  // oshi needs no entry here: the native-backed probes live behind interfaces in :agent:api, implemented in
+  // :agent:probeOshi for hive and the CLI, and by the embedder for an IDE. Nothing on this jar's classpath
+  // depends on oshi, and `allowedJarRoots` omits `oshi/` so checkShadowJarRoots fails if that ever changes.
 )
 
 tasks.shadowJar {

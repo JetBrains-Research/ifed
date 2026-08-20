@@ -7,6 +7,7 @@ plugins {
 dependencies {
   api(project(":agent:core"))
   implementation(project(":agent:factory"))
+  implementation(project(":agent:probeOshi"))
   implementation(project(":engine:factory:sandbox:agent"))
   implementation(project(":common:server"))
   implementation(project(":common:telemetry"))
