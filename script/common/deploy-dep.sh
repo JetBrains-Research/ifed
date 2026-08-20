@@ -23,6 +23,8 @@
 
 set -euo pipefail
 
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/gcloud-account.sh"
+
 die() { echo "Error: $*" >&2; exit 1; }
 sha256() { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; }
 
@@ -111,6 +113,7 @@ curl_retry 5 \
 
 # --- Mirror to GCS (optional) ---
 command -v gsutil &>/dev/null || die "gsutil not found — required for GCS mirroring"
+ensure_gcloud_account
 echo "Mirroring to GCS (gs://$GCS_BUCKET) ..."
 gsutil -q cp "$TARBALL" "$(gcs_path "$ARTIFACT_PATH")"
 gsutil -q cp "$SHA256_TXT" "$(gcs_path "$ARTIFACT_PATH.sha256")"
