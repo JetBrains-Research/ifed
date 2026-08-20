@@ -7,7 +7,6 @@ plugins {
 dependencies {
   api(project(":agent:core"))
   implementation(project(":agent:factory"))
-  implementation(project(":agent:probeOshi"))
   implementation(project(":engine:factory:sandbox:agent"))
   implementation(project(":common:server"))
   implementation(project(":common:telemetry"))
@@ -23,6 +22,8 @@ dependencies {
   implementation(libs.jacksonYaml)
   implementation(libs.kotlinxCli)
   implementation(libs.kotlinxCoroutines)
+  // oshi lands here and nowhere else: it binds JNA, which only one classloader in a process can link.
+  implementation(libs.oshi)
   implementation(libs.bundles.logging)
   implementation(libs.parquetAvro)
   implementation(libs.hadoopCommon) {

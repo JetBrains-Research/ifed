@@ -51,7 +51,7 @@ private val ApplicationCall.safeUri: String get() = sanitizeForLog(request.uri)
 
 class PayloadTooLargeException(message: String) : RuntimeException(message)
 
-private const val DEFAULT_MAX_BODY_SIZE_BYTES = 1L * 1024 * 1024 // 1 MB
+const val DEFAULT_MAX_BODY_SIZE_BYTES = 1L * 1024 * 1024 // 1 MB
 
 private const val MAX_CAUSE_CHAIN_DEPTH = 32
 

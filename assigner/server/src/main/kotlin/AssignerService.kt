@@ -28,8 +28,11 @@ private val logMapper = jsonMapper()
 private const val LOG_INGEST_MAX_DECOMPRESSED_BYTES: Long = 8L * 1024 * 1024
 private const val REPORT_ERROR_MAX_DECOMPRESSED_BYTES: Long = 2L * 1024 * 1024
 
+// an agent sends at most 1 MB of dataset descriptors; the rest is margin for JSON and non-ASCII field names
+private const val MAX_REQUEST_BODY_BYTES: Long = 4L * 1024 * 1024
+
 private const val MAX_DESCRIPTORS = 64
-private const val MAX_DESCRIPTOR_FIELDS = 512
+private const val MAX_DESCRIPTOR_FIELDS = 5000
 // headroom over the writer's 1024-char field-name bound so a writer bump needs no server deploy
 private const val MAX_FIELD_TEXT_LEN = 2048
 
@@ -48,6 +51,8 @@ internal fun validateDescriptors(descriptors: List<DatasetDescriptor>): String? 
       else DatasetIdentity.DATASET_NAME.matches(d.name)
     if (!nameOk) return "Invalid dataset name"
     if (!DatasetIdentity.SAFE_SEGMENT.matches(d.version)) return "Invalid dataset version"
+    // browse reads `truncated` as "no schema exists for this key", so a schema alongside it must not pass
+    if (d.truncated && d.fields.isNotEmpty()) return "A truncated descriptor must carry no fields"
     if (d.fields.size > MAX_DESCRIPTOR_FIELDS) return "Too many fields (max $MAX_DESCRIPTOR_FIELDS)"
     for ((k, v) in d.fields) {
       if (k.length > MAX_FIELD_TEXT_LEN || v.length > MAX_FIELD_TEXT_LEN) {
@@ -253,6 +258,7 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
   tls = ctx.tls,
   log = LoggerFactory.getLogger(AssignerService::class.java),
   responseWriteTimeoutSeconds = ctx.responseWriteTimeoutSeconds,
+  maxBodySizeBytes = MAX_REQUEST_BODY_BYTES,
 ) {
   private val dependencies = DependencyRegistryOverStorage(ctx.dependencies)
   private val fleetPeers = DnsFleetPeers(ctx.peersDns, ctx.port)

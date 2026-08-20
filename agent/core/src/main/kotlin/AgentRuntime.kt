@@ -84,14 +84,14 @@ class AgentRuntime(
   companion object {
     private const val EMPTY_RESPONSE_GUARD_MS = 1000L
 
-    // headroom under the assigner's 64/512/256 descriptor limits: an over-limit request is rejected whole
+    // mirrors the assigner's 64/5000/256 descriptor limits: an over-limit request is rejected whole
     private const val MAX_REPORTED_DATASETS = 48
-    private const val MAX_REPORTED_FIELDS = 384
+    private const val MAX_REPORTED_FIELDS = 5000
     private const val MAX_REPORTED_FIELD_TEXT = 1024
 
-    // the assigner's HTTP body cap is 1 MB for the whole request; stay well inside it, since a
+    // the assigner's HTTP body cap is 4 MB for the whole request; stay well inside it, since a
     // PayloadTooLarge is rejected before validateDescriptors can say which dataset was at fault
-    private const val MAX_REPORTED_BYTES = 384 * 1024
+    private const val MAX_REPORTED_BYTES = 1024 * 1024
 
     private val log: Logger = getLogger(AgentRuntime::class.java)
 
@@ -113,7 +113,7 @@ class AgentRuntime(
   @Volatile
   private var lastScanAt = 0L
 
-  // datasetDescriptors() runs once per request, so a dropped dataset warns once, not per report
+  // datasetDescriptors() runs once per request, so an undescribable dataset warns once, not per report
   @Volatile
   private var descriptorDropWarned = false
 
@@ -298,29 +298,35 @@ class AgentRuntime(
           fields = meta.fields.mapValues { (_, v) -> shortTypeName(v) },
         )
       }
-      .filter { isReportable(it) }
-    // an over-limit request is rejected wholesale, and the agent would never receive a task again
-    // sorted so the surviving subset is the same across rounds, restarts and hosts
+      .map { describable(it) }
+    // sorted so the reported subset is the same across rounds, restarts and hosts
     val ordered = reportable.sortedWith(compareBy({ it.name }, { it.version }))
     return withinBudget(ordered)
   }
 
-  // both caps drop whole descriptors: a partial field map would misdescribe the dataset
+  // over budget a descriptor loses its schema, never its place: a partial field map would misdescribe it
   private fun withinBudget(ordered: List<DatasetDescriptor>): List<DatasetDescriptor> {
     val kept = mutableListOf<DatasetDescriptor>()
     var bytes = 0
+    var shrunk = 0
     for (descriptor in ordered) {
       if (kept.size >= MAX_REPORTED_DATASETS) break
-      val size = estimatedBytes(descriptor)
+      var entry = descriptor
+      var size = estimatedBytes(entry)
+      if (bytes + size > MAX_REPORTED_BYTES && !entry.truncated) {
+        entry = truncated(entry)
+        size = estimatedBytes(entry)
+        shrunk++
+      }
       if (bytes + size > MAX_REPORTED_BYTES) break
-      kept.add(descriptor)
+      kept.add(entry)
       bytes += size
     }
-    if (kept.size < ordered.size && !descriptorCountWarned) {
+    if ((kept.size < ordered.size || shrunk > 0) && !descriptorCountWarned) {
       descriptorCountWarned = true
       log.warn(
-        "Agent owns {} reportable datasets, reporting {} within the {}-descriptor and {}-byte budget",
-        ordered.size, kept.size, MAX_REPORTED_DATASETS, MAX_REPORTED_BYTES,
+        "Agent owns {} reportable datasets, reporting {} ({} without a schema) within the {}-descriptor and {}-byte budget",
+        ordered.size, kept.size, shrunk, MAX_REPORTED_DATASETS, MAX_REPORTED_BYTES,
       )
     }
     return kept
@@ -333,21 +339,25 @@ class AgentRuntime(
     return size
   }
 
-  private fun isReportable(descriptor: DatasetDescriptor): Boolean {
+  // a schema the assigner would reject costs the dataset its schema, not its place in the request
+  private fun describable(descriptor: DatasetDescriptor): DatasetDescriptor {
     val unsafe = descriptor.fields.size > MAX_REPORTED_FIELDS || descriptor.fields.any { (field, type) ->
       field.length > MAX_REPORTED_FIELD_TEXT || type.length > MAX_REPORTED_FIELD_TEXT ||
         hasControlChars(field) || hasControlChars(type) || !ALLOWED_TYPE_PATTERN.matches(type)
     }
-    if (!unsafe) return true
+    if (!unsafe) return descriptor
     if (!descriptorDropWarned) {
       descriptorDropWarned = true
       log.warn(
-        "Dataset '{}' version {} exceeds the assigner's descriptor limits (fields={}), dropping it from the request",
+        "Dataset '{}' version {} exceeds the assigner's descriptor limits (fields={}), reporting it without a schema",
         descriptor.name, descriptor.version, descriptor.fields.size,
       )
     }
-    return false
+    return truncated(descriptor)
   }
+
+  private fun truncated(descriptor: DatasetDescriptor): DatasetDescriptor =
+    descriptor.copy(fields = emptyMap(), truncated = true)
 
   private fun resolveDatasets(policies: List<DataAvailabilityPolicy>): Map<String, List<String>> {
     return policies.associate { policy ->

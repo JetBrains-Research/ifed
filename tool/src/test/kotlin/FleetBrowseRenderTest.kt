@@ -301,18 +301,27 @@ class FleetBrowseRenderTest {
     }
 
     @Test
-    fun `renderFleet Datasets table orders by count descending then key ascending`() {
-        val snap = snapWithDatasets(mapOf("Alpha:v1" to 1, "Beta:v1" to 5, "Gamma:v1" to 5))
+    fun `renderFleet Datasets table orders names alphabetically regardless of count`() {
+        val snap = snapWithDatasets(mapOf("Gamma:v1" to 5, "Alpha:v1" to 1, "Beta:v1" to 5))
         val lines = renderFleet(FleetFilter(), snap)
         val dataLines = lines.filter { it.contains("v1") && !it.contains("version") }
+        val alphaIdx = dataLines.indexOfFirst { it.contains("Alpha") }
         val betaIdx = dataLines.indexOfFirst { it.contains("Beta") }
         val gammaIdx = dataLines.indexOfFirst { it.contains("Gamma") }
-        val alphaIdx = dataLines.indexOfFirst { it.contains("Alpha") }
-        // Both Beta and Gamma have count 5, Alpha has 1 — Alpha must appear after both
-        assertTrue(alphaIdx > betaIdx, "Alpha (count=1) should appear after Beta (count=5)")
-        assertTrue(alphaIdx > gammaIdx, "Alpha (count=1) should appear after Gamma (count=5)")
-        // Beta and Gamma both have count 5, Beta < Gamma lexicographically
-        assertTrue(betaIdx < gammaIdx, "Beta should appear before Gamma (same count, lex order)")
+        assertTrue(alphaIdx < betaIdx, "Alpha (count=1) should still precede Beta (count=5)")
+        assertTrue(betaIdx < gammaIdx, "Beta should precede Gamma")
+    }
+
+    @Test
+    fun `renderFleet Datasets table names a dataset once and groups its versions`() {
+        val snap = snapWithDatasets(mapOf("Zed:v1" to 1, "Iris:vb" to 2, "Iris:va" to 7))
+        val lines = renderFleet(FleetFilter(), snap)
+        val dataLines = lines.filter { it.contains("│") && (it.contains("v1") || it.contains("va") || it.contains("vb")) }
+        assertEquals(1, dataLines.count { it.contains("Iris") }, "the name must be written once:\n${dataLines.joinToString("\n")}")
+        // Versions of one name stay adjacent, count-descending: Iris:va (7), Iris:vb (2), then Zed.
+        assertTrue(dataLines[0].contains("Iris") && dataLines[0].contains("va"))
+        assertTrue(dataLines[1].contains("vb"))
+        assertTrue(dataLines[2].contains("Zed"))
     }
 
     @Test
@@ -712,5 +721,86 @@ class FleetBrowseRenderTest {
         val snap = snapWithSchemas(mapOf("MyData:v1" to mapOf("x" to "float32[abc]")))
         // parseCanonical falls back instead of NumberFormatException.
         renderSnippet("MyData:v1", snap, DescribeFormat.KOTLIN)
+    }
+
+    // ---- truncated datasets (reported, but with no schema) ----------------
+
+    @Test
+    fun `renderFleet lists a truncated dataset and marks it in a Schema column`() {
+        val snap = sampleSnapshot().copy(
+            byDataset = mapOf("Wide:v1" to 4, "Narrow:v1" to 2),
+            truncatedDatasets = setOf("Wide:v1"),
+        )
+        val all = renderFleet(FleetFilter(), snap).joinToString("\n")
+        assertContains(all, "Wide")
+        assertContains(all, "Schema")
+        assertContains(all, "truncated")
+    }
+
+    @Test
+    fun `renderFleet omits the Schema column when nothing is truncated`() {
+        val all = renderFleet(FleetFilter(), snapWithDatasets(mapOf("Narrow:v1" to 2))).joinToString("\n")
+        assertFalse(all.contains("Schema"), "the Schema column should not appear when every dataset is described")
+    }
+
+    @Test
+    fun `renderFleet tables stay rectangular with a Schema column`() {
+        val snap = sampleSnapshot().copy(
+            byDataset = mapOf("Wide:v1" to 4, "Narrow:v1" to 2),
+            truncatedDatasets = setOf("Wide:v1"),
+        )
+        val lines = renderFleet(FleetFilter(), snap)
+        val datasetsStart = lines.indexOfFirst { it.contains("Datasets") }
+        val widths = lines.drop(datasetsStart).map { it.length }.toSet()
+        assertEquals(1, widths.size, "Datasets table not rectangular; widths=$widths")
+    }
+
+    @Test
+    fun `renderDescribe explains a truncated dataset instead of failing`() {
+        val snap = sampleSnapshot().copy(
+            byDataset = mapOf("Wide:v1" to 4),
+            truncatedDatasets = setOf("Wide:v1"),
+        )
+        val all = renderDescribe("Wide", snap).joinToString("\n")
+        assertContains(all, "Wide")
+        assertContains(all, "no schema reported")
+    }
+
+    @Test
+    fun `renderDescribe still errors for a dataset no agent holds`() {
+        assertThrows<IllegalStateException> { renderDescribe("Missing", snapWithSchemas(emptyMap())) }
+    }
+
+    @Test
+    fun `renderDescribe notes a truncated version alongside the versions it could describe`() {
+        val snap = snapWithSchemas(mapOf("Train:v1" to mapOf("x" to "float32")))
+            .copy(byDataset = mapOf("Train:v1" to 3, "Train:v2" to 1), truncatedDatasets = setOf("Train:v2"))
+        val all = renderDescribe("Train", snap).joinToString("\n")
+        assertContains(all, "Float(32)") // v1's field row still renders
+        assertContains(all, "no schema reported")
+        assertContains(all, "v2")
+    }
+
+    @Test
+    fun `renderDescribeSections describes a truncated dataset with no selector`() {
+        val snap = sampleSnapshot().copy(
+            byDataset = mapOf("Wide:v1" to 4),
+            truncatedDatasets = setOf("Wide:v1"),
+        )
+        val all = renderDescribeSections(emptyList(), DescribeFormat.PLAIN, snap).joinToString("\n")
+        assertContains(all, "Wide")
+        assertFalse(all.contains("predate"), "a truncated dataset is not a stale-server symptom")
+    }
+
+    @Test
+    fun `renderSnippet comments out a truncated dataset instead of throwing`() {
+        val snap = sampleSnapshot().copy(
+            byDataset = mapOf("Wide:v1" to 4),
+            truncatedDatasets = setOf("Wide:v1"),
+        )
+        val pytorch = renderSnippet("Wide:v1", snap, DescribeFormat.PYTORCH).joinToString("\n")
+        assertContains(pytorch, "# Wide: no schema reported")
+        val kotlin = renderSnippet("Wide:v1", snap, DescribeFormat.KOTLIN).joinToString("\n")
+        assertContains(kotlin, "// Wide: no schema reported")
     }
 }

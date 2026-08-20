@@ -23,6 +23,8 @@ data class DatasetDescriptor(
   val name: String,                // DatasetIdentity.name
   val version: String,             // opaque DatasetIdentity.version — never recomputed
   val fields: Map<String, String>, // field -> short canonical type ("int32", "float32[3,32,32]")
+  // the agent holds this dataset but could not describe it within the limits; `fields` is then empty
+  val truncated: Boolean = false,
 )
 
 @NoArg

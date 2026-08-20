@@ -47,7 +47,6 @@ dependencies {
   implementation(project(":agent:factory"))
   implementation(project(":agent:core"))
   implementation(project(":agent:hive"))
-  implementation(project(":agent:probeOshi"))
   implementation(project(":dataset:common"))
   implementation(project(":dataset:chronicleQueue"))
   implementation(project(":common:serialize"))

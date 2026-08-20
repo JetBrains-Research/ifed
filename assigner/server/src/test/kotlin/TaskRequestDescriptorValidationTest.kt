@@ -131,10 +131,29 @@ class TaskRequestDescriptorValidationTest {
     }
 
     @Test
-    fun `more than 512 fields returns 400`() = runTest {
-        val fields = (1..513).associate { "f$it" to "float32" }
+    fun `more than 5000 fields returns 400`() = runTest {
+        val fields = (1..5001).associate { "f$it" to "float32" }
         val response = postRequest(listOf(DatasetDescriptor("Iris", "aabbccdd11223344", fields)))
         assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `a wide descriptor within the 5000-field limit is accepted`() = runTest {
+        val fields = (1..5000).associate { "f$it" to "float32" }
+        val response = postRequest(listOf(DatasetDescriptor("Iris", "aabbccdd11223344", fields)))
+        assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    @Test
+    fun `a truncated descriptor with no fields is accepted`() = runTest {
+        val descriptor = DatasetDescriptor("Iris", "aabbccdd11223344", emptyMap(), truncated = true)
+        assertEquals(HttpStatusCode.OK, postRequest(listOf(descriptor)).status)
+    }
+
+    @Test
+    fun `a truncated descriptor carrying fields returns 400`() = runTest {
+        val descriptor = DatasetDescriptor("Iris", "aabbccdd11223344", mapOf("x" to "float32"), truncated = true)
+        assertEquals(HttpStatusCode.BadRequest, postRequest(listOf(descriptor)).status)
     }
 
     @Test
