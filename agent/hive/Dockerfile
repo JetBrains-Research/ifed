@@ -64,6 +64,12 @@ FROM bridge-${IFED_BRIDGE} AS bridge
 
 FROM gradle:9.1.0-jdk17 AS build
 RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ python3-pip curl ca-certificates && rm -rf /var/lib/apt/lists/*
+# Rust toolchain — the tokenizers FFI staticlib is built via cargo during the cmake build.
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.91.1
+ENV PATH="/root/.cargo/bin:${PATH}"
+# Serial: parallel jobs under emulation thrash swap and corrupt the in-process shell
+# binary (cargo takes its slots from this jobserver too), which shows up as "Error 127".
+ENV IFED_CMAKE_JOBS=1
 # uv is needed to compile the bundled pytorch diagnostic plan (uv run ...).
 COPY --from=ghcr.io/astral-sh/uv:0.11.31 /uv /uvx /bin/
 RUN --mount=type=cache,target=/root/.cache/pip,id=pip-cache \
