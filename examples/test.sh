@@ -44,6 +44,10 @@ if [[ "$IFED_LOCAL_SDK" == "true" ]]; then
       printf '#!/usr/bin/env bash\nexec java -jar "%s" "$@"\n' "$jar" > "$SHIM_DIR/ifed"
       chmod +x "$SHIM_DIR/ifed"
       export PATH="$SHIM_DIR:$PATH"
+    else
+      # a build that succeeds without leaving a jar means someone else cleaned tool/build (a
+      # concurrent gradle run): unsaid, the suite silently grades the released CLI instead
+      printf "${YELLOW}Warning:${NC} no CLI jar after a successful build, using the installed one. Is another gradle build running?\n"
     fi
   else
     printf "${YELLOW}Warning:${NC} ifed CLI build failed, using the installed one. See /tmp/ifed_cli.log\n"
