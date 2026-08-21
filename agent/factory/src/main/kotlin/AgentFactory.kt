@@ -232,7 +232,7 @@ object AgentFactory {
     )
 
     if (config.shareLog) {
-      installRemoteLogAppender(assigner, config.shareLogLevel)
+      RemoteLogSharing.install(assigner, config.shareLogLevel)
     }
 
     return AgentRuntime(
@@ -291,37 +291,6 @@ object AgentFactory {
     }
 
     return EngineCapabilities(kotlin = kotlinAvailable, pytorch = pytorchAvailable) to updatedHardware
-  }
-
-  private fun installRemoteLogAppender(assigner: AssignerAgentApi, level: String) {
-    val rootLogger = LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME) as ch.qos.logback.classic.Logger
-    val logbackLevel = ch.qos.logback.classic.Level.toLevel(level, ch.qos.logback.classic.Level.INFO)
-
-    // Lower org.jetbrains.ifed logger to match forwarding level, cap its console appenders
-    val context = rootLogger.loggerContext
-    val ifedLogger = context.getLogger("org.jetbrains.ifed")
-    val currentLevel = ifedLogger.level ?: ifedLogger.effectiveLevel
-    if (!logbackLevel.isGreaterOrEqual(currentLevel)) {
-      ifedLogger.iteratorForAppenders().forEach { existingAppender ->
-        val consoleFilter = ch.qos.logback.classic.filter.ThresholdFilter()
-        consoleFilter.setLevel(currentLevel.toString())
-        consoleFilter.context = context
-        consoleFilter.start()
-        existingAppender.addFilter(consoleFilter)
-      }
-      ifedLogger.level = logbackLevel
-    }
-
-    val appender = RemoteLogAppender(assigner)
-    appender.context = rootLogger.loggerContext
-    val filter = ch.qos.logback.classic.filter.ThresholdFilter()
-    filter.setLevel(logbackLevel.toString())
-    filter.start()
-    appender.addFilter(filter)
-
-    appender.start()
-    rootLogger.addAppender(appender)
-    log.info("Remote log appender installed at level {}", logbackLevel)
   }
 
   private suspend fun writeDiagnosticDataset(datastoreDir: Path, datasets: DatasetStorage): String {

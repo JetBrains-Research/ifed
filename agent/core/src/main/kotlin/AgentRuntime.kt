@@ -609,17 +609,17 @@ class AgentRuntime(
   }
 
   private suspend fun <T> withTaskMdc(agentId: String, task: AgentTask, block: suspend () -> T): T {
-    MDC.put(RemoteLogAppender.MDC_AGENT_ID, agentId)
-    MDC.put(RemoteLogAppender.MDC_TASK_ID, task.taskId)
-    MDC.put(RemoteLogAppender.MDC_POPULATION, task.population.name)
-    MDC.put(RemoteLogAppender.MDC_ITERATION_ID, task.iterationId)
+    MDC.put(RemoteLogSink.MDC_AGENT_ID, agentId)
+    MDC.put(RemoteLogSink.MDC_TASK_ID, task.taskId)
+    MDC.put(RemoteLogSink.MDC_POPULATION, task.population.name)
+    MDC.put(RemoteLogSink.MDC_ITERATION_ID, task.iterationId)
     try {
       return withContext(MDCContext()) { block() }
     } finally {
-      MDC.remove(RemoteLogAppender.MDC_AGENT_ID)
-      MDC.remove(RemoteLogAppender.MDC_TASK_ID)
-      MDC.remove(RemoteLogAppender.MDC_POPULATION)
-      MDC.remove(RemoteLogAppender.MDC_ITERATION_ID)
+      MDC.remove(RemoteLogSink.MDC_AGENT_ID)
+      MDC.remove(RemoteLogSink.MDC_TASK_ID)
+      MDC.remove(RemoteLogSink.MDC_POPULATION)
+      MDC.remove(RemoteLogSink.MDC_ITERATION_ID)
     }
   }
 }

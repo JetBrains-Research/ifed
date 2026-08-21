@@ -14,7 +14,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
-class RemoteLogAppenderTest {
+class LogbackRemoteAppenderTest {
 
   private val capturedBatches = mutableListOf<AgentLogBatch>()
 
@@ -27,14 +27,14 @@ class RemoteLogAppenderTest {
     override suspend fun abort(batch: AgentAbortBatch) {}
   }
 
-  private lateinit var appender: RemoteLogAppender
+  private lateinit var appender: LogbackRemoteAppender
   private lateinit var testLogger: Logger
 
   @BeforeEach
   fun setUp() {
     capturedBatches.clear()
     val context = LoggerFactory.getILoggerFactory() as LoggerContext
-    appender = RemoteLogAppender(fakeAssigner)
+    appender = LogbackRemoteAppender(RemoteLogSink(fakeAssigner))
     appender.context = context
     appender.start()
 
@@ -52,10 +52,10 @@ class RemoteLogAppenderTest {
 
   private fun setTaskMdc(agentId: String = "agent-42", taskId: String = "task-99",
                          population: String = "/test/pop", iterationId: String? = "iter-7") {
-    MDC.put(RemoteLogAppender.MDC_AGENT_ID, agentId)
-    MDC.put(RemoteLogAppender.MDC_TASK_ID, taskId)
-    MDC.put(RemoteLogAppender.MDC_POPULATION, population)
-    iterationId?.let { MDC.put(RemoteLogAppender.MDC_ITERATION_ID, it) }
+    MDC.put(RemoteLogSink.MDC_AGENT_ID, agentId)
+    MDC.put(RemoteLogSink.MDC_TASK_ID, taskId)
+    MDC.put(RemoteLogSink.MDC_POPULATION, population)
+    iterationId?.let { MDC.put(RemoteLogSink.MDC_ITERATION_ID, it) }
   }
 
   @Test
@@ -163,7 +163,7 @@ class RemoteLogAppenderTest {
   fun `entries from different tasks are grouped into separate batches`() = runTest(timeout = 5.seconds) {
     setTaskMdc(taskId = "task-A")
     testLogger.info("from A")
-    MDC.put(RemoteLogAppender.MDC_TASK_ID, "task-B")
+    MDC.put(RemoteLogSink.MDC_TASK_ID, "task-B")
     testLogger.info("from B")
     appender.stop()
 
@@ -195,7 +195,7 @@ class RemoteLogAppenderTest {
       override suspend fun ingestLogs(batch: AgentLogBatch) { throw RuntimeException("boom") }
       override suspend fun abort(batch: AgentAbortBatch) {}
     }
-    val throwAppender = RemoteLogAppender(throwingAssigner)
+    val throwAppender = LogbackRemoteAppender(RemoteLogSink(throwingAssigner))
     throwAppender.context = LoggerFactory.getILoggerFactory() as LoggerContext
     throwAppender.start()
     testLogger.addAppender(throwAppender)
