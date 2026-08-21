@@ -1,0 +1,278 @@
+"""Driver JSON calls and artifact transfer over stdlib urllib, with HttpStorage's retry policy."""
+
+import hashlib
+import json
+import os
+import random
+import shutil
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from ifed.remote import _auth
+
+RETRIABLE_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
+MAX_ATTEMPTS = 5
+BASE_BACKOFF_MS = 500
+MAX_BACKOFF_MS = 8000
+JSON_TIMEOUT = 30
+ARTIFACT_TIMEOUT = 120
+CHUNK = 1 << 20
+
+_TRANSIENT = (urllib.error.URLError, TimeoutError, ConnectionError)
+
+
+class DriverError(RuntimeError):
+  """An HTTP failure from the driver or from artifact storage."""
+
+  def __init__(self, message, status=None, body=None):
+    super().__init__(message)
+    self.status = status
+    self.body = body
+
+
+class _AuthorityAwareRedirect(urllib.request.HTTPRedirectHandler):
+  """Ktor's HttpRedirect: the bearer never crosses an authority change."""
+
+  def redirect_request(self, req, fp, code, msg, headers, newurl):
+    request = super().redirect_request(req, fp, code, msg, headers, newurl)
+    if request is not None and _authority(newurl) != _authority(req.full_url):
+      _drop_authorization(request)
+    return request
+
+
+_OPENER = urllib.request.build_opener(_AuthorityAwareRedirect)
+
+
+class Driver:
+  """The driver HTTP API. Authenticates lazily: unauthenticated first, then on each 401."""
+
+  def __init__(self, endpoint: str):
+    self.endpoint = endpoint.rstrip("/")
+    self._token = None
+
+  def validate_task(self, task: dict) -> dict:
+    return self._json("POST", "/driver/v1/tasks:validate", task)
+
+  def create_task(self, task: dict) -> dict:
+    return self._json("POST", "/driver/v1/tasks", task)
+
+  def status(self, task_id: str) -> dict:
+    return self._json("GET", "/driver/v1/tasks/" + _segment(task_id))
+
+  def cancel(self, task_id: str, force: bool = False) -> dict:
+    return self._json("POST", "/driver/v1/tasks/" + _segment(task_id) + ":cancel", {"force": force})
+
+  def uploads(self, targets) -> dict:
+    query = urllib.parse.urlencode([("target", name) for name in targets])
+    return self._json("GET", "/driver/v1/uploads?" + query)
+
+  def _json(self, method: str, path: str, body=None) -> dict:
+    payload = None if body is None else json.dumps(body).encode("utf-8")
+    for step in ("anonymous", "authenticate", "reauthenticate"):
+      if step == "authenticate":
+        self._token = _auth.bearer()
+      elif step == "reauthenticate":
+        self._token = _auth.force_bearer()
+      try:
+        return _parse(_fetch(method, self.endpoint + path, payload, self._headers(payload)))
+      except DriverError as error:
+        if error.status != 401 or step == "reauthenticate":
+          raise
+
+  def _headers(self, payload) -> dict:
+    headers = {"Accept": "application/json"}
+    if payload is not None:
+      headers["Content-Type"] = "application/json"
+    if self._token:
+      headers["Authorization"] = "Bearer " + self._token
+    return headers
+
+
+def upload(storage: dict, path: str, upload_uri: str) -> str:
+  """PUT the file to its signed URI and return the SHA-256 hex the driver expects."""
+  if storage.get("type") == "Fs":
+    target = resolve_fs_path(storage, upload_uri)
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    shutil.copyfile(path, target)
+    return checksum(path)
+  url = resolve_uri(storage, upload_uri)
+  headers = {"Content-Type": "application/octet-stream", "Content-Length": str(os.path.getsize(path))}
+  host = storage.get("hostHeader")
+  if host:
+    headers["Host"] = host
+
+  def send():
+    with open(path, "rb") as body:
+      request = urllib.request.Request(url, data=body, headers=headers, method="PUT")
+      return _read(request, ARTIFACT_TIMEOUT)
+
+  _with_retry("PUT " + safe_uri(url), send)
+  return checksum(path)
+
+
+def download(storage: dict, ref: dict, target: str) -> str:
+  """GET an artifact reference into ``target``, verifying its checksum when it carries one."""
+  if storage.get("type") == "Fs":
+    shutil.copyfile(resolve_fs_path(storage, ref["path"]), target)
+    return _verify_checksum(ref, target)
+  url = resolve_uri(storage, ref["path"])
+  headers = {}
+  host = storage.get("hostHeader")
+  if host:
+    headers["Host"] = host
+
+  def fetch():
+    request = urllib.request.Request(url, headers=headers, method="GET")
+    with _open(request, ARTIFACT_TIMEOUT) as response, open(target, "wb") as sink:
+      while True:
+        block = response.read(CHUNK)
+        if not block:
+          break
+        sink.write(block)
+
+  _with_retry("GET " + safe_uri(url), fetch)
+  return _verify_checksum(ref, target)
+
+
+def _verify_checksum(ref: dict, target: str) -> str:
+  expected = ref.get("checksum") or ""
+  if expected:
+    actual = checksum(target)
+    if actual != expected:
+      raise DriverError(
+        f"Checksum mismatch for '{ref['path']}': expected {expected}, got {actual}"
+      )
+  return target
+
+
+def resolve_fs_path(storage: dict, uri: str) -> str:
+  """`ifed server` hands out plain paths under its work dir (FileStorage.resolveSecure)."""
+  root = os.path.realpath(_fs_root(storage))
+  resolved = os.path.realpath(os.path.join(root, uri.split("?", 1)[0].lstrip("/")))
+  if resolved != root and not resolved.startswith(root + os.sep):
+    raise DriverError(
+      f"Artifact path '{safe_uri(uri)}' escapes the storage root '{root}'."
+    )
+  return resolved
+
+
+def _fs_root(storage: dict) -> str:
+  """Jackson writes the Fs rootDir (a java.nio.file.Path) as a file:// URI, not as a plain path."""
+  root = storage.get("rootDir")
+  if not isinstance(root, str) or not root:
+    raise DriverError(f"Fs artifact storage has no usable rootDir: {storage!r}")
+  parts = urllib.parse.urlsplit(root)
+  if parts.scheme != "file":
+    return root
+  if parts.netloc not in ("", "localhost"):
+    raise DriverError(f"Fs artifact storage root '{root}' is not on this machine.")
+  return urllib.request.url2pathname(parts.path)
+
+
+def resolve_uri(storage: dict, uri: str) -> str:
+  """Signed URIs are relative to the storage endpoint (GcsBucket.makeSignUrl), and pinned to it."""
+  base = _endpoint(storage).rstrip("/") + "/"
+  resolved = urllib.parse.urljoin(base, uri.lstrip("/"))
+  base_parts = urllib.parse.urlsplit(base)
+  parts = urllib.parse.urlsplit(resolved)
+  if (parts.scheme, parts.netloc) != (base_parts.scheme, base_parts.netloc):
+    raise DriverError(
+      f"Artifact URI '{safe_uri(uri)}' resolves outside the storage endpoint "
+      f"'{safe_uri(base)}': the client transfers artifacts only to and from the storage the "
+      f"driver declared."
+    )
+  # urljoin has already collapsed any '..', so containment is what is left to check.
+  if not parts.path.startswith(base_parts.path):
+    raise DriverError(
+      f"Artifact URI '{safe_uri(uri)}' escapes the storage endpoint path '{base_parts.path}'."
+    )
+  return resolved
+
+
+def checksum(path: str) -> str:
+  """SHA-256 hex, computed client-side exactly as ChecksumAwareStorage does."""
+  digest = hashlib.sha256()
+  with open(path, "rb") as handle:
+    for block in iter(lambda: handle.read(CHUNK), b""):
+      digest.update(block)
+  return digest.hexdigest()
+
+
+def safe_uri(uri: str) -> str:
+  """Never let a signature token reach a log line or a traceback."""
+  return uri.split("?", 1)[0]
+
+
+def _endpoint(storage: dict) -> str:
+  kind = storage.get("type")
+  if kind != "Http":
+    raise DriverError(
+      f"Unsupported artifact storage '{kind}': the Python client speaks Http (a remote driver) "
+      f"and Fs (a local `ifed server`). Run the task with the ifed CLI instead."
+    )
+  return storage["endpoint"]
+
+
+def _segment(value: str) -> str:
+  return urllib.parse.quote(value, safe="")
+
+
+def _authority(url: str) -> tuple:
+  parts = urllib.parse.urlsplit(url)
+  return parts.scheme, parts.netloc
+
+
+def _drop_authorization(request) -> None:
+  # urllib keeps two header dicts and capitalizes the keys it stores.
+  for store in (request.headers, request.unredirected_hdrs):
+    for name in [key for key in store if key.lower() == "authorization"]:
+      del store[name]
+
+
+def _fetch(method: str, url: str, payload, headers: dict) -> bytes:
+  request = urllib.request.Request(url, data=payload, headers=headers, method=method)
+  return _with_retry(f"{method} {safe_uri(url)}", lambda: _read(request, JSON_TIMEOUT))
+
+
+def _read(request, timeout) -> bytes:
+  with _open(request, timeout) as response:
+    return response.read()
+
+
+def _open(request, timeout):
+  # urllib's HTTPError is a URLError subclass, so make the status explicit before retry sees it.
+  try:
+    return _OPENER.open(request, timeout=timeout)
+  except urllib.error.HTTPError as error:
+    body = error.read().decode("utf-8", "replace")
+    raise DriverError(
+      f"{request.get_method()} {safe_uri(request.full_url)} failed: HTTP {error.code} {body[:500]}",
+      status=error.code,
+      body=body,
+    ) from error
+
+
+def _with_retry(what: str, call):
+  for attempt in range(1, MAX_ATTEMPTS + 1):
+    try:
+      return call()
+    except DriverError as error:
+      if attempt == MAX_ATTEMPTS or error.status not in RETRIABLE_STATUSES:
+        raise
+    except _TRANSIENT as error:
+      if attempt == MAX_ATTEMPTS:
+        raise DriverError(f"{what} failed after {MAX_ATTEMPTS} attempts: {error}") from error
+    _backoff(attempt)
+
+
+def _backoff(attempt: int) -> None:
+  delay = min(BASE_BACKOFF_MS << (attempt - 1), MAX_BACKOFF_MS) + random.randint(0, 250)
+  time.sleep(delay / 1000.0)
+
+
+def _parse(payload: bytes) -> dict:
+  if not payload.strip():
+    return {}
+  return json.loads(payload.decode("utf-8"))

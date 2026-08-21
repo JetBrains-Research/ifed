@@ -15,6 +15,8 @@ PROD_SERVER="https://ifed.jbf.app"
 DOCKER_SERVER="http://localhost:15080"
 WARMUP_TIMEOUT=120
 NORMAL_TIMEOUT=30
+# run.sh protocol: this exit code means "this mode does not apply to me" -> SKIP, not FAIL.
+MODE_NOT_APPLICABLE=63
 REMOTE_POLL_INTERVAL=5
 # Global poll cap (× example count); loop exits early when all finish, so a generous cap only aids slow-but-progressing pytorch tasks on 1-node staging.
 REMOTE_PER_TASK_TIMEOUT=120
@@ -96,7 +98,8 @@ done
 EXAMPLES=()
 for d in "$SCRIPT_DIR"/*/; do
   name="$(basename "$d")"
-  [[ -f "$d/type" ]] || continue
+  # A `type` file marks a task directory; an example that is not one ships a run.sh instead.
+  [[ -f "$d/type" || -x "$d/run.sh" ]] || continue
   [[ -n "$FILTER" ]] && [[ "$name" != *"$FILTER"* ]] && continue
   EXAMPLES+=("$name")
 done
@@ -121,9 +124,10 @@ setup_example() {
 }
 
 # How an example is invoked, as argv in EXAMPLE_ARGV: `timeout` runs a command, not a
-# shell function. Most examples are the task directory itself; one whose plan is a
-# workspace member needs different arguments, so it ships a run.sh and the harness stays
-# ignorant of why. Output is still the harness's to interpret.
+# shell function. Most examples are the task directory itself; one whose plan the harness
+# cannot hand to `ifed task` ships a run.sh instead, and the harness stays ignorant of why.
+# Output is still the harness's to interpret, and exit $MODE_NOT_APPLICABLE means the example
+# declines the mode.
 example_argv() {
   local mode="$1" server="${2:-}"
   if [[ -x ./run.sh ]]; then
@@ -153,9 +157,13 @@ declare -A MODE_FIRST
 for mode in "${MODES[@]}"; do MODE_FIRST[$mode]=true; done
 
 get_timeout() {
-  local mode="$1"
+  local mode="$1" dir="$2"
   if [[ "${MODE_FIRST[$mode]}" == "true" ]]; then
     MODE_FIRST[$mode]=false
+    echo "$WARMUP_TIMEOUT"
+  elif [[ -x "$dir/run.sh" ]]; then
+    # An example driving itself may bring up its own stack, so the shared-stack budget
+    # does not apply to it.
     echo "$WARMUP_TIMEOUT"
   else
     echo "$NORMAL_TIMEOUT"
@@ -168,7 +176,7 @@ get_timeout() {
 run_one() {
   local name="$1" mode="$2"
   local t
-  t=$(get_timeout "$mode")
+  t=$(get_timeout "$mode" "$SCRIPT_DIR/$name")
   local start end elapsed status
   local outfile
   outfile=$(mktemp)
@@ -176,19 +184,21 @@ run_one() {
   cd "$SCRIPT_DIR/$name"
   start=$(date +%s)
 
-  case "$mode" in
-    test)  example_argv test
-      timeout --foreground "$t" "${EXAMPLE_ARGV[@]}" >"$outfile" 2>&1 && status="PASS" || status="FAIL" ;;
-    simulation) example_argv simulation
-      timeout --foreground "$t" "${EXAMPLE_ARGV[@]}" >"$outfile" 2>&1 || true
-      # Success marker in plain mode is the `Result: <path>` line printed after the
-      # task finishes and the result state is downloaded. Only emitted on success.
-      if grep -q "^Result: " "$outfile" 2>/dev/null; then status="PASS"
-      else status="FAIL"; fi ;;
-  esac
+  local rc=0
+  example_argv "$mode"
+  timeout --foreground "$t" "${EXAMPLE_ARGV[@]}" >"$outfile" 2>&1 || rc=$?
+  if [[ "$rc" -eq "$MODE_NOT_APPLICABLE" ]]; then
+    status="SKIP"
+  elif [[ "$mode" == "simulation" ]]; then
+    # Success marker in plain mode is the `Result: <path>` line printed after the
+    # task finishes and the result state is downloaded. Only emitted on success.
+    if grep -q "^Result: " "$outfile" 2>/dev/null; then status="PASS"; else status="FAIL"; fi
+  else
+    if [[ "$rc" -eq 0 ]]; then status="PASS"; else status="FAIL"; fi
+  fi
 
   # Keep the output of a failure: the summary alone gives nothing to diagnose from.
-  if [[ "$status" != "PASS" ]]; then
+  if [[ "$status" == "FAIL" || "$status" == "TIMEOUT" ]]; then
     local keep="${TMPDIR:-/tmp}/ifed-example-$name-$mode.log"
     mv "$outfile" "$keep"
     FAILURE_LOGS+=("$keep")
@@ -204,6 +214,7 @@ run_one() {
     PASS)    printf "  ${GREEN}PASS${NC}  %-40s %s  %3ds\n" "$name" "$mode" "$elapsed" ;;
     FAIL)    printf "  ${RED}FAIL${NC}  %-40s %s  %3ds\n" "$name" "$mode" "$elapsed" ;;
     TIMEOUT) printf "  ${YELLOW}TIME${NC}  %-40s %s  %3ds\n" "$name" "$mode" "$elapsed" ;;
+    SKIP)    printf "  ${CYAN}SKIP${NC}  %-40s %s  (mode not applicable)\n" "$name" "$mode" ;;
   esac
 }
 
@@ -231,13 +242,20 @@ run_remote() {
 
     cd "$SCRIPT_DIR/$name"
     TASK_STARTS[$name]=$(date +%s)
-    local output
+    local output rc=0
     # `--plain` forces line-based output (Mordant otherwise stays in pretty mode
     # under shell capture, which buries the task id in the panel title).
     example_argv remote "$server"
-    output=$("${EXAMPLE_ARGV[@]}" 2>&1)
+    output=$("${EXAMPLE_ARGV[@]}" 2>&1) || rc=$?
     local tid
     tid=$(echo "$output" | grep -o 'Task created: [a-f0-9-]*' | head -1 | cut -d' ' -f3)
+
+    if [[ "$rc" -eq "$MODE_NOT_APPLICABLE" ]]; then
+      RESULTS["$name:$mode"]="SKIP:0"
+      printf "    ${CYAN}SKIP${NC}  %s  (mode not applicable)\n" "$name"
+      cleanup_example "$name"
+      continue
+    fi
 
     if [[ -n "$tid" ]]; then
       TASK_IDS[$name]="$tid"

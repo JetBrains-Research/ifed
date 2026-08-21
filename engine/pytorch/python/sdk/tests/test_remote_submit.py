@@ -1,0 +1,557 @@
+import hashlib
+import html
+import http.server
+import importlib.util
+import io
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+import threading
+import urllib.parse
+import zipfile
+
+import pytest
+
+from ifed.compiler.codec import save_state
+from ifed.remote import FederatedDataset, Task, TaskFailed, submit
+from ifed.remote import _client, _spec
+from ifed.remote._http import Driver
+
+_PLAN_MODULE_NAME = "remote_submit_plan"
+
+_PLAN_SOURCE = '''
+from pathlib import Path
+from typing import Dict, NamedTuple, Optional
+
+import torch
+import torch.nn as nn
+
+from ifed import Dataset, FederatedModel, Flow, Float, Integer, Optimizer, dump_params, load_params
+
+
+class Iris(Dataset):
+  sepal_length = Float()
+  species = Integer()
+
+
+class AgentState(NamedTuple):
+  params: Optional[Dict[str, torch.Tensor]]
+
+
+class ServerState(NamedTuple):
+  params: Optional[Dict[str, torch.Tensor]]
+
+
+class TinyModel(FederatedModel):
+  def __init__(self):
+    super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.1)), batch_size=4)
+    torch.manual_seed(0)
+    self.fc = nn.Linear(1, 2)
+
+  def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
+    return iris.tensors()
+
+  def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    return self.fc(data["sepal_length"].unsqueeze(1))
+
+  def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    return torch.nn.functional.cross_entropy(output, data["species"].long())
+
+  def load(self, state: AgentState) -> None:
+    load_params(state.params)
+
+  def dump(self) -> AgentState:
+    return AgentState(params=dump_params())
+
+
+# no load()/dump(): analyze() rejects this before the expensive torch.jit.script step
+class BrokenModel(FederatedModel):
+  def __init__(self):
+    super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.1)), batch_size=1)
+
+
+def init(seed_dir: Optional[Path]) -> ServerState:
+  return ServerState(params=None)
+
+
+def prepare(server_state: ServerState):
+  return AgentState(params=server_state.params), ServerState(params=server_state.params)
+
+
+def aggregate(states: list[AgentState]) -> AgentState:
+  return states[0]
+
+
+def finalize(aggr: AgentState, inter: ServerState) -> ServerState:
+  return ServerState(params=aggr.params)
+'''
+
+
+@pytest.fixture(scope="module")
+def plan(tmp_path_factory):
+  directory = tmp_path_factory.mktemp("remote_submit_plan")
+  path = directory / f"{_PLAN_MODULE_NAME}.py"
+  path.write_text(_PLAN_SOURCE)
+  sys.path.insert(0, str(directory))
+  spec = importlib.util.spec_from_file_location(_PLAN_MODULE_NAME, str(path))
+  module = importlib.util.module_from_spec(spec)
+  sys.modules[_PLAN_MODULE_NAME] = module
+  spec.loader.exec_module(module)
+  try:
+    yield module
+  finally:
+    sys.modules.pop(_PLAN_MODULE_NAME, None)
+    sys.path.remove(str(directory))
+
+
+def _dummy_prepare(state):
+  """Stands in for plan.prepare in tests that never call Task._decode()."""
+  return state, state
+
+
+class _DriverStub:
+  """The five driver/v1 endpoints, plus a PUT/GET artifact store pointing back at itself."""
+
+  _STATUS_RE = re.compile(r"^/driver/v1/tasks/([^/:]+)$")
+  _CANCEL_RE = re.compile(r"^/driver/v1/tasks/([^/:]+):cancel$")
+
+  def __init__(self):
+    self.requests = []
+    self.validate_bodies = []
+    self.create_bodies = []
+    self.cancel_calls = []
+    self.status_queue = []
+    self.status_calls = 0
+    self.artifacts = {}
+    self.last_uploads = {}
+    self.create_response = {"taskId": "task-stub", "result": None, "error": None}
+    self.create_status = 200
+    self.cancel_response = {"taskId": "task-stub", "result": None, "error": None, "cancelled": True}
+    self._upload_seq = 0
+    self._status_index = 0
+    stub = self
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+      def _handle(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b""
+        parsed = urllib.parse.urlsplit(self.path)
+        stub.requests.append({"method": self.command, "path": self.path})
+        status, body = stub._route(self.command, parsed, raw)
+        payload = body if isinstance(body, bytes) else json.dumps(body).encode("utf-8")
+        self.send_response(status)
+        self.end_headers()
+        self.wfile.write(payload)
+
+      def do_GET(self):
+        self._handle()
+
+      def do_POST(self):
+        self._handle()
+
+      def do_PUT(self):
+        self._handle()
+
+      def log_message(self, *args):
+        pass
+
+    self._httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
+    self._thread.start()
+
+  @property
+  def endpoint(self):
+    return f"http://127.0.0.1:{self._httpd.server_port}"
+
+  def close(self):
+    self._httpd.shutdown()
+    self._httpd.server_close()
+    self._thread.join(timeout=2)
+
+  def _route(self, method, parsed, raw):
+    path = parsed.path
+    query = urllib.parse.parse_qs(parsed.query)
+
+    if method == "POST" and path == "/driver/v1/tasks:validate":
+      self.validate_bodies.append(json.loads(raw))
+      return 200, {}
+
+    if method == "POST" and path == "/driver/v1/tasks":
+      self.create_bodies.append(json.loads(raw))
+      return self.create_status, self.create_response
+
+    if method == "GET" and path == "/driver/v1/uploads":
+      self._upload_seq += 1
+      uploads = {}
+      for name in query.get("target", []):
+        target_path = f"uploads/{self._upload_seq}/{name}"
+        uploads[name] = {"path": target_path, "uploadUri": f"{target_path}?sig=stub"}
+      self.last_uploads = uploads
+      return 200, {"storage": {"type": "Http", "endpoint": self.endpoint}, "uploads": uploads}
+
+    cancel_match = self._CANCEL_RE.match(path)
+    if method == "POST" and cancel_match:
+      self.cancel_calls.append((cancel_match.group(1), json.loads(raw)))
+      return 200, self.cancel_response
+
+    status_match = self._STATUS_RE.match(path)
+    if method == "GET" and status_match:
+      self.status_calls += 1
+      return 200, self._next_status()
+
+    key = path.lstrip("/")
+    if method == "PUT":
+      self.artifacts[key] = raw
+      return 200, b""
+    if method == "GET" and key in self.artifacts:
+      return 200, self.artifacts[key]
+
+    return 404, {"error": f"stub has no route for {method} {path}"}
+
+  def _next_status(self):
+    if not self.status_queue:
+      return {"taskId": "task-stub", "result": None, "error": None}
+    index = min(self._status_index, len(self.status_queue) - 1)
+    entry = self.status_queue[index]
+    self._status_index += 1
+    return entry() if callable(entry) else entry
+
+
+@pytest.fixture
+def stub():
+  server = _DriverStub()
+  yield server
+  server.close()
+
+
+def _submit(plan, stub, **overrides):
+  """submit() against plan.TinyModel and stub, with any kwarg overridden."""
+  kwargs = dict(
+    model=plan.TinyModel, init=plan.init, prepare=plan.prepare,
+    aggregate=plan.aggregate, finalize=plan.finalize, server=stub.endpoint,
+  )
+  kwargs.update(overrides)
+  return submit(**kwargs)
+
+
+# --- the full happy path: validate -> compile -> zip -> upload -> create -> poll -> download -> decode ---
+
+@pytest.fixture(scope="module")
+def happy(plan):
+  stub = _DriverStub()
+  stub.create_response = {
+    "taskId": "task-happy", "result": None, "error": None,
+    "taskUrl": "https://ui.example/tasks/task-happy",
+    "metricsUrl": "https://metrics.example/task-happy",
+  }
+  task = _submit(plan, stub, iterations=3)
+  state_path = stub.last_uploads["init_state.pt"]["path"]
+  state_bytes = stub.artifacts[state_path]
+  stub.status_queue.append({
+    "taskId": "task-happy", "error": None, "cancelled": False,
+    "result": {
+      "storage": {"type": "Http", "endpoint": stub.endpoint},
+      "targetState": {"path": state_path, "checksum": hashlib.sha256(state_bytes).hexdigest()},
+    },
+  })
+  try:
+    yield stub, task
+  finally:
+    stub.close()
+
+
+def test_happy_path_validate_is_first_and_uses_empty_refs_with_no_dataset_policy(happy):
+  stub, _ = happy
+  assert stub.requests[0]["method"] == "POST"
+  assert stub.requests[0]["path"] == "/driver/v1/tasks:validate"
+  body = stub.validate_bodies[0]
+  assert body["computation"]["serverPlan"] == _spec.EMPTY_REF
+  assert body["computation"]["agentPlan"] == _spec.EMPTY_REF
+  assert body["computation"]["sourceState"] == _spec.EMPTY_REF
+  assert body["computation"]["policy"]["dataAvailability"] == []
+
+
+def test_happy_path_agent_bundle_is_exactly_model_and_config_at_the_zip_root(happy):
+  stub, _ = happy
+  agent_path = stub.last_uploads["agent_plan.pt"]["path"]
+  with zipfile.ZipFile(io.BytesIO(stub.artifacts[agent_path])) as bundle:
+    assert bundle.namelist() == ["model.pt", "config.json"]
+
+
+def test_happy_path_server_bundle_is_flat_and_contains_callbacks(happy):
+  stub, _ = happy
+  server_path = stub.last_uploads["server_plan.pt"]["path"]
+  with zipfile.ZipFile(io.BytesIO(stub.artifacts[server_path])) as bundle:
+    names = bundle.namelist()
+    assert "callbacks.pkl" in names
+    assert all("/" not in name for name in names)
+
+
+def test_happy_path_create_task_refs_use_the_upload_path_and_checksum_the_received_bytes(happy):
+  stub, _ = happy
+  refs = stub.create_bodies[0]["computation"]
+  for key, name in (
+    ("serverPlan", "server_plan.pt"), ("agentPlan", "agent_plan.pt"), ("sourceState", "init_state.pt"),
+  ):
+    path = stub.last_uploads[name]["path"]
+    assert refs[key]["path"] == path
+    assert "?" not in refs[key]["path"]
+    assert refs[key]["checksum"] == hashlib.sha256(stub.artifacts[path]).hexdigest()
+
+
+def test_happy_path_result_decodes_the_server_state_named_tuple_and_is_cached(happy, plan):
+  _, task = happy
+  result = task.result()
+  assert result == plan.ServerState(params=None)
+  assert task.result() is result
+
+
+# --- local validation runs before any network call ---
+
+def test_submit_rejects_iterations_below_one_without_any_network_call(plan, stub):
+  with pytest.raises(ValueError, match="iterations"):
+    _submit(plan, stub, iterations=0)
+  assert stub.requests == []
+
+
+def test_submit_rejects_a_malformed_runtime_version_without_any_network_call(plan, stub):
+  with pytest.raises(ValueError, match="garbage"):
+    _submit(plan, stub, runtime_version="garbage")
+  assert stub.requests == []
+
+
+def test_submit_rejects_a_negative_min_count_without_any_network_call(plan, stub):
+  with pytest.raises(ValueError, match="minCount"):
+    _submit(plan, stub, datasets=[FederatedDataset(name="Iris", min_count=-1)])
+  assert stub.requests == []
+
+
+def test_submit_rejects_a_slice_above_the_max_without_any_network_call(plan, stub):
+  with pytest.raises(ValueError, match="10000000"):
+    _submit(plan, stub, datasets=[FederatedDataset(name="Iris", slice=10_000_001)])
+  assert stub.requests == []
+
+
+def test_submit_requires_init(plan):
+  with pytest.raises(ValueError, match="init"):
+    submit(model=plan.TinyModel, prepare=plan.prepare, aggregate=plan.aggregate, finalize=plan.finalize)
+
+
+def test_submit_with_only_prepare_names_the_missing_aggregate_and_finalize(plan):
+  with pytest.raises(ValueError) as excinfo:
+    submit(model=plan.TinyModel, init=plan.init, prepare=plan.prepare)
+  message = str(excinfo.value)
+  assert "aggregate" in message and "finalize" in message
+
+
+def test_submit_with_only_aggregate_names_the_missing_prepare_and_finalize(plan):
+  with pytest.raises(ValueError) as excinfo:
+    submit(model=plan.TinyModel, init=plan.init, aggregate=plan.aggregate)
+  message = str(excinfo.value)
+  assert "prepare" in message and "finalize" in message
+
+
+# --- unknown dataset name: caught after compiling (needs config.json's schema), before upload ---
+
+def test_submit_rejects_an_unknown_dataset_name_after_compiling_but_uploads_nothing(plan, stub):
+  with pytest.raises(ValueError) as excinfo:
+    _submit(plan, stub, datasets=[FederatedDataset(name="Bogus")])
+  message = str(excinfo.value)
+  assert "Bogus" in message and "Iris" in message
+  assert stub.artifacts == {}
+  assert stub.create_bodies == []
+  assert len(stub.validate_bodies) == 1
+
+
+# --- submit()'s own finally: block honors keep= after work_dir exists but the task fails ---
+
+# Compiler's own dryrun mkdtemp self-cleans already, so pick the ifed-submit- dir, not the last one.
+def _scratch_dir(created):
+  [scratch] = [path for path in created if os.path.basename(path).startswith("ifed-submit-")]
+  return scratch
+
+
+@pytest.fixture
+def mkdtemp_spy(monkeypatch):
+  created = []
+  real_mkdtemp = tempfile.mkdtemp
+
+  def spy(*args, **kwargs):
+    path = real_mkdtemp(*args, **kwargs)
+    created.append(path)
+    return path
+
+  monkeypatch.setattr(tempfile, "mkdtemp", spy)
+  return created
+
+
+@pytest.mark.parametrize("keep", [True, False])
+def test_submit_failure_after_compiling_respects_keep_for_the_scratch_dir(plan, stub, mkdtemp_spy, keep):
+  with pytest.raises(Exception):
+    _submit(plan, stub, model=plan.BrokenModel, keep=keep)
+  scratch = _scratch_dir(mkdtemp_spy)
+  assert os.path.isdir(scratch) is keep
+  if keep:
+    shutil.rmtree(scratch, ignore_errors=True)
+
+
+# --- Task.close()/keep=/context manager: the same code regardless of how the Task was built ---
+
+def test_close_removes_the_scratch_dir_when_keep_is_false(stub, tmp_path):
+  work_dir = tmp_path / "scratch"
+  work_dir.mkdir()
+  task = Task(task_id="t1", driver=Driver(stub.endpoint), work_dir=str(work_dir), prepare=_dummy_prepare)
+  task.close()
+  assert not work_dir.exists()
+
+
+def test_close_preserves_the_scratch_dir_when_keep_is_true(stub, tmp_path):
+  work_dir = tmp_path / "scratch"
+  work_dir.mkdir()
+  task = Task(
+    task_id="t2", driver=Driver(stub.endpoint), work_dir=str(work_dir), prepare=_dummy_prepare, keep=True,
+  )
+  task.close()
+  assert work_dir.exists()
+
+
+def test_task_as_a_context_manager_cleans_up_on_exit(stub, tmp_path):
+  work_dir = tmp_path / "scratch"
+  work_dir.mkdir()
+  with Task(task_id="t3", driver=Driver(stub.endpoint), work_dir=str(work_dir), prepare=_dummy_prepare) as task:
+    assert task.work_dir == str(work_dir)
+    assert work_dir.exists()
+  assert not work_dir.exists()
+
+
+def test_result_returns_the_decoded_state_and_still_works_after_close(plan, stub, tmp_path):
+  state_path_on_disk = tmp_path / "state.pt"
+  save_state(plan.ServerState(params=None), str(state_path_on_disk))
+  content = state_path_on_disk.read_bytes()
+  key = "results/state.pt"
+  stub.artifacts[key] = content
+  stub.status_queue.append({
+    "taskId": "t4", "error": None, "cancelled": False,
+    "result": {
+      "storage": {"type": "Http", "endpoint": stub.endpoint},
+      "targetState": {"path": key, "checksum": hashlib.sha256(content).hexdigest()},
+    },
+  })
+  work_dir = tmp_path / "scratch"
+  work_dir.mkdir()
+  task = Task(task_id="t4", driver=Driver(stub.endpoint), work_dir=str(work_dir), prepare=plan.prepare)
+
+  result = task.result()
+  assert result == plan.ServerState(params=None)
+
+  task.close()
+  assert not work_dir.exists()
+  assert task.result() is result
+
+
+# --- wait(): polls until finished, surfaces a failed task as TaskFailed ---
+
+def test_wait_polls_until_the_task_finishes(stub, tmp_path):
+  stub.status_queue.extend([
+    {"taskId": "t5", "result": None, "error": None, "cancelled": False},
+    {"taskId": "t5", "result": None, "error": None, "cancelled": False},
+    {
+      "taskId": "t5", "error": None, "cancelled": False,
+      "result": {"storage": {"type": "Http", "endpoint": stub.endpoint}, "targetState": {"path": "x", "checksum": ""}},
+    },
+  ])
+  task = Task(task_id="t5", driver=Driver(stub.endpoint), work_dir=str(tmp_path), prepare=_dummy_prepare, keep=True)
+  assert task.wait(poll=0.01) is task
+  assert stub.status_calls == 3
+
+
+def test_wait_surfaces_a_failed_task_as_taskfailed(stub, tmp_path):
+  stub.status_queue.append({"taskId": "t6", "result": None, "error": "boom", "cancelled": False})
+  task = Task(task_id="t6", driver=Driver(stub.endpoint), work_dir=str(tmp_path), prepare=_dummy_prepare, keep=True)
+  with pytest.raises(TaskFailed, match="boom"):
+    task.wait(poll=0.01)
+
+
+# --- cancel(): posts to the right path with the force flag in the body ---
+
+def test_cancel_posts_to_the_task_specific_path_with_the_force_flag(stub, tmp_path):
+  stub.cancel_response = {"taskId": "t7", "result": None, "error": None, "cancelled": True}
+  task = Task(task_id="t7", driver=Driver(stub.endpoint), work_dir=str(tmp_path), prepare=_dummy_prepare, keep=True)
+  result = task.cancel(force=True)
+  assert result == stub.cancel_response
+  [(task_id, body)] = stub.cancel_calls
+  assert task_id == "t7"
+  assert body == {"force": True}
+
+
+# --- resolve_server(): CLI aliases pass through, everything else needs a scheme ---
+
+def test_resolve_server_maps_the_prod_alias_to_its_literal_url():
+  assert _client.resolve_server("prod") == "https://ifed.jbf.app"
+
+
+def test_resolve_server_maps_the_stgn_alias_to_its_literal_url():
+  assert _client.resolve_server("stgn") == "https://stgn.ifed.jbf.app"
+
+
+def test_resolve_server_passes_a_bare_url_through_unchanged():
+  assert _client.resolve_server("https://custom.example:8443") == "https://custom.example:8443"
+
+
+def test_resolve_server_rejects_an_unknown_alias():
+  with pytest.raises(ValueError, match="Unknown server"):
+    _client.resolve_server("bogus")
+
+
+def test_resolve_server_rejects_simulation():
+  with pytest.raises(ValueError, match="simulation"):
+    _client.resolve_server("simulation")
+
+
+# --- Task._repr_html_(): rendered from the last cached status, only http(s) becomes a link ---
+
+def test_repr_html_renders_an_https_url_as_a_clickable_anchor(tmp_path):
+  task = Task(task_id="t1", driver=None, work_dir=str(tmp_path), prepare=None, url="https://ui.example/tasks/t1")
+  rendered = task._repr_html_()
+  assert '<a href="https://ui.example/tasks/t1" target="_blank">workflow</a>' in rendered
+
+
+def test_repr_html_gives_a_javascript_url_no_href(tmp_path):
+  raw = "javascript:alert(1)"
+  task = Task(task_id="t2", driver=None, work_dir=str(tmp_path), prepare=None, url=raw)
+  rendered = task._repr_html_()
+  assert "href" not in rendered
+  assert f"workflow: {html.escape(raw, quote=True)}" in rendered
+
+
+def test_repr_html_gives_a_data_url_no_href(tmp_path):
+  raw = "data:text/html,<script>1</script>"
+  task = Task(task_id="t3", driver=None, work_dir=str(tmp_path), prepare=None, metrics_url=raw)
+  rendered = task._repr_html_()
+  assert "href" not in rendered
+  assert f"metrics: {html.escape(raw, quote=True)}" in rendered
+
+
+def test_repr_html_escapes_html_metacharacters_in_the_task_id_and_url(tmp_path):
+  raw_id = "<script>alert(1)</script>"
+  raw_url = 'https://ui.example/x?a=1&b="2"'
+  task = Task(task_id=raw_id, driver=None, work_dir=str(tmp_path), prepare=None, url=raw_url)
+  rendered = task._repr_html_()
+  assert raw_id not in rendered
+  assert html.escape(raw_id) in rendered
+  assert f'href="{html.escape(raw_url, quote=True)}"' in rendered
+
+
+def test_repr_html_still_shows_the_progress_line_from_the_last_status(tmp_path):
+  task = Task(task_id="t5", driver=None, work_dir=str(tmp_path), prepare=None)
+  task._last_status = {
+    "progress": {
+      "currentIteration": 2, "totalIterations": 5, "phase": "FEDERATE",
+      "submissionsReceived": 3, "submissionsExpected": 10, "percentage": 40,
+    }
+  }
+  rendered = task._repr_html_()
+  assert "iteration 2/5 FEDERATE [3/10] 40%" in rendered

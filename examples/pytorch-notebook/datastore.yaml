@@ -1,0 +1,4 @@
+# What a simulated agent holds. `ifed agent` builds a datastore from this; the notebook's
+# source() declares the same schema, so the driver matches it.
+- name: Iris
+  path: ./iris.parquet

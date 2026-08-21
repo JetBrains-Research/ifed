@@ -33,6 +33,7 @@ ifed task run <example-dir> --server simulation
 | [pytorch-dpo](../../examples/pytorch-dpo/README.md) | Direct Preference Optimization (frozen reference policy) |
 | [pytorch-drpo](../../examples/pytorch-drpo/README.md) | Direct Reward Policy Optimization (KL penalty against frozen ref) |
 | [pytorch-kto](../../examples/pytorch-kto/README.md) | Kahneman-Tversky Optimization (unpaired preferences, batch-rolled `z_0`, federated lambda broadcast via state-dict) |
+| [pytorch-notebook](../../examples/pytorch-notebook/README.md) | `ifed.submit()` from a Jupyter notebook — remote submit only, no play or simulation |
 
 ## Kotlin
 
