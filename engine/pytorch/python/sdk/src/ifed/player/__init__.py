@@ -3,6 +3,7 @@
 import json
 import os
 import tempfile
+from typing import Any
 
 import torch
 from safetensors.torch import save_file
@@ -246,13 +247,59 @@ def play_agent(task_dir: str, agent_state, dataset: tuple[str, list]):
 def play(task_dir: str | None = None, datasets: list[dict[str, list]] | None = None,
          parquets: list[dict[str, str]] | None = None,
          agents: int = 1, iterations: int = 1, work_dir: str | None = None,
-         input_dir: str | None = None, output_dir: str | None = None):
+         input_dir: str | None = None, output_dir: str | None = None) -> Any:
   """Rehearses how a plan is really executed, discovery over the task directory included.
 
   With no argument the task directory is found from the script being run, so a plan says
   `play()` rather than restating where it lives. Pass one to override.
   """
   plan_path = os.path.abspath(task_dir) if task_dir is not None else _project_dir()
+  return _play(
+    lambda work: _compile(plan_path, work, seed_dir=input_dir),
+    datasets=datasets, parquets=parquets, agents=agents, iterations=iterations,
+    work_dir=work_dir, output_dir=output_dir,
+  )
+
+
+def play_plan(plan: Any, datasets: list[dict[str, list]] | None = None,
+              parquets: list[dict[str, str]] | None = None,
+              agents: int = 1, iterations: int = 1, work_dir: str | None = None,
+              input_dir: str | None = None, output_dir: str | None = None,
+              assets_dir: str | None = None, announce: bool = True) -> Any:
+  """play() for a plan held as live objects — notebook cells, a script — with no task directory.
+
+  `plan` is anything carrying `model`, `init`, `prepare`, `aggregate`, `finalize` and `export`.
+  `announce` prints where a caller-owned `work_dir` left its artifacts.
+  """
+  return _play(
+    lambda work: _compile_plan(plan, work, seed_dir=input_dir, assets_dir=assets_dir),
+    datasets=datasets, parquets=parquets, agents=agents, iterations=iterations,
+    work_dir=work_dir, output_dir=output_dir, announce=announce,
+  )
+
+
+def _compile_plan(plan, work_dir: str, seed_dir: str | None, assets_dir: str | None):
+  from ifed.compiler import Compiler, report
+
+  # Live objects have no plan directory, so relative asset paths resolve where the caller stands.
+  result = Compiler(
+    output_dir=os.path.join(work_dir, "build"),
+    assets_dir=assets_dir or os.getcwd(),
+    seed_dir=seed_dir,
+  ).compile(
+    model=plan.model, init=plan.init, prepare=plan.prepare,
+    aggregate=plan.aggregate, finalize=plan.finalize,
+  )
+  report(result)
+  return (
+    result.model_pt, result.config_json, result.server_dir, result.init_state,
+    getattr(plan, "export", None),
+  )
+
+
+def _play(compile_fn, *, datasets, parquets, agents: int, iterations: int,
+          work_dir: str | None, output_dir: str | None, announce: bool = True):
+  """The pipeline itself: materialize the agents, then prepare/train/aggregate/finalize."""
   if datasets is None and parquets is None:
     datasets = [{} for _ in range(agents)]
   cleanup = work_dir is None
@@ -261,9 +308,7 @@ def play(task_dir: str | None = None, datasets: list[dict[str, list]] | None = N
   os.makedirs(work_dir, exist_ok=True)
 
   device = detect_device()
-  model_pt, config_json, server_py, init_state, export_fn = _compile(
-    plan_path, work_dir, seed_dir=input_dir,
-  )
+  model_pt, config_json, server_py, init_state, export_fn = compile_fn(work_dir)
   meta_map = _read_dataset_meta(config_json)
 
   agent_dirs = []
@@ -314,6 +359,6 @@ def play(task_dir: str | None = None, datasets: list[dict[str, list]] | None = N
     print(f"exported result to {output_dir}")
 
   print(f"done — {iterations} iteration(s), {len(agent_dirs)} agent(s), device={device}")
-  if not cleanup:
+  if not cleanup and announce:
     print(f"artifacts in {work_dir}")
   return result

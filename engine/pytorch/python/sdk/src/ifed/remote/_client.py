@@ -1,9 +1,9 @@
-"""``submit()``: validate, compile, upload, create — the order `ifed task run` uses.
+"""``submit_to_driver()``: validate, compile, upload, create — the order `ifed task run` uses.
 
 Three deliberate divergences from the CLI:
 - ``datasets=`` merges onto the inferred schemas; the CLI replaces them.
 - an unresolvable dataset name raises; the CLI drops it silently.
-- ``submit()`` echoes the resolved requirement and dataset lines; the CLI prints neither.
+- it echoes the resolved requirement and dataset lines; the CLI prints neither.
 """
 
 import json
@@ -11,7 +11,6 @@ import os
 import shutil
 import tempfile
 import warnings
-from dataclasses import dataclass
 
 from ifed.remote import _bundle, _spec
 from ifed.remote._http import Driver, DriverError, upload
@@ -21,88 +20,58 @@ SERVER_PLAN_NAME = "server_plan.pt"
 AGENT_PLAN_NAME = "agent_plan.pt"
 STATE_NAME = "init_state.pt"
 
-PHASES = ("prepare", "aggregate", "finalize")
-
 SERVERS = {
   "prod": "https://ifed.jbf.app",
   "stgn": "https://stgn.ifed.jbf.app",
 }
 
 
-def submit(
+def submit_to_driver(
+  plan,
+  store,
   *,
-  model=None,
-  init=None,
-  prepare=None,
-  aggregate=None,
-  finalize=None,
-  export=None,
-  server="prod",
-  population="/",
-  cardinality=2,
-  version=None,
-  iterations=2,
-  input=None,
-  assign_separation=None,
-  datasets=None,
-  cpu_count=None,
-  memory_mb=None,
-  disk_available_mb=None,
-  gpu=None,
-  gpu_memory_mb=None,
-  gpu_name=None,
-  sandbox_heap_mb=None,
-  platform=None,
-  arch=None,
-  engine_version=None,
-  runtime_version="*",
+  iterations: int = 2,
+  assign_delta=None,
   metrics=None,
   metrics_project=None,
-  keep=False,
+  keep: bool = False,
 ) -> Task:
   """Submit a managed federated task to a remote IFED driver and return a handle.
 
-  ``runtime_version`` defaults to ``"*"`` — any agent runtime. ``ifed task run`` pins the
+  ``store.runtime_version`` defaults to ``"*"`` — any agent runtime. ``ifed task run`` pins the
   agent-build major instead; pass ``runtime_version="2.*"`` to reproduce that. The bridge ABI is
-  the real compatibility axis and ``engine_version`` pins it automatically.
+  the real compatibility axis and ``store.engine_version`` pins it automatically.
   """
-  if iterations < 1:
-    raise ValueError(
-      f"iterations must be at least 1, got {iterations}. Client-driven tasks (iterationCount = 0) "
-      "are created and stepped through the driver HTTP API "
-      "(POST /driver/v1/tasks{,/{id}/iterations})."
-    )
-  plan = _resolve_plan(model, init, prepare, aggregate, finalize, export)
   require = _spec.requirements(
-    cpu_count=cpu_count,
-    memory_mb=memory_mb,
-    disk_available_mb=disk_available_mb,
-    gpu=gpu,
-    gpu_memory_mb=gpu_memory_mb,
-    sandbox_heap_mb=sandbox_heap_mb,
-    platform=platform,
-    arch=arch,
-    gpu_name=gpu_name,
-    runtime_version=runtime_version,
-    engine_version=engine_version if engine_version is not None else _auto_pin_engine_version(),
+    cpu_count=store.cpu_count,
+    memory_mb=store.memory_mb,
+    disk_available_mb=store.disk_available_mb,
+    gpu=store.gpu,
+    gpu_memory_mb=store.gpu_memory_mb,
+    sandbox_heap_mb=store.sandbox_heap_mb,
+    platform=store.platform,
+    arch=store.arch,
+    gpu_name=store.gpu_name,
+    runtime_version=store.runtime_version,
+    engine_version=(
+      store.engine_version if store.engine_version is not None else _auto_pin_engine_version()
+    ),
   )
   print(f"requires: runtime_version={require.get('runtimeVersion')!r}, "
         f"engine_version={require.get('engineVersion')}")
-  metrics_body = _spec.metrics_spec(metrics, metrics_project, plan.model.__name__)
+  metrics_body = _spec.metrics_spec(metrics, metrics_project, plan.name)
   common = {
-    "population": population,
-    "cardinality": cardinality,
-    "version": version,
+    "population": store.population,
+    "cardinality": store.cardinality,
+    "version": store.version,
     "runtime": _runtime(),
-    "assign_separation": assign_separation,
+    "assign_separation": assign_delta,
     "require": require,
     "iterations": iterations,
     "metrics": metrics_body,
   }
 
-  _spec.validate_datasets(datasets)
-
-  driver = Driver(resolve_server(server))
+  driver = Driver(resolve_server(store.server))
   print("Validating")
   # The plan is not compiled yet, so the dataset policies are not known here.
   driver.validate_task(_spec.task(
@@ -117,10 +86,11 @@ def submit(
   task = None
   try:
     print("Compiling")
-    compiled = _compile(plan, work_dir, input)
+    # A plan reads its own files with relative paths, so it compiles where the caller stands.
+    compiled = _compile(plan, work_dir, assets_dir=os.getcwd())
     with open(compiled.config_json, encoding="utf-8") as handle:
       inferred = _spec.dataset_fields(json.load(handle))
-    policies = _spec.data_availability_policies(inferred, datasets)
+    policies = _spec.data_availability_policies(inferred, store.datasets)
     for policy in policies:
       print(f"dataset {policy['dataset']}: minCount={policy['minCount']}, "
             f"{len(policy['fields'])} fields")
@@ -149,7 +119,7 @@ def submit(
       work_dir=work_dir,
       prepare=plan.prepare,
       export=plan.export,
-      name=plan.model.__name__,
+      name=plan.name,
       url=status.get("taskUrl"),
       metrics_url=status.get("metricsUrl"),
       keep=keep,
@@ -173,51 +143,19 @@ def resolve_server(server: str) -> str:
   if server == "simulation":
     raise ValueError(
       "'simulation' runs a local stack and is only supported by 'ifed task run'; "
-      "use ifed.player.play() to rehearse a plan from Python."
+      "submit to a LocalDatastore to run the plan in this process."
     )
   if "://" not in server:
     raise ValueError(f"Unknown server '{server}': pass {sorted(SERVERS)} or a base URL.")
   return server
 
 
-@dataclass(frozen=True)
-class _Plan:
-  model: object
-  init: object
-  prepare: object
-  aggregate: object
-  finalize: object
-  export: object
-  assets_dir: str
-
-
-def _resolve_plan(model, init, prepare, aggregate, finalize, export) -> _Plan:
-  if model is None:
-    raise ValueError("submit() needs model=<FederatedModel subclass>.")
-  plan = _Plan(
-    model=model, init=init, prepare=prepare, aggregate=aggregate, finalize=finalize,
-    export=export, assets_dir=os.getcwd(),
-  )
-  missing = [name for name in PHASES if getattr(plan, name) is None]
-  if missing:
-    raise ValueError(
-      f"A remote task always needs a server plan, and {missing} are missing. A plan defines "
-      f"all of {list(PHASES)} or none of them."
-    )
-  if plan.init is None:
-    raise ValueError(
-      "init= is required: PyTorch's serverComputesInitialState is false, so the initial server "
-      "state is computed at compile time and uploaded as sourceState."
-    )
-  return plan
-
-
-def _compile(plan: _Plan, work_dir: str, seed_dir):
+def _compile(plan, work_dir: str, assets_dir: str):
   from ifed.compiler import Compiler
   return Compiler(
     output_dir=os.path.join(work_dir, "build"),
-    assets_dir=plan.assets_dir,
-    seed_dir=seed_dir,
+    assets_dir=assets_dir,
+    seed_dir=plan.init_dir,
   ).compile(
     model=plan.model,
     init=plan.init,

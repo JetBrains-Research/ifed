@@ -1,6 +1,8 @@
+
 import pytest
 
 from ifed.remote import _spec
+from ifed.task import FederatedDataset
 
 MAX = 2147483647
 
@@ -190,7 +192,7 @@ def test_data_availability_policies_default_inference_has_min_count_one_and_no_s
 
 def test_data_availability_policies_override_by_name():
   inferred = {"Iris": {"sepal_length": "float32"}}
-  ref = _spec.FederatedDataset(name="Iris", min_count=10, slice=25, version="v3")
+  ref = FederatedDataset(name="Iris", min_count=10, slice=25, version="v3")
   assert _spec.data_availability_policies(inferred, [ref]) == [{
     "dataset": "Iris", "version": "v3", "minCount": 10,
     "fields": {"sepal_length": "float32"}, "slice": 25,
@@ -199,7 +201,7 @@ def test_data_availability_policies_override_by_name():
 
 def test_data_availability_policies_override_by_alias_emits_the_refs_own_name():
   inferred = {"Extra": {"weight": "float32"}}
-  ref = _spec.FederatedDataset(name="Weights", min_count=2, alias="Extra")
+  ref = FederatedDataset(name="Weights", min_count=2, alias="Extra")
   assert _spec.data_availability_policies(inferred, [ref]) == [{
     "dataset": "Weights", "version": None, "minCount": 2,
     "fields": {"weight": "float32"}, "slice": None,
@@ -209,14 +211,14 @@ def test_data_availability_policies_override_by_alias_emits_the_refs_own_name():
 def test_data_availability_policies_unknown_dataset_name_lists_the_inferred_names():
   inferred = {"Iris": {}, "Extra": {}}
   with pytest.raises(ValueError) as excinfo:
-    _spec.data_availability_policies(inferred, [_spec.FederatedDataset(name="Bogus")])
+    _spec.data_availability_policies(inferred, [FederatedDataset(name="Bogus")])
   message = str(excinfo.value)
   assert "Bogus" in message and "Iris" in message and "Extra" in message
 
 
 def test_data_availability_policies_two_overrides_resolving_to_the_same_key_raise():
   inferred = {"Iris": {}}
-  refs = [_spec.FederatedDataset(name="Iris", min_count=1), _spec.FederatedDataset(name="Iris", min_count=2)]
+  refs = [FederatedDataset(name="Iris", min_count=1), FederatedDataset(name="Iris", min_count=2)]
   with pytest.raises(ValueError, match="Iris"):
     _spec.data_availability_policies(inferred, refs)
 
@@ -224,7 +226,7 @@ def test_data_availability_policies_two_overrides_resolving_to_the_same_key_rais
 # --- validate_datasets(): schema-independent rules (DriverService.kt:161-168) ---
 
 def test_validate_datasets_accepts_min_count_zero():
-  _spec.validate_datasets([_spec.FederatedDataset(name="Iris", min_count=0)])
+  _spec.validate_datasets([FederatedDataset(name="Iris", min_count=0)])
 
 
 def test_validate_datasets_none_is_a_noop():
@@ -233,45 +235,45 @@ def test_validate_datasets_none_is_a_noop():
 
 def test_validate_datasets_rejects_negative_min_count():
   with pytest.raises(ValueError, match="minCount"):
-    _spec.validate_datasets([_spec.FederatedDataset(name="Iris", min_count=-1)])
+    _spec.validate_datasets([FederatedDataset(name="Iris", min_count=-1)])
 
 
 def test_validate_datasets_rejects_zero_slice():
   with pytest.raises(ValueError, match="slice must be positive"):
-    _spec.validate_datasets([_spec.FederatedDataset(name="Iris", min_count=0, slice=0)])
+    _spec.validate_datasets([FederatedDataset(name="Iris", min_count=0, slice=0)])
 
 
 def test_validate_datasets_rejects_slice_below_min_count():
   with pytest.raises(ValueError, match="slice must be >= minCount"):
-    _spec.validate_datasets([_spec.FederatedDataset(name="Iris", min_count=5, slice=3)])
+    _spec.validate_datasets([FederatedDataset(name="Iris", min_count=5, slice=3)])
 
 
 def test_validate_datasets_accepts_slice_at_the_max_boundary():
-  _spec.validate_datasets([_spec.FederatedDataset(name="Iris", min_count=1, slice=10_000_000)])
+  _spec.validate_datasets([FederatedDataset(name="Iris", min_count=1, slice=10_000_000)])
 
 
 def test_validate_datasets_rejects_slice_one_above_the_max_boundary():
   with pytest.raises(ValueError, match="10000000"):
-    _spec.validate_datasets([_spec.FederatedDataset(name="Iris", min_count=1, slice=10_000_001)])
+    _spec.validate_datasets([FederatedDataset(name="Iris", min_count=1, slice=10_000_001)])
 
 
 # --- validate_slice(): the schema-dependent check (ported validateSlice) ---
 
 def test_validate_slice_with_no_slice_is_a_noop():
-  _spec.validate_slice(_spec.FederatedDataset(name="Iris"), {})
+  _spec.validate_slice(FederatedDataset(name="Iris"), {})
 
 
 def test_validate_slice_passes_when_the_name_is_inferred():
-  _spec.validate_slice(_spec.FederatedDataset(name="Iris", slice=10), {"Iris": {}})
+  _spec.validate_slice(FederatedDataset(name="Iris", slice=10), {"Iris": {}})
 
 
 def test_validate_slice_passes_when_the_alias_is_inferred():
-  _spec.validate_slice(_spec.FederatedDataset(name="Weights", alias="Extra", slice=10), {"Extra": {}})
+  _spec.validate_slice(FederatedDataset(name="Weights", alias="Extra", slice=10), {"Extra": {}})
 
 
 def test_validate_slice_rejects_a_dataset_absent_from_the_inferred_map():
   with pytest.raises(ValueError, match="Transformed"):
-    _spec.validate_slice(_spec.FederatedDataset(name="Transformed", slice=10), {"Iris": {}})
+    _spec.validate_slice(FederatedDataset(name="Transformed", slice=10), {"Iris": {}})
 
 
 # --- sanitize_project(): parity with TaskRunCmd.kt's sanitizeProject ---

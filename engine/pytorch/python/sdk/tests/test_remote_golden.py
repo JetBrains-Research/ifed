@@ -4,6 +4,7 @@ import os
 import pytest
 
 from ifed.remote import _spec
+from ifed.task import FederatedDataset
 
 _GOLDEN_RELATIVE_PATH = os.path.join("tool", "src", "test", "resources", "notebook", "task.golden.json")
 
@@ -29,8 +30,8 @@ def _repo_root():
 
 def _golden_task_json():
   policies = _spec.data_availability_policies(_INFERRED, [
-    _spec.FederatedDataset(name="Iris", min_count=10, slice=25, version="v3"),
-    _spec.FederatedDataset(name="Weights", min_count=2, alias="Extra"),
+    FederatedDataset(name="Iris", min_count=10, slice=25, version="v3"),
+    FederatedDataset(name="Weights", min_count=2, alias="Extra"),
   ])
   return _spec.task(
     population="/jetbrains/nightly", cardinality=3, version="2.1.*..3.0.0",

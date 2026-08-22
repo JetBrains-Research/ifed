@@ -8,8 +8,9 @@ import tempfile
 import time
 import urllib.parse
 import weakref
+from typing import Any, Callable, Optional
 
-from ifed.remote._http import download
+from ifed.remote._http import Driver, download
 
 
 class TaskFailed(RuntimeError):
@@ -23,15 +24,15 @@ class Task:
     self,
     *,
     task_id: str,
-    driver,
+    driver: Optional[Driver],
     work_dir: str,
-    prepare,
-    export=None,
+    prepare: Optional[Callable[..., Any]],
+    export: Optional[Callable[[Any, str], None]] = None,
     name: str = "",
-    url=None,
-    metrics_url=None,
+    url: Optional[str] = None,
+    metrics_url: Optional[str] = None,
     keep: bool = False,
-  ):
+  ) -> None:
     self.task_id = task_id
     self.url = url
     self.metrics_url = metrics_url
@@ -40,9 +41,9 @@ class Task:
     self._export = export
     self._name = name
     self._work_dir = work_dir
-    self._result = None
+    self._result: Any = None
     self._decoded = False
-    self._last_status = None
+    self._last_status: Optional[dict] = None
     self._finalizer = weakref.finalize(self, _cleanup, work_dir, keep)
 
   @property
@@ -55,32 +56,35 @@ class Task:
     self._last_status = self._driver.status(self.task_id)
     return self._last_status
 
-  def progress(self):
+  def progress(self) -> Optional[str]:
     """The CLI's one-line progress form, or ``None`` before the first iteration reports."""
     progress = self.status().get("progress")
     return display_line(progress) if progress else None
 
-  def errors(self):
+  def errors(self) -> Optional[dict]:
     """TaskErrorStats from the status, or ``None`` when no agent reported a failure."""
     return self.status().get("errors")
 
-  def wait(self, timeout=None, poll: float = 2.0) -> "Task":
+  def wait(self, timeout: Optional[float] = None, poll: float = 2.0) -> "Task":
     """Block until the task finishes, rendering progress in one place."""
-    render = _renderer()
+    render, finish = _renderer()
     deadline = None if timeout is None else time.monotonic() + timeout
-    while True:
-      status = self.status()
-      render(f"{self.task_id}  {_detail(status)}")
-      if is_finished(status):
-        _raise_if_failed(self.task_id, status)
-        return self
-      if deadline is not None and time.monotonic() > deadline:
-        raise TimeoutError(
-          f"task {self.task_id} did not finish within {timeout}s; it is still running remotely"
-        )
-      time.sleep(poll)
+    try:
+      while True:
+        status = self.status()
+        render(f"{self.task_id}  {_detail(status)}")
+        if is_finished(status):
+          _raise_if_failed(self.task_id, status)
+          return self
+        if deadline is not None and time.monotonic() > deadline:
+          raise TimeoutError(
+            f"task {self.task_id} did not finish within {timeout}s; it is still running remotely"
+          )
+        time.sleep(poll)
+    finally:
+      finish()
 
-  def result(self):
+  def result(self) -> Any:
     """The decoded server state. Waits if the task is still running; decodes once."""
     if self._decoded:
       return self._result
@@ -95,7 +99,7 @@ class Task:
     self._decoded = True
     return self._result
 
-  def export(self, out_dir) -> None:
+  def export(self, out_dir: str) -> None:
     """Run the plan's ``export(state, out_dir)`` on the decoded result."""
     if self._export is None:
       raise ValueError(
@@ -137,7 +141,7 @@ class Task:
         parts.append(f"{label}: {escaped}")
     return "<div>" + " &middot; ".join(parts) + "</div>"
 
-  def _decode(self, result: dict):
+  def _decode(self, result: dict) -> Any:
     from ifed.phases import get_param_type, load_state
     state_cls = get_param_type(self._prepare, 0)
     # Its own temp dir, so result() keeps working after close().
@@ -190,22 +194,34 @@ def _raise_if_failed(task_id: str, status: dict) -> None:
     raise TaskFailed(f"task {task_id} was cancelled")
 
 
-def _renderer():
+def _renderer() -> tuple[Callable[[str], None], Callable[[], None]]:
+  """A render/finish pair; ``finish`` closes the progress line so later output starts fresh."""
   try:
     from IPython import get_ipython
     from IPython.display import display
     if get_ipython() is not None:
       handle = display({"text/plain": ""}, raw=True, display_id=True)
       if handle is not None:
-        return lambda line: handle.update({"text/plain": line}, raw=True)
+        return lambda line: handle.update({"text/plain": line}, raw=True), lambda: None
   except Exception:
     pass
 
+  written = False
+
   def plain(line: str) -> None:
+    nonlocal written
     sys.stdout.write("\r" + line.ljust(80))
     sys.stdout.flush()
+    written = True
 
-  return plain
+  def finish() -> None:
+    nonlocal written
+    if written:
+      sys.stdout.write("\n")
+      sys.stdout.flush()
+      written = False
+
+  return plain, finish
 
 
 def _cleanup(work_dir: str, keep: bool) -> None:

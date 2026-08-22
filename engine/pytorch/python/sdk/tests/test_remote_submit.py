@@ -16,8 +16,9 @@ import zipfile
 import pytest
 
 from ifed.compiler.codec import save_state
-from ifed.remote import FederatedDataset, Task, TaskFailed, submit
+from ifed.remote import Task, TaskFailed
 from ifed.remote import _client, _spec
+from ifed.task import FederatedDataset, FederatedDatastore, Plan, submit
 from ifed.remote._http import Driver
 
 _PLAN_MODULE_NAME = "remote_submit_plan"
@@ -227,14 +228,22 @@ def stub():
   server.close()
 
 
+_PLAN_FIELDS = ("model", "init", "prepare", "aggregate", "finalize", "export", "init_dir")
+_SUBMIT_ARGS = ("iterations", "assign_delta", "metrics", "metrics_project", "keep")
+
+
 def _submit(plan, stub, **overrides):
-  """submit() against plan.TinyModel and stub, with any kwarg overridden."""
-  kwargs = dict(
+  """submit() against plan.TinyModel and stub; an override names a Plan, datastore or submit() field."""
+  fields = dict(
     model=plan.TinyModel, init=plan.init, prepare=plan.prepare,
-    aggregate=plan.aggregate, finalize=plan.finalize, server=stub.endpoint,
+    aggregate=plan.aggregate, finalize=plan.finalize,
   )
-  kwargs.update(overrides)
-  return submit(**kwargs)
+  store = {"server": stub.endpoint}
+  kwargs = {}
+  for name, value in overrides.items():
+    target = fields if name in _PLAN_FIELDS else kwargs if name in _SUBMIT_ARGS else store
+    target[name] = value
+  return submit(Plan(**fields), FederatedDatastore(**store), **kwargs)
 
 
 # --- the full happy path: validate -> compile -> zip -> upload -> create -> poll -> download -> decode ---
@@ -335,21 +344,22 @@ def test_submit_rejects_a_slice_above_the_max_without_any_network_call(plan, stu
   assert stub.requests == []
 
 
-def test_submit_requires_init(plan):
+def test_plan_requires_init(plan):
   with pytest.raises(ValueError, match="init"):
-    submit(model=plan.TinyModel, prepare=plan.prepare, aggregate=plan.aggregate, finalize=plan.finalize)
+    Plan(model=plan.TinyModel, prepare=plan.prepare, aggregate=plan.aggregate,
+         finalize=plan.finalize)
 
 
-def test_submit_with_only_prepare_names_the_missing_aggregate_and_finalize(plan):
+def test_plan_with_only_prepare_names_the_missing_aggregate_and_finalize(plan):
   with pytest.raises(ValueError) as excinfo:
-    submit(model=plan.TinyModel, init=plan.init, prepare=plan.prepare)
+    Plan(model=plan.TinyModel, init=plan.init, prepare=plan.prepare)
   message = str(excinfo.value)
   assert "aggregate" in message and "finalize" in message
 
 
-def test_submit_with_only_aggregate_names_the_missing_prepare_and_finalize(plan):
+def test_plan_with_only_aggregate_names_the_missing_prepare_and_finalize(plan):
   with pytest.raises(ValueError) as excinfo:
-    submit(model=plan.TinyModel, init=plan.init, aggregate=plan.aggregate)
+    Plan(model=plan.TinyModel, init=plan.init, aggregate=plan.aggregate)
   message = str(excinfo.value)
   assert "prepare" in message and "finalize" in message
 
@@ -473,6 +483,33 @@ def test_wait_surfaces_a_failed_task_as_taskfailed(stub, tmp_path):
   task = Task(task_id="t6", driver=Driver(stub.endpoint), work_dir=str(tmp_path), prepare=_dummy_prepare, keep=True)
   with pytest.raises(TaskFailed, match="boom"):
     task.wait(poll=0.01)
+
+
+def test_wait_ends_the_progress_line_so_later_output_starts_fresh(stub, tmp_path, capsys):
+  stub.status_queue.append({
+    "taskId": "t6", "error": None, "cancelled": False,
+    "progress": {"currentIteration": 3, "totalIterations": 3, "phase": "FINALIZE",
+                 "percentage": 100},
+    "result": {"storage": {"type": "Http", "endpoint": stub.endpoint},
+               "targetState": {"path": "x", "checksum": ""}},
+  })
+  task = Task(task_id="t6", driver=Driver(stub.endpoint), work_dir=str(tmp_path),
+              prepare=_dummy_prepare, keep=True)
+  task.wait(poll=0.01)
+  print("fc1.weight (16, 4)")
+  out = capsys.readouterr().out
+  assert out.endswith("\nfc1.weight (16, 4)\n")
+
+
+def test_wait_ends_the_progress_line_even_when_the_task_failed(stub, tmp_path, capsys):
+  stub.status_queue.append({"taskId": "t6", "result": None, "error": "boom", "cancelled": False,
+                            "progress": {"currentIteration": 1, "totalIterations": 3,
+                                         "phase": "PREPARE", "percentage": 10}})
+  task = Task(task_id="t6", driver=Driver(stub.endpoint), work_dir=str(tmp_path),
+              prepare=_dummy_prepare, keep=True)
+  with pytest.raises(TaskFailed):
+    task.wait(poll=0.01)
+  assert capsys.readouterr().out.endswith("\n")
 
 
 # --- cancel(): posts to the right path with the force flag in the body ---

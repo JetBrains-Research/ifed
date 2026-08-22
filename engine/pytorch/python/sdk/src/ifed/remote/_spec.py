@@ -1,8 +1,6 @@
 """The driver's FederatedTask JSON. Pure builders: no I/O, no environment reads."""
 
 import re
-from dataclasses import dataclass
-from typing import Optional
 
 # Int.MAX_VALUE — the open bound population.VersionRange uses for a wildcard side.
 MAX = 2147483647
@@ -16,17 +14,6 @@ MAX_SLICE = 10_000_000
 
 # Validation does not look at artifact references, so a caller may leave them empty.
 EMPTY_REF = {"path": "", "checksum": ""}
-
-
-@dataclass(frozen=True)
-class FederatedDataset:
-  """A dataset requirement that overrides what the plan's ``source()`` implies."""
-
-  name: str
-  min_count: int = 1
-  slice: Optional[int] = None
-  version: Optional[str] = None
-  alias: Optional[str] = None
 
 
 def _as_list(value):
@@ -123,7 +110,7 @@ def validate_datasets(overrides=None) -> None:
       raise ValueError(f"slice must be <= {MAX_SLICE}: dataset={ref.name}, slice={ref.slice}")
 
 
-def validate_slice(ref: FederatedDataset, inferred: dict) -> None:
+def validate_slice(ref, inferred: dict) -> None:
   """``slice`` is a physical-dataset knob; builders and generators have none."""
   if ref.slice is None:
     return
@@ -209,7 +196,7 @@ def task(
   return body
 
 
-def _dataset_key(ref: FederatedDataset, inferred: dict) -> str:
+def _dataset_key(ref, inferred: dict) -> str:
   key = ref.alias or ref.name
   if key in inferred:
     return key

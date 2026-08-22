@@ -14,7 +14,9 @@ from ifed.metrics import (
   aggregate_metrics, classification_metrics, multiclass_metrics, regression_metrics,
   weighted_fedavg,
 )
-from ifed.remote import FederatedDataset, submit
+from ifed.task import (
+  FederatedDataset, FederatedDatastore, LocalDatastore, ParquetDataset, Plan, submit,
+)
 
 from typing import Dict, Optional
 import torch
@@ -69,5 +71,6 @@ __all__ = [
   "Metrics", "BinaryMetrics", "MulticlassMetrics", "RegressionMetrics", "MetricsBundle",
   "aggregate_metrics", "classification_metrics", "multiclass_metrics", "regression_metrics",
   "weighted_fedavg",
-  "FederatedDataset", "submit",
+  "FederatedDataset", "FederatedDatastore", "LocalDatastore", "ParquetDataset", "Plan",
+  "submit",
 ]

@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# The notebook is the task: there is no plan directory for `ifed task` to run. `simulation` brings
-# up a local `ifed server` and two agents; the remote modes submit to a cluster.
+# The notebook is the task: there is no plan directory for `ifed task` to run. `test` trains in this
+# process over a LocalDatastore, `simulation` brings up a local stack, and the remote modes
+# submit to a cluster.
 set -uo pipefail
 cd "$(dirname "$0")"
+source ../local-stack.sh
 mode="${1:-}"
 server="${2:-}"
 
@@ -26,31 +28,12 @@ if [[ -z "${IFED_BRIDGE_PATH:-}" && -d "$BRIDGE" ]]; then
   export IFED_BRIDGE_PATH="$(cd "$BRIDGE" && pwd)"
 fi
 
-start_simulation() {
-  ifed server --port 0 --work-dir "$WORK/server" >"$WORK/server.log" 2>&1 &
-  local server_pid=$!
-  PIDS+=("$server_pid")
-  local _
-  for _ in $(seq 1 240); do
-    server=$(sed -nE 's#^Server running at (http://[^ ]+)$#\1#p' "$WORK/server.log" | head -1)
-    [[ -n "$server" ]] && break
-    kill -0 "$server_pid" 2>/dev/null || { cat "$WORK/server.log" >&2; fail "ifed server exited"; }
-    sleep 0.5
-  done
-  [[ -n "$server" ]] || { cat "$WORK/server.log" >&2; fail "ifed server published no port in 120s"; }
-  # cardinality=2 in the notebook, and `ifed agent` is one agent, so start two.
-  local i
-  for i in 1 2; do
-    ifed agent datastore.yaml --server "$server" --population /hive >"$WORK/agent-$i.log" 2>&1 &
-    PIDS+=($!)
-  done
-}
-
-# 63 tells examples/test.sh the mode does not apply here, so it skips instead of failing.
 case "$mode" in
-  test)       echo "no plan directory: 'test' does not apply to a notebook"; exit 63 ;;
+  test)       # LocalDatastore: no server, no agents, this process trains on iris.parquet.
+              [[ -f iris.parquet ]] || fail "no iris.parquet: run ./setup.sh first"
+              server=local ;;
   simulation) [[ -f iris.parquet ]] || fail "no iris.parquet: run ./setup.sh first"
-              start_simulation ;;
+              start_local_stack "$WORK" 2 || fail "the local stack did not come up" ;;
   remote|"")  [[ -n "$server" ]] || fail "usage: ./run.sh <server>   # stgn, prod, or a base URL" ;;
   *)          server="$mode" ;;  # invoked by hand: ./run.sh stgn
 esac
