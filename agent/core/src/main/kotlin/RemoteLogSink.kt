@@ -1,15 +1,18 @@
 package org.jetbrains.ifed.agent.core
 
-import ch.qos.logback.classic.spi.ILoggingEvent
-import ch.qos.logback.core.AppenderBase
 import kotlinx.coroutines.*
 import org.jetbrains.ifed.assigner.api.http.AgentLogBatch
 import org.jetbrains.ifed.assigner.api.http.AgentLogEntry
 import org.jetbrains.ifed.assigner.api.http.AssignerAgentApi
 
-class RemoteLogAppender(
+/**
+ * Framework-neutral transport for shared agent logs: buffers entries, groups them per task and ships
+ * them to the assigner. It knows nothing about the logging framework in use — [LogbackRemoteAppender]
+ * and [JulRemoteHandler] are the thin adapters that feed it.
+ */
+class RemoteLogSink(
   private val assigner: AssignerAgentApi,
-) : AppenderBase<ILoggingEvent>() {
+) {
   companion object {
     const val MDC_AGENT_ID = "ifed.agentId"
     const val MDC_TASK_ID = "ifed.taskId"
@@ -38,8 +41,7 @@ class RemoteLogAppender(
     val entry: AgentLogEntry,
   )
 
-  override fun start() {
-    super.start()
+  fun start() {
     flushJob = scope.launch {
       while (isActive) {
         delay(FLUSH_INTERVAL_MS)
@@ -49,22 +51,33 @@ class RemoteLogAppender(
     }
   }
 
-  override fun append(event: ILoggingEvent) {
-    val agentId = event.mdcPropertyMap[MDC_AGENT_ID] ?: return
-    val taskId = event.mdcPropertyMap[MDC_TASK_ID] ?: return
+  /**
+   * Buffers one log entry. Entries without an agent id and task id in [mdc] are dropped: they cannot be
+   * attributed to a task, and the assigner has nowhere to file them.
+   */
+  fun submit(
+    millis: Long,
+    level: String,
+    logger: String?,
+    message: String,
+    thrown: Throwable? = null,
+    mdc: Map<String, String>,
+  ) {
+    val agentId = mdc[MDC_AGENT_ID] ?: return
+    val taskId = mdc[MDC_TASK_ID] ?: return
 
     val buffered = BufferedEntry(
       key = BatchKey(
         agentId = agentId,
         taskId = taskId,
-        population = event.mdcPropertyMap[MDC_POPULATION] ?: "",
-        iterationId = event.mdcPropertyMap[MDC_ITERATION_ID],
+        population = mdc[MDC_POPULATION] ?: "",
+        iterationId = mdc[MDC_ITERATION_ID],
       ),
       entry = AgentLogEntry(
-        level = event.level.toString(),
-        message = event.formattedMessage,
-        loggerName = event.loggerName,
-        timestamp = event.timeStamp,
+        level = level,
+        message = if (thrown == null) message else "$message | ${thrown.javaClass.name}: ${thrown.message}",
+        loggerName = logger,
+        timestamp = millis,
       ),
     )
 
@@ -75,7 +88,7 @@ class RemoteLogAppender(
     batches?.let { scope.launch { it.forEach { b -> sendBatch(b) } } }
   }
 
-  override fun stop() {
+  fun stop() {
     flushJob?.cancel()
     val batches = drain()
     if (batches != null) {
@@ -86,7 +99,6 @@ class RemoteLogAppender(
       }
     }
     scope.cancel()
-    super.stop()
   }
 
   private fun drain(): List<AgentLogBatch>? = synchronized(lock) { drainLocked() }
