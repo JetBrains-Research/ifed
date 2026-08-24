@@ -5,6 +5,7 @@ import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import org.jetbrains.ifed.common.serialize.jsonMapper
 import io.ktor.client.*
 import io.ktor.client.call.*
+import io.ktor.client.engine.*
 import io.ktor.client.engine.cio.*
 import io.ktor.client.plugins.*
 import io.ktor.client.plugins.api.*
@@ -34,6 +35,8 @@ class AssignerClient(
   private val logApiKey: String? = null,
   private val auth: AuthAgentApi? = null,
   private val tokenProvider: (suspend () -> String?)? = null,
+  // Injectable so tests can drive the client with a MockEngine; the plugin config below stays in place.
+  engine: HttpClientEngine = CIO.create(),
 ) : AssignerAgentApi {
   companion object {
     private val log: Logger = LoggerFactory.getLogger(AssignerClient::class.java)
@@ -45,7 +48,7 @@ class AssignerClient(
   private val sessionManager =
     if (auth != null && tokenProvider != null) SessionTokenManager(auth, tokenProvider) else null
 
-  private val client = HttpClient(CIO) {
+  private val client = HttpClient(engine) {
     install(ContentNegotiation) {
       jackson {
         registerKotlinModule()
@@ -65,6 +68,10 @@ class AssignerClient(
     if (manager != null || provider != null) {
       install(createClientPlugin("JbfAuth") {
         onRequest { request, _ ->
+          // A credential the caller set explicitly wins: log ingest presents a GCP API key, and appending
+          // the session token would leave two Authorization headers on the request. The gateway then sees
+          // the wrong one (or a single comma-joined value) and rejects the key.
+          if (request.headers.contains(HttpHeaders.Authorization)) return@onRequest
           // With a session manager, send the auto-refreshed session token (never the raw JBA token);
           // otherwise send tokenProvider's credential as-is. A null result skips the header.
           val token = if (manager != null) manager.currentAccessToken() else provider?.invoke()
