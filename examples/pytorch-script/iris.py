@@ -141,8 +141,7 @@ def main(argv: list) -> int:
 
   target = argv[1] if len(argv) > 1 else os.environ.get("IFED_SERVER", "prod")
   store = datastore(target)
-  # The `with` block deletes the scratch directory the plan was compiled in; a remote task is
-  # untouched by it, and task.cancel() is what stops that.
+  # Leaving the `with` block stops the task and deletes the scratch dir it compiled in.
   with ifed.submit(plan, store, iterations=3) as task:
     task.wait()
     state = task.result()

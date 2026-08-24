@@ -10,6 +10,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from ifed.errors import DriverError
 from ifed.remote import _auth
 
 RETRIABLE_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
@@ -21,15 +22,6 @@ ARTIFACT_TIMEOUT = 120
 CHUNK = 1 << 20
 
 _TRANSIENT = (urllib.error.URLError, TimeoutError, ConnectionError)
-
-
-class DriverError(RuntimeError):
-  """An HTTP failure from the driver or from artifact storage."""
-
-  def __init__(self, message, status=None, body=None):
-    super().__init__(message)
-    self.status = status
-    self.body = body
 
 
 class _AuthorityAwareRedirect(urllib.request.HTTPRedirectHandler):
@@ -68,7 +60,27 @@ class Driver:
     query = urllib.parse.urlencode([("target", name) for name in targets])
     return self._json("GET", "/driver/v1/uploads?" + query)
 
-  def _json(self, method: str, path: str, body=None) -> dict:
+  def create_iteration(self, task_id: str, spec: dict) -> dict:
+    """Request the next iteration of a client-driven task. 409 means nothing changed."""
+    return self._json("POST", self._iterations(task_id), spec)
+
+  def iterations(self, task_id: str, start: int = 1, limit: int = 100) -> list:
+    """The iteration history, oldest first, from ``start`` (1-based)."""
+    query = urllib.parse.urlencode({"from": int(start), "limit": int(limit)})
+    return self._json("GET", f"{self._iterations(task_id)}?{query}")
+
+  def iteration(self, task_id: str, number: int) -> dict:
+    return self._json("GET", f"{self._iterations(task_id)}/{int(number)}")
+
+  def cancel_iteration(self, task_id: str, number: int) -> dict:
+    """Give up on one iteration; the session survives it."""
+    return self._json("POST", f"{self._iterations(task_id)}/{int(number)}:cancel")
+
+  @staticmethod
+  def _iterations(task_id: str) -> str:
+    return "/driver/v1/tasks/" + _segment(task_id) + "/iterations"
+
+  def _json(self, method: str, path: str, body=None):
     payload = None if body is None else json.dumps(body).encode("utf-8")
     for step in ("anonymous", "authenticate", "reauthenticate"):
       if step == "authenticate":
@@ -272,7 +284,7 @@ def _backoff(attempt: int) -> None:
   time.sleep(delay / 1000.0)
 
 
-def _parse(payload: bytes) -> dict:
+def _parse(payload: bytes):
   if not payload.strip():
     return {}
   return json.loads(payload.decode("utf-8"))

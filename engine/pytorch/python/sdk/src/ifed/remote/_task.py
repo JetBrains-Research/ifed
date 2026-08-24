@@ -1,4 +1,4 @@
-"""The handle ``submit()`` returns: poll, decode, export, cancel."""
+"""The handles ``submit()`` and ``session()`` return: poll or step, decode, export, stop."""
 
 import html
 import os
@@ -7,18 +7,22 @@ import sys
 import tempfile
 import time
 import urllib.parse
+import warnings
 import weakref
-from typing import Any, Callable, Optional
+from typing import Any, Callable, NoReturn, Optional
 
-from ifed.remote._http import Driver, download
+from ifed.errors import DriverError, TaskFailed
+from ifed.remote._http import Driver, download, upload
 
+# A create that lands before the task parks for requests is dropped and answered with 409.
+CREATE_ATTEMPTS = 5
+CREATE_BACKOFF = 0.5
 
-class TaskFailed(RuntimeError):
-  """The remote task finished with an error, or was cancelled."""
+STEP_STATE_NAME = "step_state.pt"
 
 
 class Task:
-  """A submitted federated task. Owns the local scratch dir only."""
+  """A submitted federated task. Owns the local scratch dir, and stops the task when closed."""
 
   def __init__(
     self,
@@ -44,6 +48,7 @@ class Task:
     self._result: Any = None
     self._decoded = False
     self._last_status: Optional[dict] = None
+    self._stopped = False
     self._finalizer = weakref.finalize(self, _cleanup, work_dir, keep)
 
   @property
@@ -113,14 +118,31 @@ class Task:
     return self._driver.cancel(self.task_id, force)
 
   def close(self) -> None:
-    """Delete the local scratch dir. Does not cancel the remote task."""
-    self._finalizer()
+    """Stop the task unless it has already finished, then delete the local scratch dir."""
+    try:
+      self._stop()
+    finally:
+      self._finalizer()
 
   def __enter__(self) -> "Task":
     return self
 
   def __exit__(self, *exc) -> None:
-    self.close()
+    try:
+      self.close()
+    except DriverError as error:
+      # Raising here would replace whatever the block was already raising.
+      warnings.warn(f"could not stop task {self.task_id}: {error}", stacklevel=2)
+
+  def _stop(self) -> None:
+    if self._driver is None or self._stopped:
+      return
+    if self._last_status is not None and is_finished(self._last_status):
+      self._stopped = True
+      return
+    self.cancel()
+    self._stopped = True
+    print(f"Stopped {self.task_id}")
 
   def __repr__(self) -> str:
     return f"Task(task_id={self.task_id!r}, url={self.url!r})"
@@ -149,6 +171,189 @@ class Task:
       target = os.path.join(scratch, "result.state")
       download(result["storage"], result["targetState"], target)
       return load_state(target, state_cls)
+
+
+class Session(Task):
+  """A client-driven task: the iteration loop runs here, one ``step()`` at a time.
+
+  Each step runs a full ``prepare -> federate -> aggregate -> finalize`` iteration on the driver
+  and returns the server state it produced; the next step continues from that state. The task
+  itself never finishes on its own, so closing the session ends it.
+  """
+
+  def __init__(self, *, source: dict, **kwargs) -> None:
+    super().__init__(**kwargs)
+    self._source = source
+    self._after = 0
+    self._state: Any = None
+    self._stepped = False
+
+  @property
+  def iteration(self) -> int:
+    """The number of the last iteration that ran, 0 before the first ``step()``."""
+    return self._after
+
+  def step(
+    self,
+    state: Any,
+    *,
+    cardinality: Optional[int] = None,
+    timeout: Optional[float] = None,
+    poll: float = 2.0,
+  ) -> Any:
+    """Run one iteration from ``state`` and return the server state it produced.
+
+    ``state`` is the iteration's starting point and is required, so every step says where it
+    starts: pass ``None`` to start from what the task already holds — the plan's ``init()`` state
+    before the first step, the last step's state after it. ``cardinality`` overrides how many
+    agents this one iteration wants. On ``timeout`` the iteration keeps running remotely:
+    ``cancel_iteration()`` gives up on it, another ``step()`` attaches to it.
+    """
+    # Any state passed here is uploaded, mutated in place or not; None reuses what the task holds.
+    source = self._source if state is None else self._upload(state)
+    accepted = self._request(source, cardinality)
+    number = accepted.get("iterationNumber") or self._after + 1
+    record = self._follow(number, timeout, poll)
+    # A failed or cancelled iteration consumes its number, so the next step follows this one.
+    self._after = number
+    if record.get("error"):
+      raise TaskFailed(f"task {self.task_id} iteration {number} failed: {record['error']}")
+    ran = record.get("sourceChecksum") or ""
+    if ran and ran != source.get("checksum"):
+      raise TaskFailed(
+        f"iteration {number} of task {self.task_id} ran a state this client did not upload "
+        f"(sourceChecksum {ran}): another client is driving the same task."
+      )
+    target = record.get("targetState")
+    if not target:
+      raise TaskFailed(f"task {self.task_id} iteration {number} finished without a state")
+    self._source = target
+    self._state = self._decode({"storage": record["storage"], "targetState": target})
+    self._stepped = True
+    return self._state
+
+  def result(self) -> Any:
+    """The state the last ``step()`` produced."""
+    if not self._stepped:
+      raise ValueError(f"task {self.task_id} has run no iteration yet: call step() first.")
+    return self._state
+
+  def wait(self, timeout: Optional[float] = None, poll: float = 2.0) -> NoReturn:
+    raise ValueError(
+      f"task {self.task_id} is client-driven and never finishes on its own: step() runs one "
+      f"iteration, close() ends the task."
+    )
+
+  def history(self, start: int = 1, limit: int = 100) -> list:
+    """Every iteration recorded so far, oldest first, as raw FederatedIterationStatus dicts."""
+    return self._driver.iterations(self.task_id, start, limit)
+
+  def cancel_iteration(
+    self, number: Optional[int] = None, *, timeout: float = 60.0, poll: float = 1.0
+  ) -> dict:
+    """Give up on one iteration, by default the one in flight. The task survives it."""
+    target = self._after + 1 if number is None else number
+    deadline = time.monotonic() + timeout
+    while True:
+      # Re-sent each round: cancelling is asynchronous, and the record may not exist yet.
+      record = self._cancel(target)
+      if _iteration_finished(record):
+        break
+      if time.monotonic() > deadline:
+        raise TimeoutError(
+          f"iteration {target} of task {self.task_id} was still running {timeout}s after the "
+          f"cancel; read history() again later."
+        )
+      time.sleep(poll)
+    # A cancelled iteration consumes its number too.
+    self._after = max(self._after, target)
+    if record.get("targetState"):
+      # It had already finished when the cancel landed, so the next step continues from it.
+      self._source = record["targetState"]
+    return record
+
+  def __repr__(self) -> str:
+    return f"Session(task_id={self.task_id!r}, iteration={self._after}, url={self.url!r})"
+
+  def _request(self, source: dict, cardinality: Optional[int]) -> dict:
+    from ifed.remote import _spec
+
+    spec = _spec.iteration_spec(after=self._after, source_state=source, cardinality=cardinality)
+    for attempt in range(1, CREATE_ATTEMPTS + 1):
+      try:
+        return self._driver.create_iteration(self.task_id, spec)
+      except DriverError as error:
+        # 409 means nothing changed, and a request that lands before the task parks is dropped.
+        if error.status != 409 or attempt == CREATE_ATTEMPTS:
+          raise
+      time.sleep(min(CREATE_BACKOFF * attempt, 2.0))
+
+  def _follow(self, number: int, timeout: Optional[float], poll: float) -> dict:
+    render, finish = _renderer()
+    deadline = None if timeout is None else time.monotonic() + timeout
+    try:
+      while True:
+        status = self.status()
+        record = status.get("iteration") or {}
+        if record.get("iterationNumber") != number:
+          record = self._record(number)
+        render(f"{self.task_id}  {_iteration_detail(status, number)}")
+        if _iteration_finished(record):
+          return record
+        # The task itself can end under a running iteration.
+        _raise_if_failed(self.task_id, status)
+        if deadline is not None and time.monotonic() > deadline:
+          raise TimeoutError(
+            f"iteration {number} of task {self.task_id} did not finish within {timeout}s; it is "
+            f"still running remotely"
+          )
+        time.sleep(poll)
+    finally:
+      finish()
+
+  def _record(self, number: int) -> dict:
+    """One iteration, or an empty record while the driver has not written it yet."""
+    return _unrecorded(lambda: self._driver.iteration(self.task_id, number))
+
+  def _cancel(self, number: int) -> dict:
+    return _unrecorded(lambda: self._driver.cancel_iteration(self.task_id, number))
+
+  def _upload(self, state: Any) -> dict:
+    """Publish a state built here, so the next iteration starts from it."""
+    from ifed.compiler.codec import save_state
+
+    response = self._driver.uploads([STEP_STATE_NAME])
+    target = (response.get("uploads") or {}).get(STEP_STATE_NAME)
+    if target is None:
+      raise DriverError(f"The driver returned no upload slot for '{STEP_STATE_NAME}'.")
+    with tempfile.TemporaryDirectory(prefix="ifed-step-") as scratch:
+      path = os.path.join(scratch, STEP_STATE_NAME)
+      save_state(state, path)
+      checksum = upload(response["storage"], path, target["uploadUri"])
+    return {"path": target["path"], "checksum": checksum}
+
+
+def _iteration_detail(status: dict, number: int) -> str:
+  """The task's progress line while it belongs to this iteration; a stale one reads as waiting."""
+  progress = status.get("progress")
+  if progress and progress.get("currentIteration") == number:
+    return display_line(progress)
+  return f"iteration {number} waiting"
+
+
+def _unrecorded(call) -> dict:
+  """An iteration the driver has not written yet reads as 404, not as an empty record."""
+  try:
+    return call()
+  except DriverError as error:
+    if error.status == 404:
+      return {}
+    raise
+
+
+def _iteration_finished(record: dict) -> bool:
+  """FederatedIterationStatus.isFinished()."""
+  return bool(record.get("targetState") or record.get("error"))
 
 
 def is_finished(status: dict) -> bool:

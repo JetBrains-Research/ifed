@@ -35,6 +35,7 @@ ifed task run <example-dir> --server simulation
 | [pytorch-kto](../../examples/pytorch-kto/README.md) | Kahneman-Tversky Optimization (unpaired preferences, batch-rolled `z_0`, federated lambda broadcast via state-dict) |
 | [pytorch-notebook](../../examples/pytorch-notebook/README.md) | `ifed.submit(plan, datastore)` from a Jupyter notebook — no plan directory, so no `ifed task play` |
 | [pytorch-script](../../examples/pytorch-script/README.md) | `ifed.Plan` + `FederatedDatastore`/`LocalDatastore` from a plain Python script — `uv run python iris.py` |
+| [pytorch-session](../../examples/pytorch-session/README.md) | `ifed.session(plan, datastore)` — the client owns the loop, `step()` per iteration, stops on convergence |
 
 ## Kotlin
 

@@ -376,3 +376,57 @@ def test_task_assign_separation_none_defaults_to_zero_delta():
 def test_task_assign_separation_uses_the_given_value():
   assert _task(assign_separation=2)["computation"]["policy"]["assignSeparation"] == \
     {"iterationDelta": 2}
+
+
+# --- iteration_spec(): DriverService.validateIteration, client-side ---
+
+def _iteration(**overrides) -> dict:
+  fields = {"after": 0, "source_state": {"path": "tasks/x/state.pt", "checksum": "abc"}}
+  fields.update(overrides)
+  return _spec.iteration_spec(**fields)
+
+
+def test_iteration_spec_carries_the_precondition_and_the_source():
+  body = _iteration(after=4)
+  assert body == {"afterIteration": 4,
+                  "sourceState": {"path": "tasks/x/state.pt", "checksum": "abc"}}
+
+
+def test_iteration_spec_omits_cardinality_when_not_given():
+  assert "cardinality" not in _iteration()
+
+
+def test_iteration_spec_keeps_a_given_cardinality():
+  assert _iteration(cardinality=3)["cardinality"] == 3
+
+
+def test_iteration_spec_rejects_a_negative_precondition():
+  with pytest.raises(ValueError, match="afterIteration"):
+    _iteration(after=-1)
+
+
+@pytest.mark.parametrize("path", ["", "/abs/state.pt", "tasks/../state.pt"])
+def test_iteration_spec_rejects_a_path_the_driver_refuses(path):
+  with pytest.raises(ValueError, match="sourceState.path"):
+    _iteration(source_state={"path": path, "checksum": "abc"})
+
+
+def test_iteration_spec_rejects_an_empty_checksum():
+  with pytest.raises(ValueError, match="checksum"):
+    _iteration(source_state={"path": "tasks/x/state.pt", "checksum": ""})
+
+
+@pytest.mark.parametrize("cardinality", [0, -1, _spec.MAX_ITERATION_CARDINALITY + 1])
+def test_iteration_spec_rejects_a_cardinality_outside_the_driver_bounds(cardinality):
+  with pytest.raises(ValueError, match="cardinality"):
+    _iteration(cardinality=cardinality)
+
+
+def test_iteration_spec_accepts_the_maximum_cardinality():
+  assert _iteration(cardinality=_spec.MAX_ITERATION_CARDINALITY)["cardinality"] == 10_000
+
+
+def test_task_source_state_may_be_none_for_a_client_driven_task():
+  body = _task(source_state=None, iterations=0)
+  assert body["computation"]["sourceState"] is None
+  assert body["iterationCount"] == 0

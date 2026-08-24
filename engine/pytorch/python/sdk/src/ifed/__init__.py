@@ -4,6 +4,7 @@ from ifed.types import (
   Dataset, _DatasetMeta,
   Integer, Float, Boolean, String, Categorical,
 )
+from ifed.errors import DriverError, TaskFailed
 from ifed.tokenizer import Tokenizer
 from ifed.config import (
   EvalContext, EvalStage, FederateConfig, FederatedModel, Flow, Optimizer, TrainEvaluate,
@@ -15,7 +16,7 @@ from ifed.metrics import (
   weighted_fedavg,
 )
 from ifed.task import (
-  FederatedDataset, FederatedDatastore, LocalDatastore, ParquetDataset, Plan, submit,
+  FederatedDataset, FederatedDatastore, LocalDatastore, ParquetDataset, Plan, session, submit,
 )
 
 from typing import Dict, Optional
@@ -71,6 +72,7 @@ __all__ = [
   "Metrics", "BinaryMetrics", "MulticlassMetrics", "RegressionMetrics", "MetricsBundle",
   "aggregate_metrics", "classification_metrics", "multiclass_metrics", "regression_metrics",
   "weighted_fedavg",
+  "DriverError", "TaskFailed",
   "FederatedDataset", "FederatedDatastore", "LocalDatastore", "ParquetDataset", "Plan",
-  "submit",
+  "session", "submit",
 ]

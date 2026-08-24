@@ -13,7 +13,7 @@ travel by value either way, because a `__main__` module is not importable on the
 
 - **`ifed.Plan` + `ifed.submit()`** — compile, validate, upload and create a task from Python
 - **`FederatedDatastore` vs `LocalDatastore`** — the same plan against a cluster or this process
-- **`with submit(...) as task`** — the scratch directory the plan compiled in is removed on exit
+- **`with submit(...) as task`** — leaving the block stops the task and removes the scratch dir
 - **`Task`** — `wait()` prints progress, `result()` returns the decoded `ServerState`
 
 ## Three things to know
@@ -76,8 +76,9 @@ is visible rather than implicit:
 requires: runtime_version='*', engine_version=['2.*']
 ```
 
-`task.cancel()` stops a remote task; leaving the `with` block only removes the local scratch
-directory. Pass `keep=True` to `submit()` to keep it for inspection.
+Leaving the `with` block calls `task.close()`, which stops the task unless it already finished and
+then removes the local scratch directory. Pass `keep=True` to `submit()` to keep that directory for
+inspection; call `task.cancel()` to stop the task without closing the handle.
 
 ## Checking the example still runs
 
@@ -112,6 +113,7 @@ make -C ../../engine/pytorch/python wheels-pure
 ## See also
 
 - [Notebook Submit](../pytorch-notebook/README.md) — the same plan from a Jupyter notebook.
+- [Manual Iterations](../pytorch-session/README.md) — the same plan with the loop on the client.
 - [Iris Classification](../pytorch-iris-classification/README.md) — the same plan as a task directory.
 - [PyTorch model](../../docs/tasks/pytorch/model.md) — `FederatedModel`, `source()`/`forward()`/`loss()`.
 - [Concepts](../../docs/concepts.md) — federated lifecycle.

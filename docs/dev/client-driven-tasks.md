@@ -236,6 +236,12 @@ IFED provides **no differential privacy and no secure aggregation** here. Per-ag
 are aggregated inside the executor and are never returned, but the aggregate itself is unprotected.
 Any DP noise, clipping or aggregation threshold must be implemented inside the server plan.
 
+## Clients
+
+The Python SDK implements this contract: `ifed.session(plan, datastore)` creates the task with
+`iterationCount: 0` and `Session.step(state)` requests one iteration and waits for it — see
+[Manual Iterations](../../examples/pytorch-session/README.md).
+
 ## Not for `ifed task run`
 
 The CLI drives managed tasks only. `ifed task run` rejects `iterations < 1` locally, and

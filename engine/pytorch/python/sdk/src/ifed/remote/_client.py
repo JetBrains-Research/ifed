@@ -14,7 +14,7 @@ import warnings
 
 from ifed.remote import _bundle, _spec
 from ifed.remote._http import Driver, DriverError, upload
-from ifed.remote._task import Task
+from ifed.remote._task import Session, Task
 
 SERVER_PLAN_NAME = "server_plan.pt"
 AGENT_PLAN_NAME = "agent_plan.pt"
@@ -35,13 +35,18 @@ def submit_to_driver(
   metrics=None,
   metrics_project=None,
   keep: bool = False,
-) -> Task:
-  """Submit a managed federated task to a remote IFED driver and return a handle.
+):
+  """Submit a federated task to a remote IFED driver and return a handle.
+
+  ``iterations=0`` creates a client-driven task and returns a ``Session``, whose ``step()`` runs
+  the iterations; anything higher is a managed task and returns a ``Task``.
 
   ``store.runtime_version`` defaults to ``"*"`` — any agent runtime. ``ifed task run`` pins the
   agent-build major instead; pass ``runtime_version="2.*"`` to reproduce that. The bridge ABI is
   the real compatibility axis and ``store.engine_version`` pins it automatically.
   """
+  # A client-driven task supplies the state per iteration, and the driver rejects one up front.
+  client_driven = iterations == 0
   require = _spec.requirements(
     cpu_count=store.cpu_count,
     memory_mb=store.memory_mb,
@@ -77,7 +82,7 @@ def submit_to_driver(
   driver.validate_task(_spec.task(
     server_plan=_spec.EMPTY_REF,
     agent_plan=_spec.EMPTY_REF,
-    source_state=_spec.EMPTY_REF,
+    source_state=None if client_driven else _spec.EMPTY_REF,
     data_availability=[],
     **common,
   ))
@@ -109,11 +114,13 @@ def submit_to_driver(
     status = driver.create_task(_spec.task(
       server_plan=refs[SERVER_PLAN_NAME],
       agent_plan=refs[AGENT_PLAN_NAME],
-      source_state=refs[STATE_NAME],
+      source_state=None if client_driven else refs[STATE_NAME],
       data_availability=policies,
       **common,
     ))
-    task = Task(
+    kind = Session if client_driven else Task
+    extra = {"source": refs[STATE_NAME]} if client_driven else {}
+    task = kind(
       task_id=status["taskId"],
       driver=driver,
       work_dir=work_dir,
@@ -123,6 +130,7 @@ def submit_to_driver(
       url=status.get("taskUrl"),
       metrics_url=status.get("metricsUrl"),
       keep=keep,
+      **extra,
     )
   finally:
     if keep:

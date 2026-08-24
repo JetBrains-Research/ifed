@@ -12,6 +12,9 @@ ENGINE_TYPE = "PYTORCH"
 # DriverService.kt's MAX_SLICE.
 MAX_SLICE = 10_000_000
 
+# DriverService.kt's MAX_ITERATION_CARDINALITY.
+MAX_ITERATION_CARDINALITY = 10_000
+
 # Validation does not look at artifact references, so a caller may leave them empty.
 EMPTY_REF = {"path": "", "checksum": ""}
 
@@ -155,6 +158,26 @@ def metrics_spec(backend, project, default_project: str):
   return {"backend": backend, "project": project or sanitize_project(default_project)}
 
 
+def iteration_spec(*, after: int, source_state: dict, cardinality=None) -> dict:
+  """The FederatedIterationSpec body, with the checks ``DriverService.validateIteration`` runs."""
+  if after < 0:
+    raise ValueError(f"afterIteration must be >= 0, got {after}.")
+  path = source_state.get("path") or ""
+  if not path or path.startswith("/") or ".." in path:
+    raise ValueError(f"sourceState.path must be a relative path without '..', got '{path}'.")
+  if not source_state.get("checksum"):
+    # An empty checksum makes agents skip verification, so the driver refuses it.
+    raise ValueError(f"sourceState.checksum is required for '{path}'.")
+  body = {"afterIteration": after, "sourceState": {"path": path, "checksum": source_state["checksum"]}}
+  if cardinality is not None:
+    if cardinality < 1 or cardinality > MAX_ITERATION_CARDINALITY:
+      raise ValueError(
+        f"cardinality must be between 1 and {MAX_ITERATION_CARDINALITY}, got {cardinality}."
+      )
+    body["cardinality"] = cardinality
+  return body
+
+
 def task(
   *,
   population: str,
@@ -163,14 +186,17 @@ def task(
   runtime: dict,
   server_plan: dict,
   agent_plan: dict,
-  source_state: dict,
+  source_state,
   data_availability: list,
   assign_separation,
   require: dict,
   iterations: int,
   metrics=None,
 ) -> dict:
-  """The FederatedTask body, assembled as ``TaskRunCmd.buildTask`` assembles it."""
+  """The FederatedTask body, assembled as ``TaskRunCmd.buildTask`` assembles it.
+
+  ``source_state`` is ``None`` for a client-driven task, which the driver rejects if it carries one.
+  """
   body = {
     "population": {
       "name": population,

@@ -16,9 +16,9 @@ import zipfile
 import pytest
 
 from ifed.compiler.codec import save_state
-from ifed.remote import Task, TaskFailed
+from ifed.remote import Session, Task, TaskFailed
 from ifed.remote import _client, _spec
-from ifed.task import FederatedDataset, FederatedDatastore, Plan, submit
+from ifed.task import FederatedDataset, FederatedDatastore, Plan, session, submit
 from ifed.remote._http import Driver
 
 _PLAN_MODULE_NAME = "remote_submit_plan"
@@ -114,10 +114,13 @@ def _dummy_prepare(state):
 
 
 class _DriverStub:
-  """The five driver/v1 endpoints, plus a PUT/GET artifact store pointing back at itself."""
+  """The driver/v1 endpoints, plus a PUT/GET artifact store pointing back at itself."""
 
   _STATUS_RE = re.compile(r"^/driver/v1/tasks/([^/:]+)$")
   _CANCEL_RE = re.compile(r"^/driver/v1/tasks/([^/:]+):cancel$")
+  _ITERATIONS_RE = re.compile(r"^/driver/v1/tasks/([^/:]+)/iterations$")
+  _ITERATION_RE = re.compile(r"^/driver/v1/tasks/([^/:]+)/iterations/(\d+)$")
+  _ITERATION_CANCEL_RE = re.compile(r"^/driver/v1/tasks/([^/:]+)/iterations/(\d+):cancel$")
 
   def __init__(self):
     self.requests = []
@@ -131,6 +134,11 @@ class _DriverStub:
     self.create_response = {"taskId": "task-stub", "result": None, "error": None}
     self.create_status = 200
     self.cancel_response = {"taskId": "task-stub", "result": None, "error": None, "cancelled": True}
+    # Iteration state: a test pre-seeds a record to script an outcome, or lets POST invent one.
+    self.iteration_specs = []
+    self.iteration_records = {}
+    self.iteration_cancels = []
+    self.iteration_conflicts = 0
     self._upload_seq = 0
     self._status_index = 0
     stub = self
@@ -198,6 +206,28 @@ class _DriverStub:
       self.cancel_calls.append((cancel_match.group(1), json.loads(raw)))
       return 200, self.cancel_response
 
+    iterations_match = self._ITERATIONS_RE.match(path)
+    if iterations_match and method == "POST":
+      return self._request_iteration(json.loads(raw))
+    if iterations_match and method == "GET":
+      start = int(query.get("from", ["1"])[0])
+      limit = int(query.get("limit", ["100"])[0])
+      records = [self.iteration_records[n] for n in sorted(self.iteration_records) if n >= start]
+      return 200, records[:limit]
+
+    iteration_match = self._ITERATION_RE.match(path)
+    if iteration_match and method == "GET":
+      return self._iteration(int(iteration_match.group(2)))
+
+    iteration_cancel_match = self._ITERATION_CANCEL_RE.match(path)
+    if iteration_cancel_match and method == "POST":
+      number = int(iteration_cancel_match.group(2))
+      self.iteration_cancels.append(number)
+      record = self.iteration_records.get(number)
+      if record is not None and not (record.get("targetState") or record.get("error")):
+        record["error"] = "cancelled by client"
+      return self._iteration(number)
+
     status_match = self._STATUS_RE.match(path)
     if method == "GET" and status_match:
       self.status_calls += 1
@@ -211,6 +241,34 @@ class _DriverStub:
       return 200, self.artifacts[key]
 
     return 404, {"error": f"stub has no route for {method} {path}"}
+
+  def _request_iteration(self, spec):
+    self.iteration_specs.append(spec)
+    if self.iteration_conflicts > 0:
+      self.iteration_conflicts -= 1
+      return 409, {"error": "nothing changed"}
+    number = spec["afterIteration"] + 1
+    record = self.iteration_records.get(number)
+    if record is None:
+      record = self.succeeded(number, spec["sourceState"])
+      self.iteration_records[number] = record
+    return 200, record
+
+  def _iteration(self, number):
+    record = self.iteration_records.get(number)
+    if record is None:
+      return 404, {"error": f"iteration {number} not found"}
+    return 200, record
+
+  def succeeded(self, number, source):
+    """The default outcome: the iteration echoes its source state back as the target."""
+    return {
+      "iterationNumber": number,
+      "storage": {"type": "Http", "endpoint": self.endpoint},
+      "sourceChecksum": source["checksum"],
+      "targetState": dict(source),
+      "error": None,
+    }
 
   def _next_status(self):
     if not self.status_queue:
@@ -592,3 +650,321 @@ def test_repr_html_still_shows_the_progress_line_from_the_last_status(tmp_path):
   }
   rendered = task._repr_html_()
   assert "iteration 2/5 FEDERATE [3/10] 40%" in rendered
+
+
+# --- close()/__exit__ stop the remote task, not just the scratch dir ---
+
+def test_close_cancels_a_task_that_has_not_finished(stub, tmp_path):
+  task = Task(task_id="t8", driver=Driver(stub.endpoint), work_dir=str(tmp_path),
+              prepare=_dummy_prepare, keep=True)
+  task.close()
+  assert stub.cancel_calls == [("t8", {"force": False})]
+
+
+def test_close_twice_cancels_once(stub, tmp_path):
+  task = Task(task_id="t9", driver=Driver(stub.endpoint), work_dir=str(tmp_path),
+              prepare=_dummy_prepare, keep=True)
+  task.close()
+  task.close()
+  assert len(stub.cancel_calls) == 1
+
+
+def test_close_does_not_cancel_a_task_already_known_to_be_finished(stub, tmp_path):
+  stub.status_queue.append({
+    "taskId": "t10", "error": None, "cancelled": False,
+    "result": {"storage": {"type": "Http", "endpoint": stub.endpoint},
+               "targetState": {"path": "x", "checksum": ""}},
+  })
+  task = Task(task_id="t10", driver=Driver(stub.endpoint), work_dir=str(tmp_path),
+              prepare=_dummy_prepare, keep=True)
+  task.wait(poll=0.01)
+  task.close()
+  assert stub.cancel_calls == []
+
+
+def test_exit_downgrades_a_failed_stop_to_a_warning_and_still_cleans_up(tmp_path):
+  work_dir = tmp_path / "scratch"
+  work_dir.mkdir()
+  # A port nothing listens on: cancel() fails, and the exception must not escape __exit__.
+  dead = Driver("http://127.0.0.1:1")
+  with pytest.warns(UserWarning, match="could not stop task t11"):
+    with Task(task_id="t11", driver=dead, work_dir=str(work_dir), prepare=_dummy_prepare):
+      pass
+  assert not work_dir.exists()
+
+
+def test_exit_keeps_the_block_s_own_exception(stub, tmp_path):
+  with pytest.raises(ZeroDivisionError):
+    with Task(task_id="t12", driver=Driver(stub.endpoint), work_dir=str(tmp_path),
+              prepare=_dummy_prepare, keep=True):
+      1 / 0
+  assert stub.cancel_calls == [("t12", {"force": False})]
+
+
+# --- session(): a client-driven task, created without a sourceState and stepped by the client ---
+
+@pytest.fixture(scope="module")
+def opened(plan):
+  stub = _DriverStub()
+  stub.create_response = {"taskId": "task-session", "result": None, "error": None}
+  handle = session(
+    Plan(model=plan.TinyModel, init=plan.init, prepare=plan.prepare,
+         aggregate=plan.aggregate, finalize=plan.finalize),
+    FederatedDatastore(server=stub.endpoint),
+  )
+  try:
+    yield stub, handle
+  finally:
+    stub.close()
+
+
+def test_session_returns_a_session_handle(opened):
+  _, handle = opened
+  assert isinstance(handle, Session)
+  assert handle.iteration == 0
+
+
+def test_session_validates_and_creates_with_no_source_state(opened):
+  stub, _ = opened
+  assert stub.validate_bodies[0]["computation"]["sourceState"] is None
+  assert stub.create_bodies[0]["computation"]["sourceState"] is None
+  assert stub.create_bodies[0]["iterationCount"] == 0
+
+
+def test_session_still_uploads_the_compiled_init_state(opened):
+  stub, _ = opened
+  assert "init_state.pt" in stub.last_uploads
+
+
+def test_session_step_sends_the_init_state_and_decodes_what_the_iteration_produced(opened, plan):
+  stub, handle = opened
+  state = handle.step(None, poll=0.01)
+  assert state == plan.ServerState(params=None)
+  assert handle.iteration == 1
+  assert handle.result() == state
+  init_ref = stub.last_uploads["init_state.pt"]
+  spec = stub.iteration_specs[0]
+  assert spec["afterIteration"] == 0
+  assert spec["sourceState"]["path"] == init_ref["path"]
+  assert "cardinality" not in spec
+
+
+# --- Session on its own, over a source artifact the stub already holds ---
+
+@pytest.fixture
+def source_ref(plan, stub, tmp_path):
+  path = tmp_path / "source_state.pt"
+  save_state(plan.ServerState(params=None), str(path))
+  content = path.read_bytes()
+  key = "uploads/0/source_state.pt"
+  stub.artifacts[key] = content
+  return {"path": key, "checksum": hashlib.sha256(content).hexdigest()}
+
+
+def _session_handle(plan, stub, tmp_path, source_ref, task_id="s1"):
+  return Session(task_id=task_id, driver=Driver(stub.endpoint), work_dir=str(tmp_path),
+                 prepare=plan.prepare, source=source_ref, keep=True)
+
+
+def test_session_step_passes_cardinality_through(plan, stub, tmp_path, source_ref):
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  handle.step(None, cardinality=7, poll=0.01)
+  assert stub.iteration_specs[0]["cardinality"] == 7
+
+
+def test_session_second_step_continues_from_the_first_target(plan, stub, tmp_path, source_ref):
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  handle.step(None, poll=0.01)
+  handle.step(None, poll=0.01)
+  first, second = stub.iteration_specs
+  assert (first["afterIteration"], second["afterIteration"]) == (0, 1)
+  assert second["sourceState"] == stub.iteration_records[1]["targetState"]
+  assert handle.iteration == 2
+
+
+def test_session_step_retries_the_identical_spec_after_a_conflict(plan, stub, tmp_path, source_ref):
+  stub.iteration_conflicts = 2
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  handle.step(None, poll=0.01)
+  assert len(stub.iteration_specs) == 3
+  assert stub.iteration_specs[0] == stub.iteration_specs[1] == stub.iteration_specs[2]
+
+
+def test_session_step_gives_up_after_too_many_conflicts(plan, stub, tmp_path, source_ref):
+  from ifed.remote._http import DriverError
+  from ifed.remote import _task
+
+  stub.iteration_conflicts = _task.CREATE_ATTEMPTS
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  with pytest.raises(DriverError) as excinfo:
+    handle.step(None, poll=0.01)
+  assert excinfo.value.status == 409
+
+
+def test_session_step_raises_task_failed_when_the_iteration_fails_and_consumes_its_number(
+  plan, stub, tmp_path, source_ref
+):
+  stub.iteration_records[1] = {
+    "iterationNumber": 1, "storage": {"type": "Http", "endpoint": stub.endpoint},
+    "sourceChecksum": source_ref["checksum"], "targetState": None, "error": "agents gone",
+  }
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  with pytest.raises(TaskFailed, match="agents gone"):
+    handle.step(None, poll=0.01)
+  assert handle.iteration == 1
+  handle.step(None, poll=0.01)
+  assert stub.iteration_specs[-1]["afterIteration"] == 1
+
+
+def test_session_step_rejects_a_source_checksum_it_did_not_upload(plan, stub, tmp_path, source_ref):
+  stub.iteration_records[1] = {
+    "iterationNumber": 1, "storage": {"type": "Http", "endpoint": stub.endpoint},
+    "sourceChecksum": "deadbeef", "targetState": dict(source_ref), "error": None,
+  }
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  with pytest.raises(TaskFailed, match="another client"):
+    handle.step(None, poll=0.01)
+
+
+def test_session_step_polls_until_the_iteration_finishes(plan, stub, tmp_path, source_ref):
+  in_flight = {
+    "iterationNumber": 1, "storage": {"type": "Http", "endpoint": stub.endpoint},
+    "sourceChecksum": "", "targetState": None, "error": None,
+  }
+  stub.iteration_records[1] = in_flight
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  finished = stub.succeeded(1, source_ref)
+
+  original = stub._iteration
+  calls = []
+
+  def once(number):
+    calls.append(number)
+    if len(calls) >= 3:
+      stub.iteration_records[1] = finished
+    return original(number)
+
+  stub._iteration = once
+  assert handle.step(None, poll=0.01) == plan.ServerState(params=None)
+  assert len(calls) >= 3
+
+
+def test_session_step_raises_when_the_task_itself_dies_under_the_iteration(
+  plan, stub, tmp_path, source_ref
+):
+  stub.iteration_records[1] = {
+    "iterationNumber": 1, "storage": {"type": "Http", "endpoint": stub.endpoint},
+    "sourceChecksum": "", "targetState": None, "error": None,
+  }
+  stub.status_queue.append({"taskId": "s1", "result": None, "error": "worker lost",
+                            "cancelled": False})
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  with pytest.raises(TaskFailed, match="worker lost"):
+    handle.step(None, poll=0.01)
+
+
+def test_session_step_times_out_while_the_iteration_keeps_running(plan, stub, tmp_path, source_ref):
+  stub.iteration_records[1] = {
+    "iterationNumber": 1, "storage": {"type": "Http", "endpoint": stub.endpoint},
+    "sourceChecksum": "", "targetState": None, "error": None,
+  }
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  with pytest.raises(TimeoutError, match="still running remotely"):
+    handle.step(None, timeout=0.05, poll=0.01)
+
+
+def test_session_step_uploads_a_state_the_caller_built(plan, stub, tmp_path, source_ref):
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  state = handle.step(plan.ServerState(params=None), poll=0.01)
+  assert state == plan.ServerState(params=None)
+  sent = stub.iteration_specs[0]["sourceState"]
+  assert sent["path"] == stub.last_uploads["step_state.pt"]["path"]
+  assert sent["checksum"] == hashlib.sha256(stub.artifacts[sent["path"]]).hexdigest()
+  assert sent["path"] != source_ref["path"]
+
+
+def test_session_step_requires_a_state_argument(plan, stub, tmp_path, source_ref):
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  with pytest.raises(TypeError):
+    handle.step()
+
+
+def test_session_step_re_uploads_a_state_it_returned_earlier(plan, stub, tmp_path, source_ref):
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  state = handle.step(None, poll=0.01)
+  handle.step(state, poll=0.01)
+  # An in-place edit of a returned state must reach the server, so passing one always uploads.
+  assert stub.iteration_specs[1]["sourceState"]["path"] == stub.last_uploads["step_state.pt"]["path"]
+
+
+def test_session_wait_refuses_because_the_task_never_finishes_on_its_own(
+  plan, stub, tmp_path, source_ref
+):
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  with pytest.raises(ValueError, match="client-driven"):
+    handle.wait()
+
+
+def test_session_result_before_the_first_step_raises(plan, stub, tmp_path, source_ref):
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  with pytest.raises(ValueError, match="no iteration yet"):
+    handle.result()
+
+
+def test_session_history_returns_the_records_oldest_first(plan, stub, tmp_path, source_ref):
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  handle.step(None, poll=0.01)
+  handle.step(None, poll=0.01)
+  history = handle.history()
+  assert [record["iterationNumber"] for record in history] == [1, 2]
+
+
+def test_session_cancel_iteration_consumes_the_number_and_keeps_the_task(
+  plan, stub, tmp_path, source_ref
+):
+  stub.iteration_records[1] = {
+    "iterationNumber": 1, "storage": {"type": "Http", "endpoint": stub.endpoint},
+    "sourceChecksum": source_ref["checksum"], "targetState": None, "error": None,
+  }
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  record = handle.cancel_iteration(1, timeout=1.0, poll=0.01)
+  assert record["error"] == "cancelled by client"
+  assert stub.iteration_cancels == [1]
+  assert stub.cancel_calls == []
+  assert handle.iteration == 1
+  handle.step(None, poll=0.01)
+  assert stub.iteration_specs[-1]["afterIteration"] == 1
+
+
+def test_session_cancel_iteration_adopts_a_target_that_landed_first(
+  plan, stub, tmp_path, source_ref
+):
+  stub.iteration_records[1] = stub.succeeded(1, source_ref)
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  handle.cancel_iteration(1, timeout=1.0, poll=0.01)
+  handle.step(None, poll=0.01)
+  assert stub.iteration_specs[-1]["sourceState"] == stub.iteration_records[1]["targetState"]
+
+
+def test_session_cancel_iteration_defaults_to_the_one_in_flight(plan, stub, tmp_path, source_ref):
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  handle.step(None, poll=0.01)
+  stub.iteration_records[2] = {
+    "iterationNumber": 2, "storage": {"type": "Http", "endpoint": stub.endpoint},
+    "sourceChecksum": "", "targetState": None, "error": None,
+  }
+  handle.cancel_iteration(timeout=1.0, poll=0.01)
+  assert stub.iteration_cancels == [2]
+
+
+def test_session_close_cancels_the_task(plan, stub, tmp_path, source_ref):
+  handle = _session_handle(plan, stub, tmp_path, source_ref, task_id="s2")
+  handle.step(None, poll=0.01)
+  handle.close()
+  assert stub.cancel_calls == [("s2", {"force": False})]
+
+
+def test_session_repr_shows_the_iteration(plan, stub, tmp_path, source_ref):
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  handle.step(None, poll=0.01)
+  assert "iteration=1" in repr(handle)

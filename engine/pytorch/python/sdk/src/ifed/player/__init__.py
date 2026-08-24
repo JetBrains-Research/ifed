@@ -211,12 +211,12 @@ def play_agent(task_dir: str, agent_state, dataset: tuple[str, list]):
   work_dir = tempfile.mkdtemp(prefix="ifed-play-agent-")
   device = detect_device()
 
-  model_pt, config_json, server_py, _, _ = _compile(plan_path, work_dir)
+  model_pt, config_json, server_dir, _, _ = _compile(plan_path, work_dir)
 
   # the codec types the write from its own schema, so the caller's class identity is irrelevant
   agent_state_cls = type(agent_state)
   agent_state_path = os.path.join(work_dir, "agent_state.pt")
-  save_agent_state(agent_state, agent_state_path, os.path.join(server_py, CODEC_NAME))
+  save_agent_state(agent_state, agent_state_path, os.path.join(server_dir, CODEC_NAME))
 
   meta_map = _read_dataset_meta(config_json)
   ds_name, records = dataset
@@ -297,68 +297,120 @@ def _compile_plan(plan, work_dir: str, seed_dir: str | None, assets_dir: str | N
   )
 
 
-def _play(compile_fn, *, datasets, parquets, agents: int, iterations: int,
-          work_dir: str | None, output_dir: str | None, announce: bool = True):
-  """The pipeline itself: materialize the agents, then prepare/train/aggregate/finalize."""
-  if datasets is None and parquets is None:
-    datasets = [{} for _ in range(agents)]
-  cleanup = work_dir is None
-  if work_dir is None:
-    work_dir = tempfile.mkdtemp(prefix="ifed-play-")
-  os.makedirs(work_dir, exist_ok=True)
+class Run:
+  """A compiled plan with its agents materialized, stepped one iteration at a time."""
 
-  device = detect_device()
-  model_pt, config_json, server_py, init_state, export_fn = compile_fn(work_dir)
-  meta_map = _read_dataset_meta(config_json)
+  def __init__(self, compile_fn, *, datasets=None, parquets=None, agents: int = 1,
+               work_dir: str):
+    import shutil
 
-  agent_dirs = []
-  if parquets is not None:
-    for a, agent_parquets in enumerate(parquets):
-      agent_dir = os.path.join(work_dir, "datasets", str(a))
-      for ds_name, parquet_path in agent_parquets.items():
-        _materialize_parquet(ds_name, parquet_path, agent_dir, meta=meta_map.get(ds_name))
-      agent_dirs.append(agent_dir)
-  elif datasets is not None:
-    for a, agent_data in enumerate(datasets):
-      agent_dir = os.path.join(work_dir, "datasets", str(a))
-      _materialize_agent(agent_data, agent_dir, meta_map=meta_map)
-      agent_dirs.append(agent_dir)
+    if datasets is None and parquets is None:
+      datasets = [{} for _ in range(agents)]
+    os.makedirs(work_dir, exist_ok=True)
+    self.work_dir = work_dir
+    self.device = detect_device()
+    self.iteration = 0
+    model_pt, config_json, server_dir, init_state, export_fn = compile_fn(work_dir)
+    self._model_pt = model_pt
+    self._config_json = config_json
+    self._export_fn = export_fn
+    meta_map = _read_dataset_meta(config_json)
 
-  server_state_path = os.path.join(work_dir, "server_state.pt")
-  inter_state_path = os.path.join(work_dir, "inter_state.pt")
-  aggr_state_path = os.path.join(work_dir, "aggr_state.pt")
+    self._agent_dirs: list[str] = []
+    if parquets is not None:
+      for a, agent_parquets in enumerate(parquets):
+        agent_dir = os.path.join(work_dir, "datasets", str(a))
+        for ds_name, parquet_path in agent_parquets.items():
+          _materialize_parquet(ds_name, parquet_path, agent_dir, meta=meta_map.get(ds_name))
+        self._agent_dirs.append(agent_dir)
+    else:
+      for a, agent_data in enumerate(datasets):
+        agent_dir = os.path.join(work_dir, "datasets", str(a))
+        _materialize_agent(agent_data, agent_dir, meta_map=meta_map)
+        self._agent_dirs.append(agent_dir)
 
-  import shutil
-  shutil.copy2(init_state, server_state_path)
-  print("  init (from compiled state)")
+    self._server_state_path = os.path.join(work_dir, "server_state.pt")
+    self._inter_state_path = os.path.join(work_dir, "inter_state.pt")
+    self._aggr_state_path = os.path.join(work_dir, "aggr_state.pt")
+    shutil.copy2(init_state, self._server_state_path)
+    print("  init (from compiled state)")
+    self._abi = ServerAbi(os.path.join(server_dir, CALLBACKS_NAME))
 
-  abi = ServerAbi(os.path.join(server_py, CALLBACKS_NAME))
+  @property
+  def agents(self) -> int:
+    return len(self._agent_dirs)
 
-  for i in range(iterations):
-    print(f"iteration {i + 1}/{iterations}")
+  @property
+  def exports(self) -> bool:
+    """Whether the plan defines export()."""
+    return self._export_fn is not None
 
-    agent_state_path = os.path.join(work_dir, "agent_state.pt")
+  def seed(self, state) -> None:
+    """Continue from a state built here rather than from the last iteration's."""
+    from ifed.compiler.codec import save_state
+
+    save_state(state, self._server_state_path)
+
+  def step(self) -> Any:
+    """Run one iteration and return the server state it produced."""
+    agent_state_path = os.path.join(self.work_dir, "agent_state.pt")
     print("  prepare")
-    abi.prepare(server_state_path, agent_state_path, inter_state_path)
+    self._abi.prepare(self._server_state_path, agent_state_path, self._inter_state_path)
 
     agent_result_paths = _run_agents(
-      model_pt, config_json, agent_state_path, agent_dirs, work_dir, device,
+      self._model_pt, self._config_json, agent_state_path, self._agent_dirs, self.work_dir,
+      self.device,
     )
 
     print("  aggregate")
-    abi.aggregate(agent_result_paths, aggr_state_path)
+    self._abi.aggregate(agent_result_paths, self._aggr_state_path)
 
     print("  finalize")
-    abi.finalize(aggr_state_path, inter_state_path, server_state_path)
+    self._abi.finalize(self._aggr_state_path, self._inter_state_path, self._server_state_path)
+    self.iteration += 1
+    return self.state()
 
-  result = load_state(server_state_path, server_state_cls(abi.bundle_path))
+  def state(self) -> Any:
+    """The current server state, decoded."""
+    return load_state(self._server_state_path, server_state_cls(self._abi.bundle_path))
 
-  if output_dir is not None and export_fn is not None:
-    os.makedirs(output_dir, exist_ok=True)
-    export_fn(result, output_dir)
+  def export(self, state, out_dir: str) -> None:
+    if self._export_fn is None:
+      raise ValueError("the plan has no export()")
+    os.makedirs(out_dir, exist_ok=True)
+    self._export_fn(state, out_dir)
+
+
+def run_plan(plan: Any, *, datasets: list[dict[str, list]] | None = None,
+             parquets: list[dict[str, str]] | None = None, agents: int = 1,
+             work_dir: str, input_dir: str | None = None,
+             assets_dir: str | None = None) -> Run:
+  """A Run over a plan held as live objects: compiled and materialized, not yet stepped."""
+  return Run(
+    lambda work: _compile_plan(plan, work, seed_dir=input_dir, assets_dir=assets_dir),
+    datasets=datasets, parquets=parquets, agents=agents, work_dir=work_dir,
+  )
+
+
+def _play(compile_fn, *, datasets, parquets, agents: int, iterations: int,
+          work_dir: str | None, output_dir: str | None, announce: bool = True):
+  """The pipeline itself: materialize the agents, then prepare/train/aggregate/finalize."""
+  cleanup = work_dir is None
+  if work_dir is None:
+    work_dir = tempfile.mkdtemp(prefix="ifed-play-")
+  run = Run(compile_fn, datasets=datasets, parquets=parquets, agents=agents, work_dir=work_dir)
+
+  for i in range(iterations):
+    print(f"iteration {i + 1}/{iterations}")
+    run.step()
+
+  result = run.state()
+
+  if output_dir is not None and run.exports:
+    run.export(result, output_dir)
     print(f"exported result to {output_dir}")
 
-  print(f"done — {iterations} iteration(s), {len(agent_dirs)} agent(s), device={device}")
+  print(f"done — {iterations} iteration(s), {run.agents} agent(s), device={run.device}")
   if not cleanup and announce:
     print(f"artifacts in {work_dir}")
   return result

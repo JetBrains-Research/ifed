@@ -71,7 +71,21 @@ range is visible rather than implicit:
 requires: runtime_version='*', engine_version=['2.*']
 ```
 
-`task.cancel()` stops a remote task; `task.close()` only removes the local scratch directory.
+`task.close()` stops the task unless it already finished, and then removes the local scratch
+directory — so a notebook left open does not keep a task running. `task.cancel()` stops the task
+and keeps the handle.
+
+To own the loop instead of handing over an iteration count, open a session and step it — one cell
+per iteration, each returning the state that iteration produced:
+
+```python
+run = ifed.session(plan, datastore)   # no iterations=
+state = run.step(None)                # start from the plan's init() state
+state = run.step(state)               # ...and the next one starts from what that returned
+run.close()                           # a session never ends on its own
+```
+
+See [Manual Iterations](../pytorch-session/README.md).
 
 ## Checking the notebook still runs
 
