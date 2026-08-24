@@ -221,8 +221,11 @@ class Simulator(
         ?.use { it.readText() }
         ?: error("pyproject.toml not found in engine:pytorch:server resources")
       projectDir.resolve("pyproject.toml").writeText(pyproject)
+      // --inexact: the sync must add the executor runtime, not own the venv. An exact sync prunes
+      // everything the pyproject does not name, including the repo-built ifed packages the test
+      // layout installs into this venv, which leaves later plan compilations without `ifed`.
       Shell.run(
-        listOf("uv", "sync", "--project", projectDir.toString(), "--no-install-project"),
+        listOf("uv", "sync", "--inexact", "--project", projectDir.toString(), "--no-install-project"),
         env = mapOf("UV_PROJECT_ENVIRONMENT" to EXECUTOR_VENV_DIR.toAbsolutePath().toString()),
       )
     } finally {

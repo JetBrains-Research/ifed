@@ -13,14 +13,12 @@ import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.serialization.jackson.*
-import kotlinx.coroutines.delay
 import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.common.serialize.durationModule
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
+import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
 
 /**
  * @param auth the auth-session API. When set (together with [tokenProvider]), the provided JBA token is
@@ -80,46 +78,11 @@ class AssignerClient(
     }
   }
 
-  private suspend fun <T> retryWithBackoff(
-    maxRetries: Int = 5,
-    initialDelay: Duration = 1.seconds,
-    maxDelay: Duration = 30.seconds,
-    operation: suspend () -> T
-  ): T {
-    var currentDelay = initialDelay
-    var lastException: Exception? = null
-
-    repeat(maxRetries) { attempt ->
-      try {
-        return operation()
-      } catch (e: CancellationException) {
-        // The caller cancelled us — the load-aware scheduler cancels the in-flight long-poll on every
-        // load spike. That is not a connection failure: reporting it as one, and claiming a retry the
-        // cancelled scope will never run, makes normal load-yielding look like network trouble.
-        throw e
-      } catch (e: Exception) {
-        lastException = e
-        // A 401 means the session token was rejected (e.g. expired between refreshes); drop it so
-        // the next attempt re-mints a fresh one from the refresh/id token.
-        if (e is AssignerClientException && e.status == HttpStatusCode.Unauthorized) {
-          sessionManager?.onUnauthorized()
-        }
-        if (attempt < maxRetries - 1) {
-          log.warn("Connection attempt ${attempt + 1} failed: ${e.message}. Retrying in $currentDelay...")
-          delay(currentDelay)
-          currentDelay = minOf(currentDelay * 2, maxDelay)
-        } else {
-          log.warn("Connection attempt ${attempt + 1} failed: ${e.message}. Giving up.", e)
-        }
-      }
-    }
-
-    log.warn("All $maxRetries connection attempts failed")
-    throw lastException ?: RuntimeException("Connection failed after $maxRetries attempts")
-  }
+  private suspend fun <T> withRetries(operation: suspend () -> T): T =
+    retryWithBackoff(onUnauthorized = { sessionManager?.onUnauthorized() }, operation = operation)
 
   override suspend fun assign(request: AgentTaskRequest): AgentAssignment {
-    return retryWithBackoff {
+    return withRetries {
       val url = "$endpoint/assigner/v2/task:request"
       log.debug("POST {} body={}", url, mapper.writeValueAsString(request))
       val response = client.post(url) {
@@ -131,7 +94,7 @@ class AssignerClient(
   }
 
   override suspend fun propose(proposal: AgentProposal): AgentProposalDecision {
-    return retryWithBackoff {
+    return withRetries {
       val url = "$endpoint/assigner/v2/task:propose"
       log.debug("POST {} body={}", url, mapper.writeValueAsString(proposal))
       val response = client.post(url) {
@@ -143,7 +106,7 @@ class AssignerClient(
   }
 
   override suspend fun submit(result: AgentSubmission): Boolean {
-    return retryWithBackoff {
+    return withRetries {
       val url = "$endpoint/assigner/v2/task:submit"
       log.debug("POST {} body={}", url, mapper.writeValueAsString(result))
       val response = client.post(url) {
@@ -160,7 +123,7 @@ class AssignerClient(
   }
 
   override suspend fun resolveDependencies(request: DependencyResolveRequest): DependencyResolveResponse {
-    return retryWithBackoff {
+    return withRetries {
       val url = "$endpoint/assigner/v2/dependency:resolve"
       log.debug("POST {} body={}", url, mapper.writeValueAsString(request))
       val response = client.post(url) {
@@ -226,3 +189,13 @@ class AssignerClientException(
   val status: HttpStatusCode,
   errorBody: String
 ) : Exception("Assigner request failed with status $status: $errorBody")
+
+/**
+ * The retry budget for one assigner call ran out: [attempts] attempts failed in a row, the last of them
+ * kept as the cause. An [IOException] so callers can classify a retried outage as the network condition
+ * it is, without sniffing exception shapes.
+ */
+class AssignerUnavailableException(
+  val attempts: Int,
+  cause: Throwable,
+) : IOException("Assigner unavailable after $attempts attempts: ${describe(cause)}", cause)

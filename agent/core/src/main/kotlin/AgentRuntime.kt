@@ -80,6 +80,9 @@ class AgentRuntime(
   private val history: TaskHistory,
   private val datasets: DatasetStorage,
   private val supervisor: SystemLoadDetector,
+  // Set when the assigner was unreachable at creation, so dependencies and engines are still unresolved.
+  // The loop retries it before its first round; dataset writing never waits for it.
+  private val bootstrap: (suspend () -> Capabilities)? = null,
 ) : AgentApi {
   companion object {
     private const val EMPTY_RESPONSE_GUARD_MS = 1000L
@@ -92,6 +95,9 @@ class AgentRuntime(
     // the assigner's HTTP body cap is 4 MB for the whole request; stay well inside it, since a
     // PayloadTooLarge is rejected before validateDescriptors can say which dataset was at fault
     private const val MAX_REPORTED_BYTES = 1024 * 1024
+
+    // ceiling for the round-level retry wait; not operator-configurable
+    private const val MAX_ROUND_RETRY_MS = 120_000L
 
     private val log: Logger = getLogger(AgentRuntime::class.java)
 
@@ -110,6 +116,10 @@ class AgentRuntime(
   // signalled when the agent opens a dataset for writing; conflated, since a burst is one change to report
   private val datasetChanges = Channel<Unit>(Channel.CONFLATED)
 
+  // ctx carries what create() could prove; a deferred bootstrap replaces it once the engines answer
+  @Volatile
+  private var capabilities: Capabilities = ctx.capabilities
+
   @Volatile
   private var lastScanAt = 0L
 
@@ -122,7 +132,7 @@ class AgentRuntime(
 
   override fun status(): AgentStatus {
     val engines = buildSet {
-      val e = ctx.capabilities.engine
+      val e = capabilities.engine
       if (e.kotlin == true) add(ExecutionEngineType.KOTLIN)
       if (e.pytorch == true) add(ExecutionEngineType.PYTORCH)
     }
@@ -145,27 +155,86 @@ class AgentRuntime(
   override fun start() {
     datasets.list().forEach { datasets.openToWrite(it).close() }
     bg.launch {
+      awaitBootstrap()
       executor.start()
+      var failures = 0
       while (currentCoroutineContext().isActive) {
         try {
-          val roundJob = bg.launch { round() }
-          val busyJob = bg.launch { supervisor.waitForHighLoad() }
-          select {
-            roundJob.onJoin { busyJob.cancel() }
-            busyJob.onJoin {
-              log.info("System load is high, cancelling the current round")
-              roundJob.cancel()
-              supervisor.waitForLowLoad()
+          // the round is a child of this loop, not of bg: as a root job of bg's SupervisorJob its
+          // failure would reach onJoin as a normal completion and the retry below would never run
+          coroutineScope {
+            val roundJob = launch { round() }
+            val busyJob = launch { supervisor.waitForHighLoad() }
+            select {
+              roundJob.onJoin { busyJob.cancel() }
+              busyJob.onJoin {
+                log.info("System load is high, cancelling the current round")
+                roundJob.cancel()
+                supervisor.waitForLowLoad()
+              }
             }
           }
+          failures = 0
         } catch (e: CancellationException) {
           log.info("Agent round loop is terminated")
           throw e
         } catch (e: Exception) {
-          log.warn("Round failed: ", e)
-          delay(ctx.retryDelay.toMillis().milliseconds)
+          failures++
+          val retryIn = retryMillis(failures).milliseconds
+          reportRoundFailure(e, failures, retryIn)
+          delay(retryIn)
         }
       }
+    }
+  }
+
+  // Waits for what create() could not finish: an assigner outage leaves the dependencies the engines
+  // need unresolved. Rounds are pointless until it lands — every task would be filtered out by
+  // capabilities nothing has proven — but the datasets the collectors write are local and unaffected.
+  private suspend fun awaitBootstrap() {
+    val bootstrap = bootstrap ?: return
+    var failures = 0
+    while (true) {
+      try {
+        capabilities = bootstrap()
+        log.info("Engine bootstrap completed after {} failed attempt(s): {}", failures, capabilities.engine)
+        return
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        failures++
+        val retryIn = retryMillis(failures).milliseconds
+        // no stack: a retried outage repeats one failure per attempt, and its stack names ktor, not us
+        log.warn(
+          "Engine bootstrap failed [category={}, failures={}]: {}, retrying in {}",
+          ErrorClassifier.classify(e), failures, e.message ?: e::class.simpleName, retryIn,
+        )
+        delay(retryIn)
+      }
+    }
+  }
+
+  // an outage outlives a round, so the wait doubles per consecutive failure instead of staying at
+  // retryDelay: an agent offline for an hour must not poll the assigner every second for an hour
+  private fun retryMillis(failures: Int): Long {
+    val base = ctx.retryDelay.toMillis().coerceAtLeast(0)
+    val doublings = (failures - 1).coerceIn(0, 20)
+    return minOf(base shl doublings, maxOf(base, MAX_ROUND_RETRY_MS))
+  }
+
+  // an outage repeats one failure per round, so it never carries a stack; only an unexpected category
+  // is an error, and only its first occurrence — a host that went offline is not a crash to report
+  private fun reportRoundFailure(e: Exception, failures: Int, retryIn: kotlin.time.Duration) {
+    val category = ErrorClassifier.classify(e)
+    when {
+      failures > 1 -> log.warn(
+        "Round still failing [category={}, failures={}]: {}, retrying in {}",
+        category, failures, e.message ?: e::class.simpleName, retryIn,
+      )
+      // no stack for an outage: it names ktor and the dispatcher, not the round, and repeats every retry
+      category == ErrorCategory.NETWORK || category == ErrorCategory.TIMEOUT ->
+        log.warn("Round failed [category=$category]: ${e.message ?: e::class.simpleName}, retrying in $retryIn")
+      else -> log.error("Round failed [category=$category], retrying in $retryIn", e)
     }
   }
 
@@ -258,7 +327,7 @@ class AgentRuntime(
   private suspend fun pollForTasks(): AgentAssignment? {
     val reported = datasetDescriptors()
     val request =
-      AgentTaskRequest(ctx.population, ctx.version, runtimeVersion, ctx.capabilities, ctx.workerCount, reported)
+      AgentTaskRequest(ctx.population, ctx.version, runtimeVersion, capabilities, ctx.workerCount, reported)
     if (!ctx.datasetChangeReissue) return assigner.assign(request)
     return coroutineScope {
       val poll = async { assigner.assign(request) }
@@ -418,12 +487,12 @@ class AgentRuntime(
     }
 
     val require = task.policy.require
-    if (!CapabilityMatcher.matches(ctx.capabilities, require)) {
+    if (!CapabilityMatcher.matches(capabilities, require)) {
       log.debug(
         "Skipping task {} due to capability requirements: require={}, actual={}",
         task.taskId,
         require,
-        ctx.capabilities
+        capabilities
       )
       return false
     }
