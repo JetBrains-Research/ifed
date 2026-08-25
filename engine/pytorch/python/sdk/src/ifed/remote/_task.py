@@ -206,14 +206,21 @@ class Session(Task):
     ``state`` is the iteration's starting point and is required, so every step says where it
     starts: pass ``None`` to start from what the task already holds — the plan's ``init()`` state
     before the first step, the last step's state after it. ``cardinality`` overrides how many
-    agents this one iteration wants. On ``timeout`` the iteration keeps running remotely:
-    ``cancel_iteration()`` gives up on it, another ``step()`` attaches to it.
+    agents this one iteration wants. ``timeout`` gives the iteration a deadline: reaching it
+    cancels the iteration and raises ``TimeoutError``, unless the iteration finished while the
+    cancel was landing, in which case its state is returned.
     """
     # Any state passed here is uploaded, mutated in place or not; None reuses what the task holds.
     source = self._source if state is None else self._upload(state)
     accepted = self._request(source, cardinality)
     number = accepted.get("iterationNumber") or self._after + 1
-    record = self._follow(number, timeout, poll)
+    try:
+      record = self._follow(number, timeout, poll)
+    except TimeoutError as expired:
+      # A round nobody waits for only spends agent time.
+      record = self._cancel_iteration(number, poll=poll)
+      if not record.get("targetState"):
+        raise TimeoutError(f"{expired}; the iteration was cancelled") from None
     # A failed or cancelled iteration consumes its number, so the next step follows this one.
     self._after = number
     if record.get("error"):
@@ -248,30 +255,6 @@ class Session(Task):
     """Every iteration recorded so far, oldest first, as raw FederatedIterationStatus dicts."""
     return self._driver.iterations(self.task_id, start, limit)
 
-  def cancel_iteration(
-    self, number: Optional[int] = None, *, timeout: float = 60.0, poll: float = 1.0
-  ) -> dict:
-    """Give up on one iteration, by default the one in flight. The task survives it."""
-    target = self._after + 1 if number is None else number
-    deadline = time.monotonic() + timeout
-    while True:
-      # Re-sent each round: cancelling is asynchronous, and the record may not exist yet.
-      record = self._cancel(target)
-      if _iteration_finished(record):
-        break
-      if time.monotonic() > deadline:
-        raise TimeoutError(
-          f"iteration {target} of task {self.task_id} was still running {timeout}s after the "
-          f"cancel; read history() again later."
-        )
-      time.sleep(poll)
-    # A cancelled iteration consumes its number too.
-    self._after = max(self._after, target)
-    if record.get("targetState"):
-      # It had already finished when the cancel landed, so the next step continues from it.
-      self._source = record["targetState"]
-    return record
-
   def __repr__(self) -> str:
     return f"Session(task_id={self.task_id!r}, iteration={self._after}, url={self.url!r})"
 
@@ -304,8 +287,7 @@ class Session(Task):
         _raise_if_failed(self.task_id, status)
         if deadline is not None and time.monotonic() > deadline:
           raise TimeoutError(
-            f"iteration {number} of task {self.task_id} did not finish within {timeout}s; it is "
-            f"still running remotely"
+            f"iteration {number} of task {self.task_id} did not finish within {timeout}s"
           )
         time.sleep(poll)
     finally:
@@ -314,6 +296,27 @@ class Session(Task):
   def _record(self, number: int) -> dict:
     """One iteration, or an empty record while the driver has not written it yet."""
     return _unrecorded(lambda: self._driver.iteration(self.task_id, number))
+
+  def _cancel_iteration(self, number: int, *, timeout: float = 60.0, poll: float = 1.0) -> dict:
+    """Give up on one iteration. The task survives it."""
+    deadline = time.monotonic() + timeout
+    while True:
+      # Re-sent each round: cancelling is asynchronous, and the record may not exist yet.
+      record = self._cancel(number)
+      if _iteration_finished(record):
+        break
+      if time.monotonic() > deadline:
+        raise TimeoutError(
+          f"iteration {number} of task {self.task_id} was still running {timeout}s after the "
+          f"cancel; check `ifed task status {self.task_id}`."
+        )
+      time.sleep(poll)
+    # A cancelled iteration consumes its number too.
+    self._after = max(self._after, number)
+    if record.get("targetState"):
+      # It had already finished when the cancel landed, so the next step continues from it.
+      self._source = record["targetState"]
+    return record
 
   def _cancel(self, number: int) -> dict:
     return _unrecorded(lambda: self._driver.cancel_iteration(self.task_id, number))

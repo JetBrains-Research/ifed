@@ -863,14 +863,20 @@ def test_session_step_raises_when_the_task_itself_dies_under_the_iteration(
     handle.step(None, poll=0.01)
 
 
-def test_session_step_times_out_while_the_iteration_keeps_running(plan, stub, tmp_path, source_ref):
+def test_session_step_cancels_the_iteration_it_gave_up_on(plan, stub, tmp_path, source_ref):
   stub.iteration_records[1] = {
     "iterationNumber": 1, "storage": {"type": "Http", "endpoint": stub.endpoint},
     "sourceChecksum": "", "targetState": None, "error": None,
   }
   handle = _session_handle(plan, stub, tmp_path, source_ref)
-  with pytest.raises(TimeoutError, match="still running remotely"):
+  with pytest.raises(TimeoutError, match="was cancelled"):
     handle.step(None, timeout=0.05, poll=0.01)
+  assert stub.iteration_cancels == [1]
+  # The task outlives the round, and the cancelled number is spent.
+  assert stub.cancel_calls == []
+  assert handle.iteration == 1
+  handle.step(None, poll=0.01)
+  assert stub.iteration_specs[-1]["afterIteration"] == 1
 
 
 def test_session_step_uploads_a_state_the_caller_built(plan, stub, tmp_path, source_ref):
@@ -919,42 +925,28 @@ def test_session_history_returns_the_records_oldest_first(plan, stub, tmp_path, 
   assert [record["iterationNumber"] for record in history] == [1, 2]
 
 
-def test_session_cancel_iteration_consumes_the_number_and_keeps_the_task(
+def test_session_step_returns_a_state_that_landed_while_the_cancel_was_going_out(
   plan, stub, tmp_path, source_ref
 ):
   stub.iteration_records[1] = {
     "iterationNumber": 1, "storage": {"type": "Http", "endpoint": stub.endpoint},
-    "sourceChecksum": source_ref["checksum"], "targetState": None, "error": None,
-  }
-  handle = _session_handle(plan, stub, tmp_path, source_ref)
-  record = handle.cancel_iteration(1, timeout=1.0, poll=0.01)
-  assert record["error"] == "cancelled by client"
-  assert stub.iteration_cancels == [1]
-  assert stub.cancel_calls == []
-  assert handle.iteration == 1
-  handle.step(None, poll=0.01)
-  assert stub.iteration_specs[-1]["afterIteration"] == 1
-
-
-def test_session_cancel_iteration_adopts_a_target_that_landed_first(
-  plan, stub, tmp_path, source_ref
-):
-  stub.iteration_records[1] = stub.succeeded(1, source_ref)
-  handle = _session_handle(plan, stub, tmp_path, source_ref)
-  handle.cancel_iteration(1, timeout=1.0, poll=0.01)
-  handle.step(None, poll=0.01)
-  assert stub.iteration_specs[-1]["sourceState"] == stub.iteration_records[1]["targetState"]
-
-
-def test_session_cancel_iteration_defaults_to_the_one_in_flight(plan, stub, tmp_path, source_ref):
-  handle = _session_handle(plan, stub, tmp_path, source_ref)
-  handle.step(None, poll=0.01)
-  stub.iteration_records[2] = {
-    "iterationNumber": 2, "storage": {"type": "Http", "endpoint": stub.endpoint},
     "sourceChecksum": "", "targetState": None, "error": None,
   }
-  handle.cancel_iteration(timeout=1.0, poll=0.01)
-  assert stub.iteration_cancels == [2]
+  finished = stub.succeeded(1, source_ref)
+  original = stub._iteration
+
+  def flip(number):
+    if stub.iteration_cancels:
+      stub.iteration_records[1] = finished
+    return original(number)
+
+  stub._iteration = flip
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  # The round finished before the cancel landed, so its gradients are not thrown away.
+  assert handle.step(None, timeout=0.05, poll=0.01) == plan.ServerState(params=None)
+  assert stub.iteration_cancels == [1]
+  handle.step(None, poll=0.01)
+  assert stub.iteration_specs[-1]["sourceState"] == finished["targetState"]
 
 
 def test_session_close_cancels_the_task(plan, stub, tmp_path, source_ref):

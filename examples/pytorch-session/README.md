@@ -65,15 +65,15 @@ again. `run.history()` lists every iteration the driver recorded, oldest
 first. A step that raises `ifed.TaskFailed` has consumed its iteration number; the next
 `step()` continues from the state before it.
 
-An iteration that takes too long is the client's problem to handle: `step(timeout=...)` raises
-`TimeoutError` while the iteration keeps running remotely, `run.cancel_iteration()` gives up on it
-and keeps the session, and another `step()` attaches to it.
+An iteration that takes too long is handled by its deadline: `step(timeout=600)` cancels the
+iteration and raises `TimeoutError`. The session survives, the cancelled number is spent, and a
+round that finished while the cancel was going out is returned instead of being thrown away.
 
 ```python
 try:
   state = run.step(state, timeout=600)
 except TimeoutError:
-  run.cancel_iteration()          # the session survives; the number is spent
+  pass                            # the session is alive; step() again for the next iteration
 ```
 
 `step(state, cardinality=8)` overrides how many agents that one iteration asks for, so a loop can widen
