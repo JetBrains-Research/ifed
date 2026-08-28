@@ -91,8 +91,7 @@ def submit_to_driver(
   task = None
   try:
     print("Compiling")
-    # A plan reads its own files with relative paths, so it compiles where the caller stands.
-    compiled = _compile(plan, work_dir, assets_dir=os.getcwd())
+    compiled = _compile(plan, work_dir)
     with open(compiled.config_json, encoding="utf-8") as handle:
       inferred = _spec.dataset_fields(json.load(handle))
     policies = _spec.data_availability_policies(inferred, store.datasets)
@@ -158,12 +157,13 @@ def resolve_server(server: str) -> str:
   return server
 
 
-def _compile(plan, work_dir: str, assets_dir: str):
+def _compile(plan, work_dir: str):
   from ifed.compiler import Compiler
   return Compiler(
     output_dir=os.path.join(work_dir, "build"),
-    assets_dir=assets_dir,
-    seed_dir=plan.init_dir,
+    # a plan reads its own files with relative paths, so it compiles where input_dir points
+    assets_dir=plan.input_dir or os.getcwd(),
+    input_dir=plan.input_dir,
   ).compile(
     model=plan.model,
     init=plan.init,

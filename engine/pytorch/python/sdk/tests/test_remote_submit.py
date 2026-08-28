@@ -74,7 +74,7 @@ class BrokenModel(FederatedModel):
     super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.1)), batch_size=1)
 
 
-def init(seed_dir: Optional[Path]) -> ServerState:
+def init(input_dir: Optional[Path]) -> ServerState:
   return ServerState(params=None)
 
 
@@ -286,7 +286,7 @@ def stub():
   server.close()
 
 
-_PLAN_FIELDS = ("model", "init", "prepare", "aggregate", "finalize", "export", "init_dir")
+_PLAN_FIELDS = ("model", "init", "prepare", "aggregate", "finalize", "export", "input_dir")
 _SUBMIT_ARGS = ("iterations", "assign_delta", "metrics", "metrics_project", "keep")
 
 

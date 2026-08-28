@@ -1,6 +1,6 @@
 import math
 import re
-from typing import Dict, List, NamedTuple, Optional
+from typing import Dict, List, NamedTuple, Optional, Union
 
 import torch
 import torch.nn as nn
@@ -43,6 +43,93 @@ class MetricsBundle(NamedTuple):
       {**(self.avg_weights or {}), **(other.avg_weights or {})},
     )
 
+  def scalar(self, name: str, at: str = "after_train",
+             epoch: Optional[int] = None) -> float:
+    """One score, by the name it was tracked under, before or after the reduction suffix."""
+    return self._one(self.scalars, "scalar", _prefix_of(at, epoch), name)
+
+  def before_train(self, name: str) -> float:
+    return self.scalar(name, "before_train")
+
+  def after_epoch(self, name: str, epoch: Optional[int] = None) -> float:
+    return self.scalar(name, "after_epoch", epoch)
+
+  def after_train(self, name: str) -> float:
+    return self.scalar(name, "after_train")
+
+  def overall(self, name: str) -> float:
+    """A number for the round itself rather than one evaluation stage: ``n``, ``loss``."""
+    return self.scalar(name, "overall")
+
+  def histogram(self, name: str, at: str = "after_train",
+                epoch: Optional[int] = None) -> List[float]:
+    """One bin-count vector, added up across agents."""
+    return self._one(self.histograms, "histogram", _prefix_of(at, epoch), name)
+
+  def edges(self, name: str, at: str = "after_train",
+            epoch: Optional[int] = None) -> Optional[List[float]]:
+    """The bin boundaries recorded with a histogram, or None if none were."""
+    return (self.histogram_edges or {}).get(_prefix_of(at, epoch) + name)
+
+  def names(self, at: str = "after_train",
+            epoch: Optional[int] = None) -> List[str]:
+    """Every scalar name reported for one stage, without its prefix or reduction suffix."""
+    return self._names(self.scalars, _prefix_of(at, epoch))
+
+  def histogram_names(self, at: str = "after_train",
+                      epoch: Optional[int] = None) -> List[str]:
+    return self._names(self.histograms, _prefix_of(at, epoch))
+
+  @staticmethod
+  def _names(source: dict, prefix: str) -> List[str]:
+    out = []
+    for key in source:
+      if not key.startswith(prefix):
+        continue
+      rest = key[len(prefix):]
+      # a longer prefix owns the key: 'loss' is the round's, not 'after_train_loss' with prefix ''
+      if _STAGE_PREFIX_RE.match(rest).end() > 0:
+        continue
+      out.append(_strip_suffix(rest))
+    return sorted(dict.fromkeys(out))
+
+  def _one(self, source: dict, kind: str, prefix: str, name: str):
+    key = prefix + name
+    if key in source:
+      return source[key]
+    for suffix in _SUFFIXES:
+      if key + suffix in source:
+        return source[key + suffix]
+    known = ", ".join(self._names(source, prefix)) or "nothing"
+    where = f"'{prefix}'" if prefix else "the round itself"
+    raise KeyError(f"no {kind} '{name}' under {where}; reported there: {known}")
+
+
+# the stages a bundle can be read at, and the key prefix each one wrote under
+_STAGE_PREFIXES = {
+  "overall": "",
+  "before_train": "before_train_",
+  "after_epoch": "after_epoch_",
+  "after_train": "after_train_",
+}
+
+
+def _prefix_of(at: str, epoch: Optional[int]) -> str:
+  if at not in _STAGE_PREFIXES:
+    raise ValueError(f"'{at}' is not a stage; pass one of {', '.join(_STAGE_PREFIXES)}")
+  if epoch is None:
+    return _STAGE_PREFIXES[at]
+  if at != "after_epoch":
+    raise ValueError(f"epoch= only picks an epoch of 'after_epoch', not '{at}'")
+  return f"after_epoch_{epoch}_"
+
+
+def _strip_suffix(key: str) -> str:
+  for suffix in _SUFFIXES:
+    if key.endswith(suffix):
+      return key[: -len(suffix)]
+  return key
+
 
 def _stage_prefix(ctx: EvalContext) -> str:
   if ctx.stage == 1:
@@ -65,6 +152,8 @@ class Metrics(nn.Module):
   _histograms: Dict[str, List[float]]
   _histogram_edges: Dict[str, List[float]]
   _reserved: Dict[str, bool]
+  _reduce: Dict[str, str]
+  _reduce_edges: Dict[str, List[float]]
 
   def __init__(self):
     super().__init__()
@@ -75,6 +164,103 @@ class Metrics(nn.Module):
     self._histograms: Dict[str, List[float]] = {}
     self._histogram_edges: Dict[str, List[float]] = {}
     self._reserved: Dict[str, bool] = {}
+    self._reduce: Dict[str, str] = {}
+    self._reduce_edges: Dict[str, List[float]] = {}
+
+  def _register(self, names: tuple, how: str) -> "Metrics":
+    if not names:
+      raise ValueError("register_* takes at least one metric name")
+    for name in names:
+      if not isinstance(name, str):
+        raise TypeError(f"register_* takes metric names, got {type(name).__name__}")
+      self._validate_name(name)
+      if name in self._reduce and self._reduce[name] != how:
+        raise ValueError(
+          "metric name '" + name + "' is already registered as '" + self._reduce[name]
+          + "'; one name reduces one way, or the agents disagree and aggregation fails"
+        )
+      self._reduce[name] = how
+    return self
+
+  def register_avg(self, *names: str, weighted: bool = True) -> "Metrics":
+    """Average each name -- over rows by default, or over calls and agents with ``weighted=False``."""
+    return self._register(names, "avg" if weighted else "avg_unweighted")
+
+  def register_sum(self, *names: str) -> "Metrics":
+    """Add each name up, within the agent and across them."""
+    return self._register(names, "sum")
+
+  def register_min(self, *names: str) -> "Metrics":
+    """Keep the smallest value any agent reported for each name."""
+    return self._register(names, "min")
+
+  def register_max(self, *names: str) -> "Metrics":
+    """Keep the largest value any agent reported for each name."""
+    return self._register(names, "max")
+
+  def register_histogram(self, *names: str, edges: Optional[List[float]] = None) -> "Metrics":
+    """Collect each name as a vector of bin counts, added up element-wise across agents.
+
+    ``evaluate()`` returns one as a ``List[float]`` where a score is a number. ``edges`` are
+    the ``len(counts) + 1`` bin boundaries, recorded once here.
+    """
+    self._register(names, "histogram")
+    if edges is not None:
+      for name in names:
+        kept: List[float] = []
+        for edge in edges:
+          kept.append(float(edge))
+        self._reduce_edges[name] = kept
+    return self
+
+  def registered(self) -> List[str]:
+    """The names ``track`` accepts, which is what ``evaluate()`` is allowed to return."""
+    out: List[str] = []
+    for name in self._reduce:
+      out.append(name)
+    return out
+
+  def track(self, name: str, value: Union[float, List[float]], ctx: EvalContext,
+            weight: float = 1.0) -> None:
+    """Record one score -- a number, or bin counts for a histogram -- under the reduction it was registered with."""
+    if name not in self._reduce:
+      known = ""
+      for other in self._reduce:
+        known = known + " " + other
+      raise ValueError(
+        "metric '" + name + "' is not registered, so there is no way to know whether it "
+        + "averages, sums, keeps an extreme or fills a histogram. Call "
+        + "metrics.register_avg('" + name + "') -- or register_sum/register_min/register_max/"
+        + "register_histogram -- before building the plan. Registered:" + known
+      )
+    how = self._reduce[name]
+    if not isinstance(value, float):
+      if how != "histogram":
+        raise ValueError(
+          "metric '" + name + "' is registered as '" + how + "', so it takes one number, not a "
+          + "list; register_histogram('" + name + "') to collect bin counts instead"
+        )
+      edges: Optional[List[float]] = None
+      if name in self._reduce_edges:
+        edges = self._reduce_edges[name]
+      self._validate_name(name)
+      self._add_histogram(name, value, ctx, edges)
+      return
+    if how == "histogram":
+      raise ValueError(
+        "metric '" + name + "' is registered as a histogram, so it takes a list of bin counts, "
+        + "not one number"
+      )
+    if how == "avg":
+      self.track_avg(name, value, ctx, weight)
+    elif how == "avg_unweighted":
+      self.track_avg(name, value, ctx, 1.0)
+    elif how == "sum":
+      self.track_sum(name, value, ctx)
+    elif how == "min":
+      self.track_min(name, value, ctx)
+    else:
+      self.track_max(name, value, ctx)
 
   def _validate_name(self, name: str) -> None:
     # both cases build a key another track_* call already owns, and the two merge silently
@@ -155,6 +341,7 @@ class Metrics(nn.Module):
     self._validate_name(name)
     self._add_histogram(name, values, ctx, edges)
 
+
   def _collect_tracked(self, out: Dict[str, float]) -> None:
     for key in self._sums:
       if key in self._counts:
@@ -213,6 +400,8 @@ class BinaryMetrics(Metrics):
   _histograms: Dict[str, List[float]]
   _histogram_edges: Dict[str, List[float]]
   _reserved: Dict[str, bool]
+  _reduce: Dict[str, str]
+  _reduce_edges: Dict[str, List[float]]
   auc_bins: int
 
   def __init__(self, threshold: float = 0.0, auc_bins: int = 0):
@@ -264,6 +453,8 @@ class MulticlassMetrics(Metrics):
   _histograms: Dict[str, List[float]]
   _histogram_edges: Dict[str, List[float]]
   _reserved: Dict[str, bool]
+  _reduce: Dict[str, str]
+  _reduce_edges: Dict[str, List[float]]
 
   def __init__(self, num_classes: int):
     super().__init__()
@@ -296,6 +487,8 @@ class RegressionMetrics(Metrics):
   _histograms: Dict[str, List[float]]
   _histogram_edges: Dict[str, List[float]]
   _reserved: Dict[str, bool]
+  _reduce: Dict[str, str]
+  _reduce_edges: Dict[str, List[float]]
 
   def __init__(self):
     super().__init__()

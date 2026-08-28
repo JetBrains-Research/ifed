@@ -51,8 +51,8 @@ class PytorchTaskPlan(
   private val spec by lazy { parseTaskSpec(taskDir) }
 
   private var compiledResult: PytorchCompiler.CompileResult? = null
-  private fun compiled(seedDir: Path? = null): PytorchCompiler.CompileResult =
-    compiledResult ?: PytorchCompiler.compile(venvDir, taskDir, tmpDir, seedDir).also { compiledResult = it }
+  private fun compiled(inputDir: Path? = null): PytorchCompiler.CompileResult =
+    compiledResult ?: PytorchCompiler.compile(venvDir, taskDir, tmpDir, inputDir).also { compiledResult = it }
 
   // Probed from the venv that compiles the plan, not from a declared pin: these are the
   // facts the bundle envelope stamps, and the server refuses a plan that disagrees with it.
@@ -62,9 +62,9 @@ class PytorchTaskPlan(
     PytorchRuntime.TORCH to PytorchRuntime.torchVersion(venvDir),
   )
 
-  override suspend fun compile(seedDir: Path?): PlanArtifacts {
+  override suspend fun compile(inputDir: Path?): PlanArtifacts {
     prepare(verbose = false)
-    val result = compiled(seedDir)
+    val result = compiled(inputDir)
     val serverPlanOutput = tmpDir.resolve("server_plan.pt")
     val agentPlanOutput = tmpDir.resolve("agent_plan.pt")
     val serverDir = tmpDir.resolve("server")

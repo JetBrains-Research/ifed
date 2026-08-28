@@ -5,15 +5,15 @@ import sys
 
 def _cmd_compile():
   args = sys.argv[1:]
-  seed_dir = None
-  if "--seed-dir" in args:
-    i = args.index("--seed-dir")
-    seed_dir = os.path.abspath(args[i + 1])
+  input_dir = None
+  if "--input-dir" in args:
+    i = args.index("--input-dir")
+    input_dir = os.path.abspath(args[i + 1])
     del args[i:i + 2]
 
   if len(args) < 2:
     print(
-      f"Usage: {sys.argv[0]} <plan_dir_or_file> <output_dir> [--seed-dir <dir>]",
+      f"Usage: {sys.argv[0]} <plan_dir_or_file> <output_dir> [--input-dir <dir>]",
       file=sys.stderr,
     )
     sys.exit(1)
@@ -22,7 +22,7 @@ def _cmd_compile():
   output_dir = os.path.abspath(args[1])
 
   from ifed.compiler import compile_plan
-  compile_plan(plan_path, output_dir=output_dir, seed_dir=seed_dir)
+  compile_plan(plan_path, output_dir=output_dir, input_dir=input_dir)
 
 
 def _cmd_analyze():

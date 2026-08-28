@@ -167,7 +167,7 @@ def _project_dir() -> str:
     directory = parent
 
 
-def _compile(task_dir: str, work_dir: str, seed_dir: str | None = None):
+def _compile(task_dir: str, work_dir: str, input_dir: str | None = None):
   from ifed.compiler import Compiler, load, report
 
   # A task is submitted as a directory, so play one as a directory too: loading a single
@@ -179,7 +179,7 @@ def _compile(task_dir: str, work_dir: str, seed_dir: str | None = None):
   print(f"Compiling {plan_path}")
   plan = load(plan_path)
   result = Compiler(
-    output_dir=output_dir, assets_dir=plan.plan_dir, seed_dir=seed_dir,
+    output_dir=output_dir, assets_dir=plan.plan_dir, input_dir=input_dir,
   ).compile(model=plan.model, init=plan.init, **plan.callbacks)
   report(result)
   return (
@@ -255,7 +255,7 @@ def play(task_dir: str | None = None, datasets: list[dict[str, list]] | None = N
   """
   plan_path = os.path.abspath(task_dir) if task_dir is not None else _project_dir()
   return _play(
-    lambda work: _compile(plan_path, work, seed_dir=input_dir),
+    lambda work: _compile(plan_path, work, input_dir=input_dir),
     datasets=datasets, parquets=parquets, agents=agents, iterations=iterations,
     work_dir=work_dir, output_dir=output_dir,
   )
@@ -272,20 +272,21 @@ def play_plan(plan: Any, datasets: list[dict[str, list]] | None = None,
   `announce` prints where a caller-owned `work_dir` left its artifacts.
   """
   return _play(
-    lambda work: _compile_plan(plan, work, seed_dir=input_dir, assets_dir=assets_dir),
+    lambda work: _compile_plan(plan, work, input_dir=input_dir, assets_dir=assets_dir),
     datasets=datasets, parquets=parquets, agents=agents, iterations=iterations,
     work_dir=work_dir, output_dir=output_dir, announce=announce,
   )
 
 
-def _compile_plan(plan, work_dir: str, seed_dir: str | None, assets_dir: str | None):
+def _compile_plan(plan, work_dir: str, input_dir: str | None, assets_dir: str | None):
   from ifed.compiler import Compiler, report
 
-  # Live objects have no plan directory, so relative asset paths resolve where the caller stands.
+  # Live objects have no plan directory, so relative asset paths resolve against input_dir,
+  # or where the caller stands.
   result = Compiler(
     output_dir=os.path.join(work_dir, "build"),
-    assets_dir=assets_dir or os.getcwd(),
-    seed_dir=seed_dir,
+    assets_dir=assets_dir or input_dir or os.getcwd(),
+    input_dir=input_dir,
   ).compile(
     model=plan.model, init=plan.init, prepare=plan.prepare,
     aggregate=plan.aggregate, finalize=plan.finalize,
@@ -387,7 +388,7 @@ def run_plan(plan: Any, *, datasets: list[dict[str, list]] | None = None,
              assets_dir: str | None = None) -> Run:
   """A Run over a plan held as live objects: compiled and materialized, not yet stepped."""
   return Run(
-    lambda work: _compile_plan(plan, work, seed_dir=input_dir, assets_dir=assets_dir),
+    lambda work: _compile_plan(plan, work, input_dir=input_dir, assets_dir=assets_dir),
     datasets=datasets, parquets=parquets, agents=agents, work_dir=work_dir,
   )
 

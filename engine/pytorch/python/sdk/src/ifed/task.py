@@ -30,8 +30,9 @@ class Plan:
   aggregate: Optional[Callable[..., Any]] = None
   finalize: Optional[Callable[..., Any]] = None
   export: Optional[Callable[[Any, str], None]] = None
-  # The CLI's --input: the seed directory init() is handed, or None when unseeded.
-  init_dir: Optional[str] = None
+  # Where the build reads from: handed to init(), and where the compile step stands.
+  # The CLI's --input sets it; None compiles where the caller stands and passes init() None.
+  input_dir: Optional[str] = None
 
   def __post_init__(self) -> None:
     if self.model is None:
@@ -209,7 +210,7 @@ class LocalTask:
       parquets=parquets,
       iterations=self._iterations,
       work_dir=self._work_dir,
-      input_dir=self._plan.init_dir,
+      input_dir=self._plan.input_dir,
       announce=False,
     )
     self._done = True
@@ -308,7 +309,7 @@ class LocalSession:
       self._plan,
       parquets=parquets,
       work_dir=self._work_dir,
-      input_dir=self._plan.init_dir,
+      input_dir=self._plan.input_dir,
     )
     return self._run
 

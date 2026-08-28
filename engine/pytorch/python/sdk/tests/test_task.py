@@ -58,9 +58,9 @@ def test_plan_name_is_the_model_class_name():
   assert _plan().name == "Model"
 
 
-def test_plan_export_and_init_dir_default_to_none():
+def test_plan_export_and_input_dir_default_to_none():
   plan = _plan()
-  assert (plan.export, plan.init_dir) == (None, None)
+  assert (plan.export, plan.input_dir) == (None, None)
 
 
 # --- FederatedDatastore: the agents and what they must hold ---

@@ -1,0 +1,438 @@
+"""build_train: real compiled local runs over iris.parquet -- floor, every rung, both strategies."""
+
+import os
+from pathlib import Path
+from typing import Dict, List
+
+import pytest
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+import ifed
+from ifed import (
+  AggrState, AgentState, Dataset, EvalStage, Evaluate, FedAvg, FedSgd, Float,
+  Integer, InterState, Loss, Metrics, MulticlassMetrics, ServerState, aggregate_metrics,
+  weighted_fedavg,
+)
+
+
+def _repo_root() -> Path:
+  for parent in Path(__file__).resolve().parents:
+    if (parent / ".git").exists():
+      return parent
+  raise RuntimeError("could not locate repo root above " + __file__)
+
+
+IRIS_PATH = str(_repo_root() / "examples" / "pytorch-script" / "iris.parquet")
+STORE = ifed.LocalDatastore(datasets=[
+  ifed.ParquetDataset("Iris", path=IRIS_PATH), ifed.ParquetDataset("Iris", path=IRIS_PATH),
+])
+ROWS = 300.0  # two agents over the same 150-row file
+_EMPTY = ifed.MetricsBundle(scalars={}, histograms={})
+
+
+class Iris(Dataset):
+  sepal_length = Float(); sepal_width = Float()
+  petal_length = Float(); petal_width = Float(); species = Integer()
+
+
+class MyNet(nn.Module):
+  def __init__(self):
+    super().__init__()
+    torch.manual_seed(42)
+    self.fc1 = nn.Linear(4, 16)
+    self.fc2 = nn.Linear(16, 3)
+
+  def forward(self, x: torch.Tensor) -> torch.Tensor:
+    return self.fc2(torch.relu(self.fc1(x)))
+
+
+class OneLogit(nn.Module):
+  def __init__(self):
+    super().__init__()
+    torch.manual_seed(42)
+    self.fc = nn.Linear(4, 1)
+
+  def forward(self, x: torch.Tensor) -> torch.Tensor:
+    return self.fc(x)
+
+
+def source(data: Iris) -> Dict[str, torch.Tensor]:
+  return data.tensors()
+
+
+def _floor(**kwargs):
+  kwargs.setdefault("loss", Loss.cross_entropy)
+  return ifed.build_train(net=MyNet(), source=source, target="species", **kwargs)
+
+
+def _run(plan, iterations=2, store=STORE):
+  with ifed.submit(plan, store, iterations=iterations) as task:
+    task.wait()
+    return task.result()
+
+
+def _total_abs(params) -> float:
+  return sum(float(v.abs().sum()) for v in params.values())
+
+
+# --- the floor ---
+
+@pytest.fixture(scope="module")
+def floor_state():
+  return _run(_floor(), iterations=2)
+
+
+def test_floor_trains(floor_state):
+  assert floor_state.round == 2
+  assert _total_abs(floor_state.params) > 0.0
+  assert floor_state.metrics.scalars["loss"] > 0.0
+
+
+def test_the_floor_reports_exactly_n_and_loss(floor_state):
+  assert set(floor_state.metrics.scalars) == {"n", "loss"}
+  assert floor_state.metrics.scalars["n"] == pytest.approx(ROWS)
+
+
+def test_floor_trains_for_four_rounds_from_a_fresh_plan():
+  state = _run(_floor(), iterations=4)
+  assert state.round == 4
+  assert _total_abs(state.params) > 0.0
+
+
+def test_n_is_a_real_row_count_not_inflated_by_local_epochs():
+  state = _run(_floor(strategy=FedAvg(local_epochs=3)), iterations=1)
+  assert state.metrics.scalars["n"] == pytest.approx(ROWS)
+
+
+def test_loss_decreases_across_rounds_with_a_fixed_seed():
+  early = _run(_floor(), iterations=1).metrics.scalars["loss"]
+  late = _run(_floor(), iterations=8).metrics.scalars["loss"]
+  assert late < early
+
+
+def test_param_keys_round_trip_both_directions(floor_state):
+  net = MyNet()
+  net.load_state_dict(floor_state.params)
+  assert set(floor_state.params) == set(net.state_dict())
+
+
+# --- loss= of your own ---
+
+def test_a_loss_of_your_own_taking_output_and_target_trains():
+  def my_loss(output: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+    return F.cross_entropy(output, target.long())
+
+  state = _run(_floor(loss=my_loss), iterations=2)
+  assert state.metrics.scalars["loss"] > 0.0
+  assert state.metrics.scalars["n"] == pytest.approx(ROWS)
+
+
+def test_a_loss_of_your_own_may_read_the_rest_of_the_columns():
+  def weighted(output: torch.Tensor, target: torch.Tensor,
+               data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    per_row = F.cross_entropy(output, target.long(), reduction="none")
+    return (per_row * data["petal_width"]).mean()
+
+  state = _run(_floor(loss=weighted), iterations=2)
+  assert state.metrics.scalars["loss"] > 0.0
+
+
+def test_a_loss_of_your_own_may_call_a_shipped_one():
+  def doubled(output: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+    return Loss.cross_entropy(output, target) * 2.0
+
+  # one full batch, so the reported loss is read before the doubled gradient moves anything
+  plain = _run(_floor(batch_size=None), iterations=1).metrics.scalars["loss"]
+  state = _run(_floor(batch_size=None, loss=doubled), iterations=1)
+  assert state.metrics.scalars["loss"] == pytest.approx(2.0 * plain, rel=1e-3)
+
+
+# --- evaluate= ---
+
+def accuracy(output: torch.Tensor, target: torch.Tensor) -> Dict[str, float]:
+  hits = float((output.argmax(dim=1) == target.long()).sum().item())
+  out: Dict[str, float] = {"acc": hits / float(target.size(0))}
+  return out
+
+
+def _avg(*names: str) -> Metrics:
+  return Metrics().register_avg(*names)
+
+
+def test_a_bare_callable_evaluate_reports_its_metric_after_training():
+  state = _run(_floor(evaluate=accuracy, metrics=_avg("acc")), iterations=3)
+  assert state.metrics.scalars["after_train_acc"] > 0.0
+
+
+def test_the_holdout_is_kept_out_of_training():
+  state = _run(_floor(evaluate=Evaluate(accuracy, holdout=0.4), metrics=_avg("acc")), iterations=1)
+  assert state.metrics.scalars["n"] == pytest.approx(ROWS * 0.6)
+
+
+def test_the_holdout_slice_is_mixed_on_a_label_ordered_file():
+  # iris.parquet is sorted by species: without the permutation the tail holdout is one class
+  def class_mix(output: torch.Tensor, target: torch.Tensor) -> Dict[str, float]:
+    labels = target.long()
+    rows = float(labels.size(0))
+    out: Dict[str, float] = {
+      "c0": float((labels == 0).sum().item()) / rows,
+      "c2": float((labels == 2).sum().item()) / rows,
+    }
+    return out
+
+  state = _run(_floor(evaluate=Evaluate(class_mix, holdout=0.3), metrics=_avg("c0", "c2")),
+              iterations=2)
+  for key in ("after_train_c0", "after_train_c2"):
+    assert 0.0 < state.metrics.scalars[key] < 1.0
+
+
+def test_an_evaluate_of_your_own_may_read_the_rest_of_the_columns():
+  def with_data(output: torch.Tensor, target: torch.Tensor,
+                data: Dict[str, torch.Tensor]) -> Dict[str, float]:
+    out: Dict[str, float] = {"petal": float(data["petal_width"].mean().item())}
+    return out
+
+  state = _run(_floor(evaluate=with_data, metrics=_avg("petal")), iterations=1)
+  assert state.metrics.scalars["after_train_petal"] > 0.0
+
+
+def test_a_registered_score_reduces_the_way_it_was_registered():
+  def counts(output: torch.Tensor, target: torch.Tensor) -> Dict[str, float]:
+    hits = float((output.argmax(dim=1) == target.long()).sum().item())
+    out: Dict[str, float] = {"hits": hits, "best": hits / float(target.size(0))}
+    return out
+
+  metrics = ifed.Metrics().register_sum("hits").register_max("best")
+  state = _run(_floor(evaluate=counts, metrics=metrics), iterations=1)
+  scalars = state.metrics.scalars
+  # the holdout is 20% of each agent's 150 rows, and a sum counts both agents' hits
+  assert 0.0 < scalars["after_train_hits"] <= ROWS * 0.2
+  assert 0.0 < scalars["after_train_best"] <= 1.0
+
+
+def test_an_evaluate_may_return_a_histogram_in_the_dict():
+  def spread(output: torch.Tensor, target: torch.Tensor) -> ifed.Scores:
+    labels = target.long()
+    bins = [float((labels == c).sum().item()) for c in range(3)]
+    hits = float((output.argmax(dim=1) == labels).sum().item())
+    out: ifed.Scores = {"acc": hits / float(labels.size(0)), "classes": bins}
+    return out
+
+  metrics = Metrics().register_avg("acc").register_histogram("classes", edges=[0.0, 1.0, 2.0, 3.0])
+  state = _run(_floor(evaluate=spread, metrics=metrics), iterations=1)
+  counts = state.metrics.histograms["after_train_classes"]
+  # both agents hold out 20% of their rows, and the bins carry every held-out label
+  assert sum(counts) == pytest.approx(ROWS * 0.2)
+  assert state.metrics.histogram_edges["after_train_classes"] == [0.0, 1.0, 2.0, 3.0]
+
+
+def test_evaluate_after_every_epoch_reports_that_stage_instead():
+  state = _run(
+    _floor(evaluate=Evaluate(accuracy, at=EvalStage.AFTER_EPOCH), metrics=_avg("acc"),
+           strategy=FedAvg(local_epochs=2)),
+    iterations=2,
+  )
+  # each epoch reports under its own index
+  assert "after_epoch_0_acc" in state.metrics.scalars
+  assert "after_epoch_1_acc" in state.metrics.scalars
+  assert "after_train_acc" not in state.metrics.scalars
+
+
+def test_a_metrics_accumulator_reports_its_own_columns_for_free():
+  state = _run(_floor(evaluate=accuracy, metrics=MulticlassMetrics(3).register_avg("acc")),
+               iterations=3)
+  scalars = state.metrics.scalars
+  assert scalars["after_train_acc"] > 0.0
+  # update() adds its own confusion counts alongside, under the same stage prefix
+  held_out = scalars["after_train_n"]
+  assert held_out == pytest.approx(ROWS * 0.2)
+  assert 0.0 < scalars["after_train_correct"] <= held_out
+  assert scalars["after_train_correct"] / held_out == pytest.approx(scalars["after_train_acc"])
+  for c in range(3):
+    assert f"after_train_tp_{c}" in scalars
+  # the framework's own row count is the training split and is not overwritten by update()
+  assert scalars["n"] == pytest.approx(ROWS * 0.8)
+
+
+# --- source= as a Dataset class ---
+
+def test_a_dataset_class_as_source_trains_like_a_written_source():
+  state = _run(ifed.build_train(net=MyNet(), source=Iris, loss=Loss.cross_entropy), iterations=2)
+  assert state.round == 2
+  assert set(state.metrics.scalars) == {"n", "loss"}
+  MyNet().load_state_dict(state.params)
+
+
+def test_a_dataset_class_and_a_written_source_reach_the_same_loss():
+  # same seed, same data, same features: the synthesized source has to be the written one
+  written = _run(_floor(), iterations=2)
+  klass = _run(ifed.build_train(net=MyNet(), source=Iris, loss=Loss.cross_entropy), iterations=2)
+  assert klass.metrics.scalars["loss"] == pytest.approx(written.metrics.scalars["loss"])
+
+
+def test_a_written_source_may_compute_a_feature_the_file_does_not_carry():
+  def widened(data: Iris) -> Dict[str, torch.Tensor]:
+    out = data.tensors()
+    out["ratio"] = out["petal_length"] / out["sepal_length"].clamp_min(1e-6)
+    return out
+
+  plan = ifed.build_train(
+    net=MyNet(), source=widened, loss=Loss.cross_entropy, target="species",
+    features=["ratio", "sepal_width", "petal_width", "petal_length"],
+  )
+  state = _run(plan, iterations=2)
+  assert state.metrics.scalars["loss"] > 0.0
+
+
+# --- the shipped losses, each scripted on its own ---
+
+def test_mse_trains_through_the_agent():
+  state = _run(ifed.build_train(net=OneLogit(), source=source, target="species",
+                                loss=Loss.mse), iterations=3)
+  assert state.round == 3
+  assert state.metrics.scalars["loss"] > 0.0
+
+
+def test_cross_entropy_on_a_one_logit_head_raises_instead_of_reporting_zero_loss():
+  plan = ifed.build_train(net=OneLogit(), source=source, target="species",
+                          loss=Loss.cross_entropy)
+  with pytest.raises(Exception, match="one column"):
+    _run(plan, iterations=1)
+
+
+@pytest.fixture(scope="module")
+def binary_store(tmp_path_factory):
+  import pyarrow as pa
+  import pyarrow.parquet as pq
+
+  table = pq.read_table(IRIS_PATH)
+  labels = [value % 2 for value in table["species"].to_pylist()]
+  path = str(tmp_path_factory.mktemp("binary") / "iris_binary.parquet")
+  pq.write_table(table.drop(["species"]).append_column("species", pa.array(labels, pa.int64())),
+                 path)
+  dataset = ifed.ParquetDataset("Iris", path=path)
+  return ifed.LocalDatastore(datasets=[dataset, dataset])
+
+
+def test_bce_on_a_multi_class_target_raises_instead_of_training_the_loss_below_zero():
+  # at logit 0 every label gives 0.6931, so the first batch looks normal and then label 2 runs to -inf
+  plan = ifed.build_train(net=OneLogit(), source=source, target="species", loss=Loss.bce)
+  with pytest.raises(Exception, match="unbounded below"):
+    _run(plan, iterations=1)
+
+
+def test_bce_on_a_real_binary_target_trains_with_a_loss_above_zero(binary_store):
+  plan = ifed.build_train(net=OneLogit(), source=source, target="species", loss=Loss.bce)
+  state = _run(plan, iterations=6, store=binary_store)
+  assert state.round == 6
+  assert state.metrics.scalars["loss"] > 0.0
+
+
+# --- strategy= ---
+
+def test_fedsgd_with_no_seed_trains_from_the_weights_the_net_baked_in():
+  net = MyNet()
+  before = _total_abs({name: v.detach() for name, v in net.named_parameters()})
+  plan = ifed.build_train(net=net, source=source, target="species",
+                          loss=Loss.cross_entropy, strategy=FedSgd(lr=0.5))
+  state = _run(plan, iterations=3)
+  assert state.round == 3
+  assert abs(_total_abs(state.params) - before) > 1e-6
+
+
+def test_fedsgd_moves_weights_from_the_seed():
+  seed = MyNet().state_dict()
+  before = _total_abs(seed)
+  state = _run(_floor(strategy=FedSgd(dict(seed), lr=0.5)), iterations=3)
+  assert state.round == 3
+  assert abs(_total_abs(state.params) - before) > 1e-6
+  MyNet().load_state_dict(state.params)
+
+
+def test_a_fedavg_subclass_overriding_aggregate_trains_and_can_export(tmp_path):
+  written: List[str] = []
+
+  def write(state, out_dir: str) -> None:
+    target = Path(out_dir) / "model.pt"
+    torch.save(state.params, target)
+    written.append(str(target))
+
+  class Clipped(FedAvg):
+    def __init__(self):
+      super().__init__()
+      self.export = write
+
+    def aggregate(self, agent_states: list[AgentState]) -> AggrState:
+      out = super().aggregate(agent_states)
+      clipped = {key: value.clamp(-0.5, 0.5) for key, value in out.params.items()}
+      return AggrState(params=clipped, metrics=out.metrics)
+
+  plan = _floor(strategy=Clipped())
+  with ifed.submit(plan, STORE, iterations=2) as task:
+    task.wait()
+    state = task.result()
+    task.export(str(tmp_path))
+  assert state.round == 2
+  assert max(float(v.abs().max()) for v in state.params.values()) <= 0.5 + 1e-6
+  assert written and Path(written[0]).exists()
+
+
+def test_a_strategy_overriding_finalize_lands_its_own_round_arithmetic():
+  class Shifted(FedAvg):
+    def finalize(self, aggr_state: AggrState, inter_state: InterState) -> ServerState:
+      return ServerState(params=aggr_state.params, round=inter_state.round + 10,
+                         metrics=aggr_state.metrics)
+
+  state = _run(_floor(strategy=Shifted()), iterations=2)
+  assert state.round == 20
+
+
+def test_input_dir_reaches_init_and_is_where_the_build_stands(tmp_path):
+  (tmp_path / "seed.txt").write_text("42")
+  seen = {}
+
+  class Seeded(FedAvg):
+    def init(self, input_dir) -> ServerState:
+      seen["dir"] = str(input_dir)
+      seen["relative"] = Path("seed.txt").read_text()
+      return super().init(input_dir)
+
+  _run(_floor(strategy=Seeded(), input_dir=str(tmp_path)), iterations=1)
+  assert seen["dir"] == os.path.realpath(str(tmp_path))
+  assert seen["relative"] == "42"
+
+
+def test_a_strategy_of_your_own_that_is_not_a_fedavg_at_all():
+  class Halving:
+    def init(self, input_dir) -> ServerState:
+      return ServerState(params=None, round=0, metrics=_EMPTY)
+
+    def prepare(self, server_state: ServerState):
+      return (AgentState(params=server_state.params, metrics=_EMPTY),
+              InterState(round=server_state.round))
+
+    def aggregate(self, agent_states: list[AgentState]) -> AggrState:
+      bundle, _ = aggregate_metrics([state.metrics for state in agent_states])
+      merged = weighted_fedavg([state.params for state in agent_states],
+                               [1.0] * len(agent_states))
+      return AggrState(params={k: v * 0.5 for k, v in merged.items()}, metrics=bundle)
+
+    def finalize(self, aggr_state: AggrState, inter_state: InterState) -> ServerState:
+      return ServerState(params=aggr_state.params, round=inter_state.round + 1,
+                         metrics=aggr_state.metrics)
+
+  state = _run(_floor(strategy=Halving()), iterations=2)
+  assert state.round == 2
+  assert _total_abs(state.params) > 0.0
+
+
+# --- two builds in one process ---
+
+def test_two_plans_built_in_one_process_both_compile_and_run():
+  first = _run(_floor(), iterations=1)
+  second = _run(_floor(batch_size=8), iterations=1)
+  assert first.metrics.scalars["n"] == pytest.approx(ROWS)
+  assert second.metrics.scalars["n"] == pytest.approx(ROWS)
+  assert first.metrics.scalars["loss"] != second.metrics.scalars["loss"]

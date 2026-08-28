@@ -63,6 +63,17 @@ def _register_param_ops() -> None:
 _register_param_ops()
 
 
+from ifed.states import AgentState, AggrState, InterState, ServerState
+
+# last: hooks.py reads load_params/dump_params off this module while it is still being built
+from ifed.builder import (
+  Evaluate, EvaluateFn, LossFn, LossValue, Output, Rows, Scores, SourceFn, Target,
+  build_train,
+)
+from ifed.builder.hooks import Loss
+from ifed.builder.strategies import FedAvg, FedSgd, Strategy
+
+
 __all__ = [
   "Dataset", "_DatasetMeta",
   "Integer", "Float", "Boolean", "String", "Categorical",
@@ -75,4 +86,7 @@ __all__ = [
   "DriverError", "TaskFailed",
   "FederatedDataset", "FederatedDatastore", "LocalDatastore", "ParquetDataset", "Plan",
   "session", "submit",
+  "AgentState", "AggrState", "Evaluate", "FedAvg", "FedSgd", "InterState", "ServerState",
+  "Loss", "Strategy", "build_train",
+  "SourceFn", "LossFn", "EvaluateFn", "Rows", "Scores", "Output", "Target", "LossValue",
 ]

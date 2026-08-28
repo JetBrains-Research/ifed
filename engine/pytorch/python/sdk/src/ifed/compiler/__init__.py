@@ -42,7 +42,7 @@ def _first(modules, name):
 def compile_plan(
   *sources: str,
   output_dir: str,
-  seed_dir: str | None = None,
+  input_dir: str | None = None,
   prepare=None,
   aggregate=None,
   finalize=None,
@@ -56,7 +56,7 @@ def compile_plan(
   overrides = {"prepare": prepare, "aggregate": aggregate, "finalize": finalize}
   callbacks = {**plan.callbacks, **{k: v for k, v in overrides.items() if v is not None}}
   result = Compiler(
-    output_dir=output_dir, assets_dir=plan.plan_dir, seed_dir=seed_dir,
+    output_dir=output_dir, assets_dir=plan.plan_dir, input_dir=input_dir,
   ).compile(model=plan.model, init=plan.init, **callbacks)
   report(result)
   return result

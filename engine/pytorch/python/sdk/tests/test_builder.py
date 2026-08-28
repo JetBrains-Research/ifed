@@ -1,0 +1,1048 @@
+"""build_train: assembly, dataset resolution, validation errors, and the strategies alone."""
+
+import os
+import sys
+from typing import Dict, Final, List
+
+import pytest
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+import ifed
+from ifed import (
+  AggrState, AgentState, Dataset, EvalContext, EvalStage, Evaluate, FedAvg, FedSgd, Float,
+  Flow, Integer, InterState, Loss, Metrics, MetricsBundle, MulticlassMetrics, Optimizer,
+  Scores, ServerState, Strategy, String, aggregate_metrics, build_train,
+)
+from ifed.config import _federated_configs
+
+
+class Iris(Dataset):
+  sepal_length = Float(); sepal_width = Float()
+  petal_length = Float(); petal_width = Float(); species = Integer()
+
+
+class MyNet(nn.Module):
+  def __init__(self):
+    super().__init__()
+    self.fc1 = nn.Linear(4, 16)
+    self.fc2 = nn.Linear(16, 3)
+
+  def forward(self, x: torch.Tensor) -> torch.Tensor:
+    return self.fc2(torch.relu(self.fc1(x)))
+
+
+def source(data: Iris) -> Dict[str, torch.Tensor]:
+  return data.tensors()
+
+
+def accuracy(output: torch.Tensor, target: torch.Tensor) -> Dict[str, float]:
+  hits = float((output.argmax(dim=1) == target.long()).sum().item())
+  out: Dict[str, float] = {"acc": hits / float(target.size(0))}
+  return out
+
+
+def _floor(**kwargs):
+  kwargs.setdefault("loss", Loss.cross_entropy)
+  if "evaluate" in kwargs:
+    kwargs.setdefault("metrics", Metrics().register_avg("acc"))
+  return build_train(net=MyNet(), source=source, target="species", **kwargs)
+
+
+def _with_net(net, **kwargs):
+  kwargs.setdefault("loss", Loss.cross_entropy)
+  return build_train(net=net, source=source, target="species", **kwargs)
+
+
+# --- Assembly ---
+
+def test_model_class_is_bound_as_an_attribute_of_its_own_module():
+  model = _floor().model
+  module = sys.modules[model.__module__]
+  assert getattr(module, model.__name__) is model
+
+
+def test_the_model_class_and_the_plan_are_named_after_the_net():
+  plan = _floor()
+  assert plan.model.__name__ == "MyNet"
+  assert plan.name == "MyNet"
+
+
+def test_final_annotations_are_present_on_the_model_class():
+  annotations = _floor().model.__annotations__
+  assert annotations["features"] == Final[List[str]]
+  assert annotations["target"] == Final[str]
+  assert annotations["prefix"] == Final[str]
+  assert annotations["epochs"] == Final[int]
+
+
+def test_rows_and_loss_sum_buffers_are_registered():
+  instance = _floor().model()
+  buffers = dict(instance.named_buffers())
+  assert set(buffers) == {"rows", "loss_sum"}
+  assert buffers["rows"].shape == (1,)
+  assert buffers["loss_sum"].shape == (1,)
+
+
+def test_the_metrics_accumulator_is_the_one_that_was_passed():
+  accumulator = MulticlassMetrics(3)
+  instance = _floor(metrics=accumulator).model()
+  assert instance.metrics is accumulator
+
+
+def test_the_metrics_accumulator_defaults_to_a_plain_metrics():
+  instance = _floor().model()
+  assert type(instance.metrics) is Metrics
+
+
+def test_federate_config_registered_with_the_floor_defaults():
+  instance = _floor().model()
+  cfg = _federated_configs[type(instance)]
+  assert isinstance(cfg.flow, Flow.Train)
+  assert isinstance(cfg.flow.optimizer, Optimizer.Sgd)
+  assert cfg.flow.local_epochs == 1
+  assert cfg.flow.shuffle is True
+  assert cfg.flow.evaluate is None
+  assert cfg.batch_size == 32
+
+
+def test_federate_config_reads_the_optimizer_and_epochs_off_the_strategy():
+  optimizer = Optimizer.Adam(lr=0.01)
+  plan = _floor(
+    strategy=FedAvg(optimizer=optimizer, local_epochs=3), shuffle=False, batch_size=16,
+  )
+  cfg = _federated_configs[type(plan.model())]
+  assert cfg.flow.optimizer is optimizer
+  assert cfg.flow.local_epochs == 3
+  assert cfg.flow.shuffle is False
+  assert cfg.batch_size == 16
+
+
+def test_evaluate_lowers_to_the_flows_own_train_evaluate():
+  plan = _floor(evaluate=Evaluate(accuracy, holdout=0.25, at=EvalStage.AFTER_EPOCH))
+  cfg = _federated_configs[type(plan.model())]
+  assert cfg.flow.evaluate.dataset_frac == 0.25
+  assert int(cfg.flow.evaluate.stage) == int(EvalStage.AFTER_EPOCH)
+
+
+def test_two_builds_do_not_overwrite_each_others_class():
+  plan_a = _floor()
+  plan_b = _floor()
+  assert plan_a.model is not plan_b.model
+  module_a = sys.modules[plan_a.model.__module__]
+  module_b = sys.modules[plan_b.model.__module__]
+  assert module_a is not module_b
+  assert getattr(module_a, plan_a.model.__name__) is plan_a.model
+  assert getattr(module_b, plan_b.model.__name__) is plan_b.model
+
+
+# --- Dataset resolution ---
+
+def test_default_features_are_derived_from_the_schema_minus_target():
+  instance = _floor().model()
+  assert instance.features == ["sepal_length", "sepal_width", "petal_length", "petal_width"]
+
+
+def test_default_features_exclude_string_fields():
+  class Notes(Dataset):
+    text = String(); score = Float(); label = Integer()
+
+  def notes_source(data: Notes) -> Dict[str, torch.Tensor]:
+    return data.tensors()
+
+  plan = build_train(
+    net=MyNet(), source=notes_source, loss=Loss.cross_entropy, target="label",
+  )
+  assert plan.model().features == ["score"]
+
+
+def test_explicit_features_are_honoured_in_order():
+  instance = _floor(features=["petal_width", "sepal_length"]).model()
+  assert instance.features == ["petal_width", "sepal_length"]
+
+
+def test_a_dataset_class_as_source_defaults_the_target_to_its_last_numeric_field():
+  instance = build_train(net=MyNet(), source=Iris, loss=Loss.cross_entropy).model()
+  assert instance.target == "species"
+  assert instance.features == ["sepal_length", "sepal_width", "petal_length", "petal_width"]
+
+
+def test_a_dataset_class_as_source_installs_a_method_named_source():
+  model = build_train(net=MyNet(), source=Iris, loss=Loss.cross_entropy).model
+  assert model.source.__name__ == "source"
+  annotated = [v for k, v in model.source.__annotations__.items() if k != "return"]
+  assert annotated == [Iris]
+
+
+def test_source_annotating_two_datasets_derives_features_from_their_union():
+  class Extra(Dataset):
+    weight = Float(); flag = Integer()
+
+  def joined(iris: Iris, extra: Extra) -> Dict[str, torch.Tensor]:
+    out = iris.tensors()
+    out.update(extra.tensors())
+    return out
+
+  instance = build_train(
+    net=MyNet(), source=joined, loss=Loss.cross_entropy, target="species",
+  ).model()
+  assert instance.features == [
+    "sepal_length", "sepal_width", "petal_length", "petal_width", "weight", "flag",
+  ]
+
+
+@pytest.mark.parametrize("bad", [42, "Iris", object()])
+def test_source_takes_a_function_or_a_dataset_class_and_nothing_else(bad):
+  with pytest.raises(TypeError, match="source="):
+    build_train(net=MyNet(), source=bad, loss=Loss.cross_entropy, target="species")
+
+
+def test_source_without_a_dataset_annotation_raises():
+  def bare(data) -> Dict[str, torch.Tensor]:
+    return {}
+
+  with pytest.raises(ValueError, match="annotates none"):
+    build_train(net=MyNet(), source=bare, loss=Loss.cross_entropy, target="species")
+
+
+def test_source_taking_self_raises():
+  def method(self, data: Iris) -> Dict[str, torch.Tensor]:
+    return data.tensors()
+
+  with pytest.raises(ValueError, match="takes no self"):
+    build_train(net=MyNet(), source=method, loss=Loss.cross_entropy, target="species")
+
+
+def test_source_annotating_four_datasets_raises():
+  class A(Dataset):
+    a = Float()
+
+  class B(Dataset):
+    b = Float()
+
+  class C(Dataset):
+    c = Float()
+
+  class D(Dataset):
+    d = Float()
+
+  def four(a: A, b: B, c: C, d: D) -> Dict[str, torch.Tensor]:
+    return a.tensors()
+
+  with pytest.raises(ValueError, match="1 or 2 or 3 parameters"):
+    build_train(net=MyNet(), source=four, loss=Loss.cross_entropy, target="a")
+
+
+def test_source_with_a_non_dataset_parameter_raises():
+  def mixed(data: Iris, extra: int) -> Dict[str, torch.Tensor]:
+    return data.tensors()
+
+  with pytest.raises(ValueError, match="annotate no Dataset"):
+    build_train(net=MyNet(), source=mixed, loss=Loss.cross_entropy, target="species")
+
+
+def test_source_annotating_the_same_dataset_twice_raises():
+  def twice(a: Iris, b: Iris) -> Dict[str, torch.Tensor]:
+    return a.tensors()
+
+  with pytest.raises(ValueError, match="twice"):
+    build_train(net=MyNet(), source=twice, loss=Loss.cross_entropy, target="species")
+
+
+# --- target= and features= ---
+
+def test_a_written_source_needs_the_target_named():
+  with pytest.raises(ValueError, match="only defaults when source= is a Dataset class"):
+    build_train(net=MyNet(), source=source, loss=Loss.cross_entropy)
+
+
+def test_a_dataset_class_as_source_refuses_a_target_it_does_not_declare():
+  with pytest.raises(ValueError, match="not a field of Iris"):
+    build_train(net=MyNet(), source=Iris, loss=Loss.cross_entropy, target="nope")
+
+
+def test_a_written_source_may_name_a_target_it_computes():
+  def computed(data: Iris) -> Dict[str, torch.Tensor]:
+    out = data.tensors()
+    out["is_virginica"] = (out["species"] == 2).float()
+    return out
+
+  instance = build_train(
+    net=MyNet(), source=computed, loss=Loss.bce, target="is_virginica",
+  ).model()
+  assert instance.target == "is_virginica"
+
+
+def test_a_string_target_raises_instead_of_a_missing_key_on_the_agent():
+  class Notes(Dataset):
+    text = String(); score = Float()
+
+  def notes_source(data: Notes) -> Dict[str, torch.Tensor]:
+    return data.tensors()
+
+  with pytest.raises(ValueError, match="string field"):
+    build_train(net=MyNet(), source=notes_source, loss=Loss.mse, target="text")
+
+
+def test_a_dataset_class_as_source_refuses_a_feature_it_does_not_declare():
+  with pytest.raises(ValueError, match="does not\ndeclare|does not declare"):
+    build_train(
+      net=MyNet(), source=Iris, loss=Loss.cross_entropy, features=["nope", "sepal_width"],
+    )
+
+
+def test_a_written_source_may_name_a_feature_it_computes():
+  def computed(data: Iris) -> Dict[str, torch.Tensor]:
+    out = data.tensors()
+    out["big"] = out["petal_length"] * 2.0
+    return out
+
+  instance = build_train(
+    net=MyNet(), source=computed, loss=Loss.cross_entropy, target="species",
+    features=["big", "sepal_width"],
+  ).model()
+  assert instance.features == ["big", "sepal_width"]
+
+
+def test_a_string_field_named_as_a_feature_raises_instead_of_a_missing_key():
+  class Notes(Dataset):
+    text = String(); score = Float(); label = Integer()
+
+  def notes_source(data: Notes) -> Dict[str, torch.Tensor]:
+    return data.tensors()
+
+  with pytest.raises(ValueError, match="string field"):
+    build_train(
+      net=MyNet(), source=notes_source, loss=Loss.cross_entropy, target="label",
+      features=["text"],
+    )
+
+
+def test_duplicate_feature_names_raise():
+  with pytest.raises(ValueError, match="more than once"):
+    _floor(features=["sepal_width", "sepal_width"])
+
+
+def test_features_as_a_bare_string_raises_instead_of_being_read_per_character():
+  with pytest.raises(TypeError, match="takes a list of field names"):
+    _floor(features="sepal_width")
+
+
+def test_target_named_inside_explicit_features_raises():
+  with pytest.raises(ValueError, match="names target"):
+    _floor(features=["sepal_width", "species"])
+
+
+def test_empty_derived_feature_list_raises():
+  class OneField(Dataset):
+    only = Integer()
+
+  def one(data: OneField) -> Dict[str, torch.Tensor]:
+    return data.tensors()
+
+  with pytest.raises(ValueError, match="empty feature list"):
+    build_train(net=MyNet(), source=one, loss=Loss.cross_entropy, target="only")
+
+
+# --- loss= ---
+
+def test_loss_is_required():
+  with pytest.raises(TypeError, match="loss"):
+    build_train(net=MyNet(), source=Iris)
+
+
+@pytest.mark.parametrize("bad", [42, "cross_entropy", None])
+def test_loss_must_be_callable(bad):
+  with pytest.raises(TypeError, match="loss="):
+    _floor(loss=bad)
+
+
+def test_a_loss_taking_self_is_told_it_takes_none():
+  def with_self(self, output: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+    return output.sum()
+
+  with pytest.raises(ValueError, match="takes no self"):
+    _floor(loss=with_self)
+
+
+@pytest.mark.parametrize("arity", [1, 4])
+def test_a_loss_of_the_wrong_arity_raises(arity):
+  names = ", ".join(f"a{i}: torch.Tensor" for i in range(arity))
+  namespace: dict = {"torch": torch}
+  exec(f"def fn({names}) -> torch.Tensor:\n  return a0.sum()", namespace)
+  with pytest.raises(ValueError, match="2 or 3 parameters"):
+    _floor(loss=namespace["fn"])
+
+
+@pytest.mark.parametrize("shipped", [Loss.cross_entropy, Loss.mse, Loss.bce])
+def test_every_shipped_loss_builds(shipped):
+  assert _floor(loss=shipped).model is not None
+
+
+def test_a_shipped_loss_is_an_ordinary_two_argument_function():
+  output = torch.tensor([[2.0, 0.0, 0.0], [0.0, 0.0, 2.0]])
+  target = torch.tensor([0, 2])
+  assert float(Loss.cross_entropy(output, target)) == pytest.approx(0.2395, abs=1e-3)
+
+
+def test_cross_entropy_on_a_one_column_output_raises_instead_of_a_constant_loss():
+  with pytest.raises(ValueError, match="one column per class"):
+    Loss.cross_entropy(torch.zeros(4, 1), torch.zeros(4))
+
+
+def test_bce_reads_the_target_as_a_probability():
+  with pytest.raises(ValueError, match="0/1"):
+    Loss.bce(torch.zeros(3, 1), torch.tensor([0.0, 1.0, 2.0]))
+
+
+def test_a_loss_of_your_own_may_take_the_rest_of_the_columns():
+  def three(output: torch.Tensor, target: torch.Tensor,
+            data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    return F.cross_entropy(output, target.long()) * data["petal_width"].mean()
+
+  assert _floor(loss=three).model is not None
+
+
+# --- evaluate= and metrics= ---
+
+def test_a_bare_callable_evaluate_takes_the_defaults():
+  plan = _floor(evaluate=accuracy)
+  cfg = _federated_configs[type(plan.model())]
+  assert cfg.flow.evaluate.dataset_frac == 0.2
+  assert int(cfg.flow.evaluate.stage) == int(EvalStage.AFTER_TRAIN)
+
+
+def test_no_evaluate_installs_no_evaluate_method():
+  assert not hasattr(_floor().model, "evaluate")
+
+
+def test_evaluate_installs_an_evaluate_method_and_a_source_wrapper():
+  model = _floor(evaluate=accuracy).model
+  assert hasattr(model, "evaluate")
+  assert hasattr(model, "_track")
+  assert model.source.__annotations__["d0"] is Iris
+
+
+def test_an_evaluate_taking_self_is_told_it_takes_none():
+  def with_self(self, output, target):
+    return {}
+
+  with pytest.raises(ValueError, match="takes no self"):
+    _floor(evaluate=with_self)
+
+
+def test_an_evaluate_of_the_wrong_arity_raises():
+  namespace: dict = {}
+  exec("def fn(a, b, data, more):\n  return {}", namespace)
+  with pytest.raises(ValueError, match="2 or 3 parameters"):
+    _floor(evaluate=namespace["fn"])
+
+
+def test_an_evaluate_of_output_and_target_alone_needs_no_ctx():
+  def two(output: torch.Tensor, target: torch.Tensor) -> Dict[str, float]:
+    return {"acc": 1.0}
+
+  assert _floor(evaluate=two).model is not None
+
+
+def test_an_evaluate_may_take_data_without_ctx():
+  def with_data(output: torch.Tensor, target: torch.Tensor,
+                data: Dict[str, torch.Tensor]) -> Dict[str, float]:
+    return {"acc": float(data["petal_width"].mean().item())}
+
+  assert _floor(evaluate=with_data).model is not None
+
+
+def test_an_evaluate_asking_for_the_stage_is_told_where_to_read_it():
+  def staged(output: torch.Tensor, target: torch.Tensor, ctx: EvalContext) -> Dict[str, float]:
+    return {}
+
+  with pytest.raises(ValueError, match="would never be filled"):
+    _floor(evaluate=staged)
+
+
+def test_an_evaluate_asking_for_a_name_nothing_fills_raises():
+  def odd(output: torch.Tensor, target: torch.Tensor, weights: Dict[str, float]) -> Dict[str, float]:
+    return {}
+
+  with pytest.raises(ValueError, match="would never be filled"):
+    _floor(evaluate=odd)
+
+
+@pytest.mark.parametrize("bad", [0.0, 1.0, 1.5, -0.1, 1, "0.3"])
+def test_holdout_must_be_a_fraction(bad):
+  with pytest.raises(ValueError, match="holdout"):
+    _floor(evaluate=Evaluate(accuracy, holdout=bad))
+
+
+def test_at_none_would_schedule_nothing_and_raises():
+  with pytest.raises(ValueError, match="never run"):
+    _floor(evaluate=Evaluate(accuracy, at=EvalStage.NONE))
+
+
+def test_at_takes_a_combination_of_stages():
+  plan = _floor(evaluate=Evaluate(accuracy, at=EvalStage.BEFORE_TRAIN | EvalStage.AFTER_TRAIN))
+  cfg = _federated_configs[type(plan.model())]
+  assert int(cfg.flow.evaluate.stage) == 5
+
+
+def test_at_must_be_an_eval_stage():
+  with pytest.raises((TypeError, ValueError), match="at="):
+    _floor(evaluate=Evaluate(accuracy, at="after_train"))
+
+
+def test_a_non_evaluate_non_callable_is_named_for_what_it_is():
+  with pytest.raises(TypeError, match="evaluate="):
+    _floor(evaluate=42)
+
+
+@pytest.mark.parametrize("bad", [42, "metrics", MulticlassMetrics])
+def test_metrics_must_be_a_metrics_instance(bad):
+  with pytest.raises(TypeError, match="metrics="):
+    _floor(metrics=bad)
+
+
+def test_an_accumulator_with_update_gets_it_called_and_a_plain_one_does_not():
+  with_update = _floor(evaluate=accuracy, metrics=MulticlassMetrics(3)).model
+  without = _floor(evaluate=accuracy, metrics=Metrics().register_avg("acc")).model
+  assert "update" in with_update._track.__code__.co_names
+  assert "update" not in without._track.__code__.co_names
+
+
+# --- how a score reduces ---
+
+def test_an_unregistered_score_raises_instead_of_guessing():
+  m = Metrics()
+  ctx = EvalContext(4, -1, False, False, True)
+  with pytest.raises(ValueError, match="not registered"):
+    m.track("acc", 1.0, ctx, 3.0)
+
+
+def test_register_avg_makes_the_score_a_row_weighted_average():
+  m = Metrics().register_avg("acc")
+  ctx = EvalContext(4, -1, False, False, True)
+  m.track("acc", 1.0, ctx, 3.0)
+  m.track("acc", 0.0, ctx, 1.0)
+  assert m.collect().scalars["after_train_acc_avg"] == pytest.approx(0.75)
+
+
+def test_one_register_call_takes_several_names():
+  m = Metrics().register_sum("hits", "misses")
+  ctx = EvalContext(4, -1, False, False, True)
+  m.track("hits", 2.0, ctx)
+  m.track("misses", 1.0, ctx)
+  scalars = m.collect().scalars
+  assert scalars["after_train_hits_sum"] == 2.0
+  assert scalars["after_train_misses_sum"] == 1.0
+
+
+def test_evaluating_with_nothing_registered_raises_at_build_time():
+  with pytest.raises(ValueError, match="registered on metrics="):
+    build_train(net=MyNet(), source=source, target="species", loss=Loss.cross_entropy,
+                evaluate=accuracy)
+
+
+def test_an_accumulator_that_only_registers_a_histogram_is_enough():
+  plan = _floor(evaluate=accuracy, metrics=Metrics().register_histogram("classes"))
+  assert plan.model is not None
+
+
+def test_registering_no_name_raises():
+  with pytest.raises(ValueError, match="at least one"):
+    Metrics().register_avg()
+
+
+def test_register_sum_adds_the_score_up_instead():
+  m = Metrics().register_sum("errors")
+  ctx = EvalContext(4, -1, False, False, True)
+  m.track("errors", 2.0, ctx, 10.0)
+  m.track("errors", 3.0, ctx, 10.0)
+  assert m.collect().scalars["after_train_errors_sum"] == 5.0
+
+
+def test_register_min_and_max_keep_the_edges():
+  m = Metrics().register_min("low").register_max("high")
+  ctx = EvalContext(4, -1, False, False, True)
+  for value in (0.5, 0.1, 0.9):
+    m.track("low", value, ctx)
+    m.track("high", value, ctx)
+  scalars = m.collect().scalars
+  assert scalars["after_train_low_min"] == 0.1
+  assert scalars["after_train_high_max"] == 0.9
+
+
+def test_an_unweighted_average_ignores_the_row_count():
+  m = Metrics().register_avg("balance", weighted=False)
+  ctx = EvalContext(4, -1, False, False, True)
+  m.track("balance", 1.0, ctx, 99.0)
+  m.track("balance", 0.0, ctx, 1.0)
+  bundle = m.collect()
+  assert bundle.scalars["after_train_balance_avg"] == pytest.approx(0.5)
+  assert bundle.avg_weights["after_train_balance_avg"] == 2.0
+
+
+def test_an_unweighted_score_gives_every_agent_one_vote():
+  big = Metrics().register_avg("balance", weighted=False)
+  small = Metrics().register_avg("balance", weighted=False)
+  ctx = EvalContext(4, -1, False, False, True)
+  big.track("balance", 1.0, ctx, 1000.0)
+  small.track("balance", 0.0, ctx, 1.0)
+  merged, _ = aggregate_metrics([big.collect(), small.collect()])
+  assert merged.scalars["after_train_balance"] == pytest.approx(0.5)
+
+
+def test_the_same_name_cannot_reduce_two_ways():
+  m = Metrics().register_sum("errors")
+  with pytest.raises(ValueError, match="already registered"):
+    m.register_max("errors")
+
+
+def test_registering_a_name_the_accumulator_owns_raises():
+  with pytest.raises(ValueError, match="reserved"):
+    MulticlassMetrics(3).register_sum("correct")
+
+
+def test_registering_a_stage_prefixed_name_raises():
+  with pytest.raises(ValueError, match="stage prefix"):
+    Metrics().register_sum("after_train_errors")
+
+
+def test_registering_the_same_reduction_twice_is_fine():
+  m = Metrics().register_sum("errors").register_sum("errors")
+  assert m is not None
+
+
+# --- histograms ---
+
+def test_a_registered_histogram_takes_a_count_vector():
+  m = Metrics().register_histogram("scores", edges=[0.0, 0.5, 1.0])
+  ctx = EvalContext(4, -1, False, False, True)
+  m.track("scores", [1.0, 2.0], ctx)
+  m.track("scores", [3.0, 0.0], ctx)
+  bundle = m.collect()
+  assert bundle.histograms["after_train_scores"] == [4.0, 2.0]
+  assert bundle.histogram_edges["after_train_scores"] == [0.0, 0.5, 1.0]
+
+
+def test_an_unregistered_histogram_raises():
+  m = Metrics()
+  with pytest.raises(ValueError, match="register_histogram"):
+    m.track("scores", [1.0], EvalContext(4, -1, False, False, True))
+
+
+def test_a_histogram_cannot_be_returned_as_a_number():
+  m = Metrics().register_histogram("scores")
+  ctx = EvalContext(4, -1, False, False, True)
+  with pytest.raises(ValueError, match="registered as a histogram"):
+    m.track("scores", 1.0, ctx)
+
+
+def test_a_scalar_cannot_be_returned_as_a_list():
+  m = Metrics().register_avg("acc")
+  ctx = EvalContext(4, -1, False, False, True)
+  with pytest.raises(ValueError, match="not a list"):
+    m.track("acc", [1.0], ctx)
+
+
+def test_histograms_from_two_agents_add_up_bin_by_bin():
+  ctx = EvalContext(4, -1, False, False, True)
+  bundles = []
+  for counts in ([1.0, 2.0], [10.0, 20.0]):
+    m = Metrics().register_histogram("scores")
+    m.track("scores", counts, ctx)
+    bundles.append(m.collect())
+  merged, _ = aggregate_metrics(bundles)
+  assert merged.histograms["after_train_scores"] == [11.0, 22.0]
+
+
+def test_rows_are_permuted_only_when_a_holdout_is_drawn_from_them():
+  from ifed.builder.hooks import _asis, _permute
+  assert _floor().model.source.__globals__["_IFED_PERMUTE"] is _asis
+  plan = _floor(evaluate=accuracy, metrics=Metrics().register_avg("acc"))
+  assert plan.model.source.__globals__["_IFED_PERMUTE"] is _permute
+
+
+def test_an_evaluate_may_return_a_histogram_in_the_dict():
+  def spread(output: torch.Tensor, target: torch.Tensor) -> Scores:
+    return {"acc": 1.0, "scores": [float(output.sum().item())]}
+
+  metrics = Metrics().register_avg("acc").register_histogram("scores")
+  model = _floor(evaluate=spread, metrics=metrics).model
+  assert "evaluate" in dir(model)
+
+
+# --- strategy= ---
+
+@pytest.mark.parametrize("phase", ["init", "prepare", "aggregate", "finalize"])
+def test_a_strategy_phase_that_is_not_callable_raises(phase):
+  strategy = FedAvg()
+  setattr(strategy, phase, 42)
+  with pytest.raises(ValueError, match=f"no callable {phase}"):
+    _floor(strategy=strategy)
+
+
+def test_strategy_missing_a_phase_raises():
+  class Half:
+    def init(self, input_dir):
+      ...
+
+    def prepare(self, server_state):
+      ...
+
+  with pytest.raises(ValueError, match="no callable aggregate"):
+    _floor(strategy=Half())
+
+
+@pytest.mark.parametrize("phase,extra", [("init", 2), ("prepare", 2), ("finalize", 3)])
+def test_a_strategy_phase_whose_arity_does_not_match_its_call_raises(phase, extra):
+  names = ", ".join(f"a{i}" for i in range(extra))
+  namespace: dict = {}
+  exec(f"def fn(self, {names}):\n  return None", namespace)
+  strategy = FedAvg()
+  setattr(strategy, phase, namespace["fn"].__get__(strategy))
+  with pytest.raises(ValueError, match=f"the {phase} phase"):
+    _floor(strategy=strategy)
+
+
+def test_an_aggregate_without_a_generic_annotation_raises_at_build_time():
+  class Unannotated(FedAvg):
+    def aggregate(self, agent_states):
+      return super().aggregate(agent_states)
+
+  with pytest.raises(ValueError, match="generic like 'list"):
+    _floor(strategy=Unannotated())
+
+
+def test_a_fedavg_subclass_overriding_one_phase_supplies_the_other_three():
+  class Shifted(FedAvg):
+    def finalize(self, aggr_state: AggrState, inter_state) -> ServerState:
+      return ServerState(
+        params=aggr_state.params, round=inter_state.round + 10, metrics=aggr_state.metrics,
+      )
+
+  plan = _floor(strategy=Shifted())
+  assert plan.finalize.__func__ is Shifted.finalize
+  assert plan.init.__func__ is FedAvg.init
+
+
+def test_the_signature_names_one_shared_fedavg_and_no_build_mutates_it():
+  default = build_train.__kwdefaults__["strategy"]
+  assert isinstance(default, FedAvg)
+  before = (default.weighted, default.local_epochs, default.optimizer)
+  _floor()
+  assert (default.weighted, default.local_epochs, default.optimizer) == before
+
+
+@pytest.mark.parametrize("bad", [42, "sgd", Optimizer.Sgd])
+def test_the_strategys_optimizer_must_be_an_optimizer_instance(bad):
+  strategy = FedAvg()
+  strategy.optimizer = bad
+  with pytest.raises(TypeError, match="strategy.optimizer"):
+    _floor(strategy=strategy)
+
+
+def test_a_strategy_declaring_no_optimizer_gets_sgd():
+  class Bare(FedAvg):
+    def __init__(self):
+      self.weighted = True
+
+  cfg = _federated_configs[type(_floor(strategy=Bare()).model())]
+  assert isinstance(cfg.flow.optimizer, Optimizer.Sgd)
+  assert cfg.flow.local_epochs == 1
+
+
+def test_fedsgd_sets_the_optimizer_to_none_and_one_local_epoch():
+  strategy = FedSgd(MyNet().state_dict())
+  cfg = _federated_configs[type(_floor(strategy=strategy).model())]
+  assert cfg.flow.optimizer is None
+  assert cfg.flow.local_epochs == 1
+
+
+def test_fedsgd_needs_no_seed_because_the_builder_takes_it_off_the_net():
+  net = MyNet()
+  seed = _with_net(net, strategy=FedSgd()).init(None).params
+  assert sorted(seed) == sorted(name for name, _ in net.named_parameters())
+  for name, value in net.named_parameters():
+    assert torch.equal(seed[name], value)
+
+
+def test_a_frozen_parameter_stays_out_of_the_seed_as_it_does_out_of_the_gradients():
+  net = MyNet()
+  net.fc2.bias.requires_grad_(False)
+  seed = _with_net(net, strategy=FedSgd()).init(None).params
+  assert "fc2.bias" not in seed
+  assert "fc2.weight" in seed
+
+
+def test_the_seed_is_a_copy_so_moving_the_net_afterwards_leaves_it_where_it_was():
+  net = MyNet()
+  seed = _with_net(net, strategy=FedSgd()).init(None).params
+  with torch.no_grad():
+    net.fc1.weight.add_(1.0)
+  assert not torch.equal(seed["fc1.weight"], net.fc1.weight)
+
+
+def test_the_builder_leaves_the_strategy_instance_it_was_handed_alone():
+  strategy = FedSgd()
+  _with_net(MyNet(), strategy=strategy)
+  assert strategy.seed is None
+
+
+def test_two_plans_off_one_fedsgd_seed_from_their_own_net():
+  strategy = FedSgd()
+  first, second = MyNet(), MyNet()
+  one = _with_net(first, strategy=strategy).init(None).params
+  two = _with_net(second, strategy=strategy).init(None).params
+  assert torch.equal(one["fc1.weight"], first.fc1.weight)
+  assert torch.equal(two["fc1.weight"], second.fc1.weight)
+  assert not torch.equal(one["fc1.weight"], two["fc1.weight"])
+
+
+def test_a_seed_you_pass_yourself_wins_over_the_net():
+  chosen = MyNet().state_dict()
+  assert _with_net(MyNet(), strategy=FedSgd(chosen)).init(None).params is chosen
+
+
+def test_export_is_read_off_the_strategy():
+  def write(state, out_dir):
+    ...
+
+  strategy = FedAvg()
+  strategy.export = write
+  assert _floor(strategy=strategy).export is write
+
+
+def test_export_must_be_callable():
+  strategy = FedAvg()
+  strategy.export = 42
+  with pytest.raises(TypeError, match="strategy.export"):
+    _floor(strategy=strategy)
+
+
+def test_input_dir_must_be_a_path():
+  with pytest.raises(TypeError, match="input_dir"):
+    _floor(input_dir=42)
+
+
+def test_input_dir_that_does_not_exist_raises():
+  with pytest.raises(ValueError, match="not a directory"):
+    _floor(input_dir="/tmp/ifed-no-such-input-dir")
+
+
+def test_input_dir_reaches_the_plan_absolute(tmp_path):
+  assert _floor(input_dir=tmp_path).input_dir == os.path.realpath(str(tmp_path))
+
+
+def test_input_dir_needs_no_init_of_your_own(tmp_path):
+  # it is the build's asset directory too, so the default init ignoring it is no error
+  assert _floor(strategy=FedAvg(), input_dir=str(tmp_path)).input_dir is not None
+
+
+def test_a_strategy_input_dir_attribute_is_not_read(tmp_path):
+  strategy = FedAvg()
+  strategy.input_dir = str(tmp_path)
+  assert _floor(strategy=strategy).input_dir is None
+
+
+# --- the caller passed the wrong kind of thing ---
+
+def test_net_must_be_an_nn_module():
+  with pytest.raises(TypeError, match="nn.Module"):
+    build_train(net=MyNet, source=Iris, loss=Loss.cross_entropy)
+
+
+@pytest.mark.parametrize("bad", [0, -1, 1.5, True, "32"])
+def test_batch_size_must_be_a_positive_int_or_none(bad):
+  with pytest.raises(TypeError, match="batch_size="):
+    _floor(batch_size=bad)
+
+
+def test_batch_size_none_is_one_full_batch():
+  cfg = _federated_configs[type(_floor(batch_size=None).model())]
+  assert cfg.batch_size is None
+
+
+def test_shuffle_must_be_a_bool():
+  with pytest.raises(TypeError, match="shuffle="):
+    _floor(shuffle=1)
+
+
+# --- FedAvg in isolation ---
+
+def _agent(params, n_sum=None, weights=None):
+  scalars: Dict[str, float] = {} if n_sum is None else {"n_sum": float(n_sum)}
+  return AgentState(
+    params=params,
+    metrics=MetricsBundle(scalars=scalars, histograms={}, avg_weights=weights or {}),
+  )
+
+
+def _p(value, key="w"):
+  return {key: torch.tensor([float(value)])}
+
+
+def test_fedavg_weighted_raises_when_no_agent_reports_n_sum():
+  with pytest.raises(ValueError, match="reported\nnone|reported none"):
+    FedAvg().aggregate([_agent(_p(1.0)), _agent(_p(3.0))])
+
+
+def test_fedavg_weighted_raises_when_every_n_sum_is_zero():
+  with pytest.raises(ValueError, match="no agent with rows to average"):
+    FedAvg().aggregate([_agent(_p(1.0), 0), _agent(_p(3.0), 0)])
+
+
+def test_fedavg_weighted_raises_on_a_negative_n_sum():
+  with pytest.raises(ValueError, match="negative or not finite"):
+    FedAvg().aggregate([_agent(_p(1.0), -5), _agent(_p(3.0), 5)])
+
+
+def test_fedavg_weighted_raises_on_a_non_finite_n_sum():
+  with pytest.raises(ValueError, match="negative or not finite"):
+    FedAvg().aggregate([_agent(_p(1.0), float("inf")), _agent(_p(3.0), 5)])
+
+
+def test_fedavg_weighted_averages_by_n_sum():
+  out = FedAvg().aggregate([_agent(_p(0.0), 1), _agent(_p(4.0), 3)])
+  assert float(out.params["w"]) == pytest.approx(3.0)
+
+
+def test_fedavg_reads_the_row_count_through_the_bundle_not_a_literal_suffix():
+  # the reduction suffix is the bundle's business: FedAvg asks for 'n' and takes what it gets
+  light = AgentState(params=_p(0.0), metrics=MetricsBundle(scalars={"n": 1.0}, histograms={}))
+  heavy = AgentState(params=_p(4.0), metrics=MetricsBundle(scalars={"n": 3.0}, histograms={}))
+  out = FedAvg().aggregate([light, heavy])
+  assert float(out.params["w"]) == pytest.approx(3.0)
+
+
+def test_fedavg_unweighted_weights_equally_when_no_agent_reports_n_sum():
+  out = FedAvg(weighted=False).aggregate([_agent(_p(0.0)), _agent(_p(4.0))])
+  assert float(out.params["w"]) == pytest.approx(2.0)
+
+
+def test_fedavg_unweighted_drops_zero_row_agents_instead_of_averaging_them_in():
+  out = FedAvg(weighted=False).aggregate([_agent(_p(0.0), 0), _agent(_p(4.0), 9)])
+  assert float(out.params["w"]) == pytest.approx(4.0)
+
+
+def test_fedavg_unweighted_raises_when_every_n_sum_is_zero():
+  with pytest.raises(ValueError, match="no agent with rows to average"):
+    FedAvg(weighted=False).aggregate([_agent(_p(1.0), 0)])
+
+
+def test_fedavg_aggregate_on_an_empty_agent_list_raises_value_error_not_index_error():
+  with pytest.raises(ValueError, match="of the 0 agents"):
+    FedAvg().aggregate([])
+
+
+@pytest.mark.parametrize("broken", [float("nan"), float("inf")])
+def test_fedavg_raises_when_the_averaged_result_is_non_finite(broken):
+  with pytest.raises(ValueError, match="non-finite"):
+    FedAvg().aggregate([_agent(_p(broken), 1), _agent(_p(1.0), 1)])
+
+
+def test_fedavg_names_the_agent_that_sent_no_params():
+  with pytest.raises(ValueError, match=r"agents \[1\]"):
+    FedAvg().aggregate([_agent(_p(1.0), 1), _agent(None, 1)])
+
+
+def test_fedavg_raises_when_agents_disagree_on_parameter_names():
+  with pytest.raises(ValueError, match="different parameter names"):
+    FedAvg().aggregate([_agent(_p(1.0, "a"), 1), _agent(_p(1.0, "b"), 1)])
+
+
+def test_fedavg_raises_when_agents_disagree_on_a_broadcastable_shape():
+  left = {"w": torch.zeros(3)}
+  right = {"w": torch.zeros(1)}
+  with pytest.raises(ValueError, match="different parameter shapes"):
+    FedAvg().aggregate([_agent(left, 1), _agent(right, 1)])
+
+
+def test_fedavg_raises_when_agents_disagree_on_parameter_dtype():
+  left = {"w": torch.zeros(2, dtype=torch.float32)}
+  right = {"w": torch.zeros(2, dtype=torch.float64)}
+  with pytest.raises(ValueError, match="different parameter shapes or dtypes"):
+    FedAvg().aggregate([_agent(left, 1), _agent(right, 1)])
+
+
+def test_fedavg_finalize_counts_the_round():
+  out = FedAvg().finalize(
+    AggrState(params=_p(1.0), metrics=MetricsBundle(scalars={}, histograms={})),
+    InterState(round=4),
+  )
+  assert out.round == 5
+
+
+# --- FedSgd in isolation ---
+
+def test_fedsgd_on_its_own_starts_with_no_seed_at_all():
+  assert FedSgd().init(None).params is None
+
+
+def test_fedsgd_init_returns_the_seed_it_was_given():
+  seed = _p(7.0)
+  assert FedSgd(seed).init(None).params is seed
+
+
+def test_fedsgd_prepare_carries_the_weights_past_the_agents():
+  strategy = FedSgd(_p(7.0))
+  agent_state, inter = strategy.prepare(strategy.init(None))
+  assert agent_state.params is inter.params
+  assert float(inter.params["w"]) == 7.0
+
+
+def test_fedsgd_finalize_steps_the_carried_weights_by_the_averaged_gradient():
+  out = FedSgd(_p(0.0), lr=0.5).finalize(
+    AggrState(params=_p(4.0), metrics=MetricsBundle(scalars={}, histograms={})),
+    InterState(round=0, params=_p(10.0)),
+  )
+  assert float(out.params["w"]) == pytest.approx(8.0)
+  assert out.round == 1
+
+
+def test_fedsgd_finalize_without_carried_weights_says_so():
+  with pytest.raises(ValueError, match="no weights to step"):
+    FedSgd().finalize(
+      AggrState(params=_p(4.0), metrics=MetricsBundle(scalars={}, histograms={})),
+      InterState(round=0, params=None),
+    )
+
+
+def test_fedsgd_aggregate_averages_the_gradients_equally():
+  out = FedSgd(_p(0.0)).aggregate([_agent(_p(0.0)), _agent(_p(4.0))])
+  assert float(out.params["w"]) == pytest.approx(2.0)
+
+
+def test_fedsgd_aggregate_names_an_agent_that_sent_no_gradients():
+  with pytest.raises(ValueError, match=r"agents \[0\]"):
+    FedSgd(_p(0.0)).aggregate([_agent(None), _agent(_p(1.0))])
+
+
+def test_fedsgd_is_a_fedavg_so_a_subclass_of_either_supplies_every_phase():
+  assert issubclass(FedSgd, FedAvg)
+
+
+# --- the Strategy shape ---
+
+def test_the_shipped_strategies_match_the_strategy_shape():
+  assert isinstance(FedAvg(), Strategy)
+  assert isinstance(FedSgd(), Strategy)
+
+
+def test_four_methods_are_a_strategy_without_inheriting_anything():
+  class Mine:
+    def init(self, input_dir): ...
+    def prepare(self, server_state): ...
+    def aggregate(self, agent_states): ...
+    def finalize(self, aggr_state, inter_state): ...
+
+  assert isinstance(Mine(), Strategy)
+
+
+def test_a_missing_phase_is_not_a_strategy():
+  class Missing:
+    def init(self, input_dir): ...
+    def prepare(self, server_state): ...
+    def aggregate(self, agent_states): ...
+
+  assert not isinstance(Missing(), Strategy)

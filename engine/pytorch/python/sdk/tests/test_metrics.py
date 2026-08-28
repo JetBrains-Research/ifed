@@ -1753,3 +1753,61 @@ def test_stage_0_group_with_real_counts_still_derives():
     "n_sum": 16.0, "tp_sum": 6.0, "fp_sum": 2.0, "tn_sum": 6.0, "fn_sum": 2.0,
   }))
   assert derived.scalars["accuracy"] == pytest.approx(0.75)
+
+
+# --- reading a bundle back ---
+
+def _read_back() -> MetricsBundle:
+  m = Metrics().register_avg("acc").register_sum("hits")
+  m = m.register_histogram("classes", edges=[0.0, 1.0, 2.0])
+  for ctx in (EvalContext(4), EvalContext(1), EvalContext(2, 0)):
+    m.track("acc", 0.5, ctx, 2.0)
+    m.track("hits", 3.0, ctx)
+    m.track("classes", [1.0, 2.0], ctx)
+  m.track_avg("loss", 0.25, EvalContext(0), 10.0)
+  return m.collect()
+
+
+def test_a_score_reads_back_by_name_without_its_suffix():
+  bundle = _read_back()
+  assert bundle.after_train("acc") == pytest.approx(0.5)
+  assert bundle.after_train("hits") == 3.0
+  assert bundle.before_train("acc") == pytest.approx(0.5)
+  assert bundle.after_epoch("acc", 0) == pytest.approx(0.5)
+  assert bundle.overall("loss") == pytest.approx(0.25)
+
+
+def test_the_same_names_read_back_after_aggregation():
+  merged, _ = aggregate_metrics([_read_back(), _read_back()])
+  assert merged.after_train("acc") == pytest.approx(0.5)
+  assert merged.after_train("hits") == 6.0
+  assert merged.histogram("classes") == [2.0, 4.0]
+
+
+def test_a_missing_score_says_what_was_reported():
+  with pytest.raises(KeyError, match="acc, hits"):
+    _read_back().after_train("nope")
+
+
+def test_a_stage_prefixed_key_is_not_the_rounds_own():
+  bundle = _read_back()
+  assert bundle.names("overall") == ["loss"]
+  assert bundle.names() == ["acc", "hits"]
+  assert bundle.histogram_names() == ["classes"]
+
+
+def test_a_histogram_carries_its_edges_back():
+  bundle = _read_back()
+  assert bundle.histogram("classes") == [1.0, 2.0]
+  assert bundle.edges("classes") == [0.0, 1.0, 2.0]
+  assert bundle.edges("classes", "before_train") == [0.0, 1.0, 2.0]
+
+
+def test_reading_a_stage_that_does_not_exist_raises():
+  with pytest.raises(ValueError, match="is not a stage"):
+    _read_back().scalar("acc", "at_the_end")
+
+
+def test_an_epoch_only_names_the_after_epoch_stage():
+  with pytest.raises(ValueError, match="epoch="):
+    _read_back().scalar("acc", "after_train", epoch=0)

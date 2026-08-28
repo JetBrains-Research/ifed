@@ -16,7 +16,7 @@ Optional:
 
 | Function | Signature | Description |
 |---|---|---|
-| `init` | `(dir: Optional[Path]) -> ServerState` | First iteration's state, **computed at compile time in the tool** and shipped with the task. `dir` is the `--input` seed directory, or `None` when unseeded. Omit it to default-seed (see below). |
+| `init` | `(dir: Optional[Path]) -> ServerState` | First iteration's state, **computed at compile time in the tool** and shipped with the task. `dir` is the `--input` directory, or `None` when there is none. Omit it to default-seed (see below). |
 | `export` | `(state, dir) -> None` | Runs in the tool after the task completes. Receives the final `ServerState`; writes result files into the `--output` directory. |
 | `test` | `() -> None` | Eager-mode smoke test for `ifed task play`. |
 
@@ -208,7 +208,7 @@ Anything you `print(...)` from plan code is forwarded to your terminal during `i
 
 ```python
 def init(dir: Optional[Path]) -> ServerState:
-  print(f"round=0, seed_dir={dir}")
+  print(f"round=0, input_dir={dir}")
   ...
 
 class IrisClassifier(FederatedModel):
@@ -229,4 +229,4 @@ Tracing is only active in simulation mode (`--server simulation`). When the same
 - [Model](model.md) — agent-side training loop.
 - [Metrics](metrics.md) — `aggregate_metrics`, `weighted_fedavg`, metric functions.
 - [Federate config](federate-config.md) — agent-side hyperparameters.
-- [task.yaml](../task-yaml.md) — `init:` sets the seed directory passed to `init(dir)`.
+- [task.yaml](../task-yaml.md) — `init:` sets the input directory passed to `init(dir)`.

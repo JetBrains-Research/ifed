@@ -24,7 +24,19 @@ class IrisClassifier(FederatedModel):
     return AgentState(params=dump_params(), metrics=self.metrics.collect())
 ```
 
-`collect()` returns a `MetricsBundle(scalars, histograms)` — `scalars` is the suffixed `Dict[str, float]` of tracked numbers, `histograms` a `Dict[str, List[float]]` of per-bin curves. Your `AgentState`/`AggrState` declare the field as `metrics: MetricsBundle`. Read the two halves with `state.metrics.scalars[...]` and `state.metrics.histograms[...]`.
+`collect()` returns a `MetricsBundle(scalars, histograms)` — `scalars` is the suffixed `Dict[str, float]` of tracked numbers, `histograms` a `Dict[str, List[float]]` of per-bin curves. Your `AgentState`/`AggrState` declare the field as `metrics: MetricsBundle`. The two halves are dicts — `state.metrics.scalars[...]` and `state.metrics.histograms[...]` — keyed by the full `{stage}_{name}_{suffix}` string.
+
+Reading a key back by hand means spelling the prefix and the suffix, and the suffix is gone once the server has aggregated. The bundle reads itself instead:
+
+```python
+state.metrics.after_train("acc")     # 'after_train_acc_avg' on an agent, 'after_train_acc' after aggregation
+state.metrics.after_epoch("acc", 1)
+state.metrics.overall("loss")        # the keys with no stage prefix: n, loss
+state.metrics.histogram("roc_pos")   # and .edges("roc_pos")
+state.metrics.names()                # what this stage reported, prefix and suffix stripped
+```
+
+A name that is not there raises `KeyError` naming the ones that are.
 
 The accumulator is a submodule with no trainable parameters, so it stays out of the federated state. Because each agent round runs in a fresh process, the accumulator starts empty every round — no manual reset needed.
 
