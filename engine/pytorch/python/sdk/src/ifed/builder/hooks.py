@@ -49,27 +49,45 @@ def _permute(out: Dict[str, torch.Tensor]) -> Dict[str, torch.Tensor]:
   return shuffled
 
 
-def _template_tensors(data: "_IFED_D0") -> Dict[str, torch.Tensor]:
-  return data.tensors()
-
-
 def _asis(out: Dict[str, torch.Tensor]) -> Dict[str, torch.Tensor]:
   """No holdout to draw, so the rows reach training as source() left them."""
   return out
 
 
 def _template_source1(self, d0: "_IFED_D0") -> Dict[str, torch.Tensor]:
-  return _IFED_PERMUTE(_IFED_USER_SOURCE(d0))
+  # every guard here is Final, so only the branch this plan uses is ever compiled
+  if self.from_class:
+    out = d0.tensors()
+    if self.has_tok:
+      strings = d0.strings()
+      # the field names travel in self.emb, so none of them is baked into this text
+      for name in self.emb:
+        input_ids, attention_mask = strings.get(name).tokenize(self.tok)
+        out[name + "_input_ids"] = input_ids
+        out[name + "_attention_mask"] = attention_mask
+  elif self.has_tok:
+    out = _IFED_USER_SOURCE(d0, self.tok)
+  else:
+    out = _IFED_USER_SOURCE(d0)
+  return _IFED_PERMUTE(out)
 
 
 def _template_source2(self, d0: "_IFED_D0", d1: "_IFED_D1") -> Dict[str, torch.Tensor]:
-  return _IFED_PERMUTE(_IFED_USER_SOURCE(d0, d1))
+  if self.has_tok:
+    out = _IFED_USER_SOURCE(d0, d1, self.tok)
+  else:
+    out = _IFED_USER_SOURCE(d0, d1)
+  return _IFED_PERMUTE(out)
 
 
 def _template_source3(
   self, d0: "_IFED_D0", d1: "_IFED_D1", d2: "_IFED_D2",
 ) -> Dict[str, torch.Tensor]:
-  return _IFED_PERMUTE(_IFED_USER_SOURCE(d0, d1, d2))
+  if self.has_tok:
+    out = _IFED_USER_SOURCE(d0, d1, d2, self.tok)
+  else:
+    out = _IFED_USER_SOURCE(d0, d1, d2)
+  return _IFED_PERMUTE(out)
 
 
 # one per dataset count: TorchScript reads each parameter's type off the template's own text
@@ -82,6 +100,133 @@ def _template_forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
     column = data[name]
     columns.append(column.reshape([column.size(0), -1]).float())
   return self.net(torch.cat(columns, dim=1))
+
+
+def _template_forward_first(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+  columns: List[torch.Tensor] = []
+  for name in self.features:
+    column = data[name]
+    columns.append(column.reshape([column.size(0), -1]).float())
+  return self.net(torch.cat(columns, dim=1))[0]
+
+
+def _template_forward_named1(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+  return self.net(data[self.arg0])
+
+
+def _template_forward_named2(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+  return self.net(data[self.arg0], data[self.arg1])
+
+
+def _template_forward_named3(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+  return self.net(data[self.arg0], data[self.arg1], data[self.arg2])
+
+
+def _template_forward_named4(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+  return self.net(data[self.arg0], data[self.arg1], data[self.arg2], data[self.arg3])
+
+
+def _template_forward_named5(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+  return self.net(
+    data[self.arg0], data[self.arg1], data[self.arg2],
+    data[self.arg3], data[self.arg4],
+  )
+
+
+def _template_forward_named6(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+  return self.net(
+    data[self.arg0], data[self.arg1], data[self.arg2],
+    data[self.arg3], data[self.arg4], data[self.arg5],
+  )
+
+
+def _template_forward_named7(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+  return self.net(
+    data[self.arg0], data[self.arg1], data[self.arg2],
+    data[self.arg3], data[self.arg4], data[self.arg5],
+    data[self.arg6],
+  )
+
+
+def _template_forward_named8(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+  return self.net(
+    data[self.arg0], data[self.arg1], data[self.arg2],
+    data[self.arg3], data[self.arg4], data[self.arg5],
+    data[self.arg6], data[self.arg7],
+  )
+
+
+# one per parameter count: TorchScript needs the call written out, so the arity is in
+# the text, and self.argN are Final so each lookup compiles against a constant name
+_NAMED_FORWARDS = {
+  1: _template_forward_named1,
+  2: _template_forward_named2,
+  3: _template_forward_named3,
+  4: _template_forward_named4,
+  5: _template_forward_named5,
+  6: _template_forward_named6,
+  7: _template_forward_named7,
+  8: _template_forward_named8,
+}
+
+
+# the '_first' twins are for a net whose outputs arrive as a tuple, as a traced model's do
+def _template_forward_named1_first(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+  return self.net(data[self.arg0])[0]
+
+
+def _template_forward_named2_first(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+  return self.net(data[self.arg0], data[self.arg1])[0]
+
+
+def _template_forward_named3_first(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+  return self.net(data[self.arg0], data[self.arg1], data[self.arg2])[0]
+
+
+def _template_forward_named4_first(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+  return self.net(data[self.arg0], data[self.arg1], data[self.arg2], data[self.arg3])[0]
+
+
+def _template_forward_named5_first(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+  return self.net(
+    data[self.arg0], data[self.arg1], data[self.arg2],
+    data[self.arg3], data[self.arg4],
+  )[0]
+
+
+def _template_forward_named6_first(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+  return self.net(
+    data[self.arg0], data[self.arg1], data[self.arg2],
+    data[self.arg3], data[self.arg4], data[self.arg5],
+  )[0]
+
+
+def _template_forward_named7_first(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+  return self.net(
+    data[self.arg0], data[self.arg1], data[self.arg2],
+    data[self.arg3], data[self.arg4], data[self.arg5],
+    data[self.arg6],
+  )[0]
+
+
+def _template_forward_named8_first(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+  return self.net(
+    data[self.arg0], data[self.arg1], data[self.arg2],
+    data[self.arg3], data[self.arg4], data[self.arg5],
+    data[self.arg6], data[self.arg7],
+  )[0]
+
+
+_NAMED_FORWARDS_FIRST = {
+  1: _template_forward_named1_first,
+  2: _template_forward_named2_first,
+  3: _template_forward_named3_first,
+  4: _template_forward_named4_first,
+  5: _template_forward_named5_first,
+  6: _template_forward_named6_first,
+  7: _template_forward_named7_first,
+  8: _template_forward_named8_first,
+}
 
 
 def _template_loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:

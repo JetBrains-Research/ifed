@@ -1,6 +1,9 @@
 """build_train: real compiled local runs over iris.parquet -- floor, every rung, both strategies."""
 
+import atexit
 import os
+import shutil
+import tempfile
 from pathlib import Path
 from typing import Dict, List
 
@@ -12,8 +15,8 @@ import torch.nn.functional as F
 import ifed
 from ifed import (
   AggrState, AgentState, Dataset, EvalStage, Evaluate, FedAvg, FedSgd, Float,
-  Integer, InterState, Loss, Metrics, MulticlassMetrics, ServerState, aggregate_metrics,
-  weighted_fedavg,
+  Integer, InterState, Loss, Metrics, MulticlassMetrics, ServerState, String,
+  aggregate_metrics, weighted_fedavg,
 )
 
 
@@ -436,3 +439,320 @@ def test_two_plans_built_in_one_process_both_compile_and_run():
   assert first.metrics.scalars["n"] == pytest.approx(ROWS)
   assert second.metrics.scalars["n"] == pytest.approx(ROWS)
   assert first.metrics.scalars["loss"] != second.metrics.scalars["loss"]
+
+
+# --- tokenizer= ---
+
+TOK_JSON = str(_repo_root() / "examples" / "pytorch-text-classification" / "tokenizer.json")
+# a module-level store needs the file before any fixture runs, so the dir outlives no test
+_TEXT_DIR = tempfile.mkdtemp(prefix="ifed-builder-text-")
+atexit.register(shutil.rmtree, _TEXT_DIR, True)
+TEXT_PARQUET = os.path.join(_TEXT_DIR, "reviews.parquet")
+TEXT_ROWS = 64.0  # 32 rows per file, two agents
+_SAMPLES = [
+  ("this movie was great and i loved it", 1),
+  ("an absolute masterpiece of cinema", 1),
+  ("a terrible boring waste of time", 0),
+  ("i hated every minute of this film", 0),
+] * 8
+
+
+def _write_reviews() -> None:
+  import pyarrow as pa
+  import pyarrow.parquet as pq
+
+  pq.write_table(pa.table({
+    "text": pa.array([text for text, _ in _SAMPLES], pa.string()),
+    # a second String() field, so features_emb= has something to leave out
+    "note": pa.array(["ignore me" for _ in _SAMPLES], pa.string()),
+    "label": pa.array([label for _, label in _SAMPLES], pa.int64()),
+  }), TEXT_PARQUET)
+
+
+_write_reviews()
+TEXT_STORE = ifed.LocalDatastore(datasets=[
+  ifed.ParquetDataset("Reviews", path=TEXT_PARQUET),
+  ifed.ParquetDataset("Reviews", path=TEXT_PARQUET),
+])
+# the same file under the name the two-String() class carries
+NOTED_STORE = ifed.LocalDatastore(datasets=[
+  ifed.ParquetDataset("Noted", path=TEXT_PARQUET),
+  ifed.ParquetDataset("Noted", path=TEXT_PARQUET),
+])
+
+
+class Reviews(Dataset):
+  text = String()
+  label = Integer()
+
+
+class TextNet(nn.Module):
+  def __init__(self, vocab: int, pad: int):
+    super().__init__()
+    torch.manual_seed(42)
+    self.emb = nn.Embedding(vocab, 16, padding_idx=pad)
+    self.fc = nn.Linear(16, 2)
+
+  def forward(self, input_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
+    mask = attention_mask.unsqueeze(-1).float()
+    pooled = (self.emb(input_ids) * mask).sum(dim=1) / mask.sum(dim=1).clamp_min(1.0)
+    return self.fc(pooled)
+
+
+def text_source(data: Reviews, tok: ifed.Tokenizer) -> Dict[str, torch.Tensor]:
+  input_ids, attention_mask = data.text.tokenize(tok)
+  return {
+    "input_ids": input_ids, "attention_mask": attention_mask, "label": data.label.tensor(),
+  }
+
+
+def accuracy(output: torch.Tensor, target: torch.Tensor) -> Dict[str, float]:
+  hits = float((output.argmax(dim=1) == target.long()).sum())
+  out: Dict[str, float] = {"acc": hits / float(target.size(0))}
+  return out
+
+
+def _text_plan(tok=None, **kwargs):
+  # 'tok or ...' would ask the native object for a truth value, which it does not answer
+  tok = ifed.Tokenizer.from_file(TOK_JSON, max_len=16) if tok is None else tok
+  kwargs.setdefault("source", text_source)
+  return ifed.build_train(
+    net=TextNet(tok.vocab_size(), tok.pad_id()), tokenizer=tok, target="label",
+    loss=Loss.cross_entropy, batch_size=8, **kwargs,
+  )
+
+
+@pytest.fixture(scope="module")
+def text_state():
+  return _run(_text_plan(), iterations=3, store=TEXT_STORE)
+
+
+def test_a_tokenized_text_plan_trains(text_state):
+  assert text_state.round == 3
+  assert set(text_state.params) == {"emb.weight", "fc.bias", "fc.weight"}
+  assert _total_abs(text_state.params) > 0.0
+
+
+def test_the_embedding_is_averaged_like_any_other_parameter(text_state):
+  fresh = TextNet(text_state.params["emb.weight"].size(0), 0)
+  fresh.load_state_dict(text_state.params)
+  assert set(text_state.params) == set(fresh.state_dict())
+
+
+def test_a_tokenized_plan_reports_the_rows_it_read(text_state):
+  assert text_state.metrics.scalars["n"] == pytest.approx(TEXT_ROWS)
+
+
+def test_the_tokenizer_travels_inside_the_model_not_as_a_file():
+  # the blob is read at from_file() time, so the agents never look for a tokenizer.json
+  copied = os.path.join(_TEXT_DIR, "copy.json")
+  shutil.copyfile(TOK_JSON, copied)
+  plan = _text_plan(tok=ifed.Tokenizer.from_file(copied, max_len=16))
+  os.remove(copied)
+  state = _run(plan, iterations=1, store=TEXT_STORE)
+  assert state.metrics.scalars["n"] == pytest.approx(TEXT_ROWS)
+
+
+def test_a_tokenized_plan_evaluates_a_holdout():
+  plan = _text_plan(
+    evaluate=Evaluate(accuracy, holdout=0.25), metrics=Metrics().register_avg("acc"),
+  )
+  state = _run(plan, iterations=2, store=TEXT_STORE)
+  assert 0.0 <= state.metrics.after_train("acc") <= 1.0
+  assert state.metrics.scalars["n"] == pytest.approx(48.0)
+
+
+def test_max_len_is_the_sequence_length_the_agent_pads_to():
+  short = _run(_text_plan(tok=ifed.Tokenizer.from_file(TOK_JSON, max_len=4)),
+               iterations=1, store=TEXT_STORE)
+  assert short.metrics.scalars["loss"] > 0.0
+
+
+class PrefixedTextNet(TextNet):
+  """Reads the columns the free source() names after the String() field it tokenized."""
+
+  def forward(self, text_input_ids: torch.Tensor,
+              text_attention_mask: torch.Tensor) -> torch.Tensor:
+    mask = text_attention_mask.unsqueeze(-1).float()
+    pooled = (self.emb(text_input_ids) * mask).sum(dim=1) / mask.sum(dim=1).clamp_min(1.0)
+    return self.fc(pooled)
+
+
+def test_a_dataset_class_source_tokenizes_its_string_fields():
+  tok = ifed.Tokenizer.from_file(TOK_JSON, max_len=16)
+  plan = ifed.build_train(
+    net=PrefixedTextNet(tok.vocab_size(), tok.pad_id()), source=Reviews, tokenizer=tok,
+    target="label", loss=Loss.cross_entropy, batch_size=8,
+  )
+  state = _run(plan, iterations=2, store=TEXT_STORE)
+  assert state.metrics.overall("n") == TEXT_ROWS
+  assert state.metrics.overall("loss") > 0.0
+  assert _total_abs(state.params) > 0.0
+
+
+# --- a net that names its columns ---
+
+class TwoColumnNet(nn.Module):
+  def __init__(self):
+    super().__init__()
+    torch.manual_seed(42)
+    self.fc = nn.Linear(2, 3)
+
+  def forward(self, petal_length: torch.Tensor, petal_width: torch.Tensor) -> torch.Tensor:
+    columns = [petal_length.reshape([-1, 1]), petal_width.reshape([-1, 1])]
+    return self.fc(torch.cat(columns, dim=1))
+
+
+def test_a_standard_net_finds_the_tokenized_columns_by_suffix():
+  tok = ifed.Tokenizer.from_file(TOK_JSON, max_len=16)
+  plan = ifed.build_train(
+    net=TextNet(tok.vocab_size(), tok.pad_id()), source=Reviews, tokenizer=tok,
+    target="label", loss=Loss.cross_entropy, batch_size=8,
+  )
+  state = _run(plan, iterations=2, store=TEXT_STORE)
+  assert state.metrics.overall("n") == TEXT_ROWS
+  assert state.metrics.overall("loss") > 0.0
+  assert _total_abs(state.params) > 0.0
+
+
+class FiveColumnNet(nn.Module):
+  """Five parameters, so the installed forward is the wrapped multi-line call."""
+
+  def __init__(self):
+    super().__init__()
+    torch.manual_seed(42)
+    self.fc = nn.Linear(5, 3)
+
+  def forward(self, a: torch.Tensor, b: torch.Tensor, c: torch.Tensor, d: torch.Tensor,
+              e: torch.Tensor) -> torch.Tensor:
+    columns = [a.reshape([-1, 1]), b.reshape([-1, 1]), c.reshape([-1, 1]),
+               d.reshape([-1, 1]), e.reshape([-1, 1])]
+    return self.fc(torch.cat(columns, dim=1))
+
+
+def five_source(data: Iris) -> Dict[str, torch.Tensor]:
+  cols = data.tensors()
+  return {
+    "a": cols["sepal_length"], "b": cols["sepal_width"], "c": cols["petal_length"],
+    "d": cols["petal_width"], "e": cols["sepal_length"] * 2.0, "species": cols["species"],
+  }
+
+
+def test_a_net_naming_numeric_columns_is_handed_them_apart():
+  plan = ifed.build_train(
+    net=TwoColumnNet(), source=Iris, target="species", loss=Loss.cross_entropy,
+  )
+  state = _run(plan, iterations=2)
+  assert set(state.params) == {"fc.bias", "fc.weight"}
+  assert state.metrics.overall("n") == ROWS
+  assert _total_abs(state.params) > 0.0
+
+
+# --- a net that arrives already traced ---
+
+class OffTheShelfTextNet(nn.Module):
+  """The shape a model off the shelf has: **kwargs, an optional mask, tuple output."""
+
+  def __init__(self, vocab: int, pad: int):
+    super().__init__()
+    torch.manual_seed(42)
+    self.emb = nn.Embedding(vocab, 16, padding_idx=pad)
+    self.fc = nn.Linear(16, 2)
+
+  def forward(self, input_ids, attention_mask=None, **kwargs):
+    hidden = self.emb(input_ids)
+    if attention_mask is not None:
+      mask = attention_mask.unsqueeze(-1).float()
+      hidden = (hidden * mask).sum(dim=1) / mask.sum(dim=1).clamp_min(1.0)
+    else:
+      hidden = hidden.mean(dim=1)
+    return (self.fc(hidden),)
+
+
+def test_a_traced_off_the_shelf_net_trains_with_no_wrapper():
+  tok = ifed.Tokenizer.from_file(TOK_JSON, max_len=16)
+  net = OffTheShelfTextNet(tok.vocab_size(), tok.pad_id()).train()
+  example = (torch.zeros(2, 16, dtype=torch.long), torch.ones(2, 16, dtype=torch.long))
+  plan = ifed.build_train(
+    net=torch.jit.trace(net, example), source=Reviews, tokenizer=tok, target="label",
+    loss=Loss.cross_entropy, batch_size=8,
+  )
+  assert plan.model.__name__ == "OffTheShelfTextNet"
+  state = _run(plan, iterations=2, store=TEXT_STORE)
+  assert state.metrics.overall("n") == TEXT_ROWS
+  assert set(state.params) == {"emb.weight", "fc.bias", "fc.weight"}
+  assert _total_abs(state.params) > 0.0
+
+
+def test_five_named_columns_compile_and_train():
+  plan = ifed.build_train(
+    net=FiveColumnNet(), source=five_source, target="species", loss=Loss.cross_entropy,
+  )
+  state = _run(plan, iterations=2)
+  assert set(state.params) == {"fc.bias", "fc.weight"}
+  assert state.metrics.overall("n") == ROWS
+  assert _total_abs(state.params) > 0.0
+
+
+# --- features_emb= ---
+
+class Noted(Dataset):
+  text = String()
+  note = String()
+  label = Integer()
+
+
+class TextIdsNet(TextNet):
+  """Names one field's columns in full, so the other tokenized field cannot be confused."""
+
+  def forward(self, text_input_ids: torch.Tensor,
+              text_attention_mask: torch.Tensor) -> torch.Tensor:
+    mask = text_attention_mask.unsqueeze(-1).float()
+    pooled = (self.emb(text_input_ids) * mask).sum(dim=1) / mask.sum(dim=1).clamp_min(1.0)
+    return self.fc(pooled)
+
+
+def test_features_emb_tokenizes_only_the_field_it_names():
+  tok = ifed.Tokenizer.from_file(TOK_JSON, max_len=16)
+  plan = ifed.build_train(
+    net=TextIdsNet(tok.vocab_size(), tok.pad_id()), source=Noted, tokenizer=tok,
+    features_emb=["text"], target="label", loss=Loss.cross_entropy, batch_size=8,
+  )
+  state = _run(plan, iterations=2, store=NOTED_STORE)
+  assert state.metrics.overall("n") == TEXT_ROWS
+  assert state.metrics.overall("loss") > 0.0
+  assert _total_abs(state.params) > 0.0
+
+
+def test_a_column_features_emb_left_out_is_not_in_the_rows():
+  tok = ifed.Tokenizer.from_file(TOK_JSON, max_len=16)
+
+  class NoteIdsNet(TextIdsNet):
+    def forward(self, note_input_ids: torch.Tensor,
+                note_attention_mask: torch.Tensor) -> torch.Tensor:
+      mask = note_attention_mask.unsqueeze(-1).float()
+      pooled = (self.emb(note_input_ids) * mask).sum(dim=1) / mask.sum(dim=1).clamp_min(1.0)
+      return self.fc(pooled)
+
+  with pytest.raises(ValueError, match="note_input_ids"):
+    ifed.build_train(
+      net=NoteIdsNet(tok.vocab_size(), tok.pad_id()), source=Noted, tokenizer=tok,
+      features_emb=["text"], target="label", loss=Loss.cross_entropy,
+    )
+
+
+def test_a_net_that_reads_ids_and_ignores_the_mask_trains():
+  """A GPT-style net takes input_ids alone; the mask column exists and nothing reads it."""
+  tok = ifed.Tokenizer.from_file(TOK_JSON, max_len=16)
+
+  class IdsOnly(TextNet):
+    def forward(self, text_input_ids: torch.Tensor) -> torch.Tensor:
+      return self.fc(self.emb(text_input_ids).mean(dim=1))
+
+  plan = ifed.build_train(
+    net=IdsOnly(tok.vocab_size(), tok.pad_id()), source=Noted, tokenizer=tok,
+    features_emb=["text"], target="label", loss=Loss.cross_entropy, batch_size=8,
+  )
+  state = _run(plan, iterations=2, store=NOTED_STORE)
+  assert state.metrics.overall("n") == TEXT_ROWS
+  assert _total_abs(state.params) > 0.0

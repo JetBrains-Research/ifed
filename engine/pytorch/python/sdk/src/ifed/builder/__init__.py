@@ -15,7 +15,8 @@ import os
 import sys
 import types
 from typing import (
-  Any, Callable, Dict, Final, List, Optional, Tuple, Type, TypeVar, Union, get_type_hints,
+  Any, Callable, Dict, Final, List, Optional, Tuple, Type, TypeVar, Union, get_args, get_origin,
+  get_type_hints,
 )
 
 import torch
@@ -25,16 +26,20 @@ from ifed.config import (
   _validate_flow,
 )
 from ifed.builder.hooks import (
-  _SOURCE_TEMPLATES, _asis, _permute, _template_dump, _template_eval, _template_forward,
-  _template_load, _template_loss, _template_tensors, _template_track, _template_track_update,
+  _NAMED_FORWARDS, _NAMED_FORWARDS_FIRST, _SOURCE_TEMPLATES, _asis, _permute, _template_dump, _template_eval,
+  _template_forward, _template_forward_first,
+  _template_load, _template_loss, _template_track,
+  _template_track_update,
 )
 from ifed.metrics import Metrics
 from ifed.builder.strategies import FedAvg, Strategy
 from ifed.task import Plan
+from ifed.tokenizer import Tokenizer, _is_tokenizer, _native
 from ifed.types import Dataset
 
 # the net is a submodule, so dump_params() sees `net.fc1.weight`; the wire carries `fc1.weight`
 _SOURCE_SHAPE = "def source(data: MyDataset) -> Rows"
+_TOKENIZER_SHAPE = "def source(data: MyDataset, tok: ifed.Tokenizer) -> Rows"
 _LOSS_SHAPE = "def loss(output: Output, target: Target) -> LossValue"
 _EVALUATE_SHAPE = "def evaluate(output: Output, target: Target) -> Scores"
 # what evaluate() may ask for past output and target
@@ -82,6 +87,10 @@ D3 = TypeVar("D3", bound=Dataset, contravariant=True)
 _Source1 = Callable[[D1], Rows]
 _Source2 = Callable[[D1, D2], Rows]
 _Source3 = Callable[[D1, D2, D3], Rows]
+# the same three, plus the tokenizer build_train hands whoever asks for it last
+_Source1T = Callable[[D1, Tokenizer], Rows]
+_Source2T = Callable[[D1, D2, Tokenizer], Rows]
+_Source3T = Callable[[D1, D2, D3, Tokenizer], Rows]
 
 SourceFn = Union[
   # def source(iris: Iris) -> Rows
@@ -90,6 +99,10 @@ SourceFn = Union[
   _Source2[Any, Any],
   # def source(iris: Iris, weather: Weather, soil: Soil) -> Rows
   _Source3[Any, Any, Any],
+  # def source(reviews: Reviews, tok: ifed.Tokenizer) -> Rows
+  _Source1T[Any],
+  _Source2T[Any, Any],
+  _Source3T[Any, Any, Any],
 ]
 
 LossFn = Union[
@@ -138,11 +151,13 @@ def build_train(*, net: torch.nn.Module,
                 loss: LossFn,
                 target: Optional[str] = None,
                 features: Optional[List[str]] = None,
+                features_emb: Optional[List[str]] = None,
                 batch_size: Optional[int] = 32,
                 shuffle: bool = True,
                 evaluate: Union[Evaluate, EvaluateFn, None] = None,
                 metrics: Optional[Metrics] = None,
                 strategy: Strategy = _FEDAVG,
+                tokenizer: Optional[torch.ScriptObject] = None,
                 input_dir: Union[str, "os.PathLike", None] = None) -> Plan:
   """Assemble a training ``Plan`` around ``net``, which knows nothing about IFED.
 
@@ -153,7 +168,13 @@ def build_train(*, net: torch.nn.Module,
   Args:
     net: The ``nn.Module`` to train, and the plan's name. One instance per build; it becomes
       the ``net`` submodule, and the prefix is stripped again on the wire so the parameters a
-      task returns load straight into a fresh ``net`` of the same class.
+      task returns load straight into a fresh ``net`` of the same class. Its own ``forward``
+      decides what it is handed, so nothing about the module has to be written for IFED: one
+      parameter reads the ``features`` columns cat'd into one float tensor, and two or more
+      read the columns their own names match. A model TorchScript cannot compile -- one with
+      ``**kwargs``, or a Hugging Face class -- can be handed over already traced:
+      ``torch.jit.trace`` keeps its argument names, so the columns still bind by name, and a
+      tuple output is read as its first element.
     source: A ``Dataset`` class, or ``source(self, data: MyDataset) -> Dict[str, Tensor]``
       installed as the model's own method. A class gets you ``return data.tensors()``, plus
       ``target`` defaulting to its last numeric field; write the method when you join
@@ -166,7 +187,13 @@ def build_train(*, net: torch.nn.Module,
     target: The schema field the loss reads, and the one field left out of the features.
       Defaults to the last numeric field when ``source`` is a ``Dataset`` class.
     features: The schema fields concatenated into the net's input, in order. Defaults to
-      every numeric field except ``target``.
+      every numeric field except ``target``, and is refused when the net reads the columns
+      by name.
+    features_emb: The ``String()`` fields ``tokenizer=`` turns into token columns, each one
+      becoming ``<field>_input_ids`` and ``<field>_attention_mask``. Defaults to every
+      ``String()`` field, so ``features_emb=['text']`` is how one field out of several is
+      picked. Only for ``source=`` a ``Dataset`` class: a ``source()`` of your own calls
+      ``tokenize()`` itself and names the columns it returns.
     batch_size: Samples per batch. ``None`` is the whole dataset in one batch.
     shuffle: Shuffle the training data each epoch.
     evaluate: ``Evaluate(fn, holdout=..., at=...)``, or a bare ``fn`` for its defaults.
@@ -184,6 +211,14 @@ def build_train(*, net: torch.nn.Module,
       ``export``. Defaults to ``FedAvg()``. ``FedSgd()`` is the other one
       shipped; for anything else subclass either and override the phase you want, or write a
       class with those four methods.
+    tokenizer: An ``ifed.Tokenizer.from_file(...)``, baked into the compiled model, so no
+      tokenizer.json ships to the agents. With ``source=`` a Dataset class every ``String()``
+      field it declares is tokenized for free, into ``<field>_input_ids`` and
+      ``<field>_attention_mask``; with a ``source()`` of your own it arrives as the last
+      parameter, annotated ``ifed.Tokenizer``, and you name the columns yourself. The path it
+      was loaded from is read where you call ``from_file``, not where the build stands. The net
+      is yours, so size its embedding with ``tok.vocab_size()`` and ``tok.pad_id()``; an
+      off-the-shelf ``forward(input_ids, attention_mask)`` finds both columns by name.
     input_dir: The directory the build reads from: it is handed to ``init(dir)``, and it is
       where the compile step stands, so a relative path in the model's ``__init__`` or in a
       callback resolves against it. Must exist. Defaults to the caller's directory, and
@@ -191,25 +226,53 @@ def build_train(*, net: torch.nn.Module,
   """
   if not isinstance(net, torch.nn.Module):
     raise TypeError(f"build_train(net=...) takes an nn.Module, got {type(net).__name__}.")
-  name = type(net).__name__
+  name = _net_name(net)
+
+  if tokenizer is not None and not _is_tokenizer(tokenizer):
+    raise TypeError(
+      f"build_train(tokenizer=...) takes what ifed.Tokenizer.from_file(path, max_len) returns "
+      f"-- a native tokenizer with the tokenizer.json baked in -- got "
+      f"{type(tokenizer).__name__}."
+    )
 
   # the Dataset metaclass returns a generated view class, so this marker is the only test
   from_class = getattr(source, "_ifed_dataset", False) is True
   if from_class:
-    source = _install(
-      "source", _template_tensors, {"_IFED_D0": source}, {"data": source},
-    )
+    datasets = (source,)
+    source = None
   elif not inspect.isfunction(source):
     raise TypeError(
       f"build_train(source=...) takes a plain function '{_SOURCE_SHAPE}', or a Dataset "
       f"class to get one for free, got {type(source).__name__}."
     )
   else:
-    _require_free_fn("source", source, _SOURCE_SHAPE, (1, 2, 3))
+    _require_free_fn("source", source, _SOURCE_SHAPE, (1, 2, 3, 4))
+    datasets, tok_param = _source_datasets(source)
+    if tok_param is not None and tokenizer is None:
+      raise ValueError(
+        f"source() takes {tok_param!r} annotated ifed.Tokenizer and build_train got no "
+        f"tokenizer= to fill it with. Pass tokenizer=ifed.Tokenizer.from_file(path, max_len)."
+      )
+    if tok_param is None and tokenizer is not None:
+      raise ValueError(
+        f"build_train(tokenizer=...) is only reachable through source(), and this one takes "
+        f"no parameter for it. Write '{_TOKENIZER_SHAPE}', where the tokenizer comes last."
+      )
 
-  datasets = _source_datasets(source)
   schema = _field_names(datasets, tensors_only=False)
   tensor_names = _field_names(datasets, tensors_only=True)
+  text_names = [f for f in schema if f not in tensor_names]
+  auto_tokenized = from_class and tokenizer is not None
+  if auto_tokenized and not text_names:
+    raise ValueError(
+      f"build_train(tokenizer=...) tokenizes the string fields of source=, and "
+      f"{_label(datasets)} declares none: its fields are {schema}. Declare the text as "
+      f"String(), or drop tokenizer=."
+    )
+  emb_names = _resolve_emb(features_emb, from_class, tokenizer, text_names, datasets, schema)
+  tokenized_names = [
+    f"{f}{suffix}" for f in emb_names for suffix in ("_input_ids", "_attention_mask")
+  ]
 
   loss_arity = _require_free_fn("loss", loss, _LOSS_SHAPE, (2, 3))
   evaluate = Evaluate(evaluate) if callable(evaluate) else evaluate
@@ -245,7 +308,49 @@ def build_train(*, net: torch.nn.Module,
       f"Declare a numeric field for the label, or compute one in source()."
     )
 
-  if features is None:
+  if _net_takes_rows(net):
+    raise ValueError(
+      f"{name}.forward is annotated Dict[str, torch.Tensor], which is FederatedModel's own "
+      f"contract rather than a shape build_train fills. Name its parameters after the columns "
+      f"source() returns, up to {max(_NAMED_FORWARDS)} of them, or write the model by hand if "
+      f"it has to read the rows dict itself."
+    )
+  unwrap = _net_returns_tuple(net, name)
+  net_params = _forward_params(net)
+  bound: List[str] = []
+  if len(net_params) > max(_NAMED_FORWARDS):
+    raise ValueError(
+      f"{name}.forward takes {len(net_params)} parameters and build_train fills at most "
+      f"{max(_NAMED_FORWARDS)} by name. Return fewer, wider columns from source(), or write "
+      f"the model by hand."
+    )
+  known = (tensor_names + tokenized_names) if from_class else None
+  # one parameter reads a column only when it names one; with a source() of your own the names
+  # are unknowable, so there a lone parameter is always handed the cat'd tensor
+  lone_column = (
+    len(net_params) == 1 and known is not None
+    and _column_for(net_params[0][0], known) is not None
+  )
+  if len(net_params) > 1 or lone_column:
+    bound = _bind_forward(name, net_params, known, target)
+  # only the cat'd tensor has to be float, and only it leaves the string columns behind
+  if auto_tokenized and not bound:
+    raise ValueError(
+      f"build_train(tokenizer=...) tokenized {emb_names} into '<field>_input_ids' and "
+      f"'<field>_attention_mask', int64 ids an embedding reads, and {name}.forward takes one "
+      f"parameter named {net_params[0][0]!r}, which matches none of them, so it is handed one "
+      f"cat'd float tensor of the numeric fields. Name it after a column: {sorted(known)}."
+    )
+  if bound:
+    if features is not None:
+      how = f"names its columns itself: its parameters read {bound}"
+      raise ValueError(
+        f"build_train(features=...) names the columns that are cat'd into the one tensor "
+        f"forward reads, and {name}.forward {how}. Nothing would read features=, so drop it "
+        f"and pick the columns in {name}.forward, or stop returning them from source()."
+      )
+    feature_names = []
+  elif features is None:
     feature_names = [f for f in tensor_names if f != target]
   else:
     if not isinstance(features, (list, tuple)):
@@ -279,7 +384,7 @@ def build_train(*, net: torch.nn.Module,
         f"same column twice instead of the field you meant. Name each field once."
       )
     feature_names = list(features)
-  if not feature_names:
+  if not bound and not feature_names:
     raise ValueError(
       f"build_train resolved an empty feature list, so the net would have nothing to read: "
       f"{_label(datasets)} declares {schema}, target={target!r} is excluded, and string fields "
@@ -397,13 +502,16 @@ def build_train(*, net: torch.nn.Module,
 
   module = _new_module(name)
   methods = {
-    "forward": _install("forward", _template_forward),
+    "forward": _install("forward", _forward_template(bound, unwrap)),
     "loss": _install("loss", _template_loss, {"_IFED_USER_LOSS": loss}),
     "load": _install("load", _template_load),
     "dump": _install("dump", _template_dump),
   }
   injected = {f"_IFED_D{i}": dataset for i, dataset in enumerate(datasets)}
-  injected["_IFED_USER_SOURCE"] = source
+  if source is not None:
+    injected["_IFED_USER_SOURCE"] = (
+      _bind_tokenizer(source) if tokenizer is not None else source
+    )
   # a fresh row order each round is only worth its cost when a holdout is drawn from it
   injected["_IFED_PERMUTE"] = _permute if evaluate is not None else _asis
   methods["source"] = _install(
@@ -426,11 +534,18 @@ def build_train(*, net: torch.nn.Module,
     self.net = net
     self.metrics = metrics
     self.features = list(feature_names)
+    for index, column in enumerate(bound):
+      setattr(self, f"arg{index}", column)
     self.target = target
     self.prefix = _PREFIX
     self.epochs = epochs
     self.loss_data = loss_arity == 3
     self.eval_data = "data" in evaluate_extras
+    self.has_tok = tokenizer is not None
+    self.from_class = from_class
+    self.emb = list(emb_names)
+    if tokenizer is not None:
+      self.tok = tokenizer
     self.register_buffer("rows", torch.zeros(1))
     self.register_buffer("loss_sum", torch.zeros(1))
 
@@ -440,12 +555,17 @@ def build_train(*, net: torch.nn.Module,
     # TorchScript reads Final off the class annotations, which is what makes these constants
     "__annotations__": {
       "features": Final[List[str]],
+      # Final, so each name is a constant the dict lookup in forward compiles against
+      **{f"arg{index}": Final[str] for index in range(len(bound))},
       "target": Final[str],
       "prefix": Final[str],
       "epochs": Final[int],
       # Final, so the templates' data-or-no-data branch folds away before TorchScript sees it
       "loss_data": Final[bool],
       "eval_data": Final[bool],
+      "has_tok": Final[bool],
+      "from_class": Final[bool],
+      "emb": Final[List[str]],
     },
     **methods,
   }
@@ -461,6 +581,192 @@ def build_train(*, net: torch.nn.Module,
     export=export,
     input_dir=input_dir,
   )
+
+
+def _resolve_emb(features_emb, from_class, tokenizer, text_names, datasets, schema):
+  """The ``String()`` fields the generated ``source()`` tokenizes, in the order it does them."""
+  if features_emb is None:
+    return list(text_names) if from_class and tokenizer is not None else []
+  if not isinstance(features_emb, (list, tuple)):
+    raise TypeError(
+      f"build_train(features_emb=...) takes a list of String() field names, got "
+      f"{type(features_emb).__name__}. Write features_emb=['text'] even for a single field."
+    )
+  if not from_class:
+    raise ValueError(
+      f"build_train(features_emb={list(features_emb)}) names the fields the generated "
+      f"source() tokenizes, and source= is a function of your own. Call "
+      f"data.<field>.tokenize(tok) in it and name the columns it returns."
+    )
+  if tokenizer is None:
+    raise ValueError(
+      f"build_train(features_emb={list(features_emb)}) needs a tokenizer to turn those "
+      f"fields into token columns. Pass tokenizer=ifed.Tokenizer.from_file(path, max_len)."
+    )
+  if not features_emb:
+    raise ValueError(
+      "build_train(features_emb=[]) names no field, so nothing would be tokenized. Name a "
+      "String() field, or drop features_emb= to tokenize every one of them."
+    )
+  unknown = [f for f in features_emb if f not in schema]
+  if unknown:
+    raise ValueError(
+      f"build_train(features_emb=...) names {unknown}, which {_label(datasets)} does not "
+      f"declare; its fields are {schema}."
+    )
+  numeric = [f for f in features_emb if f not in text_names]
+  if numeric:
+    raise ValueError(
+      f"build_train(features_emb=...) names {numeric}, which {_label(datasets)} declares as "
+      f"numeric fields. Only String() fields are tokenized; its string fields are "
+      f"{text_names}. Pass numeric fields as features= instead."
+    )
+  repeated = sorted(f for f, n in collections.Counter(features_emb).items() if n > 1)
+  if repeated:
+    raise ValueError(
+      f"build_train(features_emb=...) names {repeated} more than once, so the same field "
+      f"would be tokenized twice into the same columns. Name each field once."
+    )
+  return list(features_emb)
+
+
+def _forward_template(bound: List[str], unwrap: bool):
+  """``forward``'s two shapes: the columns its parameters name, or one cat'd feature tensor."""
+  if bound:
+    return (_NAMED_FORWARDS_FIRST if unwrap else _NAMED_FORWARDS)[len(bound)]
+  return _template_forward_first if unwrap else _template_forward
+
+
+def _net_schema(net):
+  """A scripted or traced net carries its signature as a TorchScript schema, not a Python one."""
+  return getattr(getattr(net, "forward", None), "schema", None)
+
+
+def _net_name(net) -> str:
+  """The net's own class name, which a traced module keeps only inside its schema."""
+  schema = _net_schema(net)
+  if schema is None or not schema.arguments:
+    return type(net).__name__
+  # '__torch__.___torch_mangle_2.Ext' -- the class name is the last component
+  return str(schema.arguments[0].type).split(".")[-1]
+
+
+def _net_returns_tuple(net, name: str) -> bool:
+  """Whether ``forward``'s outputs arrive as a tuple, as a traced model's do."""
+  schema = _net_schema(net)
+  if schema is None:
+    return False
+  returned = str(schema.returns[0].type) if schema.returns else "Tensor"
+  if returned.startswith("Tuple["):
+    return True
+  if returned == "Tensor":
+    return False
+  raise ValueError(
+    f"{name}.forward returns {returned}, and build_train reads either one tensor or the first "
+    f"element of a tuple. A Hugging Face model returns a tuple once its config has "
+    f"return_dict=False, so set that before you trace it."
+  )
+
+
+def _forward_params(net) -> List[Tuple[str, bool]]:
+  """``forward``'s parameters after ``self``, each with whether it has a default."""
+  schema = _net_schema(net)
+  if schema is not None:
+    # a trace keeps only the arguments it was traced with, so every one of them is required
+    return [(a.name, a.has_default_value()) for a in schema.arguments[1:]]
+  forward = getattr(type(net), "forward", None)
+  if forward is None:
+    return []
+  try:
+    params = list(inspect.signature(forward).parameters.values())
+  except Exception:
+    return []
+  return [
+    (p.name, p.default is not inspect.Parameter.empty)
+    for p in params
+    if p.name != "self" and p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
+  ]
+
+
+def _column_for(param: str, columns: Optional[List[str]]) -> Optional[str]:
+  """The column a parameter reads: its own name, or the one field prefixing it."""
+  if columns is None:
+    return param
+  if param in columns:
+    return param
+  # 'input_ids' also finds the tokenizer's '<field>_input_ids', as long as one field has it
+  suffixed = [c for c in columns if c.endswith("_" + param)]
+  return suffixed[0] if len(suffixed) == 1 else None
+
+
+def _bind_forward(name: str, params: List[Tuple[str, bool]], columns: Optional[List[str]],
+                  target: str) -> List[str]:
+  """The column each of ``forward``'s parameters reads, by its own name.
+
+  ``columns`` is None for a ``source()`` of your own, whose keys are not knowable here, and the
+  parameter names are then taken as the column names unchecked.
+  """
+  resolved = [_column_for(param, columns) for param, _ in params]
+  taken = 0
+  while taken < len(resolved) and resolved[taken] is not None:
+    taken += 1
+  later = [params[i][0] for i in range(taken, len(params)) if resolved[i] is not None]
+  if later:
+    raise ValueError(
+      f"{name}.forward takes {params[taken][0]!r}, which matches no column, before {later}, "
+      f"which do. build_train fills the parameters in order and cannot skip one, so move the "
+      f"unmatched ones last, or name the column {params[taken][0]!r} in source()."
+    )
+  unmatched = [
+    param for index, (param, has_default) in enumerate(params)
+    if resolved[index] is None and not has_default
+  ]
+  if unmatched:
+    param = unmatched[0]
+    suffixed = [c for c in (columns or []) if c.endswith("_" + param)]
+    fields = sorted(c[: -len(param) - 1] for c in suffixed)
+    # several '<field>_<param>' means the fields are what has to be narrowed, not the parameter
+    advice = (
+      f"Pass features_emb=['{fields[0]}'] to tokenize one of {fields}, or rename the parameter "
+      f"after the column it means."
+      if len(suffixed) > 1 else
+      f"Rename the parameter, or return {param!r} from a source() of your own."
+    )
+    raise ValueError(
+      f"{name}.forward reads its columns by parameter name, and {param!r} matches none of "
+      f"{sorted(columns or [])}"
+      + (f" (nor exactly one '<field>_{param}': {sorted(suffixed)})" if suffixed else "")
+      + f". {advice}"
+    )
+  bound = [column for column in resolved[:taken] if column is not None]
+  if not bound:
+    raise ValueError(
+      f"{name}.forward resolved no columns at all, so the net would read nothing. Name its "
+      f"parameters after the columns source() returns."
+    )
+  if target in bound:
+    raise ValueError(
+      f"{name}.forward takes a parameter that reads target={target!r}, so the net would be "
+      f"handed the label it is asked to predict. Drop that parameter."
+    )
+  return bound
+
+
+def _net_takes_rows(net) -> bool:
+  """``Dict[str, Tensor]`` is the hand-written model's contract, and no library ships it."""
+  schema = _net_schema(net)
+  if schema is not None:
+    args = schema.arguments[1:]
+    return bool(args) and str(args[0].type) == "Dict[str, Tensor]"
+  forward = getattr(type(net), "forward", None)
+  if forward is None:
+    return False
+  try:
+    params = [p for p in inspect.signature(forward).parameters if p != "self"]
+    hint = get_type_hints(forward).get(params[0]) if params else None
+  except Exception:
+    return False
+  return get_origin(hint) is dict and get_args(hint) == (str, torch.Tensor)
 
 
 def _install(attr: str, template, inject: Optional[dict] = None,
@@ -578,8 +884,8 @@ def _new_module(name: str) -> types.ModuleType:
   return module
 
 
-def _source_datasets(source) -> list:
-  """The ``Dataset`` subclasses ``source()`` annotates, in declaration order."""
+def _source_datasets(source) -> Tuple[list, Optional[str]]:
+  """The ``Dataset`` subclasses ``source()`` annotates, in order, and its tokenizer parameter."""
   params = list(inspect.signature(source).parameters)
   try:
     hints = get_type_hints(source)
@@ -590,8 +896,17 @@ def _source_datasets(source) -> list:
     ) from e
   found = []
   other = []
+  tok_param = None
   for param in params:
     hint = hints.get(param)
+    if _is_tokenizer_hint(hint):
+      if param != params[-1]:
+        raise ValueError(
+          f"build_train hands source() the tokenizer last, and this one declares {param!r} "
+          f"before {params[-1]!r}. Write '{_TOKENIZER_SHAPE}'."
+        )
+      tok_param = param
+      continue
     if getattr(hint, "_ifed_dataset", False) is not True:
       other.append(param)
       continue
@@ -613,7 +928,40 @@ def _source_datasets(source) -> list:
       f"binds every parameter to a Dataset by name. Annotate them with Dataset subclasses "
       f"or drop them."
     )
-  return found
+  if len(found) > len(_SOURCE_TEMPLATES):
+    raise ValueError(
+      f"build_train(source=...) annotates {len(found)} datasets and joins at most "
+      f"{len(_SOURCE_TEMPLATES)}. Read the rest through a dataset of their own."
+    )
+  return found, tok_param
+
+
+def _is_tokenizer_hint(hint) -> bool:
+  """``ifed.Tokenizer`` is the annotation to write; the native class resolves to a ScriptClass."""
+  return hint is Tokenizer or isinstance(hint, torch.ScriptClass)
+
+
+def _bind_tokenizer(source):
+  """The user's ``source()`` under TorchScript, where ``ifed.Tokenizer`` is the native class.
+
+  TorchScript reads the annotation out of the function's own source text, so the name that
+  text spells has to resolve to the native class rather than to the plain Python one.
+  """
+  native = _native()
+  inject = {"Tokenizer": native, "ifed": _IfedShim(native)}
+  return _install(getattr(source, "__name__", "source"), source, inject)
+
+
+class _IfedShim:
+  """The ``ifed`` module with the native tokenizer in the plain class's place."""
+
+  def __init__(self, native):
+    self.Tokenizer = native
+
+  def __getattr__(self, name):
+    import ifed
+
+    return getattr(ifed, name)
 
 
 def _field_names(datasets: list, *, tensors_only: bool) -> list:

@@ -791,6 +791,68 @@ class Sentiment(FederatedModel):
 
 Runnable plan: [pytorch-text-classification](../../examples/README.md#pytorch).
 
+### With `build_train`
+
+[`ifed.build_train`](../../../examples/pytorch-builder/README.md) has no `__init__` to load the
+tokenizer in, so you load it yourself and pass it as `tokenizer=` — that is what bakes the blob
+into `model.pt`. The path resolves against the caller's directory rather than the compile's
+assets directory.
+
+With `source=` a `Dataset` class there is no `source()` to write: every `String()` field is
+tokenized into `<field>_input_ids` and `<field>_attention_mask`. `features_emb=` narrows that
+to the fields it names, in the order it names them — `features_emb=["body"]` on a dataset
+declaring `title` and `body` produces `body_input_ids` and `body_attention_mask` only, and
+`title` is never tokenized. It needs `tokenizer=` and a class source; a `source()` of your own
+calls `tokenize()` itself.
+
+```python
+tok  = ifed.Tokenizer.from_file("tokenizer.json", max_len=128)
+plan = ifed.build_train(net=TextNet(tok.vocab_size(), tok.pad_id()), source=Reviews,
+                        tokenizer=tok, target="label", loss=ifed.Loss.cross_entropy)
+```
+
+`TextNet.forward` must read the columns apart, because the cat'd tensor is float and token ids
+are int64. Naming them as its parameters is how it does that — the shape a text model off the
+shelf already has:
+
+```python
+def forward(self, input_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor: ...
+```
+
+A parameter matches its column by name, or `<field>_<name>` when exactly one field carries it —
+which is how `input_ids` finds `text_input_ids`. Up to eight are filled, from the front, and
+filling stops at the first parameter naming no column — so a model that ignores the mask
+(`forward(input_ids)`, or `forward(input_ids, token_type_ids=None)`) reads the ids alone, and
+the parameters left over keep their defaults. This shape refuses `features=`, since the net
+picks the columns itself. A lone parameter reads a column only when it names one, and only with
+`source=` a `Dataset` class; otherwise it is handed the cat'd tensor.
+
+`forward(self, data: Dict[str, torch.Tensor])` is `FederatedModel`'s own contract, not a shape
+`build_train` fills; it is refused, and that model is written by hand.
+
+A model `torch.jit.script` cannot compile — a Hugging Face class, or anything taking `**kwargs`
+— goes in traced, and the trace keeps its argument names so they still bind:
+
+```python
+cfg  = BertConfig.from_pretrained("bert-base-uncased", num_labels=2, return_dict=False)
+bert = BertForSequenceClassification.from_pretrained("bert-base-uncased", config=cfg).train()
+plan = ifed.build_train(net=torch.jit.trace(bert, (ids, mask)), source=Reviews, tokenizer=tok,
+                        target="label", loss=ifed.Loss.cross_entropy)
+```
+
+`return_dict=False` is what makes the output a tuple, whose first element is read as the
+prediction; a traced dict output is refused, and it says so. The trace baking rules apply —
+the mode it was traced in, the arguments it was traced with, the branches it took.
+
+A `source()` of your own takes the tokenizer as a last parameter annotated `ifed.Tokenizer`, and
+names the columns itself:
+
+```python
+def source(data: Reviews, tok: ifed.Tokenizer) -> Dict[str, torch.Tensor]:
+    input_ids, attention_mask = data.text.tokenize(tok)
+    return {"input_ids": input_ids, "attention_mask": attention_mask, "label": data.label.tensor()}
+```
+
 ---
 
 ## Parameter helpers
