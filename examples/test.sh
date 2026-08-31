@@ -29,6 +29,34 @@ CYAN='\033[0;36m'
 BOLD='\033[1m'
 NC='\033[0m'
 
+# Parse args
+MODES=()
+FILTER=""
+FRESH=false
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    test|simulation|stgn|prod|docker) MODES+=("$1"); shift ;;
+    --filter) FILTER="$2"; shift 2 ;;
+    --fresh) FRESH=true; shift ;;
+    -h|--help)
+      echo "Usage: $0 [test] [simulation] [stgn] [prod] [docker] [--filter <pattern>] [--fresh]"
+      echo ""
+      echo "Modes (default: test, simulation, stgn — 'prod' and 'docker' must be opted in):"
+      echo "  test         Run ifed task play for each example"
+      echo "  simulation   Run ifed task run (local simulation)"
+      echo "  stgn         Run ifed task run on staging (parallel, polled)"
+      echo "  prod         Run ifed task run on production (parallel, polled)"
+      echo "  docker       Start docker-compose, run tasks against it, tear down"
+      echo ""
+      echo "Options:"
+      echo "  --filter <pattern>  Only run examples matching pattern (e.g. 'kotlin' or 'pytorch-iris')"
+      echo "  --fresh             Force a full docker teardown before rebuild (default: reuse a healthy stack)"
+      exit 0 ;;
+    *) echo "Unknown arg: $1"; exit 1 ;;
+  esac
+done
+[[ ${#MODES[@]} -eq 0 ]] && MODES=(test simulation stgn)
+
 # Examples pin published ifed versions, so by default they resolve the last release
 # rather than this checkout — and an unreleased version cannot resolve at all. Build
 # the wheels and point uv at them, so every mode tests the working tree. Covers the
@@ -65,34 +93,6 @@ if [[ "$IFED_LOCAL_SDK" == "true" ]]; then
     printf "${YELLOW}Warning:${NC} SDK wheel build failed, examples will resolve published versions. See /tmp/ifed_wheels.log\n"
   fi
 fi
-
-# Parse args
-MODES=()
-FILTER=""
-FRESH=false
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    test|simulation|stgn|prod|docker) MODES+=("$1"); shift ;;
-    --filter) FILTER="$2"; shift 2 ;;
-    --fresh) FRESH=true; shift ;;
-    -h|--help)
-      echo "Usage: $0 [test] [simulation] [stgn] [prod] [docker] [--filter <pattern>] [--fresh]"
-      echo ""
-      echo "Modes (default: test, simulation, stgn — 'prod' and 'docker' must be opted in):"
-      echo "  test         Run ifed task play for each example"
-      echo "  simulation   Run ifed task run (local simulation)"
-      echo "  stgn         Run ifed task run on staging (parallel, polled)"
-      echo "  prod         Run ifed task run on production (parallel, polled)"
-      echo "  docker       Start docker-compose, run tasks against it, tear down"
-      echo ""
-      echo "Options:"
-      echo "  --filter <pattern>  Only run examples matching pattern (e.g. 'kotlin' or 'pytorch-iris')"
-      echo "  --fresh             Force a full docker teardown before rebuild (default: reuse a healthy stack)"
-      exit 0 ;;
-    *) echo "Unknown arg: $1"; exit 1 ;;
-  esac
-done
-[[ ${#MODES[@]} -eq 0 ]] && MODES=(test simulation stgn)
 
 # Collect examples
 EXAMPLES=()
