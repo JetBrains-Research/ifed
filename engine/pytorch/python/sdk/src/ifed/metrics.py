@@ -51,7 +51,7 @@ class MetricsBundle(NamedTuple):
   def before_train(self, name: str) -> float:
     return self.scalar(name, "before_train")
 
-  def after_epoch(self, name: str, epoch: Optional[int] = None) -> float:
+  def after_epoch(self, name: str, epoch: int) -> float:
     return self.scalar(name, "after_epoch", epoch)
 
   def after_train(self, name: str) -> float:
@@ -118,10 +118,16 @@ def _prefix_of(at: str, epoch: Optional[int]) -> str:
   if at not in _STAGE_PREFIXES:
     raise ValueError(f"'{at}' is not a stage; pass one of {', '.join(_STAGE_PREFIXES)}")
   if epoch is None:
+    if at == "after_epoch":
+      raise ValueError(
+        "reading 'after_epoch' needs the epoch it happened in: one key is written per epoch "
+        "(after_epoch_<n>_), so pass epoch=0 for the first one"
+      )
     return _STAGE_PREFIXES[at]
   if at != "after_epoch":
     raise ValueError(f"epoch= only picks an epoch of 'after_epoch', not '{at}'")
-  return f"after_epoch_{epoch}_"
+  # mirrors _stage_prefix: a negative epoch is the stage tracked without an epoch number
+  return f"after_epoch_{epoch}_" if epoch >= 0 else "after_epoch_"
 
 
 def _strip_suffix(key: str) -> str:
@@ -220,7 +226,7 @@ class Metrics(nn.Module):
       out.append(name)
     return out
 
-  def track(self, name: str, value: Union[float, List[float]], ctx: EvalContext,
+  def track(self, name: str, value: Union[float, int, List[float]], ctx: EvalContext,
             weight: float = 1.0) -> None:
     """Record one score -- a number, or bin counts for a histogram -- under the reduction it was registered with."""
     if name not in self._reduce:
@@ -234,7 +240,7 @@ class Metrics(nn.Module):
         + "register_histogram -- before building the plan. Registered:" + known
       )
     how = self._reduce[name]
-    if not isinstance(value, float):
+    if isinstance(value, list):
       if how != "histogram":
         raise ValueError(
           "metric '" + name + "' is registered as '" + how + "', so it takes one number, not a "
@@ -251,16 +257,17 @@ class Metrics(nn.Module):
         "metric '" + name + "' is registered as a histogram, so it takes a list of bin counts, "
         + "not one number"
       )
+    score = float(value)
     if how == "avg":
-      self.track_avg(name, value, ctx, weight)
+      self.track_avg(name, score, ctx, weight)
     elif how == "avg_unweighted":
-      self.track_avg(name, value, ctx, 1.0)
+      self.track_avg(name, score, ctx, 1.0)
     elif how == "sum":
-      self.track_sum(name, value, ctx)
+      self.track_sum(name, score, ctx)
     elif how == "min":
-      self.track_min(name, value, ctx)
+      self.track_min(name, score, ctx)
     else:
-      self.track_max(name, value, ctx)
+      self.track_max(name, score, ctx)
 
   def _validate_name(self, name: str) -> None:
     # both cases build a key another track_* call already owns, and the two merge silently

@@ -270,6 +270,7 @@ class LocalSession:
     self._run: Any = None
     self._state: Any = None
     self._stepped = False
+    self._closed = False
     self._finalizer: Optional[weakref.finalize] = None
 
   @property
@@ -321,6 +322,7 @@ class LocalSession:
     if self._finalizer is not None:
       self._finalizer()
     self._run = None
+    self._closed = True
 
   def __enter__(self) -> "LocalSession":
     return self
@@ -334,6 +336,11 @@ class LocalSession:
   def _start(self):
     if self._run is not None:
       return self._run
+    if self._closed:
+      raise ValueError(
+        "this session is closed, and stepping it would compile the plan again and start it "
+        "over from init(). result() still holds the last state; open a new session to run more."
+      )
     import tempfile
 
     from ifed.player import run_plan

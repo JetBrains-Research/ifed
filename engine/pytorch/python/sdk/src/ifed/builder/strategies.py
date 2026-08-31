@@ -44,7 +44,7 @@ class Strategy(Protocol[S, G, I]):
 
 _WEIGHTED_FIX = (
   "Report the row count as the 'n' scalar from your own metrics, or pass "
-  "strategy=FedAvg(weighted=False) to weight every agent equally."
+  "strategy={strategy}(weighted=False) to weight every agent equally."
 )
 
 
@@ -56,8 +56,10 @@ def _rows_reported(metrics: MetricsBundle) -> Optional[float]:
     return None
 
 
-def _row_weights(agent_states: list, weighted: bool) -> Tuple[list, List[float]]:
+def _row_weights(agent_states: list, weighted: bool,
+                 strategy: str) -> Tuple[list, List[float]]:
   """One rule for both paths: the agents with rows to average, and their weights."""
+  fix = _WEIGHTED_FIX.format(strategy=strategy)
   rows = [_rows_reported(state.metrics) for state in agent_states]
   if weighted:
     missing = [i for i, n in enumerate(rows) if n is None]
@@ -67,9 +69,9 @@ def _row_weights(agent_states: list, weighted: bool) -> Tuple[list, List[float]]
     }
     if missing or broken:
       raise ValueError(
-        f"FedAvg(weighted=True) weights each agent by its 'n' scalar. Agents that reported "
+        f"{strategy}(weighted=True) weights each agent by its 'n' scalar. Agents that reported "
         f"none: {missing}. Agents that reported one that is negative or not finite: {broken}. "
-        f"{_WEIGHTED_FIX}"
+        f"{fix}"
       )
   # equal weights give a no-rows agent a real vote; a weight of 0.0 would cancel itself anyway.
   # No 'n' at all is unknown, not zero.
@@ -80,9 +82,9 @@ def _row_weights(agent_states: list, weighted: bool) -> Tuple[list, List[float]]
   ]
   if not kept:
     raise ValueError(
-      f"FedAvg(weighted={weighted}) has no agent with rows to average: of the "
+      f"{strategy}(weighted={weighted}) has no agent with rows to average: of the "
       f"{len(agent_states)} agents in this round none reported an 'n' above zero, so every "
-      f"parameter would average to zero. {_WEIGHTED_FIX}"
+      f"parameter would average to zero. {fix}"
     )
   return [state for state, _ in kept], [weight for _, weight in kept]
 
@@ -163,7 +165,7 @@ class FedAvg:
 
   def aggregate(self, agent_states: list[AgentState]) -> AggrState:
     bundle, _ = aggregate_metrics([state.metrics for state in agent_states])
-    averaged, weights = _row_weights(agent_states, self.weighted)
+    averaged, weights = _row_weights(agent_states, self.weighted, type(self).__name__)
     param_dicts = [state.params for state in averaged]
     _require_one_param_schema(param_dicts)
     params = weighted_fedavg(param_dicts, weights)
@@ -189,10 +191,14 @@ class FedSgd(FedAvg):
     seed: The round-zero weights. ``build_train`` fills it with the trainable weights its
       ``net=`` bakes into the model, so pass one only to start somewhere else.
     lr: The server's step size over the averaged gradient.
+    weighted: Weight each agent's gradient by the row count it reported as ``n``. Off by
+      default, unlike ``FedAvg``: one gradient per agent is what a per-client privacy budget
+      is spent on. Either way an agent reporting ``n`` zero is dropped.
   """
 
-  def __init__(self, seed: Optional[Dict[str, torch.Tensor]] = None, *, lr: float = 0.5):
-    super().__init__(weighted=False, optimizer=None, local_epochs=1)
+  def __init__(self, seed: Optional[Dict[str, torch.Tensor]] = None, *, lr: float = 0.5,
+               weighted: bool = False):
+    super().__init__(weighted=weighted, optimizer=None, local_epochs=1)
     self.seed = seed
     self.lr = lr
 
@@ -214,9 +220,9 @@ class FedSgd(FedAvg):
 
   def aggregate(self, agent_states: list[AgentState]) -> AggrState:
     bundle, _ = aggregate_metrics([state.metrics for state in agent_states])
-    grad_dicts = [state.params for state in agent_states]
+    averaged, weights = _row_weights(agent_states, self.weighted, type(self).__name__)
+    grad_dicts = [state.params for state in averaged]
     _require_one_param_schema(grad_dicts)
-    weights = [1.0 / len(agent_states)] * len(agent_states)
     grads = weighted_fedavg(grad_dicts, weights)
     _require_finite(grads)
     # AggrState.params is the wire slot; under FedSgd what travels in it is the averaged gradient

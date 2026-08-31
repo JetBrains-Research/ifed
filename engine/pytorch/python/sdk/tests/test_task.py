@@ -447,6 +447,24 @@ def test_local_session_close_removes_the_scratch_dir(fake_run):
   assert not os.path.exists(scratch)
 
 
+def test_local_session_after_close_starts_no_second_run(fake_run):
+  calls, runs, store = fake_run
+  handle = session(_plan(), store)
+  handle.step(None)
+  handle.close()
+  with pytest.raises(ValueError, match="closed"):
+    handle.step(None)
+  assert len(calls) == 1
+
+
+def test_local_session_result_survives_close(fake_run):
+  calls, runs, store = fake_run
+  handle = session(_plan(), store)
+  handle.step(None)
+  handle.close()
+  assert handle.result() == "state-1"
+
+
 def test_local_session_keep_preserves_the_scratch_dir(fake_run):
   import shutil
 

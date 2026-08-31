@@ -1219,6 +1219,20 @@ def test_a_scalar_cannot_be_returned_as_a_list():
     m.track("acc", [1.0], ctx)
 
 
+def test_a_registered_scalar_takes_an_int_as_an_ordinary_score():
+  m = Metrics().register_sum("hits")
+  ctx = EvalContext(4, -1, False, False, True)
+  m.track("hits", 3, ctx)
+  assert m.collect().scalars["after_train_hits_sum"] == 3.0
+
+
+def test_an_int_score_still_cannot_fill_a_histogram():
+  m = Metrics().register_histogram("scores")
+  ctx = EvalContext(4, -1, False, False, True)
+  with pytest.raises(ValueError, match="registered as a histogram"):
+    m.track("scores", 3, ctx)
+
+
 def test_histograms_from_two_agents_add_up_bin_by_bin():
   ctx = EvalContext(4, -1, False, False, True)
   bundles = []
@@ -1609,6 +1623,26 @@ def test_fedsgd_aggregate_averages_the_gradients_equally():
 def test_fedsgd_aggregate_names_an_agent_that_sent_no_gradients():
   with pytest.raises(ValueError, match=r"agents \[0\]"):
     FedSgd(_p(0.0)).aggregate([_agent(None), _agent(_p(1.0))])
+
+
+def test_fedsgd_drops_a_zero_row_agent_instead_of_averaging_its_gradient_in():
+  out = FedSgd(_p(0.0)).aggregate([_agent(_p(0.0), 0), _agent(_p(4.0), 9)])
+  assert float(out.params["w"]) == pytest.approx(4.0)
+
+
+def test_fedsgd_raises_when_no_agent_of_the_round_has_rows():
+  with pytest.raises(ValueError, match="no agent with rows to average"):
+    FedSgd(_p(0.0)).aggregate([_agent(_p(1.0), 0)])
+
+
+def test_fedsgd_weighted_weights_each_gradient_by_the_rows_behind_it():
+  out = FedSgd(_p(0.0), weighted=True).aggregate([_agent(_p(0.0), 1), _agent(_p(4.0), 3)])
+  assert float(out.params["w"]) == pytest.approx(3.0)
+
+
+def test_fedsgd_weighted_names_itself_when_an_agent_reports_no_rows():
+  with pytest.raises(ValueError, match="FedSgd"):
+    FedSgd(_p(0.0), weighted=True).aggregate([_agent(_p(1.0))])
 
 
 def test_fedsgd_is_a_fedavg_so_a_subclass_of_either_supplies_every_phase():

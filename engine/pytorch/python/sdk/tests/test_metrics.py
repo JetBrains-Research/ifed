@@ -1777,6 +1777,50 @@ def test_a_score_reads_back_by_name_without_its_suffix():
   assert bundle.overall("loss") == pytest.approx(0.25)
 
 
+def _two_epochs() -> MetricsBundle:
+  m = Metrics().register_avg("acc")
+  m = m.register_histogram("classes", edges=[0.0, 1.0, 2.0])
+  m.track("acc", 0.4, EvalContext(2, 0))
+  m.track("classes", [1.0, 0.0], EvalContext(2, 0))
+  m.track("acc", 0.9, EvalContext(2, 1))
+  m.track("classes", [0.0, 5.0], EvalContext(2, 1))
+  return m.collect()
+
+
+def test_after_epoch_requires_the_epoch_it_reads():
+  bundle = _two_epochs()
+  assert bundle.after_epoch("acc", 1) == pytest.approx(0.9)
+  assert bundle.after_epoch("acc", 0) == pytest.approx(0.4)
+  with pytest.raises(TypeError):
+    bundle.after_epoch("acc")
+  with pytest.raises(ValueError, match="epoch="):
+    bundle.scalar("acc", "after_epoch")
+
+
+def test_the_after_epoch_stage_lists_one_epochs_names_without_its_number():
+  assert _two_epochs().names("after_epoch", 1) == ["acc"]
+  assert _two_epochs().histogram_names("after_epoch", 1) == ["classes"]
+  with pytest.raises(ValueError, match="epoch="):
+    _two_epochs().names("after_epoch")
+
+
+def test_a_histogram_and_its_edges_read_back_from_one_epoch_too():
+  bundle = _two_epochs()
+  assert bundle.histogram("classes", "after_epoch", 1) == [0.0, 5.0]
+  assert bundle.edges("classes", "after_epoch", 1) == [0.0, 1.0, 2.0]
+
+
+def test_a_missing_epoch_score_names_the_epoch_it_looked_in():
+  with pytest.raises(KeyError, match="after_epoch_1_"):
+    _two_epochs().after_epoch("nope", 1)
+
+
+def test_an_unnumbered_epoch_stage_reads_back_with_a_negative_epoch():
+  m = Metrics().register_avg("acc")
+  m.track("acc", 0.3, EvalContext(2))
+  assert m.collect().after_epoch("acc", -1) == pytest.approx(0.3)
+
+
 def test_the_same_names_read_back_after_aggregation():
   merged, _ = aggregate_metrics([_read_back(), _read_back()])
   assert merged.after_train("acc") == pytest.approx(0.5)
