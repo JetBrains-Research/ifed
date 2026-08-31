@@ -4,9 +4,11 @@ import io.grpc.Status
 import io.grpc.StatusRuntimeException
 import io.temporal.api.common.v1.WorkflowExecution
 import io.temporal.api.enums.v1.WorkflowExecutionStatus
+import io.temporal.api.enums.v1.WorkflowIdReusePolicy
 import io.temporal.api.workflowservice.v1.DescribeWorkflowExecutionRequest
 import io.temporal.api.workflowservice.v1.DescribeWorkflowExecutionResponse
 import io.temporal.client.WorkflowClient
+import io.temporal.client.WorkflowExecutionAlreadyStarted
 import io.temporal.client.WorkflowFailedException
 import io.temporal.client.WorkflowNotFoundException
 import io.temporal.client.WorkflowOptions
@@ -32,7 +34,9 @@ import org.jetbrains.ifed.driver.api.temporal.WorkflowTask
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.net.URLEncoder
+import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.time.Duration
 import java.util.*
 
@@ -47,6 +51,14 @@ class DriverCore(
     private val log: Logger = LoggerFactory.getLogger(DriverCore::class.java)
     private const val TASK_WORKFLOW_TYPE = "FederatedTaskWorkflow"
     internal const val TERMINATED_ERROR = "Task was terminated by the server, not cancelled by a caller"
+
+    // A task id the caller's key decides, so the same key reaches the same workflow; hashed, so a
+    // key cannot name a task id someone else owns.
+    internal fun taskIdForKey(key: String): String {
+      val digest = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(StandardCharsets.UTF_8))
+      val bytes = ByteBuffer.wrap(digest)
+      return UUID(bytes.long, bytes.long).toString()
+    }
 
     // Trackio dashboard link for a task that opted into the trackio backend; space_id stays operator-only (never task input).
     // runName is the task id (trackio run name), so the link deep-links to this task's run, not the whole project.
@@ -73,14 +85,24 @@ class DriverCore(
   // nothing left to do by the time it gets here.
   override suspend fun validateTask(task: FederatedTask) = Unit
 
-  override suspend fun createTask(task: FederatedTask): FederatedTaskStatus {
+  override suspend fun createTask(task: FederatedTask, idempotencyKey: String?): FederatedTaskStatus {
     val wfTask = WorkflowTask.of(task, storageSpec, accessTtl)
-    val execution = WorkflowClient.start {
-      val options = WorkflowOptions.newBuilder()
-        .setTaskQueue(DRIVER_TASK_QUEUE)
-        .setWorkflowExecutionTimeout(Duration.ofHours(24))
-        .build()
-      client.newWorkflowStub(FederatedTaskWorkflow::class.java, options).execute(wfTask)
+    val keyedId = idempotencyKey?.let { taskIdForKey(it) }
+    val execution = try {
+      WorkflowClient.start {
+        val options = WorkflowOptions.newBuilder()
+          .setTaskQueue(DRIVER_TASK_QUEUE)
+          .setWorkflowExecutionTimeout(Duration.ofHours(24))
+        if (keyedId != null) {
+          // REJECT_DUPLICATE covers a retry that arrives after the first task already finished.
+          options.setWorkflowId(keyedId)
+            .setWorkflowIdReusePolicy(WorkflowIdReusePolicy.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE)
+        }
+        client.newWorkflowStub(FederatedTaskWorkflow::class.java, options.build()).execute(wfTask)
+      }
+    } catch (e: WorkflowExecutionAlreadyStarted) {
+      log.info("create for idempotency key resolved to existing task {}", e.execution.workflowId)
+      e.execution
     }
     val taskUrl = constructTaskUrl(execution.workflowId, execution.runId)
     return FederatedTaskStatus(

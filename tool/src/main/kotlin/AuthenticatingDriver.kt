@@ -14,8 +14,8 @@ class AuthenticatingDriver(
   private val client: DriverClient
 ) : DriverApi {
 
-  override suspend fun createTask(task: FederatedTask): FederatedTaskStatus {
-    return withAuth { it.createTask(task) }
+  override suspend fun createTask(task: FederatedTask, idempotencyKey: String?): FederatedTaskStatus {
+    return withAuth { it.createTask(task, idempotencyKey) }
   }
 
   override suspend fun validateTask(task: FederatedTask) {

@@ -121,6 +121,71 @@ def test_json_gives_up_after_the_maximum_number_of_attempts(stub_server):
   assert len(stub_server.requests) == _http.MAX_ATTEMPTS
 
 
+# --- a create carries an idempotency key, so retrying it is safe ---
+
+def test_create_task_retries_and_repeats_the_same_idempotency_key(stub_server):
+  """The driver dedupes on the key, so the retry lands on the task the first attempt made."""
+  stub_server.queue(
+    _Response(503, b"gateway"), _Response(200, json.dumps({"taskId": "t-1"}).encode()),
+  )
+  driver = Driver(stub_server.endpoint)
+  assert driver.create_task({"population": "/hive"}) == {"taskId": "t-1"}
+  keys = [request["headers"]["idempotency-key"] for request in stub_server.requests]
+  assert len(keys) == 2
+  assert keys[0] == keys[1], "a retry that changes the key is a second task"
+  assert keys[0]
+
+
+def test_two_creates_send_two_different_keys(stub_server):
+  stub_server.queue(
+    _Response(200, json.dumps({"taskId": "t-1"}).encode()),
+    _Response(200, json.dumps({"taskId": "t-2"}).encode()),
+  )
+  driver = Driver(stub_server.endpoint)
+  driver.create_task({"population": "/hive"})
+  driver.create_task({"population": "/hive"})
+  first, second = (request["headers"]["idempotency-key"] for request in stub_server.requests)
+  assert first != second, "two logical creates must be two tasks"
+
+
+def test_a_create_whose_response_is_lost_is_sent_again_under_the_same_key(monkeypatch):
+  """A read timeout says nothing about whether the driver accepted the request."""
+  keys = []
+
+  def timed_out(request, timeout):
+    keys.append(request.get_header(_http.IDEMPOTENCY_KEY_HEADER))
+    raise TimeoutError("read timed out")
+
+  monkeypatch.setattr(_http, "_read", timed_out)
+  with pytest.raises(DriverError, match=f"after {_http.MAX_ATTEMPTS} attempts"):
+    Driver("http://driver.invalid").create_task({"population": "/hive"})
+  assert len(keys) == _http.MAX_ATTEMPTS
+  assert len(set(keys)) == 1, "every attempt must repeat the first attempt's key"
+
+
+def test_create_iteration_retries_without_a_key(stub_server):
+  """afterIteration is the precondition that dedupes an iteration create; no key is needed."""
+  stub_server.queue(
+    _Response(503, b"gateway"), _Response(200, json.dumps({"iterationNumber": 2}).encode()),
+  )
+  driver = Driver(stub_server.endpoint)
+  assert driver.create_iteration("task-1", {"afterIteration": 1}) == {"iterationNumber": 2}
+  assert len(stub_server.requests) == 2
+  assert "idempotency-key" not in stub_server.requests[0]["headers"]
+
+
+@pytest.mark.parametrize("call", [
+  lambda driver: driver.validate_task({"population": "/hive"}),
+  lambda driver: driver.cancel("task-1"),
+  lambda driver: driver.cancel_iteration("task-1", 3),
+])
+def test_a_post_that_creates_nothing_carries_no_key(stub_server, call):
+  stub_server.queue(_Response(503, b"gateway"), _Response(200, b"{}"))
+  assert call(Driver(stub_server.endpoint)) == {}
+  assert len(stub_server.requests) == 2
+  assert "idempotency-key" not in stub_server.requests[0]["headers"]
+
+
 # --- backoff: grows geometrically, capped at 8s, small jitter added ---
 
 def test_backoff_delay_grows_geometrically_and_caps_at_eight_seconds(monkeypatch):

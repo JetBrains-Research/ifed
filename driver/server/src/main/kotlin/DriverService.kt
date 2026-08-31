@@ -18,6 +18,7 @@ import org.jetbrains.ifed.driver.api.http.AbortRequest
 import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedIterationSpec
 import org.jetbrains.ifed.driver.api.http.FederatedTask
+import org.jetbrains.ifed.driver.api.http.IDEMPOTENCY_KEY_HEADER
 import org.jetbrains.ifed.engine.pytorch.common.PytorchRuntime
 import org.jetbrains.ifed.driver.api.http.IterationConflictException
 import org.jetbrains.ifed.driver.api.temporal.Constants
@@ -36,7 +37,8 @@ fun Routing.driverRoutes(driver: DriverApi, engineRuntime: EngineRuntimeSource) 
       post {
         val spec = call.receive<FederatedTask>()
         validateTask(spec, engineRuntime) ?: return@post
-        val status = driver.createTask(spec)
+        val key = call.request.header(IDEMPOTENCY_KEY_HEADER)?.trim()?.takeIf { it.isNotEmpty() }
+        val status = driver.createTask(spec, key)
         call.respond(status)
       }
       get("/{task-id}") {

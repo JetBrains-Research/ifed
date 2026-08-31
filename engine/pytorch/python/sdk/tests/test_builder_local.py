@@ -164,6 +164,19 @@ def _avg(*names: str) -> Metrics:
   return Metrics().register_avg(*names)
 
 
+def test_a_source_whose_columns_disagree_on_row_count_is_rejected():
+  """_permute leaves a short column in source order, so the run must not reach training."""
+  def ragged(data: Iris) -> Dict[str, torch.Tensor]:
+    out = data.tensors()
+    out["species"] = out["species"][:-1]
+    return out
+
+  plan = ifed.build_train(net=MyNet(), source=ragged, target="species",
+                          loss=Loss.cross_entropy, evaluate=accuracy, metrics=_avg("acc"))
+  with pytest.raises(Exception, match="inconsistent row counts"):
+    _run(plan, iterations=1)
+
+
 def test_a_bare_callable_evaluate_reports_its_metric_after_training():
   state = _run(_floor(evaluate=accuracy, metrics=_avg("acc")), iterations=3)
   assert state.metrics.scalars["after_train_acc"] > 0.0

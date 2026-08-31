@@ -231,7 +231,18 @@ class FedSgd(FedAvg):
         "strategy driven by hand needs FedSgd(seed=MyNet().state_dict())."
       )
     gradients = aggr_state.params
-    stepped = {key: previous[key] - self.lr * gradients[key] for key in gradients}
+    unknown = sorted(key for key in gradients if key not in previous)
+    if unknown:
+      raise ValueError(
+        f"FedSgd steps the weights prepare() carried, and this round's agents sent gradients "
+        f"under {unknown}, which no carried weight matches: the carried names are "
+        f"{sorted(previous)}. Check that every agent runs the net the server seeded."
+      )
+    # a frozen weight gets no gradient, and stepping only the gradients would drop it each round
+    stepped = {
+      key: value - self.lr * gradients[key] if key in gradients else value
+      for key, value in previous.items()
+    }
     return ServerState(
       params=stepped, round=inter_state.round + 1, metrics=aggr_state.metrics,
     )

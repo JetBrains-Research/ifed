@@ -905,8 +905,13 @@ def _require_free_fn(kw: str, fn, shape: str, arities: Tuple[int, ...]) -> int:
       f"function, not a method of the model. Drop the self parameter."
     )
   taken = [p for p in params if p.kind is not p.KEYWORD_ONLY]
-  if any(p.kind is p.VAR_POSITIONAL for p in taken):
-    return arities[0]
+  star = next((p for p in taken if p.kind is p.VAR_POSITIONAL), None)
+  if star is not None:
+    raise ValueError(
+      f"build_train({kw}=...) is called as '{shape}', and the one it got takes *{star.name}, "
+      f"which does not say how many arguments it wants -- so write the parameters out, "
+      f"{' or '.join(str(a) for a in arities)} of them."
+    )
   if len(taken) not in arities:
     raise ValueError(
       f"build_train({kw}=...) is called as '{shape}' -- "

@@ -932,6 +932,23 @@ def test_a_loss_of_the_wrong_arity_raises(arity):
     _floor(loss=namespace["fn"])
 
 
+def test_a_loss_taking_star_args_is_refused():
+  """*rest does not say how many arguments the loss wants, and guessing drops data."""
+  def fn(output: torch.Tensor, target: torch.Tensor, *rest) -> torch.Tensor:
+    return output.sum()
+
+  with pytest.raises(ValueError, match=r"\*rest"):
+    _floor(loss=fn)
+
+
+def test_a_source_taking_star_args_is_refused():
+  def fn(*datasets) -> Dict[str, torch.Tensor]:
+    return datasets[0].tensors()
+
+  with pytest.raises(ValueError, match=r"\*datasets"):
+    build_train(net=MyNet(), source=fn, loss=Loss.cross_entropy, target="species")
+
+
 @pytest.mark.parametrize("shipped", [Loss.cross_entropy, Loss.mse, Loss.bce])
 def test_every_shipped_loss_builds(shipped):
   assert _floor(loss=shipped).model is not None
@@ -1555,6 +1572,25 @@ def test_fedsgd_finalize_steps_the_carried_weights_by_the_averaged_gradient():
   )
   assert float(out.params["w"]) == pytest.approx(8.0)
   assert out.round == 1
+
+
+def test_fedsgd_finalize_keeps_a_weight_that_got_no_gradient():
+  """A frozen layer sends no gradient, and dropping it would shrink the state every round."""
+  out = FedSgd(lr=0.5).finalize(
+    AggrState(params=_p(4.0), metrics=MetricsBundle(scalars={}, histograms={})),
+    InterState(round=0, params={"w": torch.tensor([10.0]), "frozen": torch.tensor([3.0])}),
+  )
+  assert sorted(out.params) == ["frozen", "w"]
+  assert float(out.params["w"]) == pytest.approx(8.0)
+  assert float(out.params["frozen"]) == pytest.approx(3.0)
+
+
+def test_fedsgd_finalize_names_a_gradient_that_matches_no_weight():
+  with pytest.raises(ValueError, match="bias"):
+    FedSgd(lr=0.5).finalize(
+      AggrState(params=_p(1.0, key="bias"), metrics=MetricsBundle(scalars={}, histograms={})),
+      InterState(round=0, params=_p(10.0)),
+    )
 
 
 def test_fedsgd_finalize_without_carried_weights_says_so():

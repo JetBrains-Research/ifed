@@ -19,6 +19,7 @@ import org.jetbrains.ifed.driver.api.http.FederatedIterationSpec
 import org.jetbrains.ifed.driver.api.http.FederatedIterationStatus
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
+import org.jetbrains.ifed.driver.api.http.IDEMPOTENCY_KEY_HEADER
 import org.jetbrains.ifed.driver.api.http.IterationConflictException
 
 class DriverClient(
@@ -41,10 +42,11 @@ class DriverClient(
     }
   }
 
-  override suspend fun createTask(task: FederatedTask): FederatedTaskStatus {
+  override suspend fun createTask(task: FederatedTask, idempotencyKey: String?): FederatedTaskStatus {
     val response = client.post("$endpoint/driver/v1/tasks") {
       applyAuth()
       contentType(ContentType.Application.Json)
+      if (idempotencyKey != null) header(IDEMPOTENCY_KEY_HEADER, idempotencyKey)
       setBody(task)
     }
     return response.bodyOrThrow()

@@ -9,6 +9,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 
 from ifed.errors import DriverError
 from ifed.remote import _auth
@@ -20,6 +21,7 @@ MAX_BACKOFF_MS = 8000
 JSON_TIMEOUT = 30
 ARTIFACT_TIMEOUT = 120
 CHUNK = 1 << 20
+IDEMPOTENCY_KEY_HEADER = "Idempotency-Key"
 
 _TRANSIENT = (urllib.error.URLError, TimeoutError, ConnectionError)
 
@@ -48,7 +50,10 @@ class Driver:
     return self._json("POST", "/driver/v1/tasks:validate", task)
 
   def create_task(self, task: dict) -> dict:
-    return self._json("POST", "/driver/v1/tasks", task)
+    # one key per logical create, so every retry of it lands on the task the first attempt made
+    return self._json(
+      "POST", "/driver/v1/tasks", task, headers={IDEMPOTENCY_KEY_HEADER: uuid.uuid4().hex},
+    )
 
   def status(self, task_id: str) -> dict:
     return self._json("GET", "/driver/v1/tasks/" + _segment(task_id))
@@ -80,7 +85,7 @@ class Driver:
   def _iterations(task_id: str) -> str:
     return "/driver/v1/tasks/" + _segment(task_id) + "/iterations"
 
-  def _json(self, method: str, path: str, body=None):
+  def _json(self, method: str, path: str, body=None, headers: dict | None = None):
     payload = None if body is None else json.dumps(body).encode("utf-8")
     for step in ("anonymous", "authenticate", "reauthenticate"):
       if step == "authenticate":
@@ -88,17 +93,21 @@ class Driver:
       elif step == "reauthenticate":
         self._token = _auth.force_bearer()
       try:
-        return _parse(_fetch(method, self.endpoint + path, payload, self._headers(payload)))
+        return _parse(
+          _fetch(method, self.endpoint + path, payload, self._headers(payload, headers))
+        )
       except DriverError as error:
         if error.status != 401 or step == "reauthenticate":
           raise
 
-  def _headers(self, payload) -> dict:
+  def _headers(self, payload, extra: dict | None = None) -> dict:
     headers = {"Accept": "application/json"}
     if payload is not None:
       headers["Content-Type"] = "application/json"
     if self._token:
       headers["Authorization"] = "Bearer " + self._token
+    if extra:
+      headers.update(extra)
     return headers
 
 
