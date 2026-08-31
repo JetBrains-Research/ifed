@@ -77,6 +77,38 @@ class ParquetDataset:
     if not self.path:
       raise ValueError(f"ParquetDataset('{self.name}') needs path=<parquet file>.")
 
+  @property
+  def _source(self) -> Any:
+    return self.path
+
+
+@dataclass(frozen=True)
+class BuiltInDataset:
+  """A dataset one local agent holds as rows written in the script, strings included.
+
+  ``rows`` is one ``{field: value}`` per record; a column's type comes from its first value,
+  so a ``str`` field arrives as text and needs no parquet on disk.
+  """
+
+  name: str
+  rows: list[dict[str, Any]]
+
+  def __post_init__(self) -> None:
+    if not self.name:
+      raise ValueError("BuiltInDataset needs a dataset name.")
+    if not self.rows:
+      raise ValueError(f"BuiltInDataset('{self.name}') needs rows=[{{field: value}}, ...].")
+    for index, row in enumerate(self.rows):
+      if not isinstance(row, dict):
+        raise TypeError(
+          f"BuiltInDataset('{self.name}') row {index} is {type(row).__name__}, not a "
+          f"{{field: value}} dict."
+        )
+
+  @property
+  def _source(self) -> Any:
+    return self.rows
+
 
 @dataclass(frozen=True, kw_only=True)
 class FederatedDatastore:
@@ -109,9 +141,13 @@ class FederatedDatastore:
 
 @dataclass(frozen=True, kw_only=True)
 class LocalDatastore:
-  """Parquet files on this machine: one file per dataset per agent, so the files are the agents."""
+  """Data on this machine: one parquet file or one row list per dataset per agent.
 
-  datasets: list[ParquetDataset] = field(default_factory=list)
+  Listing a dataset once per agent is what sets the agent count, so the same file or the same
+  rows repeated twice makes two agents.
+  """
+
+  datasets: list[Union[ParquetDataset, BuiltInDataset]] = field(default_factory=list)
 
   def __post_init__(self) -> None:
     counts: dict[str, int] = {}
@@ -123,11 +159,11 @@ class LocalDatastore:
         f"count is ambiguous. List every dataset once per agent, repeating a shared file."
       )
 
-  def agents(self) -> list[dict[str, str]]:
-    """One ``{dataset: path}`` per agent, in the order the files were listed."""
-    by_name: dict[str, list[str]] = {}
+  def agents(self) -> list[dict[str, Any]]:
+    """One ``{dataset: source}`` per agent — a parquet path, or the rows held in the script."""
+    by_name: dict[str, list[Any]] = {}
     for dataset in self.datasets:
-      by_name.setdefault(dataset.name, []).append(dataset.path)
+      by_name.setdefault(dataset.name, []).append(dataset._source)
     count = max((len(paths) for paths in by_name.values()), default=1)
     return [{name: paths[index] for name, paths in by_name.items()} for index in range(count)]
 
@@ -156,8 +192,8 @@ class LocalTask:
     """The scratch dir holding the compiled plan and the materialized datasets, once it exists."""
     return self._work_dir
 
-  def wait(self, timeout: Optional[float] = None, poll: float = 2.0) -> "LocalTask":
-    """Run the plan. ``timeout`` and ``poll`` have no effect: the loop is in-process."""
+  def wait(self) -> "LocalTask":
+    """Run the plan, in this process."""
     self._run()
     return self
 
@@ -200,7 +236,7 @@ class LocalTask:
 
     from ifed.player import play_plan
 
-    parquets = _agent_parquets(self._datastore)
+    parquets, datasets = _agent_sources(self._datastore)
     if self._work_dir is None:
       self._work_dir = tempfile.mkdtemp(prefix="ifed-local-")
       self._finalizer = weakref.finalize(self, _cleanup, self._work_dir, self._keep)
@@ -208,6 +244,7 @@ class LocalTask:
     self._state = play_plan(
       self._plan,
       parquets=parquets,
+      datasets=datasets,
       iterations=self._iterations,
       work_dir=self._work_dir,
       input_dir=self._plan.input_dir,
@@ -245,12 +282,13 @@ class LocalSession:
     """The number of iterations run so far."""
     return 0 if self._run is None else self._run.iteration
 
-  def step(self, state: Any, *, timeout: Optional[float] = None, poll: float = 2.0) -> Any:
+  def step(self, state: Any) -> Any:
     """Run one iteration from ``state`` and return the server state it produced.
 
     ``state`` is required, as on a remote session: pass ``None`` to start from what the run
     already holds — the plan's ``init()`` state before the first step, the last step's state
-    after it. ``timeout`` and ``poll`` have no effect: the iteration is in-process.
+    after it. A remote step also takes ``cardinality``, ``timeout`` and ``poll``; none of the
+    three means anything to an in-process iteration, so this one does not take them.
     """
     run = self._start()
     if state is not None:
@@ -300,7 +338,7 @@ class LocalSession:
 
     from ifed.player import run_plan
 
-    parquets = _agent_parquets(self._datastore)
+    parquets, datasets = _agent_sources(self._datastore)
     self._work_dir = tempfile.mkdtemp(prefix="ifed-local-")
     self._finalizer = weakref.finalize(self, _cleanup, self._work_dir, self._keep)
     if self._keep:
@@ -308,23 +346,30 @@ class LocalSession:
     self._run = run_plan(
       self._plan,
       parquets=parquets,
+      datasets=datasets,
       work_dir=self._work_dir,
       input_dir=self._plan.input_dir,
     )
     return self._run
 
 
-def _agent_parquets(datastore: LocalDatastore) -> list:
-  """One ``{dataset: absolute path}`` per agent, checked to exist before anything compiles."""
+def _agent_sources(datastore: LocalDatastore) -> tuple[list, list]:
+  """Per agent, the parquets to read and the rows to materialize, files checked up front."""
   for dataset in datastore.datasets:
-    if not os.path.isfile(dataset.path):
+    if isinstance(dataset, ParquetDataset) and not os.path.isfile(dataset.path):
       raise FileNotFoundError(
         f"dataset '{dataset.name}' has no parquet at '{dataset.path}' (cwd {os.getcwd()})"
       )
-  return [
-    {name: os.path.abspath(path) for name, path in agent.items()}
-    for agent in datastore.agents()
+  agents = datastore.agents()
+  parquets = [
+    {name: os.path.abspath(src) for name, src in agent.items() if isinstance(src, str)}
+    for agent in agents
   ]
+  rows = [
+    {name: src for name, src in agent.items() if not isinstance(src, str)}
+    for agent in agents
+  ]
+  return parquets, rows
 
 
 def _cleanup(work_dir: str, keep: bool) -> None:

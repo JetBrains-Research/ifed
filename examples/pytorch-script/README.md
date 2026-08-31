@@ -59,7 +59,8 @@ PLAN = ifed.Plan(model=IrisClassifier, init=init, prepare=prepare, aggregate=agg
 store = ifed.FederatedDatastore(server="stgn", population="/hive", cardinality=2)
 # or: ifed.LocalDatastore(datasets=[ifed.ParquetDataset("Iris", path="iris.parquet")] * 2)
 #     — a LocalDatastore has no cardinality: one file per dataset per agent, so two
-#       entries are two agents.
+#       entries are two agents. ifed.BuiltInDataset("Iris", rows) takes the records
+#       themselves, one {field: value} dict per row, and needs no file.
 
 with ifed.submit(PLAN, store, iterations=3) as task:
   task.wait()

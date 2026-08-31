@@ -6,8 +6,8 @@ import os
 import pytest
 
 from ifed.task import (
-  FederatedDataset, FederatedDatastore, LocalDatastore, LocalSession, LocalTask, ParquetDataset,
-  Plan, session, submit,
+  BuiltInDataset, FederatedDataset, FederatedDatastore, LocalDatastore, LocalSession, LocalTask,
+  ParquetDataset, Plan, _agent_sources, session, submit,
 )
 
 
@@ -135,6 +135,45 @@ def test_local_datastore_rejects_a_different_file_count_per_dataset():
 def test_parquet_dataset_requires_a_path():
   with pytest.raises(ValueError, match="path"):
     ParquetDataset("Iris", "")
+
+
+# --- BuiltInDataset: rows written in the script ---
+
+def test_built_in_dataset_makes_one_agent_per_row_list():
+  rows = [{"text": "good", "label": 1}]
+  store = LocalDatastore(datasets=[
+    BuiltInDataset("Reviews", rows), BuiltInDataset("Reviews", rows),
+  ])
+  assert store.agents() == [{"Reviews": rows}, {"Reviews": rows}]
+
+
+def test_built_in_dataset_requires_rows():
+  with pytest.raises(ValueError, match="rows"):
+    BuiltInDataset("Reviews", [])
+
+
+def test_built_in_dataset_rejects_a_row_that_is_not_a_dict():
+  with pytest.raises(TypeError, match="row 1"):
+    BuiltInDataset("Reviews", [{"label": 1}, ("label", 1)])
+
+
+def test_agent_sources_splits_rows_from_parquets(tmp_path):
+  parquet = tmp_path / "iris.parquet"
+  parquet.write_bytes(b"")
+  rows = [{"text": "good", "label": 1}]
+  store = LocalDatastore(datasets=[
+    ParquetDataset("Iris", str(parquet)), BuiltInDataset("Reviews", rows),
+  ])
+  parquets, datasets = _agent_sources(store)
+  assert parquets == [{"Iris": str(parquet)}]
+  assert datasets == [{"Reviews": rows}]
+
+
+def test_agent_sources_checks_only_the_parquets(tmp_path):
+  store = LocalDatastore(datasets=[BuiltInDataset("Reviews", [{"label": 1}])])
+  assert _agent_sources(store) == ([{}], [{"Reviews": [{"label": 1}]}])
+  with pytest.raises(FileNotFoundError, match="no parquet"):
+    _agent_sources(LocalDatastore(datasets=[ParquetDataset("Iris", str(tmp_path / "gone"))]))
 
 
 # --- submit(): dispatch on the datastore, and the arguments each side accepts ---

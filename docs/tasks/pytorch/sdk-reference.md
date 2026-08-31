@@ -799,11 +799,45 @@ into `model.pt`. The path resolves against the caller's directory rather than th
 assets directory.
 
 With `source=` a `Dataset` class there is no `source()` to write: every `String()` field is
-tokenized into `<field>_input_ids` and `<field>_attention_mask`. `features_emb=` narrows that
-to the fields it names, in the order it names them — `features_emb=["body"]` on a dataset
-declaring `title` and `body` produces `body_input_ids` and `body_attention_mask` only, and
-`title` is never tokenized. It needs `tokenizer=` and a class source; a `source()` of your own
-calls `tokenize()` itself.
+tokenized into `<field>_input_ids` and `<field>_attention_mask`. `features_emb=` picks which
+fields, and names the columns they become. What it names on the left is always a field, never a
+column: a list of field names, or a dict from field to the pair `(ids, mask)`:
+
+| `features_emb=` | Columns |
+|---|---|
+| omitted | every `String()` field, in declaration order, as `<field>_input_ids` / `<field>_attention_mask` |
+| `["body"]` | `body_input_ids`, `body_attention_mask`; `title` is never tokenized and costs nothing |
+| `["body", "title"]` | both fields, and in that order — the order it names is the order they are done in |
+| `("body",)` | the same as the list; any list or tuple of names is accepted |
+| `{"text": ("input_ids", "attention_mask")}` | those two names, as given |
+| `{"body": ("b_ids", "b_mask")}` | `b_ids`, `b_mask` — the key is the field, the value is the pair |
+
+With a list the `<field>_` prefix is always there: naming one field still produces
+`body_input_ids`, not plain `input_ids`. A stock `forward(input_ids, attention_mask)` finds a
+prefixed column only when exactly one field carries that suffix, so with a list it binds only
+while one field is tokenized. A dict is the way out: it gives the column the parameter's own
+name, and the other fields stay tokenized.
+
+```python
+plan = ifed.build_train(net=BertLike(), source=Notes, tokenizer=tok, target="label",
+                        loss=ifed.Loss.cross_entropy,
+                        features_emb={"body": ("input_ids", "attention_mask"),
+                                      "title": ("t_ids", "t_mask")})
+```
+
+What it refuses, each with the fix in the message:
+
+- a bare string (`features_emb="body"`) — write a list even for one field.
+- `[]` or `{}` — nothing would be tokenized. Drop the argument to get every field.
+- a field the dataset does not declare, or one it declares numeric. Only `String()` fields are
+  tokenized; numeric ones go in `features=`.
+- the same field twice — it would be tokenized into the same two columns.
+- a dict entry that is not two names — one name would leave the mask's to a rule the line does
+  not show.
+- a column named after a field the dataset declares — it would replace that field's own column.
+- the same column name given twice, and a column name `forward` cannot take as a parameter.
+- `source=` a function of your own, or no `tokenizer=`. `features_emb=` only drives the
+  generated `source()`; a written one calls `tokenize()` itself and names its own columns.
 
 ```python
 tok  = ifed.Tokenizer.from_file("tokenizer.json", max_len=128)

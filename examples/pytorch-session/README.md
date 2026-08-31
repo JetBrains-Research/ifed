@@ -105,6 +105,8 @@ built: `setup.sh` installs from `engine/pytorch/python/dist` if wheels are there
 ## See also
 
 - [Script Submit](../pytorch-script/README.md) — the same plan with a fixed iteration count.
+- [Off-the-Shelf Encoder](../pytorch-text-session/README.md) — a session over text and a traced HF model.
+- [Client-Side Optimizer](../pytorch-client-optimizer/README.md) — the same loop with the optimizer, and the weights, held here.
 - [Client-driven tasks](../../docs/dev/client-driven-tasks.md) — the HTTP contract underneath.
 - [PyTorch model](../../docs/tasks/pytorch/model.md) — `FederatedModel`, `source()`/`forward()`/`loss()`.
 - [Concepts](../../docs/concepts.md) — federated lifecycle.

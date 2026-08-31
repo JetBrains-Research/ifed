@@ -648,6 +648,22 @@ class TitleNet(BodyNet):
     return self.fc((self.emb_layer(title_input_ids) * mask).sum(dim=1))
 
 
+class BIdsNet(BodyNet):
+  """Reads the columns a dict features_emb= renamed, one name given and the mask following it."""
+
+  def forward(self, b_input_ids: torch.Tensor,
+              b_attention_mask: torch.Tensor) -> torch.Tensor:
+    mask = b_attention_mask.unsqueeze(-1).float()
+    return self.fc((self.emb_layer(b_input_ids) * mask).sum(dim=1))
+
+
+class BShortNet(BodyNet):
+  """Reads the two names a dict features_emb= gave outright."""
+
+  def forward(self, b_ids: torch.Tensor, b_mask: torch.Tensor) -> torch.Tensor:
+    return self.fc((self.emb_layer(b_ids) * b_mask.unsqueeze(-1).float()).sum(dim=1))
+
+
 def _notes_plan(**kwargs):
   kwargs.setdefault("net", BodyNet())
   kwargs.setdefault("source", Notes)
@@ -660,6 +676,10 @@ def test_features_emb_picks_one_field_out_of_several():
 
 def test_features_emb_keeps_the_order_it_was_given():
   assert _notes_plan(features_emb=["body", "title"]).model().emb == ["body", "title"]
+
+
+def test_features_emb_takes_a_tuple_too():
+  assert _notes_plan(features_emb=("body",)).model().emb == ["body"]
 
 
 def test_without_features_emb_every_string_field_is_tokenized():
@@ -714,6 +734,105 @@ def test_a_model_that_skips_the_mask_binds_what_it_does_name():
 
   plan = _notes_plan(net=NoMask(), features_emb=["body"])
   assert _args(plan, 1) == ["body_input_ids"]
+
+
+class PlainNet(BodyNet):
+  """Off the shelf: its parameters are the plain column names, with no field prefix."""
+
+  def forward(self, input_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
+    mask = attention_mask.unsqueeze(-1).float()
+    return self.fc((self.emb_layer(input_ids) * mask).sum(dim=1))
+
+
+def test_a_dict_names_the_columns_a_field_becomes():
+  plan = _notes_plan(net=PlainNet(),
+                     features_emb={"body": ("input_ids", "attention_mask")})
+  assert plan.model().emb == ["body"]
+  assert _args(plan, 2) == ["input_ids", "attention_mask"]
+
+
+def test_a_dict_entry_of_one_name_raises():
+  with pytest.raises(TypeError, match=r"\('b_input_ids', 'attention_mask'\)"):
+    _notes_plan(net=BIdsNet(), features_emb={"body": "b_input_ids"})
+
+
+def test_the_two_names_in_a_dict_are_taken_as_they_are():
+  model = _notes_plan(net=BShortNet(), features_emb={"body": ("b_ids", "b_mask")}).model()
+  assert model.emb_ids == ["b_ids"]
+  assert model.emb_mask == ["b_mask"]
+
+
+def test_a_dict_keeps_the_order_it_was_given():
+  plan = _notes_plan(net=BShortNet(), features_emb={"body": ("b_ids", "b_mask"),
+                                                   "title": ("t_ids", "t_mask")})
+  assert plan.model().emb == ["body", "title"]
+  assert plan.model().emb_ids == ["b_ids", "t_ids"]
+
+
+def test_a_dict_lets_a_stock_net_bind_with_both_fields_tokenized():
+  # the list form cannot: two '<field>_input_ids' make a plain 'input_ids' ambiguous
+  plan = _notes_plan(net=PlainNet(),
+                     features_emb={"body": ("input_ids", "attention_mask"),
+                                   "title": ("t_ids", "t_mask")})
+  assert plan.model().emb == ["body", "title"]
+  assert _args(plan, 2) == ["input_ids", "attention_mask"]
+
+
+def test_the_ambiguous_parameter_message_names_the_dict_form():
+  with pytest.raises(ValueError, match=r"features_emb=\{'body': \('input_ids', '<mask>'\)\}"):
+    _notes_plan(net=PlainNet())
+
+
+def test_a_dict_naming_an_unknown_field_raises():
+  with pytest.raises(ValueError, match=r"names \['nope'\], which"):
+    _notes_plan(features_emb={"nope": ("input_ids", "attention_mask")})
+
+
+def test_a_dict_naming_a_numeric_field_raises():
+  with pytest.raises(ValueError, match="declares as numeric fields"):
+    _notes_plan(features_emb={"label": ("input_ids", "attention_mask")})
+
+
+def test_an_empty_dict_raises():
+  with pytest.raises(ValueError, match=r"features_emb=\{\}\) names no field"):
+    _notes_plan(features_emb={})
+
+
+def test_a_dict_entry_of_three_names_raises():
+  with pytest.raises(TypeError, match="the two column names it becomes"):
+    _notes_plan(features_emb={"body": ("a_ids", "a_mask", "a_extra")})
+
+
+def test_a_dict_entry_that_names_nothing_raises():
+  with pytest.raises(TypeError, match=r"gives 'body' 3"):
+    _notes_plan(features_emb={"body": 3})
+
+
+def test_a_column_named_after_a_field_of_the_dataset_raises():
+  with pytest.raises(ValueError, match=r"would write \['label'\]"):
+    _notes_plan(features_emb={"body": ("label", "b_mask")})
+
+
+def test_two_fields_given_the_same_column_raises():
+  with pytest.raises(ValueError, match=r"gives \['input_ids'\]"):
+    _notes_plan(features_emb={"body": ("input_ids", "b_mask"),
+                              "title": ("input_ids", "t_mask")})
+
+
+def test_a_column_forward_cannot_take_as_a_parameter_raises():
+  with pytest.raises(ValueError, match="cannot take as parameter names"):
+    _notes_plan(features_emb={"body": ("b ids", "b-mask")})
+
+
+def test_a_dict_without_a_tokenizer_raises():
+  with pytest.raises(ValueError, match="needs a tokenizer"):
+    build_train(net=PlainNet(), source=Notes, target="label", loss=Loss.cross_entropy,
+                features_emb={"body": ("input_ids", "attention_mask")})
+
+
+def test_a_dict_with_a_source_of_your_own_raises():
+  with pytest.raises(ValueError, match="source= is a function of your own"):
+    _text_plan(features_emb={"text": ("input_ids", "attention_mask")})
 
 
 def test_features_emb_naming_an_unknown_field_raises():

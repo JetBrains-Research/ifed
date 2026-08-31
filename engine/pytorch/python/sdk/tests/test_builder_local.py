@@ -741,6 +741,35 @@ def test_a_column_features_emb_left_out_is_not_in_the_rows():
     )
 
 
+def test_a_dict_features_emb_names_the_columns_a_stock_net_reads():
+  """No prefix to match: 'input_ids' is what the column is called, so the net binds exactly."""
+  tok = ifed.Tokenizer.from_file(TOK_JSON, max_len=16)
+  plan = ifed.build_train(
+    net=TextNet(tok.vocab_size(), tok.pad_id()), source=Noted, tokenizer=tok,
+    features_emb={"text": ("input_ids", "attention_mask")},
+    target="label", loss=Loss.cross_entropy, batch_size=8,
+  )
+  state = _run(plan, iterations=2, store=NOTED_STORE)
+  assert state.metrics.overall("n") == TEXT_ROWS
+  assert state.metrics.overall("loss") > 0.0
+  assert _total_abs(state.params) > 0.0
+
+
+def test_both_fields_tokenized_and_one_named_for_the_stock_net():
+  """Two tokenized fields would make a plain 'input_ids' ambiguous; the dict names it instead."""
+  tok = ifed.Tokenizer.from_file(TOK_JSON, max_len=16)
+  plan = ifed.build_train(
+    net=TextNet(tok.vocab_size(), tok.pad_id()), source=Noted, tokenizer=tok,
+    features_emb={"text": ("input_ids", "attention_mask"),
+                  "note": ("note_ids", "note_mask")},
+    target="label", loss=Loss.cross_entropy, batch_size=8,
+  )
+  assert plan.model().emb_ids == ["input_ids", "note_ids"]
+  state = _run(plan, iterations=2, store=NOTED_STORE)
+  assert state.metrics.overall("n") == TEXT_ROWS
+  assert _total_abs(state.params) > 0.0
+
+
 def test_a_net_that_reads_ids_and_ignores_the_mask_trains():
   """A GPT-style net takes input_ids alone; the mask column exists and nothing reads it."""
   tok = ifed.Tokenizer.from_file(TOK_JSON, max_len=16)
@@ -755,4 +784,33 @@ def test_a_net_that_reads_ids_and_ignores_the_mask_trains():
   )
   state = _run(plan, iterations=2, store=NOTED_STORE)
   assert state.metrics.overall("n") == TEXT_ROWS
+  assert _total_abs(state.params) > 0.0
+
+
+# --- BuiltInDataset: the rows written in the script, no parquet on disk ---
+
+SCRIPT_ROWS = [{"text": text, "note": "ignore me", "label": label} for text, label in _SAMPLES]
+SCRIPT_STORE = ifed.LocalDatastore(datasets=[
+  ifed.BuiltInDataset("Reviews", SCRIPT_ROWS), ifed.BuiltInDataset("Reviews", SCRIPT_ROWS),
+])
+
+
+def test_text_rows_written_in_the_script_train_like_a_parquet(text_state):
+  state = _run(_text_plan(), iterations=3, store=SCRIPT_STORE)
+  assert state.metrics.overall("n") == TEXT_ROWS
+  assert set(state.params) == set(text_state.params)
+  assert _total_abs(state.params) > 0.0
+
+
+def test_numeric_rows_written_in_the_script_train():
+  rows = [
+    {"sepal_length": 5.1 + i * 0.02, "sepal_width": 3.5, "petal_length": 1.4,
+     "petal_width": 0.2, "species": i % 3}
+    for i in range(60)
+  ]
+  store = ifed.LocalDatastore(datasets=[
+    ifed.BuiltInDataset("Iris", rows), ifed.BuiltInDataset("Iris", rows),
+  ])
+  state = _run(_floor(), iterations=2, store=store)
+  assert state.metrics.overall("n") == 120.0
   assert _total_abs(state.params) > 0.0

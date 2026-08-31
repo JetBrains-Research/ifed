@@ -60,11 +60,11 @@ def _template_source1(self, d0: "_IFED_D0") -> Dict[str, torch.Tensor]:
     out = d0.tensors()
     if self.has_tok:
       strings = d0.strings()
-      # the field names travel in self.emb, so none of them is baked into this text
-      for name in self.emb:
-        input_ids, attention_mask = strings.get(name).tokenize(self.tok)
-        out[name + "_input_ids"] = input_ids
-        out[name + "_attention_mask"] = attention_mask
+      # the field and column names travel in self.emb*, so none of them is baked into this text
+      for index in range(len(self.emb)):
+        input_ids, attention_mask = strings.get(self.emb[index]).tokenize(self.tok)
+        out[self.emb_ids[index]] = input_ids
+        out[self.emb_mask[index]] = attention_mask
   elif self.has_tok:
     out = _IFED_USER_SOURCE(d0, self.tok)
   else:

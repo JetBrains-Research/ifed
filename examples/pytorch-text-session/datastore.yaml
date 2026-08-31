@@ -1,0 +1,26 @@
+# What a simulated agent holds: the same sixteen sentences reviews.py trains on locally, as
+# rows in the spec itself. `ifed agent` builds its datastore from this file, so the example
+# ships no data file. A real agent names `path:` or `url:` here instead -- its data is its own,
+# and does not travel in a config.
+- name: Reviews
+  schema:
+    text: string
+    note: string
+    label: int64
+  values:
+    - {"text": "this movie was great and i loved it", "note": "not tokenized", "label": 1}
+    - {"text": "an absolute masterpiece of cinema", "note": "not tokenized", "label": 1}
+    - {"text": "wonderful acting and a brilliant story", "note": "not tokenized", "label": 1}
+    - {"text": "a delightful and heartwarming experience", "note": "not tokenized", "label": 1}
+    - {"text": "i loved every minute of this film", "note": "not tokenized", "label": 1}
+    - {"text": "brilliant acting and a wonderful story", "note": "not tokenized", "label": 1}
+    - {"text": "a great film and a delightful story", "note": "not tokenized", "label": 1}
+    - {"text": "the movie was wonderful and heartwarming", "note": "not tokenized", "label": 1}
+    - {"text": "a terrible boring waste of time", "note": "not tokenized", "label": 0}
+    - {"text": "i hated every minute of this film", "note": "not tokenized", "label": 0}
+    - {"text": "dull predictable and poorly written", "note": "not tokenized", "label": 0}
+    - {"text": "the worst movie i have ever seen", "note": "not tokenized", "label": 0}
+    - {"text": "a boring and dull experience", "note": "not tokenized", "label": 0}
+    - {"text": "the acting was terrible and poorly written", "note": "not tokenized", "label": 0}
+    - {"text": "this film was a waste of time", "note": "not tokenized", "label": 0}
+    - {"text": "the worst story i have ever seen", "note": "not tokenized", "label": 0}

@@ -47,6 +47,10 @@ _EVALUATE_EXTRAS: Final = ("data",)
 
 _PREFIX = "net."
 
+# what the two columns a tokenized field becomes are called by default
+_IDS = "input_ids"
+_MASK = "attention_mask"
+
 # absent, as opposed to a strategy that deliberately sets the slot to None
 _UNSET = object()
 
@@ -105,6 +109,15 @@ SourceFn = Union[
   _Source3T[Any, Any, Any],
 ]
 
+# which String() fields are tokenized, and what the two columns each becomes are called
+EmbNames = Union[
+  # ['title', 'body'] -> title_input_ids, title_attention_mask, body_input_ids, ...
+  List[str],
+  Tuple[str, ...],
+  # {'text': ('input_ids', 'attention_mask')} -> those two names, as given
+  Dict[str, Union[Tuple[str, str], List[str]]],
+]
+
 LossFn = Union[
   # def loss(output: Output, target: Target) -> LossValue
   Callable[[Output, Target], LossValue],
@@ -151,7 +164,7 @@ def build_train(*, net: torch.nn.Module,
                 loss: LossFn,
                 target: Optional[str] = None,
                 features: Optional[List[str]] = None,
-                features_emb: Optional[List[str]] = None,
+                features_emb: Optional[EmbNames] = None,
                 batch_size: Optional[int] = 32,
                 shuffle: bool = True,
                 evaluate: Union[Evaluate, EvaluateFn, None] = None,
@@ -189,11 +202,36 @@ def build_train(*, net: torch.nn.Module,
     features: The schema fields concatenated into the net's input, in order. Defaults to
       every numeric field except ``target``, and is refused when the net reads the columns
       by name.
-    features_emb: The ``String()`` fields ``tokenizer=`` turns into token columns, each one
-      becoming ``<field>_input_ids`` and ``<field>_attention_mask``. Defaults to every
-      ``String()`` field, so ``features_emb=['text']`` is how one field out of several is
-      picked. Only for ``source=`` a ``Dataset`` class: a ``source()`` of your own calls
-      ``tokenize()`` itself and names the columns it returns.
+    features_emb: The ``String()`` fields ``tokenizer=`` turns into token columns, and what
+      the two columns each field becomes are called. It names fields, never columns, and takes
+      either a list or a dict. Omitted, every ``String()`` field the dataset declares is
+      tokenized, in declaration order, into ``<field>_input_ids`` and
+      ``<field>_attention_mask``.
+
+      A **list** -- or a tuple -- picks the fields, and the order it names them is the order
+      they are tokenized in. The columns keep the default names, so ``['body']`` gives
+      ``body_input_ids`` and ``body_attention_mask``, and ``title`` is not tokenized at all::
+
+        features_emb=['body']
+        features_emb=['body', 'title']
+
+      A **dict** picks the same fields and names their columns: the key is the field, the value
+      is the pair ``(ids, mask)``. Both names are given, so nothing is derived::
+
+        features_emb={'text': ('input_ids', 'attention_mask')}
+        features_emb={'title': ('a_input_ids', 'a_mask'),
+                      'body': ('b_input_ids', 'b_mask')}
+
+      Naming the columns is what lets a stock ``forward(input_ids, attention_mask)`` bind while
+      more than one field is tokenized: a parameter finds ``<field>_<name>`` only when exactly
+      one column matches, and the dict gives it the exact name instead.
+
+      Refused, each saying so: a bare string, an empty list or dict, a field the dataset does
+      not declare, a numeric field (those go in ``features=``), the same field twice, a dict
+      entry that is not two names, a column named after a field the dataset declares (it would
+      replace that field's own column), the same column name twice, a column name ``forward``
+      cannot take as a parameter, no ``tokenizer=``, and ``source=`` a function of your own --
+      that one calls ``tokenize()`` itself and names the columns it returns.
     batch_size: Samples per batch. ``None`` is the whole dataset in one batch.
     shuffle: Shuffle the training data each epoch.
     evaluate: ``Evaluate(fn, holdout=..., at=...)``, or a bare ``fn`` for its defaults.
@@ -269,10 +307,10 @@ def build_train(*, net: torch.nn.Module,
       f"{_label(datasets)} declares none: its fields are {schema}. Declare the text as "
       f"String(), or drop tokenizer=."
     )
-  emb_names = _resolve_emb(features_emb, from_class, tokenizer, text_names, datasets, schema)
-  tokenized_names = [
-    f"{f}{suffix}" for f in emb_names for suffix in ("_input_ids", "_attention_mask")
-  ]
+  emb_names, emb_ids, emb_mask = _resolve_emb(
+    features_emb, from_class, tokenizer, text_names, datasets, schema,
+  )
+  tokenized_names = [c for pair in zip(emb_ids, emb_mask) for c in pair]
 
   loss_arity = _require_free_fn("loss", loss, _LOSS_SHAPE, (2, 3))
   evaluate = Evaluate(evaluate) if callable(evaluate) else evaluate
@@ -336,8 +374,8 @@ def build_train(*, net: torch.nn.Module,
   # only the cat'd tensor has to be float, and only it leaves the string columns behind
   if auto_tokenized and not bound:
     raise ValueError(
-      f"build_train(tokenizer=...) tokenized {emb_names} into '<field>_input_ids' and "
-      f"'<field>_attention_mask', int64 ids an embedding reads, and {name}.forward takes one "
+      f"build_train(tokenizer=...) tokenized {emb_names} into {sorted(tokenized_names)}, "
+      f"int64 ids an embedding reads, and {name}.forward takes one "
       f"parameter named {net_params[0][0]!r}, which matches none of them, so it is handed one "
       f"cat'd float tensor of the numeric fields. Name it after a column: {sorted(known)}."
     )
@@ -544,6 +582,8 @@ def build_train(*, net: torch.nn.Module,
     self.has_tok = tokenizer is not None
     self.from_class = from_class
     self.emb = list(emb_names)
+    self.emb_ids = list(emb_ids)
+    self.emb_mask = list(emb_mask)
     if tokenizer is not None:
       self.tok = tokenizer
     self.register_buffer("rows", torch.zeros(1))
@@ -566,6 +606,8 @@ def build_train(*, net: torch.nn.Module,
       "has_tok": Final[bool],
       "from_class": Final[bool],
       "emb": Final[List[str]],
+      "emb_ids": Final[List[str]],
+      "emb_mask": Final[List[str]],
     },
     **methods,
   }
@@ -584,50 +626,100 @@ def build_train(*, net: torch.nn.Module,
 
 
 def _resolve_emb(features_emb, from_class, tokenizer, text_names, datasets, schema):
-  """The ``String()`` fields the generated ``source()`` tokenizes, in the order it does them."""
+  """The ``String()`` fields the generated ``source()`` tokenizes, and the columns each becomes.
+
+  Returns the field names in the order they are tokenized, and the ids and mask column name
+  each one writes, as three lists of the same length.
+  """
   if features_emb is None:
-    return list(text_names) if from_class and tokenizer is not None else []
-  if not isinstance(features_emb, (list, tuple)):
+    fields = list(text_names) if from_class and tokenizer is not None else []
+    return fields, [f"{f}_{_IDS}" for f in fields], [f"{f}_{_MASK}" for f in fields]
+  if not isinstance(features_emb, (list, tuple, dict)):
     raise TypeError(
-      f"build_train(features_emb=...) takes a list of String() field names, got "
-      f"{type(features_emb).__name__}. Write features_emb=['text'] even for a single field."
+      f"build_train(features_emb=...) takes a list of String() field names, or a dict naming "
+      f"the columns each field becomes, got {type(features_emb).__name__}. Write "
+      f"features_emb=['text'] even for a single field."
     )
+  fields = list(features_emb)
   if not from_class:
     raise ValueError(
-      f"build_train(features_emb={list(features_emb)}) names the fields the generated "
+      f"build_train(features_emb={fields}) names the fields the generated "
       f"source() tokenizes, and source= is a function of your own. Call "
       f"data.<field>.tokenize(tok) in it and name the columns it returns."
     )
   if tokenizer is None:
     raise ValueError(
-      f"build_train(features_emb={list(features_emb)}) needs a tokenizer to turn those "
+      f"build_train(features_emb={fields}) needs a tokenizer to turn those "
       f"fields into token columns. Pass tokenizer=ifed.Tokenizer.from_file(path, max_len)."
     )
-  if not features_emb:
+  if not fields:
+    empty = "{}" if isinstance(features_emb, dict) else "[]"
     raise ValueError(
-      "build_train(features_emb=[]) names no field, so nothing would be tokenized. Name a "
-      "String() field, or drop features_emb= to tokenize every one of them."
+      f"build_train(features_emb={empty}) names no field, so nothing would be tokenized. Name "
+      f"a String() field, or drop features_emb= to tokenize every one of them."
     )
-  unknown = [f for f in features_emb if f not in schema]
+  unknown = [f for f in fields if f not in schema]
   if unknown:
     raise ValueError(
       f"build_train(features_emb=...) names {unknown}, which {_label(datasets)} does not "
       f"declare; its fields are {schema}."
     )
-  numeric = [f for f in features_emb if f not in text_names]
+  numeric = [f for f in fields if f not in text_names]
   if numeric:
     raise ValueError(
       f"build_train(features_emb=...) names {numeric}, which {_label(datasets)} declares as "
       f"numeric fields. Only String() fields are tokenized; its string fields are "
       f"{text_names}. Pass numeric fields as features= instead."
     )
-  repeated = sorted(f for f, n in collections.Counter(features_emb).items() if n > 1)
+  repeated = sorted(f for f, n in collections.Counter(fields).items() if n > 1)
   if repeated:
     raise ValueError(
       f"build_train(features_emb=...) names {repeated} more than once, so the same field "
       f"would be tokenized twice into the same columns. Name each field once."
     )
-  return list(features_emb)
+  ids, mask = _emb_columns(features_emb, fields)
+  columns = ids + mask
+  clash = sorted({c for c in columns if c in schema})
+  if clash:
+    raise ValueError(
+      f"build_train(features_emb=...) would write {clash}, which {_label(datasets)} declares "
+      f"as fields of its own, so the token column would replace the field's. Name the columns "
+      f"something else."
+    )
+  collided = sorted(c for c, n in collections.Counter(columns).items() if n > 1)
+  if collided:
+    raise ValueError(
+      f"build_train(features_emb=...) gives {collided} to more than one column, so one would "
+      f"overwrite the other. Every column carries its own name."
+    )
+  unreadable = sorted(c for c in columns if not c.isidentifier())
+  if unreadable:
+    raise ValueError(
+      f"build_train(features_emb=...) names the columns {unreadable}, which forward cannot "
+      f"take as parameter names, so nothing could read them. Name them like identifiers."
+    )
+  return fields, ids, mask
+
+
+def _emb_columns(features_emb, fields):
+  """The ids and mask column each field writes: the defaults, or the two names a dict gives."""
+  if not isinstance(features_emb, dict):
+    return [f"{f}_{_IDS}" for f in fields], [f"{f}_{_MASK}" for f in fields]
+  ids, mask = [], []
+  for field in fields:
+    names = features_emb[field]
+    if (isinstance(names, (list, tuple)) and len(names) == 2
+        and all(isinstance(n, str) for n in names)):
+      ids.append(names[0])
+      mask.append(names[1])
+    else:
+      # one name would leave the mask's to a rule the line does not show
+      shown = f"({names!r}, {_MASK!r})" if isinstance(names, str) else "('<ids>', '<mask>')"
+      raise TypeError(
+        f"build_train(features_emb=...) gives {field!r} {names!r}, and a dict gives each field "
+        f"the two column names it becomes: {field!r}: {shown}."
+      )
+  return ids, mask
 
 
 def _forward_template(bound: List[str], unwrap: bool):
@@ -725,13 +817,17 @@ def _bind_forward(name: str, params: List[Tuple[str, bool]], columns: Optional[L
     param = unmatched[0]
     suffixed = [c for c in (columns or []) if c.endswith("_" + param)]
     fields = sorted(c[: -len(param) - 1] for c in suffixed)
-    # several '<field>_<param>' means the fields are what has to be narrowed, not the parameter
-    advice = (
-      f"Pass features_emb=['{fields[0]}'] to tokenize one of {fields}, or rename the parameter "
-      f"after the column it means."
-      if len(suffixed) > 1 else
-      f"Rename the parameter, or return {param!r} from a source() of your own."
-    )
+    if len(suffixed) > 1:
+      # several '<field>_<param>' means the columns are what to narrow, not the parameter
+      named = (f"{fields[0]!r}: ({param!r}, '<mask>')" if param.endswith(_IDS)
+               else f"{fields[0]!r}: ('<ids>', {param!r})")
+      advice = (
+        f"Pass features_emb=['{fields[0]}'] to tokenize one of {fields}, "
+        f"features_emb={{{named}}} to call that column {param!r} outright, or rename the "
+        f"parameter after the column it means."
+      )
+    else:
+      advice = f"Rename the parameter, or return {param!r} from a source() of your own."
     raise ValueError(
       f"{name}.forward reads its columns by parameter name, and {param!r} matches none of "
       f"{sorted(columns or [])}"

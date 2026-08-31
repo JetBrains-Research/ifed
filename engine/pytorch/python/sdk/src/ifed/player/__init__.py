@@ -317,18 +317,16 @@ class Run:
     self._export_fn = export_fn
     meta_map = _read_dataset_meta(config_json)
 
+    # An agent can hold both: parquet files for some datasets, rows in the script for others.
     self._agent_dirs: list[str] = []
-    if parquets is not None:
-      for a, agent_parquets in enumerate(parquets):
-        agent_dir = os.path.join(work_dir, "datasets", str(a))
-        for ds_name, parquet_path in agent_parquets.items():
-          _materialize_parquet(ds_name, parquet_path, agent_dir, meta=meta_map.get(ds_name))
-        self._agent_dirs.append(agent_dir)
-    else:
-      for a, agent_data in enumerate(datasets):
-        agent_dir = os.path.join(work_dir, "datasets", str(a))
-        _materialize_agent(agent_data, agent_dir, meta_map=meta_map)
-        self._agent_dirs.append(agent_dir)
+    parquets = parquets or []
+    datasets = datasets or []
+    for a in range(max(len(parquets), len(datasets))):
+      agent_dir = os.path.join(work_dir, "datasets", str(a))
+      for ds_name, parquet_path in (parquets[a] if a < len(parquets) else {}).items():
+        _materialize_parquet(ds_name, parquet_path, agent_dir, meta=meta_map.get(ds_name))
+      _materialize_agent(datasets[a] if a < len(datasets) else {}, agent_dir, meta_map=meta_map)
+      self._agent_dirs.append(agent_dir)
 
     self._server_state_path = os.path.join(work_dir, "server_state.pt")
     self._inter_state_path = os.path.join(work_dir, "inter_state.pt")

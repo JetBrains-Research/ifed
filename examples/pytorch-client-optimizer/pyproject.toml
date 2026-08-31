@@ -1,0 +1,19 @@
+[project]
+name = "pytorch-client-optimizer"
+version = "1.0.0"
+requires-python = ">=3.10"
+dependencies = [
+    "ifed-sdk==5.0.0",
+    "torch==2.11.0",
+]
+
+# Temporary, for testing this checkout: the ifed wheels come from the working tree's build output
+# rather than the registry. Delete this block to go back to the published ones.
+[[tool.uv.index]]
+name = "local_dist"
+url = "../../engine/pytorch/python/dist"
+format = "flat"
+
+[[tool.uv.index]]
+name = "jetbrains_fed"
+url = "https://packages.jetbrains.team/pypi/p/fed/python/simple/"

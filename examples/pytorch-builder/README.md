@@ -32,7 +32,7 @@ Each rung is one keyword. `iris.py` turns every one of them on; drop any and the
 | `strategy=` | `FedAvg()`; subclass it, or write any object with the four phases |
 | `batch_size=` / `shuffle=` | 32, shuffled |
 | `tokenizer=` | no text; the `String()` fields become `<field>_input_ids` and `<field>_attention_mask` |
-| `features_emb=` | every `String()` field, when only some of them should be tokenized |
+| `features_emb=` | every `String()` field; a list picks them, a dict also names their columns |
 | `input_dir=` | the caller's directory; it is handed to `init(dir)` and is where the build reads its files |
 
 None of these takes `self`. `source`, `loss` and `evaluate` are plain functions:
@@ -111,8 +111,8 @@ was pretrained with travel inside `model.pt`, and its own parameter names come b
   traced dict output is refused.
 - Trace in the mode you train in. `train()` keeps dropout on, `eval()` bakes it off.
 - Only the arguments you trace with exist afterwards, and Python control flow is baked as it ran.
-- A traced model can hold CPU constants that do not move with the module, so run it on the CPU
-  (`gpu: false`) unless you have checked it on the device.
+- A trace bakes the device it ran on into its constants, and no `.to()` moves them: trace on the
+  device the agents will train on, and pass `gpu: false` when that is the CPU.
 
 ## Text
 
@@ -148,8 +148,34 @@ plan = ifed.build_train(net=BodyNet(), source=Notes, tokenizer=tok, features_emb
 Only `body_input_ids` and `body_attention_mask` exist; `title` is never tokenized and costs
 nothing. That is also what makes an off-the-shelf net work here: with both fields tokenized,
 a parameter named plain `input_ids` matches two columns and is refused, and narrowing to one
-field leaves exactly one match. So `features_emb=["body"]` is the difference between a stock
-`forward(input_ids, attention_mask)` binding and having to rename its parameters.
+field leaves exactly one match.
+
+A dict is the other way there — it names the two columns a field becomes, so no field has to be
+dropped:
+
+| `features_emb=` | Columns |
+|---|---|
+| omitted | every `String()` field, in declaration order, as `<field>_input_ids` and `<field>_attention_mask` |
+| `["body"]` | `body_input_ids`, `body_attention_mask` |
+| `["body", "title"]` | both fields, and in that order |
+| `("body",)` | the same as the list — a list or a tuple |
+| `{"text": ("input_ids", "attention_mask")}` | those two names, as given |
+| `{"body": ("b_ids", "b_mask")}` | `b_ids`, `b_mask` — the key is the field, the value is the pair |
+
+So a stock `forward(input_ids, attention_mask)` binds either by narrowing to one field, or by
+naming that field's columns after its parameters:
+
+```python
+plan = ifed.build_train(net=Stock(), source=Notes, tokenizer=tok, target="label",
+                        loss=ifed.Loss.cross_entropy,
+                        features_emb={"body": ("input_ids", "attention_mask"),
+                                      "title": ("t_ids", "t_mask")})
+```
+
+A bare string, an empty list or dict, an unknown field, a numeric field, the same field twice,
+an entry that is not two names, a column named after a field of the dataset, the same column
+twice, a `source()` of your own and a missing `tokenizer=` are each refused, and the message
+names the fix.
 
 Write a `source()` instead to compute a column or join datasets. The tokenizer comes last,
 annotated `ifed.Tokenizer`, and `features_emb=` does not apply — the function names its own
@@ -219,7 +245,9 @@ class Rounds(FedAvg):
 ```
 
 An object of your own with those four methods works too — `Strategy` is a protocol, not a base
-class. Whatever the strategy returns from `init`/`finalize` is what `task.result()` hands back.
+class. Whatever the strategy returns from `init`/`finalize` is what `task.result()` hands back —
+including the raw aggregate, which is how [Client-Side
+Optimizer](../pytorch-client-optimizer/README.md) gets gradients out to a `torch.optim` of its own.
 
 ## Running
 
@@ -248,5 +276,7 @@ make -C ../../engine/pytorch/python wheels-pure
 ## See also
 
 - [Script Submit](../pytorch-script/README.md) — the same run with the model and the four phases written out.
+- [Off-the-Shelf Encoder](../pytorch-text-session/README.md) — a traced HF encoder, tokenized text, stepped by a session.
+- [Client-Side Optimizer](../pytorch-client-optimizer/README.md) — a strategy that returns gradients, stepped by the client.
 - [PyTorch model](../../docs/tasks/pytorch/model.md) — `FederatedModel`, `source()`/`forward()`/`loss()`.
 - [Concepts](../../docs/concepts.md) — federated lifecycle.
