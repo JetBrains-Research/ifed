@@ -116,9 +116,14 @@ prepare_working_tree() {
     # A lock resolved against published versions pins away the wheels just built, so drop it.
     rm -f "$SCRIPT_DIR"/*/uv.lock
     # A rebuilt wheel keeps its version, so uv leaves an already-installed ifed-sdk alone and the
-    # examples keep testing the published SDK. Drop the installed copies to force a reinstall.
-    rm -rf "$SCRIPT_DIR"/*/.venv/lib/python*/site-packages/ifed* \
-           "$SCRIPT_DIR"/*/*/.venv/lib/python*/site-packages/ifed*
+    # examples keep testing the published SDK. Reinstall the three ifed packages in every venv
+    # that already exists; the CLI only creates and syncs one that is missing.
+    for project in "$SCRIPT_DIR"/*/ "$SCRIPT_DIR"/*/*/; do
+      [[ -d "$project/.venv" && -f "$project/pyproject.toml" ]] || continue
+      UV_FIND_LINKS="$LOCAL_FIND_LINKS" uv sync --project "$project" -q \
+        --reinstall-package ifed-sdk --reinstall-package ifed-server-abi \
+        --reinstall-package ifed-agent-abi >>/tmp/ifed_wheels.log 2>&1 || true
+    done
   else
     printf "${YELLOW}Warning:${NC} SDK wheel build failed, examples will resolve published versions. See /tmp/ifed_wheels.log\n"
   fi
