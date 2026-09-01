@@ -212,7 +212,11 @@ From `n`, `se` (sum of squared error), `ae` (sum of absolute error) and the targ
 
 ### `weighted_fedavg(param_dicts, weights)`
 
-Sample-weighted average of parameter dicts — standard weighted FedAvg. Pair it with the `weights` returned by `aggregate_metrics`, or pass your own per-agent counts.
+Sample-weighted average of parameter dicts — standard weighted FedAvg. Pair it with the `weights` returned by `aggregate_metrics`, or pass your own per-agent counts — one per agent, in the same order. It raises `ValueError` only where no single agent is to blame: an empty `param_dicts`, no result surviving the skips below, more of the round skipped than `max_skipped` allows, surviving weights that sum to zero, and a schema split with no majority.
+
+An agent result it cannot use is skipped with a `RuntimeWarning` instead of failing the round — `params=None`, a nan or inf anywhere in the dict, a weight that is negative, non-finite, not a number or missing entirely, or a parameter schema the majority of the round disagrees with — and its weight leaves the divisor with it. A weight with no agent behind it is dropped the same way.
+
+`max_skipped` is how much of the round may be skipped before the round fails, as a share of `param_dicts` — `1.0` here averages whatever is left, while `FedAvg` and `FedSgd` pass their own, defaulting to half. Skipping keeps one bad agent from failing a round; `max_skipped` keeps a round that is mostly bad from passing as an average of it.
 
 ## See also
 

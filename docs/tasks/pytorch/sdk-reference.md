@@ -1070,11 +1070,14 @@ metrics, weights = aggregate_metrics([s.metrics for s in agent_states])
 metrics += multiclass_metrics(metrics, 3)
 ```
 
-**`weighted_fedavg(param_dicts: list[dict[str, torch.Tensor]], weights: list[float]) -> dict[str, torch.Tensor]`** — weighted average of parameter dicts.
+**`weighted_fedavg(param_dicts: list[dict[str, torch.Tensor]], weights: list[float], max_skipped: float = 1.0) -> dict[str, torch.Tensor]`** — weighted average of parameter dicts.
 
 - `param_dicts` — the per-agent parameter dicts (`[s.params for s in agent_states]`).
-- `weights` — the per-agent weights (normalized internally to sum to 1).
+- `weights` — the per-agent row counts, in the same order as `param_dicts` (normalized internally to sum to 1).
 - **Returns** — the averaged parameter dict, ready to store on the new `ServerState`.
+- **`max_skipped`** — how much of the round may be skipped before the round fails, as a share of `param_dicts`. `1.0` here averages whatever is left; `FedAvg(max_skipped=)` and `FedSgd(max_skipped=)` pass their own, which defaults to half. Skipping keeps one bad agent from failing a round, and this keeps a round that is mostly bad from passing as an average of it.
+- **Raises** — `ValueError` only where no single agent is to blame: an empty `param_dicts`, no result surviving the skips below, more of them skipped than `max_skipped` allows, surviving weights that sum to zero, and a parameter schema split with no majority (two different nets in one round is a task bug, not one bad agent).
+- **Skips an unusable agent result** rather than fail the round, warning (`RuntimeWarning`) with the index and the reason: `params=None`, a nan or inf under any key (the whole result is dropped, not just that key), a weight that is negative, not finite or not a number, no weight at all (a `weights` shorter than `param_dicts`), or a parameter schema — names, shapes, dtypes — that the majority of the round disagrees with. The skipped agent's weight leaves the divisor too, so the survivors keep their relative shares, and a weight with no agent behind it is dropped the same way.
 
 ```python
 params = weighted_fedavg([s.params for s in agent_states], weights)

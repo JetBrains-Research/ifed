@@ -1487,14 +1487,26 @@ def test_fedavg_weighted_raises_when_every_n_sum_is_zero():
     FedAvg().aggregate([_agent(_p(1.0), 0), _agent(_p(3.0), 0)])
 
 
-def test_fedavg_weighted_raises_on_a_negative_n_sum():
-  with pytest.raises(ValueError, match="negative or not finite"):
-    FedAvg().aggregate([_agent(_p(1.0), -5), _agent(_p(3.0), 5)])
+def test_fedavg_weighted_skips_an_agent_reporting_a_negative_n_sum():
+  with pytest.warns(RuntimeWarning, match="negative"):
+    out = FedAvg().aggregate([_agent(_p(1.0), -5), _agent(_p(3.0), 5)])
+  assert float(out.params["w"]) == pytest.approx(3.0)
 
 
-def test_fedavg_weighted_raises_on_a_non_finite_n_sum():
-  with pytest.raises(ValueError, match="negative or not finite"):
-    FedAvg().aggregate([_agent(_p(1.0), float("inf")), _agent(_p(3.0), 5)])
+def test_fedavg_weighted_skips_an_agent_reporting_a_non_finite_n_sum():
+  with pytest.warns(RuntimeWarning, match="not finite"):
+    out = FedAvg().aggregate([_agent(_p(1.0), float("inf")), _agent(_p(3.0), 5)])
+  assert float(out.params["w"]) == pytest.approx(3.0)
+
+
+def test_fedavg_weighted_raises_when_every_reported_n_is_unusable():
+  with pytest.raises(ValueError, match="no agent with rows to average"):
+    FedAvg().aggregate([_agent(_p(1.0), -5), _agent(_p(3.0), float("nan"))])
+
+
+def test_fedavg_names_why_it_skipped_each_agent_of_a_round_with_none_left():
+  with pytest.raises(ValueError, match=r"0: .*negative.*1: .*not finite"):
+    FedAvg().aggregate([_agent(_p(1.0), -5), _agent(_p(3.0), float("nan"))])
 
 
 def test_fedavg_weighted_averages_by_n_sum():
@@ -1516,7 +1528,8 @@ def test_fedavg_unweighted_weights_equally_when_no_agent_reports_n_sum():
 
 
 def test_fedavg_unweighted_drops_zero_row_agents_instead_of_averaging_them_in():
-  out = FedAvg(weighted=False).aggregate([_agent(_p(0.0), 0), _agent(_p(4.0), 9)])
+  with pytest.warns(RuntimeWarning, match="no rows"):
+    out = FedAvg(weighted=False).aggregate([_agent(_p(0.0), 0), _agent(_p(4.0), 9)])
   assert float(out.params["w"]) == pytest.approx(4.0)
 
 
@@ -1531,14 +1544,37 @@ def test_fedavg_aggregate_on_an_empty_agent_list_raises_value_error_not_index_er
 
 
 @pytest.mark.parametrize("broken", [float("nan"), float("inf")])
-def test_fedavg_raises_when_the_averaged_result_is_non_finite(broken):
-  with pytest.raises(ValueError, match="non-finite"):
-    FedAvg().aggregate([_agent(_p(broken), 1), _agent(_p(1.0), 1)])
+def test_fedavg_skips_the_agent_whose_params_are_not_finite(broken):
+  with pytest.warns(RuntimeWarning, match="not finite"):
+    out = FedAvg().aggregate([_agent(_p(broken), 99), _agent(_p(1.0), 1)])
+  assert float(out.params["w"]) == pytest.approx(1.0)
 
 
-def test_fedavg_names_the_agent_that_sent_no_params():
-  with pytest.raises(ValueError, match=r"agents \[1\]"):
-    FedAvg().aggregate([_agent(_p(1.0), 1), _agent(None, 1)])
+def test_fedavg_skips_the_agent_that_sent_no_params():
+  with pytest.warns(RuntimeWarning, match="no params"):
+    out = FedAvg().aggregate([_agent(_p(1.0), 1), _agent(None, 99)])
+  assert float(out.params["w"]) == pytest.approx(1.0)
+
+
+def test_fedavg_drops_the_metrics_of_an_agent_whose_params_it_skipped():
+  # skipping is all-or-nothing: the round reports the rows that shaped the model, and no others
+  with pytest.warns(RuntimeWarning):
+    out = FedAvg().aggregate([_agent(_p(1.0), 10), _agent(None, 30)])
+  assert out.metrics.scalars["n"] == 10.0
+
+
+def test_fedavg_raises_when_no_agent_of_the_round_is_usable():
+  with pytest.raises(ValueError, match="no agent result it can average"):
+    FedAvg().aggregate([_agent(None, 1), _agent(_p(float("nan")), 1)])
+
+
+def test_fedavg_skips_the_minority_that_disagrees_on_parameter_names():
+  with pytest.warns(RuntimeWarning, match="majority"):
+    out = FedAvg().aggregate(
+      [_agent(_p(1.0, "a"), 1), _agent(_p(3.0, "a"), 1), _agent(_p(100.0, "b"), 98)]
+    )
+  assert list(out.params) == ["a"]
+  assert float(out.params["a"]) == pytest.approx(2.0)
 
 
 def test_fedavg_raises_when_agents_disagree_on_parameter_names():
@@ -1558,6 +1594,131 @@ def test_fedavg_raises_when_agents_disagree_on_parameter_dtype():
   right = {"w": torch.zeros(2, dtype=torch.float64)}
   with pytest.raises(ValueError, match="different parameter shapes or dtypes"):
     FedAvg().aggregate([_agent(left, 1), _agent(right, 1)])
+
+
+# --- one agent's bundle must not fail the round either ---
+
+def _bundled(value, scalars, histograms=None, weights=None):
+  return AgentState(
+    params=_p(value),
+    metrics=MetricsBundle(
+      scalars=scalars, histograms=histograms or {}, avg_weights=weights or {},
+    ),
+  )
+
+
+def test_fedavg_skips_an_agent_whose_scalar_keys_differ_from_the_majority():
+  full = {"n_sum": 10.0, "loss_sum": 1.0}
+  with pytest.warns(RuntimeWarning, match="majority"):
+    out = FedAvg().aggregate([
+      _bundled(1.0, dict(full)), _bundled(3.0, dict(full)), _bundled(100.0, {"n_sum": 980.0}),
+    ])
+  assert out.metrics.scalars == {"n": 20.0, "loss": 2.0}
+  # the off-majority agent's params are out of the average with its bundle, 980 rows and all
+  assert float(out.params["w"]) == pytest.approx(2.0)
+
+
+def test_fedavg_skips_an_agent_whose_histogram_length_differs_from_the_majority():
+  with pytest.warns(RuntimeWarning, match="majority"):
+    out = FedAvg().aggregate([
+      _bundled(1.0, {"n_sum": 1.0}, {"h": [1.0, 2.0]}),
+      _bundled(3.0, {"n_sum": 1.0}, {"h": [1.0, 2.0]}),
+      _bundled(100.0, {"n_sum": 98.0}, {"h": [1.0, 2.0, 3.0]}),
+    ])
+  assert out.metrics.histograms["h"] == [2.0, 4.0]
+  assert float(out.params["w"]) == pytest.approx(2.0)
+
+
+def test_fedavg_skips_an_agent_reporting_an_avg_weight_that_cannot_pool():
+  with pytest.warns(RuntimeWarning, match="avg weight"):
+    out = FedAvg().aggregate([
+      _bundled(1.0, {"n_sum": 1.0, "loss_avg": 4.0}, weights={"loss_avg": 1.0}),
+      _bundled(100.0, {"n_sum": 98.0, "loss_avg": 9.0}, weights={"loss_avg": -1.0}),
+    ])
+  assert out.metrics.scalars["loss"] == pytest.approx(4.0)
+  assert float(out.params["w"]) == pytest.approx(1.0)
+
+
+def test_fedavg_leaves_a_two_way_metric_split_to_the_bundle_check():
+  # two agents, two schemas: no majority, so the precise ragged-key error stands
+  with pytest.raises(ValueError, match="key sets differ"):
+    FedAvg().aggregate([_bundled(1.0, {"n_sum": 1.0}), _bundled(3.0, {"n_sum": 1.0, "x_sum": 1.0})])
+
+
+def test_fedavg_raises_when_no_agent_bundle_can_pool():
+  with pytest.raises(ValueError, match="avg weight"):
+    FedAvg().aggregate([
+      _bundled(1.0, {"n_sum": 1.0, "loss_avg": 4.0}, weights={"loss_avg": -1.0}),
+      _bundled(3.0, {"n_sum": 1.0, "loss_avg": 9.0}, weights={"loss_avg": float("nan")}),
+    ])
+
+
+def test_fedsgd_skips_an_agent_whose_scalar_keys_differ_from_the_majority():
+  full = {"n_sum": 10.0, "loss_sum": 1.0}
+  with pytest.warns(RuntimeWarning, match="majority"):
+    out = FedSgd(_p(0.0)).aggregate([
+      _bundled(1.0, dict(full)), _bundled(3.0, dict(full)), _bundled(100.0, {"n_sum": 980.0}),
+    ])
+  assert float(out.params["w"]) == pytest.approx(2.0)
+
+
+# --- how much of a round may be skipped before the task fails ---
+
+def test_fedavg_fails_the_round_when_the_skipped_share_is_over_max_skipped():
+  agents = [_agent(_p(1.0), 10), _agent(_p(1.0), 10), _agent(None, 10), _agent(None, 10)]
+  with pytest.raises(ValueError, match="max_skipped=0.25"):
+    FedAvg(max_skipped=0.25).aggregate(agents)
+
+
+def test_fedavg_averages_a_round_whose_skipped_share_is_within_max_skipped():
+  agents = [_agent(_p(1.0), 10), _agent(_p(2.0), 10), _agent(_p(3.0), 10), _agent(None, 10)]
+  with pytest.warns(RuntimeWarning, match="no params"):
+    out = FedAvg(max_skipped=0.25).aggregate(agents)
+  assert float(out.params["w"]) == pytest.approx(2.0)
+
+
+def test_fedavg_allows_half_a_round_to_be_skipped_by_default():
+  agents = [_agent(_p(1.0), 10), _agent(_p(3.0), 10), _agent(None, 10), _agent(None, 10)]
+  with pytest.warns(RuntimeWarning, match="no params"):
+    out = FedAvg().aggregate(agents)
+  assert float(out.params["w"]) == pytest.approx(2.0)
+
+
+def test_fedavg_fails_a_round_where_more_than_half_is_skipped_by_default():
+  agents = [_agent(_p(1.0), 10), _agent(None, 10), _agent(None, 10), _agent(None, 10)]
+  with pytest.raises(ValueError, match="3 of 4"):
+    FedAvg().aggregate(agents)
+
+
+def test_fedavg_names_every_skipped_agent_by_its_place_in_the_round():
+  # agent 0 goes at the metrics gate and agent 3 at the params gate: both keep their own index
+  scalars = {"n_sum": 10.0, "loss_avg": 4.0}
+  agents = [
+    _bundled(1.0, dict(scalars), weights={"loss_avg": -1.0}),
+    _bundled(1.0, dict(scalars), weights={"loss_avg": 1.0}),
+    _bundled(3.0, dict(scalars), weights={"loss_avg": 1.0}),
+    AgentState(params=None, metrics=MetricsBundle(dict(scalars), {}, None, {"loss_avg": 1.0})),
+  ]
+  with pytest.warns(RuntimeWarning, match=r"0: .*avg weight.*3: .*no params"):
+    out = FedAvg(max_skipped=0.5).aggregate(agents)
+  assert float(out.params["w"]) == pytest.approx(2.0)
+
+
+def test_fedavg_rejects_a_max_skipped_outside_zero_to_one():
+  with pytest.raises(ValueError, match="max_skipped"):
+    FedAvg(max_skipped=1.5)
+
+
+def test_fedavg_with_max_skipped_zero_fails_on_a_single_bad_agent():
+  agents = [_agent(_p(1.0), 10), _agent(_p(1.0), 10), _agent(None, 10)]
+  with pytest.raises(ValueError, match="max_skipped=0"):
+    FedAvg(max_skipped=0.0).aggregate(agents)
+
+
+def test_fedsgd_takes_max_skipped_too():
+  agents = [_agent(_p(1.0), 10), _agent(_p(1.0), 10), _agent(None, 10), _agent(None, 10)]
+  with pytest.raises(ValueError, match="max_skipped=0.25"):
+    FedSgd(_p(0.0), max_skipped=0.25).aggregate(agents)
 
 
 def test_fedavg_finalize_counts_the_round():
@@ -1627,13 +1788,15 @@ def test_fedsgd_aggregate_averages_the_gradients_equally():
   assert float(out.params["w"]) == pytest.approx(2.0)
 
 
-def test_fedsgd_aggregate_names_an_agent_that_sent_no_gradients():
-  with pytest.raises(ValueError, match=r"agents \[0\]"):
-    FedSgd(_p(0.0)).aggregate([_agent(None), _agent(_p(1.0))])
+def test_fedsgd_skips_an_agent_that_sent_no_gradients():
+  with pytest.warns(RuntimeWarning, match="no params"):
+    out = FedSgd(_p(0.0)).aggregate([_agent(None), _agent(_p(1.0))])
+  assert float(out.params["w"]) == pytest.approx(1.0)
 
 
 def test_fedsgd_drops_a_zero_row_agent_instead_of_averaging_its_gradient_in():
-  out = FedSgd(_p(0.0)).aggregate([_agent(_p(0.0), 0), _agent(_p(4.0), 9)])
+  with pytest.warns(RuntimeWarning, match="no rows"):
+    out = FedSgd(_p(0.0)).aggregate([_agent(_p(0.0), 0), _agent(_p(4.0), 9)])
   assert float(out.params["w"]) == pytest.approx(4.0)
 
 

@@ -7,7 +7,8 @@ from typing import Dict, List, Optional, Protocol, Tuple, TypeVar, runtime_check
 import torch
 
 from ifed.config import Optimizer
-from ifed.metrics import MetricsBundle, aggregate_metrics, weighted_fedavg
+from ifed.metrics import (MetricsBundle, _report_skips, _usable_results, aggregate_metrics,
+                          weighted_fedavg)
 from ifed.states import AggrState, AgentState, InterState, ServerState
 
 S = TypeVar("S")
@@ -56,76 +57,98 @@ def _rows_reported(metrics: MetricsBundle) -> Optional[float]:
     return None
 
 
+def _bundle_keys(metrics: MetricsBundle) -> tuple:
+  return (
+    tuple(sorted(metrics.scalars)),
+    tuple(sorted((key, len(value)) for key, value in metrics.histograms.items())),
+    tuple(sorted(metrics.avg_weights or {})),
+  )
+
+
+def _poolable(agent_states: list, strategy: str) -> Tuple[List[int], Dict[int, str]]:
+  """One agent's metrics must not fail the round either, so its whole result is skipped."""
+  skipped: Dict[int, str] = {}
+  groups: Dict[tuple, List[int]] = {}
+  for i, state in enumerate(agent_states):
+    weights = state.metrics.avg_weights or {}
+    bad = {k: w for k, w in weights.items() if not math.isfinite(w) or w < 0.0}
+    if bad:
+      skipped[i] = f"reported an avg weight that cannot pool ({bad})"
+    else:
+      groups.setdefault(_bundle_keys(state.metrics), []).append(i)
+
+  ranked = sorted(groups.values(), key=len, reverse=True)
+  if len(ranked) > 1 and len(ranked[0]) == len(ranked[1]):
+    # two metric schemas and no majority is a task bug, so let aggregate_metrics name it exactly
+    kept = sorted(i for group in ranked for i in group)
+  else:
+    kept = ranked[0] if ranked else []
+    for group in ranked[1:]:
+      for i in group:
+        skipped[i] = "off the majority metric keys"
+
+  if not kept:
+    raise ValueError(
+      f"{strategy} has no agent metrics it can pool: of the {len(agent_states)} agents in this "
+      f"round none reported a bundle the round could merge, as {skipped}."
+    )
+  return kept, skipped
+
+
 def _row_weights(agent_states: list, weighted: bool,
-                 strategy: str) -> Tuple[list, List[float]]:
+                 strategy: str) -> Tuple[List[int], List[float], Dict[int, str]]:
   """One rule for both paths: the agents with rows to average, and their weights."""
   fix = _WEIGHTED_FIX.format(strategy=strategy)
-  rows = [_rows_reported(state.metrics) for state in agent_states]
-  if weighted:
-    missing = [i for i, n in enumerate(rows) if n is None]
-    broken = {
-      i: n for i, n in enumerate(rows)
-      if n is not None and (n < 0.0 or not math.isfinite(n))
-    }
-    if missing or broken:
-      raise ValueError(
-        f"{strategy}(weighted=True) weights each agent by its 'n' scalar. Agents that reported "
-        f"none: {missing}. Agents that reported one that is negative or not finite: {broken}. "
-        f"{fix}"
-      )
-  # equal weights give a no-rows agent a real vote; a weight of 0.0 would cancel itself anyway.
-  # No 'n' at all is unknown, not zero.
-  kept = [
-    (state, n if weighted else 1.0)
-    for state, n in zip(agent_states, rows)
-    if (1.0 if n is None else n) > 0.0
-  ]
+  kept: list = []
+  skipped: Dict[int, str] = {}
+  for i, state in enumerate(agent_states):
+    n = _rows_reported(state.metrics)
+    if n is None:
+      # no 'n' at all is unknown, not zero, so equal weights still give the agent a real vote
+      if weighted:
+        skipped[i] = "reported none"
+      else:
+        kept.append((i, 1.0))
+    elif not math.isfinite(n):
+      skipped[i] = f"reported an 'n' that is not finite ({n})"
+    elif n < 0.0:
+      skipped[i] = f"reported a negative 'n' ({n})"
+    elif n == 0.0:
+      # a weight of 0.0 would cancel itself anyway
+      skipped[i] = "reported no rows"
+    else:
+      kept.append((i, n if weighted else 1.0))
+
   if not kept:
     raise ValueError(
       f"{strategy}(weighted={weighted}) has no agent with rows to average: of the "
-      f"{len(agent_states)} agents in this round none reported an 'n' above zero, so every "
+      f"{len(agent_states)} agents in this round none is usable, as {skipped}, so every "
       f"parameter would average to zero. {fix}"
     )
-  return [state for state, _ in kept], [weight for _, weight in kept]
+  return [i for i, _ in kept], [weight for _, weight in kept], skipped
 
 
-def _require_one_param_schema(param_dicts: list) -> None:
-  """FedAvg averages by name, so a name or a shape one agent disagrees on corrupts the average."""
-  none = [i for i, params in enumerate(param_dicts) if params is None]
-  if none:
-    raise ValueError(
-      f"FedAvg averages the parameters each agent sends, and agents {none} of this round sent "
-      f"none at all ('params=None' means 'send none', which is only legal server-to-agent for "
-      f"round-one seeding). Replace the strategy with one that averages something else."
-    )
-  first = {key: (tuple(value.shape), value.dtype) for key, value in param_dicts[0].items()}
-  for params in param_dicts[1:]:
-    schema = {key: (tuple(value.shape), value.dtype) for key, value in params.items()}
-    if set(schema) != set(first):
-      raise ValueError(
-        f"FedAvg got different parameter names from the agents of this round: one sent "
-        f"{sorted(first)} and another sent {sorted(schema)}. Every agent has to send the same "
-        f"names, so check that every agent runs the same net."
-      )
-    # a shape that merely broadcasts averages into a wrong-shaped model with no error at all
-    broken = sorted(key for key in first if schema[key] != first[key])
-    if broken:
-      raise ValueError(
-        f"FedAvg got different parameter shapes or dtypes from the agents of this round, under "
-        f"{broken}: one sent {first[broken[0]]} and another sent {schema[broken[0]]}. Every agent "
-        f"has to send the same shapes, so check that every agent runs the same net."
-      )
+def _contributors(agent_states: list, weighted: bool, strategy: str,
+                  max_skipped: float) -> Tuple[list, List[float]]:
+  """Skipping is all or nothing: an agent the round drops contributes no metrics either."""
+  live = list(range(len(agent_states)))
+  reasons: Dict[int, str] = {}
 
+  kept, why = _poolable([agent_states[i] for i in live], strategy)
+  reasons.update({live[i]: reason for i, reason in why.items()})
+  live = [live[i] for i in kept]
 
-def _require_finite(params: Dict[str, torch.Tensor]) -> None:
-  """A nan or inf here is trained from next round and never recovers."""
-  broken = sorted(key for key, value in params.items() if not bool(torch.isfinite(value).all()))
-  if broken:
-    raise ValueError(
-      f"FedAvg averaged this round to non-finite parameters (nan or inf) under {broken}, which "
-      f"the next round would train from. The local loss diverged: lower the learning rate, or "
-      f"check the features for nan."
-    )
+  kept, weights, why = _row_weights([agent_states[i] for i in live], weighted, strategy)
+  reasons.update({live[i]: reason for i, reason in why.items()})
+  live = [live[i] for i in kept]
+
+  kept, why = _usable_results([agent_states[i].params for i in live], weights)
+  reasons.update({live[i]: reason for i, reason in why.items()})
+  live = [live[i] for i in kept]
+
+  # one report for the whole round, so an index in it is the agent's place in agent_states
+  _report_skips(strategy, len(agent_states), live, reasons, max_skipped, stacklevel=4)
+  return [agent_states[i] for i in live], [weights[i] for i in kept]
 
 
 _DEFAULT_OPTIMIZER = object()
@@ -134,19 +157,34 @@ _DEFAULT_OPTIMIZER = object()
 class FedAvg:
   """Federated averaging as the four server phases ``build_train`` needs.
 
+  An agent result the round cannot use is skipped with a warning rather than failing the
+  round: no params at all, a nan or inf, a parameter schema or a set of metric keys the
+  majority of the round disagrees with, or a row count it cannot weight by. Skipping is all
+  or nothing -- a skipped agent's metrics stay out of the round's bundle too, so the reported
+  ``n`` counts the rows that shaped the model. Past ``max_skipped`` of the round, and on a
+  round where nothing is usable, it fails instead.
+
   Args:
     weighted: Weight each agent by the row count its metrics reported as ``n``
-      (default), and fail on a round where any agent reports no ``n``. ``False`` gives
-      every agent an equal weight and needs no ``n``, keeping an agent that reports none
-      (its count is unknown, not zero). Either way an agent reporting ``n`` zero is dropped
-      from the average, and a round where every agent reports zero fails instead of averaging.
+      (default), skipping an agent that reports none, or reports one that is negative or
+      not finite. ``False`` gives every agent an equal weight and needs no ``n``, keeping an
+      agent that reports none (its count is unknown, not zero). Either way an agent reporting
+      ``n`` zero is skipped, and a round with no usable agent fails instead of averaging.
+    max_skipped: How much of a round may be skipped before the round fails, as a share of the
+      agents in it (default half). ``0.0`` fails on the first unusable agent, ``1.0`` averages
+      whatever is left. Skipping keeps one bad agent from failing a round; this keeps a round
+      that is mostly bad from passing as an average of it.
     optimizer: The agents' local optimizer.
     local_epochs: Local training epochs per round.
   """
 
-  def __init__(self, *, weighted: bool = True, optimizer: object = _DEFAULT_OPTIMIZER,
-               local_epochs: int = 1):
+  def __init__(self, *, weighted: bool = True, max_skipped: float = 0.5,
+               optimizer: object = _DEFAULT_OPTIMIZER, local_epochs: int = 1):
+    if not 0.0 <= max_skipped <= 1.0:
+      raise ValueError(f"max_skipped is a share of the round, so it is 0.0 to 1.0, not "
+                       f"{max_skipped}.")
     self.weighted = weighted
+    self.max_skipped = max_skipped
     # a fresh one per strategy: one shared instance would carry a tweak to lr into every other
     self.optimizer = Optimizer.Sgd() if optimizer is _DEFAULT_OPTIMIZER else optimizer
     self.local_epochs = local_epochs
@@ -168,12 +206,10 @@ class FedAvg:
     )
 
   def aggregate(self, agent_states: list[AgentState]) -> AggrState:
-    bundle, _ = aggregate_metrics([state.metrics for state in agent_states])
-    averaged, weights = _row_weights(agent_states, self.weighted, type(self).__name__)
-    param_dicts = [state.params for state in averaged]
-    _require_one_param_schema(param_dicts)
-    params = weighted_fedavg(param_dicts, weights)
-    _require_finite(params)
+    contributors, weights = _contributors(
+      agent_states, self.weighted, type(self).__name__, self.max_skipped)
+    bundle, _ = aggregate_metrics([state.metrics for state in contributors])
+    params = weighted_fedavg([state.params for state in contributors], weights)
     return AggrState(params=params, metrics=bundle)
 
   def finalize(self, aggr_state: AggrState, inter_state: InterState) -> ServerState:
@@ -197,12 +233,14 @@ class FedSgd(FedAvg):
     lr: The server's step size over the averaged gradient.
     weighted: Weight each agent's gradient by the row count it reported as ``n``. Off by
       default, unlike ``FedAvg``: one gradient per agent is what a per-client privacy budget
-      is spent on. Either way an agent reporting ``n`` zero is dropped.
+      is spent on. Either way an agent reporting ``n`` zero is skipped.
+    max_skipped: How much of a round may be skipped before the round fails, as a share of the
+      agents in it (default half). See ``FedAvg``.
   """
 
   def __init__(self, seed: Optional[Dict[str, torch.Tensor]] = None, *, lr: float = 0.5,
-               weighted: bool = False):
-    super().__init__(weighted=weighted, optimizer=None, local_epochs=1)
+               weighted: bool = False, max_skipped: float = 0.5):
+    super().__init__(weighted=weighted, max_skipped=max_skipped, optimizer=None, local_epochs=1)
     self.seed = seed
     self.lr = lr
 
@@ -223,12 +261,10 @@ class FedSgd(FedAvg):
     )
 
   def aggregate(self, agent_states: list[AgentState]) -> AggrState:
-    bundle, _ = aggregate_metrics([state.metrics for state in agent_states])
-    averaged, weights = _row_weights(agent_states, self.weighted, type(self).__name__)
-    grad_dicts = [state.params for state in averaged]
-    _require_one_param_schema(grad_dicts)
-    grads = weighted_fedavg(grad_dicts, weights)
-    _require_finite(grads)
+    contributors, weights = _contributors(
+      agent_states, self.weighted, type(self).__name__, self.max_skipped)
+    bundle, _ = aggregate_metrics([state.metrics for state in contributors])
+    grads = weighted_fedavg([state.params for state in contributors], weights)
     # AggrState.params is the wire slot; under FedSgd what travels in it is the averaged gradient
     return AggrState(params=grads, metrics=bundle)
 

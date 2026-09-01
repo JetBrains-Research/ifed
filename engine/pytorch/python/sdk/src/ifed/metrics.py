@@ -1,5 +1,6 @@
 import math
 import re
+import warnings
 from typing import Dict, List, NamedTuple, Optional, Union
 
 import torch
@@ -808,16 +809,125 @@ def aggregate_metrics(
   return bundle, weights
 
 
+def _check_weights(agents: int, weights: list[float]) -> None:
+  """A round with no agent result at all has nothing to skip and nothing to average."""
+  if agents == 0:
+    raise ValueError(
+      "weighted_fedavg got no agents to average: param_dicts is empty. A round with no agent "
+      "state to merge is a bug in the aggregate() that called it, not an average of nothing."
+    )
+  if len(weights) > agents:
+    warnings.warn(
+      f"weighted_fedavg got {len(weights)} weights for {agents} agent results and dropped the "
+      f"last {len(weights) - agents}: a weight with no agent behind it lands in the divisor and "
+      f"scales the whole model down. Every weight belongs to one agent, in the same order, so "
+      f"pass the weights aggregate_metrics returned alongside the same agent_states it read.",
+      RuntimeWarning, stacklevel=3,
+    )
+
+
+def _numeric(weight: object) -> bool:
+  try:
+    math.isfinite(weight)  # type: ignore[arg-type]
+    return True
+  except TypeError:
+    return False
+
+
+def _schema(params: dict[str, torch.Tensor]) -> tuple:
+  return tuple(sorted((key, tuple(value.shape), value.dtype) for key, value in params.items()))
+
+
+def _describe(schema: tuple) -> str:
+  return ", ".join(
+    f"{key}{list(shape)}:{str(dtype).replace('torch.', '')}" for key, shape, dtype in schema
+  )
+
+
+def _usable_results(param_dicts: list, weights: list) -> tuple[list[int], dict[int, str]]:
+  """One broken agent must not fail the round, so its whole result is skipped and the rest go on."""
+  skipped: dict[int, str] = {}
+  groups: dict[tuple, list[int]] = {}
+  for i, params in enumerate(param_dicts):
+    if params is None:
+      skipped[i] = "sent no params"
+    elif i >= len(weights):
+      # weights are positional, so a short list leaves the tail agents with no weight of their own
+      skipped[i] = "has no weight"
+    elif not _numeric(weights[i]):
+      skipped[i] = f"has a weight that is not a number ({weights[i]!r})"
+    elif not math.isfinite(weights[i]):
+      # a nan or inf weight turns every averaged parameter into nan, model and next round with it
+      skipped[i] = f"has a weight that is not finite ({weights[i]})"
+    elif weights[i] < 0.0:
+      # a negative weight subtracts the agent's parameters instead of averaging them in
+      skipped[i] = f"has a negative weight ({weights[i]})"
+    elif any(not bool(torch.isfinite(value).all()) for value in params.values()):
+      skipped[i] = "sent values that are not finite"
+    else:
+      groups.setdefault(_schema(params), []).append(i)
+
+  ranked = sorted(groups.items(), key=lambda item: len(item[1]), reverse=True)
+  if len(ranked) > 1 and len(ranked[0][1]) == len(ranked[1][1]):
+    first, second = ranked[0][0], ranked[1][0]
+    names = {key for key, _, _ in first} != {key for key, _, _ in second}
+    what = "different parameter names" if names else "different parameter shapes or dtypes"
+    raise ValueError(
+      f"weighted_fedavg got {what} from the agents of this round, and no majority to believe "
+      f"over the rest: {len(ranked[0][1])} agents sent '{_describe(first)}' and as many sent "
+      f"'{_describe(second)}'. Check that every agent runs the same net."
+    )
+  for _, group in ranked[1:]:
+    for i in group:
+      skipped[i] = "off the majority parameter schema"
+
+  return (ranked[0][1] if ranked else []), skipped
+
+
+def _report_skips(who: str, total: int, kept: list, skipped: dict,
+                  max_skipped: float = 1.0, stacklevel: int = 3) -> None:
+  """What a round does about the agents it dropped: go on, or fail because too many are gone."""
+  if not kept:
+    raise ValueError(
+      f"{who} has no agent result it can average: all {total} of this round were skipped, as "
+      f"{skipped}. The round has nothing to average, so the model would be the one the agents "
+      f"already trained from."
+    )
+  if len(skipped) > max_skipped * total:
+    raise ValueError(
+      f"{who} skipped {len(skipped)} of {total} agent results, over the max_skipped="
+      f"{max_skipped} of a round this task allows: {skipped}. Too much of the round is unusable "
+      f"to call what is left an average of it. Fix what the agents send, or raise max_skipped."
+    )
+  if skipped:
+    warnings.warn(
+      f"{who} skipped {len(skipped)} of {total} agent results and went on with the remaining "
+      f"{len(kept)}: {skipped}.",
+      RuntimeWarning, stacklevel=stacklevel,
+    )
+
+
 def weighted_fedavg(
     param_dicts: list[dict[str, torch.Tensor]],
     weights: list[float],
+    max_skipped: float = 1.0,
 ) -> dict[str, torch.Tensor]:
-  total = sum(weights) or 1.0
-  w = [n / total for n in weights]
+  _check_weights(len(param_dicts), weights)
+  kept, skipped = _usable_results(param_dicts, weights)
+  _report_skips("weighted_fedavg", len(param_dicts), kept, skipped, max_skipped, stacklevel=3)
+  total = sum(weights[i] for i in kept)
+  if total == 0.0:
+    raise ValueError(
+      f"weighted_fedavg got weights that sum to zero across the {len(kept)} agent results it "
+      f"could average, so every averaged parameter would be zero. Either none of them trained "
+      f"on anything, or the 'n' they reported counts something else."
+    )
+  shares = {i: weights[i] / total for i in kept}
+  first = param_dicts[kept[0]]
   result: dict[str, torch.Tensor] = {}
-  for k in param_dicts[0]:
-    acc = param_dicts[0][k] * w[0]
-    for i in range(1, len(param_dicts)):
-      acc = acc + param_dicts[i][k] * w[i]
-    result[k] = acc
+  for key in first:
+    acc = first[key] * shares[kept[0]]
+    for i in kept[1:]:
+      acc = acc + param_dicts[i][key] * shares[i]
+    result[key] = acc
   return result
