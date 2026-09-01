@@ -674,21 +674,22 @@ def regression_metrics(bundle: MetricsBundle) -> MetricsBundle:
 
 
 def _weight_n_base(base_names: dict[str, str]) -> str:
-  # Sample-count base for FedAvg weights, latest stage first. AFTER_EPOCH counts
-  # are epoch-indexed (after_epoch_{i}_n), so match those rather than a literal.
+  # Sample-count base for FedAvg weights. The round's own 'n' is the count the gradient was
+  # taken over, so it outranks every evaluation stage, whose 'n' counts only the rows that
+  # stage scored. AFTER_EPOCH counts are epoch-indexed (after_epoch_{i}_n), latest epoch first.
   # Only _sum-reduced counts qualify as weights.
   keys = {base for base, suffix in base_names.items() if suffix == "_sum"}
-  if "after_train_n" in keys:
-    return "after_train_n"
-  epoch_ns = [
+  epochs = sorted(
     (int(k[len("after_epoch_"):-len("_n")]), k)
     for k in keys
     if k.startswith("after_epoch_") and k.endswith("_n")
     and k[len("after_epoch_"):-len("_n")].isdigit()
-  ]
-  if epoch_ns:
-    return max(epoch_ns)[1]
-  for base in ("after_epoch_n", "before_train_n", "n"):
+  )
+  ladder = (
+    "n", "after_train_n", *(key for _, key in reversed(epochs)),
+    "after_epoch_n", "before_train_n",
+  )
+  for base in ladder:
     if base in keys:
       return base
   return ""

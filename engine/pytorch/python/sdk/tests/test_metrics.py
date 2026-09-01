@@ -654,6 +654,50 @@ def test_aggregate_weights_from_per_epoch_n():
   assert weights == [8.0, 12.0]
 
 
+# --- the round's own 'n' is the weight, not an evaluation stage's ---
+
+def test_round_n_outweighs_an_after_train_n():
+  # an eval stage counts the rows it scored; agent 2 scored none of its 30
+  m1 = MetricsBundle(scalars={"n_sum": 10.0, "after_train_n_sum": 10.0}, histograms={})
+  m2 = MetricsBundle(scalars={"n_sum": 30.0, "after_train_n_sum": 0.0}, histograms={})
+  _, weights = aggregate_metrics([m1, m2])
+  assert weights == [10.0, 30.0]
+
+
+def test_round_n_outweighs_a_per_epoch_n():
+  m1 = MetricsBundle(scalars={"n_sum": 10.0, "after_epoch_0_n_sum": 2.0}, histograms={})
+  m2 = MetricsBundle(scalars={"n_sum": 30.0, "after_epoch_0_n_sum": 2.0}, histograms={})
+  _, weights = aggregate_metrics([m1, m2])
+  assert weights == [10.0, 30.0]
+
+
+def test_round_n_outweighs_a_before_train_n():
+  m1 = MetricsBundle(scalars={"n_sum": 10.0, "before_train_n_sum": 4.0}, histograms={})
+  m2 = MetricsBundle(scalars={"n_sum": 30.0, "before_train_n_sum": 4.0}, histograms={})
+  _, weights = aggregate_metrics([m1, m2])
+  assert weights == [10.0, 30.0]
+
+
+def test_round_n_outweighs_an_empty_eval_slice_of_binary_metrics():
+  """The default build_train path: the dump reports the round's rows, BinaryMetrics its own."""
+  def agent(rows: int, scored: int) -> MetricsBundle:
+    m = BinaryMetrics()
+    m.update(torch.ones(scored), torch.ones(scored), EvalContext(4))
+    # _add_sum is what the generated dump uses: 'n' is reserved by BinaryMetrics.update()
+    m._add_sum("n", float(rows), EvalContext(0))
+    return m.collect()
+
+  _, weights = aggregate_metrics([agent(10, 10), agent(30, 0)])
+  assert weights == [10.0, 30.0]
+
+
+def test_stage_n_still_weights_a_round_that_reports_no_round_n():
+  m1 = MetricsBundle(scalars={"after_train_n_sum": 10.0}, histograms={})
+  m2 = MetricsBundle(scalars={"after_train_n_sum": 30.0}, histograms={})
+  _, weights = aggregate_metrics([m1, m2])
+  assert weights == [10.0, 30.0]
+
+
 def test_aggregate_strips_suffixes():
   m = MetricsBundle(scalars={"x_sum": 5.0, "y_avg": 0.5}, histograms={})
   result, _ = aggregate_metrics([m])

@@ -130,7 +130,7 @@ def aggregate(agent_states: list[AgentState]) -> AggrState:
 
 ### `aggregate_metrics(metrics_list)`
 
-Takes the per-agent `MetricsBundle`s. Merges `scalars` by reduction suffix (`_sum` adds, `_avg` averages with the shipped `avg_weights` denominator, `_min`/`_max` reduce) and sums `histograms` element-wise across agents (raising `ValueError` on mismatched lengths). Returns `(bundle, weights)` where `bundle` is the merged `MetricsBundle` of pooled raw counts and `weights` are per-agent sample counts derived from the latest stage's `n_sum` — pass them straight to `weighted_fedavg`. Turn the pooled counts into human-readable metrics with a `*_metrics` function (next).
+Takes the per-agent `MetricsBundle`s. Merges `scalars` by reduction suffix (`_sum` adds, `_avg` averages with the shipped `avg_weights` denominator, `_min`/`_max` reduce) and sums `histograms` element-wise across agents (raising `ValueError` on mismatched lengths). Returns `(bundle, weights)` where `bundle` is the merged `MetricsBundle` of pooled raw counts and `weights` are per-agent row counts taken from the round's own `n_sum`, falling back to the latest evaluation stage's — pass them straight to `weighted_fedavg`. Turn the pooled counts into human-readable metrics with a `*_metrics` function (next).
 
 Every agent must report the **same** `scalars`, `histograms` and `avg_weights` keys: a bundle whose key set differs from its peers' raises `ValueError` naming the divergent keys and which bundles hold or lack them, rather than letting the absent agent silently drop out of one metric while counting in the others. Track unconditionally — don't guard a `track_*` call with a data-dependent `if`, and don't skip `track_histogram` when a batch happens to have no matching rows.
 
