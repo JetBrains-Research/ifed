@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.agent.core
 
+import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.assigner.api.http.*
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
@@ -81,6 +82,19 @@ class RemoteLogSharingTest {
     MDC.put(RemoteLogSink.MDC_TASK_ID, "task-1")
     Logger.getLogger("${RemoteLogSharing.IFED_LOGGER_NAME}.agent.core.Test").info("no crash")
     ifedLogger.handlers.filterIsInstance<JulRemoteHandler>().forEach { it.close() }
+  }
+
+  @Test
+  fun `the bootstrap scope restores the mdc a task had before it`() = runTest {
+    MDC.put(RemoteLogSink.MDC_POPULATION, "/outer")
+
+    val inside = RemoteLogSharing.withBootstrapMdc("/test") {
+      MDC.get(RemoteLogSink.MDC_STAGE) to MDC.get(RemoteLogSink.MDC_POPULATION)
+    }
+
+    assertEquals(RemoteLogSink.STAGE_BOOTSTRAP to "/test", inside)
+    assertEquals("/outer", MDC.get(RemoteLogSink.MDC_POPULATION))
+    assertNull(MDC.get(RemoteLogSink.MDC_STAGE))
   }
 
   @Test

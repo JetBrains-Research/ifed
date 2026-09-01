@@ -36,10 +36,11 @@ class LogbackRemoteAppender(
 
   companion object {
     /**
-     * Installs a remote appender on [root], which must be a `ch.qos.logback.classic.Logger`. Typed as
-     * [Any] on purpose: the caller must be able to hand over a logger it never resolved logback for.
+     * Installs a remote appender on [root], which must be a `ch.qos.logback.classic.Logger`, and returns
+     * the handle that removes it again. Typed as [Any] on purpose: the caller must be able to hand over a
+     * logger it never resolved logback for.
      */
-    fun install(root: Any, sink: RemoteLogSink, levelName: String) {
+    fun install(root: Any, sink: RemoteLogSink, levelName: String): AutoCloseable {
       val rootLogger = root as ch.qos.logback.classic.Logger
       val logbackLevel = ch.qos.logback.classic.Level.toLevel(levelName, ch.qos.logback.classic.Level.INFO)
 
@@ -67,6 +68,10 @@ class LogbackRemoteAppender(
 
       appender.start()
       rootLogger.addAppender(appender)
+      return AutoCloseable {
+        rootLogger.detachAppender(appender)
+        appender.stop()
+      }
     }
   }
 }
