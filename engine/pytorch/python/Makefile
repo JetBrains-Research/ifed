@@ -51,6 +51,7 @@ build-native:
 wheels-pure: stamp-version
 	@mkdir -p $(DIST)
 	@for pkg in $(PURE_PACKAGES); do uv build $$pkg --out-dir $(DIST); done
+	@uv cache clean $(STAMPED) ifed-server-abi >/dev/null  # a rebuilt wheel keeps its version
 
 # ifed-agent-abi wheel for the host platform (the only way to produce a macOS wheel).
 wheel-native-host: stamp-version build-native

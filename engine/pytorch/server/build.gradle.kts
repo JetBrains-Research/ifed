@@ -147,11 +147,14 @@ dependencies {
 
 val tierNeedsVenv = extra["ifedTierNeedsVenv"] as Boolean
 tasks.test {
-  if (tierNeedsVenv) dependsOn(rootProject.tasks.named("setupPytorchVenv"))
   val testVenvDir = rootProject.layout.buildDirectory.dir("pytorch-test-venv").get().asFile
   systemProperty("pytorch.test.venv", testVenvDir.absolutePath)
-  // Track the venv (python version, wheel-vs-editable installs) so a rebuilt env re-runs tests instead of coasting up-to-date.
-  inputs.files(rootProject.fileTree(testVenvDir) { exclude("**/__pycache__/**", "**/*.pyc") })
-    .withPropertyName("pytorchTestVenv")
-    .withPathSensitivity(PathSensitivity.RELATIVE)
+  // Tiers that skip the venv must not track it either, or Gradle sees an input with no producer.
+  if (tierNeedsVenv) {
+    dependsOn(rootProject.tasks.named("setupPytorchVenv"))
+    // Track the venv (python version, wheel-vs-editable installs) so a rebuilt env re-runs tests instead of coasting up-to-date.
+    inputs.files(rootProject.fileTree(testVenvDir) { exclude("**/__pycache__/**", "**/*.pyc") })
+      .withPropertyName("pytorchTestVenv")
+      .withPathSensitivity(PathSensitivity.RELATIVE)
+  }
 }

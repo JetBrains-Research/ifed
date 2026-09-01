@@ -16,6 +16,13 @@ tasks.register<SetupUvVenv>("setupPytorchVenv") {
   dependsOn(":engine:pytorch:agent:copyLibtorchDeps")
 }
 
+// Pure-python wheels into engine/pytorch/python/dist, for tests whose tasks resolve `ifed-sdk`
+// from their own venv: the working tree's VERSION is normally ahead of the published index.
+tasks.register<Exec>("buildPytorchWheels") {
+  workingDir = layout.projectDirectory.dir("engine/pytorch/python").asFile
+  commandLine("make", "wheels-pure")
+}
+
 // Shared meter test venv (trackio client). Opt in via the `meter.test.venv` property.
 tasks.register<SetupUvVenv>("setupMeterVenv") {
   venvDir = layout.buildDirectory.dir("meter-test-venv")
