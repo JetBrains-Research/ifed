@@ -2,9 +2,9 @@
 
 [IFED](../../README.md) / [Examples](../../docs/examples/README.md) / Manual Iterations
 
-`session.py` drives a federated plan one iteration at a time with `ifed.session()`. There is no
-iteration count: the script's own loop decides after every iteration whether to run another, and
-stops when the aggregated weights stop moving.
+`session.py` drives a federated plan one iteration at a time with `ifed.session()`. The task
+carries no iteration count: the script's own loop is the schedule, and it reads how far the
+aggregated weights moved after every step.
 
 Same plan and same three concepts as [Script Submit](../pytorch-script/README.md) — the difference
 is who owns the loop.
@@ -13,7 +13,7 @@ is who owns the loop.
 
 - **`ifed.session(plan, datastore)`** — a task with no iteration count, stepped by the client
 - **`Session.step(state)`** — runs one prepare → federate → aggregate → finalize from `state`
-- **A client-side stopping rule** — the loop reads each state and decides, so convergence is code
+- **Every state is readable** — the loop sees each state as it lands, so a stopping rule is code
 - **`with session(...) as run`** — leaving the block stops the task; a session never ends on its own
 
 ## Three things to know
@@ -51,12 +51,13 @@ The loop is the schedule:
 ```python
 with ifed.session(plan, datastore(target)) as run:
   state = None
-  for _ in range(MAX_ITERATIONS):
+  for _ in range(ITERATIONS):
     previous, state = state, run.step(state)
     delta = movement(previous, state)
-    if delta is not None and delta < TOLERANCE:
-      break
 ```
+
+`ITERATIONS` is two here to keep the example quick. `delta` is what a stopping rule would read:
+`if delta < TOLERANCE: break` belongs in this loop, and nothing on the server needs to know it.
 
 A state passed to `step()` is uploaded as that iteration's starting point, so an edit made in
 place — `state.model_params["fc1.weight"] *= 0.5` — reaches the server. `run.iteration` is the
@@ -104,7 +105,7 @@ built: `setup.sh` installs from `engine/pytorch/python/dist` if wheels are there
 
 ## See also
 
-- [Script Submit](../pytorch-script/README.md) — the same plan with a fixed iteration count.
+- [Script Submit](../pytorch-script/README.md) — the same plan submitted as a task, not stepped.
 - [Off-the-Shelf Encoder](../pytorch-text-session/README.md) — a session over text and a traced HF model.
 - [Client-Side Optimizer](../pytorch-client-optimizer/README.md) — the same loop with the optimizer, and the weights, held here.
 - [Client-driven tasks](../../docs/dev/client-driven-tasks.md) — the HTTP contract underneath.

@@ -17,9 +17,7 @@ from ifed import (
   Dataset, FederatedModel, Float, Flow, Integer, Optimizer, dump_params, load_params,
 )
 
-# Stop once the aggregated weights move less than this, or after this many iterations.
-TOLERANCE = 0.02
-MAX_ITERATIONS = 6
+ITERATIONS = 2
 
 
 class AgentState(NamedTuple):
@@ -103,7 +101,7 @@ def datastore(target: str):
 
 
 def movement(previous: Optional[ServerState], current: ServerState) -> Optional[float]:
-  """How far the aggregated weights moved, which is what the loop below decides on."""
+  """How far the aggregated weights moved, read off the states the loop below collects."""
   if previous is None or previous.model_params is None:
     return None
   return max(
@@ -125,14 +123,11 @@ def main(argv: list) -> int:
   # No iteration count: the loop below is the schedule, and close() ends the task.
   with ifed.session(plan, datastore(target)) as run:
     state = None
-    for _ in range(MAX_ITERATIONS):
+    for _ in range(ITERATIONS):
       previous, state = state, run.step(state)
       delta = movement(previous, state)
       print(f"iteration {run.iteration}: round={state.round}, movement="
             f"{'-' if delta is None else f'{delta:.4f}'}")
-      if delta is not None and delta < TOLERANCE:
-        print(f"converged: weights moved less than {TOLERANCE}")
-        break
 
   for name, tensor in (state.model_params or {}).items():
     print(name, tuple(tensor.shape))

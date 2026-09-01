@@ -3,8 +3,8 @@
 [IFED](../../README.md) / [Examples](../../docs/examples/README.md) / Off-the-Shelf Encoder
 
 `reviews.py` federates a stock Hugging Face `BertForSequenceClassification` over raw text and
-drives it with `ifed.session()`: one iteration per `step()`, stopping when the held-out accuracy
-clears 90%. Nothing about the model is ours — no subclass, no wrapper, no `forward()` written by
+drives it with `ifed.session()`: one iteration per `step()`, two of them, with the held-out
+accuracy read off every state that comes back. Nothing about the model is ours — no subclass, no wrapper, no `forward()` written by
 hand. The plan comes from `ifed.build_train()`, so there is no `source()` and no server phase
 either.
 
@@ -17,7 +17,7 @@ which owns the loop but trains on numbers.
 - **`net=` a traced HF model** — `torch.jit.script` cannot read HF code, so the model arrives traced
 - **`tokenizer=`** — `tokenizer.json` is baked into `model.pt`, so agents tokenize with no Python
 - **`features_emb=["text"]`** — one of the two `String()` fields is tokenized, and `note` is left alone
-- **`ifed.session(plan, datastore)`** — the client owns the loop, and the stopping rule is a metric
+- **`ifed.session(plan, datastore)`** — the client owns the loop, and reads a metric off every state
 - **`ifed.BuiltInDataset`** — a local run trains on the rows written in `reviews.py`, with no data file
 
 ## Three things to know
@@ -33,17 +33,16 @@ which owns the loop but trains on numbers.
   `detect_device()` for a local run, `cpu` for a remote one — which is also why the datastore
   passes `gpu=False`.
 - **The loop is the schedule.** Accuracy arrives on the state each `step()` returns, so the client
-  reads it and decides. "Until the held-out accuracy clears 90%" is not something a fixed
-  iteration count can say; `MAX_ITERATIONS` is only a cap so a bad run ends.
+  reads it as the run goes. `ITERATIONS` is two here to keep the example quick; a rule the client
+  decides on — "step again while accuracy climbs" — is written in this loop, not in the task.
 
 ```python
 with ifed.session(build(device), store) as run:
   state = None
-  for _ in range(MAX_ITERATIONS):
+  for _ in range(ITERATIONS):
     state = run.step(state)
     acc = state.metrics.after_train("acc")
-    if acc >= TARGET_ACC:
-      break
+    print(f"iteration {run.iteration}: round={state.round}, acc={acc:.3f}")
 ```
 
 ## The model
@@ -127,20 +126,16 @@ uv run python reviews.py stgn
 IFED_SERVER=stgn uv run python reviews.py
 ```
 
-A local run prints one line per iteration and stops when the rule says so:
+A local run prints one line per iteration:
 
 ```
 tracing on mps
 iteration 1: round=1, acc=0.375
-iteration 2: round=2, acc=0.375
-iteration 3: round=3, acc=0.500
-iteration 4: round=4, acc=0.750
-iteration 5: round=5, acc=1.000
-done: held-out accuracy reached 90%
+iteration 2: round=2, acc=0.500
 ```
 
-The count varies — the holdout is drawn fresh each round, so accuracy climbs unevenly and four
-to six iterations is typical.
+Accuracy is low after two iterations, and it moves unevenly — the holdout is drawn fresh each
+round. Raise `ITERATIONS` to watch it climb to 1.000, which takes four to six iterations.
 
 ## Checking the example still runs
 

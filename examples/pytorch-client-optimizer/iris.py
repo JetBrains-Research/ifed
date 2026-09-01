@@ -21,9 +21,7 @@ from ifed import (
   Scores, ServerState, Target,
 )
 
-# Stop once the held-out accuracy clears this, or after this many iterations.
-TARGET_ACC = 0.90
-MAX_ITERATIONS = 30
+ITERATIONS = 2
 LR = 0.1  # the client optimizer's, and the only learning rate in the run
 
 
@@ -126,20 +124,15 @@ def main(argv: list) -> int:
 
   with ifed.session(build(net), datastore(target)) as run:
     state = None
-    for _ in range(MAX_ITERATIONS):
+    for _ in range(ITERATIONS):
       state = run.step(state)
       acc = state.metrics.after_train("acc")
       weights = optimizer.apply(state.params)
       print(f"iteration {run.iteration}: acc={acc:.3f}, |grad|={norm(state.params):.4f}")
-      if acc >= TARGET_ACC:
-        print(f"done: held-out accuracy reached {TARGET_ACC:.0%}")
-        break
       # what the next iteration trains from: the weights this script just stepped, and no
       # numbers -- the ones above belong to the round that produced them
       state = ServerState(params=weights, round=state.round,
                           metrics=MetricsBundle(scalars={}, histograms={}))
-    else:
-      print(f"stopped at the {MAX_ITERATIONS}-iteration cap")
 
   print(f"the trained model is here, not on the server: {len(optimizer.weights)} tensors")
   return 0

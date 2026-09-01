@@ -86,18 +86,12 @@ IFED_SERVER=stgn uv run python iris.py
 ```
 iteration 1: acc=0.303, |grad|=0.1721
 iteration 2: acc=0.395, |grad|=0.2612
-iteration 3: acc=0.461, |grad|=0.6064
-iteration 4: acc=0.684, |grad|=0.3433
-iteration 5: acc=0.605, |grad|=0.4174
-iteration 6: acc=0.684, |grad|=0.4826
-iteration 7: acc=0.632, |grad|=0.1928
-iteration 8: acc=0.947, |grad|=0.2478
-done: held-out accuracy reached 90%
 the trained model is here, not on the server: 4 tensors
 ```
 
 The last line is the point: the task ends holding gradients, and the trained weights are the
-ones this script stepped.
+ones this script stepped. `ITERATIONS` is two so the example stays quick — iris needs roughly
+eight to clear 90%, so raise it to watch the accuracy climb.
 
 ## Checking the example still runs
 

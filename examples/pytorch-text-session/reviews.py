@@ -3,8 +3,8 @@
 Run it as `uv run python reviews.py [target]`, where target is "local" (step here on the rows
 below), "prod", "stgn" or a base URL (open a client-driven task on that driver).
 
-The loop stops when the held-out accuracy clears TARGET_ACC, which is a rule a fixed
-iteration count cannot express.
+The client owns the loop: it runs ITERATIONS steps and reads the held-out accuracy off
+every state that comes back.
 """
 
 import os
@@ -23,8 +23,7 @@ from ifed.agent import detect_device
 hf_logging.set_verbosity_error()  # HF warns about its own unset loss_type; loss() below is used
 
 MAX_LEN = 16
-TARGET_ACC = 0.90
-MAX_ITERATIONS = 12
+ITERATIONS = 2
 
 
 class Reviews(Dataset):
@@ -137,15 +136,10 @@ def main(argv: list) -> int:
   # No iteration count: the loop below is the schedule, and close() ends the task.
   with ifed.session(build(device), store) as run:
     state = None
-    for _ in range(MAX_ITERATIONS):
+    for _ in range(ITERATIONS):
       state = run.step(state)
       acc = state.metrics.after_train("acc")
       print(f"iteration {run.iteration}: round={state.round}, acc={acc:.3f}")
-      if acc >= TARGET_ACC:
-        print(f"done: held-out accuracy reached {TARGET_ACC:.0%}")
-        break
-    else:
-      print(f"stopped at the {MAX_ITERATIONS}-iteration cap")
 
   print("hits:", state.metrics.after_train("hits"))
   names = list(state.params or {})
