@@ -113,6 +113,7 @@ class Driver:
 
 def upload(storage: dict, path: str, upload_uri: str) -> str:
   """PUT the file to its signed URI and return the SHA-256 hex the driver expects."""
+  storage = with_override(storage)
   if storage.get("type") == "Fs":
     target = resolve_fs_path(storage, upload_uri)
     os.makedirs(os.path.dirname(target), exist_ok=True)
@@ -135,6 +136,7 @@ def upload(storage: dict, path: str, upload_uri: str) -> str:
 
 def download(storage: dict, ref: dict, target: str) -> str:
   """GET an artifact reference into ``target``, verifying its checksum when it carries one."""
+  storage = with_override(storage)
   if storage.get("type") == "Fs":
     shutil.copyfile(resolve_fs_path(storage, ref["path"]), target)
     return _verify_checksum(ref, target)
@@ -190,6 +192,18 @@ def _fs_root(storage: dict) -> str:
   if parts.netloc not in ("", "localhost"):
     raise DriverError(f"Fs artifact storage root '{root}' is not on this machine.")
   return urllib.request.url2pathname(parts.path)
+
+
+def with_override(storage: dict) -> dict:
+  """IFED_STORAGE_TYPE=http retargets the declared endpoint, keeping the signed host in a Host
+  header -- ArtifactStorageSpec.withOverride, so the SDK reaches a docker stack like the CLI does."""
+  if os.environ.get("IFED_STORAGE_TYPE") != "http" or storage.get("type") != "Http":
+    return storage
+  endpoint = os.environ.get("IFED_STORAGE_HTTP_ENDPOINT")
+  if not endpoint:
+    raise DriverError("IFED_STORAGE_TYPE=http needs IFED_STORAGE_HTTP_ENDPOINT to point at the storage.")
+  declared = urllib.parse.urlsplit(storage.get("endpoint", "")).netloc
+  return {**storage, "endpoint": endpoint, "hostHeader": storage.get("hostHeader") or declared or None}
 
 
 def resolve_uri(storage: dict, uri: str) -> str:

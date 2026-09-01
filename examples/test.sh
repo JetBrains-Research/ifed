@@ -59,6 +59,7 @@ while [[ $# -gt 0 ]]; do
       echo "  IFED_LOCAL_SDK      true: build this checkout for every mode; false: never build."
       echo "                      Default: build for test/simulation/docker, use the published"
       echo "                      CLI and index wheels for stgn/prod."
+      echo "  DOCKER_BUILD_TIMEOUT  Seconds allowed for the image build (default 2700)."
       exit 0 ;;
     *) echo "Unknown arg: $1"; exit 1 ;;
   esac
@@ -114,6 +115,10 @@ prepare_working_tree() {
     LOCAL_BRIDGE_PATH="$REPO_ROOT/engine/pytorch/agent/build/native-libs"
     # A lock resolved against published versions pins away the wheels just built, so drop it.
     rm -f "$SCRIPT_DIR"/*/uv.lock
+    # A rebuilt wheel keeps its version, so uv leaves an already-installed ifed-sdk alone and the
+    # examples keep testing the published SDK. Drop the installed copies to force a reinstall.
+    rm -rf "$SCRIPT_DIR"/*/.venv/lib/python*/site-packages/ifed* \
+           "$SCRIPT_DIR"/*/*/.venv/lib/python*/site-packages/ifed*
   else
     printf "${YELLOW}Warning:${NC} SDK wheel build failed, examples will resolve published versions. See /tmp/ifed_wheels.log\n"
   fi
@@ -144,6 +149,8 @@ activate_mode() {
   PATH="$ORIG_PATH"
   unset UV_FIND_LINKS IFED_BRIDGE_PATH
   if tests_working_tree "$mode"; then
+    # The CLI jar and the SDK wheels take minutes to build, so say so before going quiet.
+    [[ "$LOCAL_TREE_READY" == "true" ]] || printf "  Building the working-tree CLI and SDK wheels...\n"
     prepare_working_tree
     [[ -n "${LOCAL_SHIM_DIR:-}" ]] && PATH="$LOCAL_SHIM_DIR:$PATH"
     if [[ -n "${LOCAL_FIND_LINKS:-}" ]]; then
@@ -441,6 +448,7 @@ run_remote() {
 DOCKER_UP=false
 # agent-hive, driver, assigner, executor, artifact-storage, temporal-server
 HEALTHY_MIN=6
+: "${DOCKER_BUILD_TIMEOUT:=2700}"
 
 docker_start() {
   printf "  Starting docker compose...\n"
@@ -466,7 +474,32 @@ docker_start() {
   fi
   # Fail fast on a build failure — never fall through to the warmup loop, which would silently
   # start the last-built (stale) images and let a broken rebuild masquerade as a pass.
-  if ! docker compose up --build -d >/tmp/ifed_compose_up.log 2>&1; then
+  # A cold buildkit cache rebuilds 13 images (Gradle runs inside each), so report progress
+  # rather than going silent for a quarter of an hour.
+  printf "  Building images (cold cache: ~15 min, warm: ~1 min)\n"
+  docker compose --progress plain up --build -d >/tmp/ifed_compose_up.log 2>&1 &
+  local build_pid=$! build_start=$SECONDS step="" last="" done_layers=0 el=0 last_print=-60
+  while kill -0 "$build_pid" 2>/dev/null; do
+    el=$((SECONDS - build_start))
+    if [[ "$el" -gt "$DOCKER_BUILD_TIMEOUT" ]]; then
+      kill "$build_pid" 2>/dev/null
+      printf "  ${RED}image build exceeded ${DOCKER_BUILD_TIMEOUT}s — giving up:${NC}\n"
+      tail -20 /tmp/ifed_compose_up.log | sed 's/^/    /'
+      return 1
+    fi
+    step=$(grep -oE '^#[0-9]+ \[[^]]+\]' /tmp/ifed_compose_up.log 2>/dev/null \
+      | tail -1 | sed -E 's/^#[0-9]+ \[//; s/\]$//')
+    # A long step emits no new header, so keep a heartbeat going or it reads as a hang again.
+    if [[ -n "$step" ]] && [[ "$step" != "$last" || $((el - last_print)) -ge 60 ]]; then
+      done_layers=$(grep -cE '^#[0-9]+ (DONE|CACHED)' /tmp/ifed_compose_up.log 2>/dev/null || true)
+      printf "    [%02d:%02d] %s layers done · %s\n" $((el / 60)) $((el % 60)) "$done_layers" "$step"
+      last="$step"; last_print=$el
+    fi
+    sleep 5
+  done
+  wait "$build_pid"
+  local build_rc=$?
+  if [[ "$build_rc" -ne 0 ]]; then
     printf "  ${RED}docker compose up --build failed (not falling back to stale images):${NC}\n"
     tail -20 /tmp/ifed_compose_up.log | sed 's/^/    /'
     return 1

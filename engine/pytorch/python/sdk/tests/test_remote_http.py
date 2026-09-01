@@ -251,6 +251,42 @@ def test_resolve_uri_joins_a_relative_path_and_query_onto_the_endpoint():
   assert resolved == "http://storage.example:8080/objects/abc123?sig=xyz&exp=999"
 
 
+def test_with_override_leaves_storage_alone_without_the_env(monkeypatch):
+  monkeypatch.delenv("IFED_STORAGE_TYPE", raising=False)
+  storage = {"type": "Http", "endpoint": "http://artifact-storage:8000"}
+  assert _http.with_override(storage) == storage
+
+
+def test_with_override_retargets_the_endpoint_and_keeps_the_declared_host(monkeypatch):
+  monkeypatch.setenv("IFED_STORAGE_TYPE", "http")
+  monkeypatch.setenv("IFED_STORAGE_HTTP_ENDPOINT", "http://localhost:15003")
+  storage = {"type": "Http", "endpoint": "http://artifact-storage:8000"}
+  assert _http.with_override(storage) == {
+    "type": "Http", "endpoint": "http://localhost:15003", "hostHeader": "artifact-storage:8000",
+  }
+
+
+def test_with_override_keeps_a_host_header_the_driver_already_declared(monkeypatch):
+  monkeypatch.setenv("IFED_STORAGE_TYPE", "http")
+  monkeypatch.setenv("IFED_STORAGE_HTTP_ENDPOINT", "http://localhost:15003")
+  storage = {"type": "Http", "endpoint": "http://artifact-storage:8000", "hostHeader": "signed.test"}
+  assert _http.with_override(storage)["hostHeader"] == "signed.test"
+
+
+def test_with_override_ignores_a_storage_the_python_client_does_not_retarget(monkeypatch):
+  monkeypatch.setenv("IFED_STORAGE_TYPE", "http")
+  monkeypatch.setenv("IFED_STORAGE_HTTP_ENDPOINT", "http://localhost:15003")
+  storage = {"type": "Fs", "rootDir": "/data"}
+  assert _http.with_override(storage) == storage
+
+
+def test_with_override_demands_an_endpoint(monkeypatch):
+  monkeypatch.setenv("IFED_STORAGE_TYPE", "http")
+  monkeypatch.delenv("IFED_STORAGE_HTTP_ENDPOINT", raising=False)
+  with pytest.raises(DriverError, match="IFED_STORAGE_HTTP_ENDPOINT"):
+    _http.with_override({"type": "Http", "endpoint": "http://artifact-storage:8000"})
+
+
 def test_resolve_uri_rejects_a_non_http_storage_type():
   storage = {"type": "Gcs", "bucket": "x"}
   with pytest.raises(DriverError, match="Gcs"):

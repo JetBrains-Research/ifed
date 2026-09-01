@@ -13,3 +13,7 @@ temporal/certs/
 **/runs
 **/__pycache__
 **/.pytest_cache
+# No image builds from these, so an edit here must not bust every image's layer cache.
+examples/
+docs/
+**/*.md
