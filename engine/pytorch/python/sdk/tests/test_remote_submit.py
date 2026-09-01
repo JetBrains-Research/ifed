@@ -816,6 +816,25 @@ def test_session_step_raises_task_failed_when_the_iteration_fails_and_consumes_i
   assert stub.iteration_specs[-1]["afterIteration"] == 1
 
 
+def test_session_step_spends_the_number_even_when_the_poll_fails(
+  plan, stub, tmp_path, source_ref, monkeypatch
+):
+  from ifed.remote._http import DriverError
+
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+
+  def unreachable():
+    raise DriverError("status poll failed", status=500)
+
+  monkeypatch.setattr(handle, "status", unreachable)
+  with pytest.raises(DriverError, match="status poll failed"):
+    handle.step(None, poll=0.01)
+  assert handle.iteration == 1
+  monkeypatch.undo()
+  handle.step(None, poll=0.01)
+  assert stub.iteration_specs[-1]["afterIteration"] == 1
+
+
 def test_session_step_rejects_a_source_checksum_it_did_not_upload(plan, stub, tmp_path, source_ref):
   stub.iteration_records[1] = {
     "iterationNumber": 1, "storage": {"type": "Http", "endpoint": stub.endpoint},

@@ -169,4 +169,4 @@ if __name__ == "__main__":
     for _ in range(32)
   ]
 
-  play(datasets=[{"Iris": dataset}])
+  play(agents=[{"Iris": dataset}])

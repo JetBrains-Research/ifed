@@ -1322,6 +1322,13 @@ def test_the_signature_names_one_shared_fedavg_and_no_build_mutates_it():
   assert (default.weighted, default.local_epochs, default.optimizer) == before
 
 
+def test_two_strategies_do_not_share_one_default_optimizer():
+  first, second = FedAvg(), FedAvg()
+  assert first.optimizer is not second.optimizer
+  first.optimizer.lr = 0.5
+  assert second.optimizer.lr != 0.5
+
+
 @pytest.mark.parametrize("bad", [42, "sgd", Optimizer.Sgd])
 def test_the_strategys_optimizer_must_be_an_optimizer_instance(bad):
   strategy = FedAvg()

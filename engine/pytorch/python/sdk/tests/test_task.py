@@ -7,7 +7,7 @@ import pytest
 
 from ifed.task import (
   BuiltInDataset, FederatedDataset, FederatedDatastore, LocalDatastore, LocalSession, LocalTask,
-  ParquetDataset, Plan, _agent_sources, session, submit,
+  ParquetDataset, Plan, _agent_data, session, submit,
 )
 
 
@@ -157,23 +157,21 @@ def test_built_in_dataset_rejects_a_row_that_is_not_a_dict():
     BuiltInDataset("Reviews", [{"label": 1}, ("label", 1)])
 
 
-def test_agent_sources_splits_rows_from_parquets(tmp_path):
+def test_agent_data_holds_a_parquet_path_and_rows_side_by_side(tmp_path):
   parquet = tmp_path / "iris.parquet"
   parquet.write_bytes(b"")
   rows = [{"text": "good", "label": 1}]
   store = LocalDatastore(datasets=[
     ParquetDataset("Iris", str(parquet)), BuiltInDataset("Reviews", rows),
   ])
-  parquets, datasets = _agent_sources(store)
-  assert parquets == [{"Iris": str(parquet)}]
-  assert datasets == [{"Reviews": rows}]
+  assert _agent_data(store) == [{"Iris": str(parquet), "Reviews": rows}]
 
 
-def test_agent_sources_checks_only_the_parquets(tmp_path):
+def test_agent_data_checks_only_the_parquets(tmp_path):
   store = LocalDatastore(datasets=[BuiltInDataset("Reviews", [{"label": 1}])])
-  assert _agent_sources(store) == ([{}], [{"Reviews": [{"label": 1}]}])
+  assert _agent_data(store) == [{"Reviews": [{"label": 1}]}]
   with pytest.raises(FileNotFoundError, match="no parquet"):
-    _agent_sources(LocalDatastore(datasets=[ParquetDataset("Iris", str(tmp_path / "gone"))]))
+    _agent_data(LocalDatastore(datasets=[ParquetDataset("Iris", str(tmp_path / "gone"))]))
 
 
 # --- submit(): dispatch on the datastore, and the arguments each side accepts ---
@@ -261,9 +259,9 @@ def fake_player(monkeypatch, tmp_path):
 def test_local_run_gives_the_player_one_agent_per_file(fake_player):
   calls, store = fake_player
   submit(_plan(), store, iterations=4).wait()
-  assert len(calls[0]["parquets"]) == 3
+  assert len(calls[0]["agents"]) == 3
   assert calls[0]["iterations"] == 4
-  assert list(calls[0]["parquets"][0]) == ["Iris"]
+  assert list(calls[0]["agents"][0]) == ["Iris"]
 
 
 def test_local_run_happens_once_however_often_it_is_asked_for(fake_player):
@@ -409,8 +407,8 @@ def test_local_session_gives_the_player_one_agent_per_file_once(fake_run):
   handle.step(None)
   handle.step(None)
   assert len(calls) == 1
-  assert len(calls[0]["parquets"]) == 3
-  assert list(calls[0]["parquets"][0]) == ["Iris"]
+  assert len(calls[0]["agents"]) == 3
+  assert list(calls[0]["agents"][0]) == ["Iris"]
 
 
 def test_local_session_step_returns_each_iterations_state(fake_run):

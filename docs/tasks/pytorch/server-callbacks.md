@@ -191,14 +191,13 @@ if __name__ == "__main__":
       for _ in range(n)
     ]
 
-  play(datasets=[{"Iris": random_iris(30)}, {"Iris": random_iris(20)}])
+  play(agents=[{"Iris": random_iris(30)}, {"Iris": random_iris(20)}])
 ```
 
 `play()` arguments:
 
-- `datasets` — a list with one entry per simulated agent; each entry maps `"DatasetName"` to a list of record dicts (field name → scalar/tensor).
-- `parquets` — alternatively, a list mapping `"DatasetName"` to a parquet file path per agent.
-- `agents`, `iterations` — counts (default 1 each); `agents` is implied by the length of `datasets`/`parquets`.
+- `agents` — a list with one entry per simulated agent; each entry maps `"DatasetName"` to what that agent holds for it: a list of record dicts (field name → scalar/tensor), or a path to a parquet file. A number instead of a list — `play(agents=2)` — runs that many agents holding no data, which is what a plan whose datasets generate their own rows needs.
+- `iterations` — how many rounds to run (one by default).
 
 For a single-agent, single-phase check, `play_agent(__file__, agent_state, ("Iris", records))` runs just the agent training loop and returns the resulting `AgentState`.
 

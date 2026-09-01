@@ -190,7 +190,7 @@ class Session(Task):
 
   @property
   def iteration(self) -> int:
-    """The number of the last iteration that ran, 0 before the first ``step()``."""
+    """The number of the last iteration this session started, 0 before the first ``step()``."""
     return self._after
 
   def step(
@@ -214,6 +214,8 @@ class Session(Task):
     source = self._source if state is None else self._upload(state)
     accepted = self._request(source, cardinality)
     number = accepted.get("iterationNumber") or self._after + 1
+    # the server holds the iteration now, so its number is spent whatever happens from here
+    self._after = number
     try:
       record = self._follow(number, timeout, poll)
     except TimeoutError as expired:
@@ -221,8 +223,6 @@ class Session(Task):
       record = self._cancel_iteration(number, poll=poll)
       if not record.get("targetState"):
         raise TimeoutError(f"{expired}; the iteration was cancelled") from None
-    # A failed or cancelled iteration consumes its number, so the next step follows this one.
-    self._after = number
     if record.get("error"):
       raise TaskFailed(f"task {self.task_id} iteration {number} failed: {record['error']}")
     ran = record.get("sourceChecksum") or ""

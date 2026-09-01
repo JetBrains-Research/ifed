@@ -236,15 +236,14 @@ class LocalTask:
 
     from ifed.player import play_plan
 
-    parquets, datasets = _agent_sources(self._datastore)
+    agents = _agent_data(self._datastore)
     if self._work_dir is None:
       self._work_dir = tempfile.mkdtemp(prefix="ifed-local-")
       self._finalizer = weakref.finalize(self, _cleanup, self._work_dir, self._keep)
     # This handle owns the scratch dir, so the player does not announce it.
     self._state = play_plan(
       self._plan,
-      parquets=parquets,
-      datasets=datasets,
+      agents=agents,
       iterations=self._iterations,
       work_dir=self._work_dir,
       input_dir=self._plan.input_dir,
@@ -345,38 +344,31 @@ class LocalSession:
 
     from ifed.player import run_plan
 
-    parquets, datasets = _agent_sources(self._datastore)
+    agents = _agent_data(self._datastore)
     self._work_dir = tempfile.mkdtemp(prefix="ifed-local-")
     self._finalizer = weakref.finalize(self, _cleanup, self._work_dir, self._keep)
     if self._keep:
       print(f"Scratch kept at {self._work_dir}")
     self._run = run_plan(
       self._plan,
-      parquets=parquets,
-      datasets=datasets,
+      agents=agents,
       work_dir=self._work_dir,
       input_dir=self._plan.input_dir,
     )
     return self._run
 
 
-def _agent_sources(datastore: LocalDatastore) -> tuple[list, list]:
-  """Per agent, the parquets to read and the rows to materialize, files checked up front."""
+def _agent_data(datastore: LocalDatastore) -> list[dict]:
+  """What every agent holds -- a parquet path or the rows themselves -- files checked up front."""
   for dataset in datastore.datasets:
     if isinstance(dataset, ParquetDataset) and not os.path.isfile(dataset.path):
       raise FileNotFoundError(
         f"dataset '{dataset.name}' has no parquet at '{dataset.path}' (cwd {os.getcwd()})"
       )
-  agents = datastore.agents()
-  parquets = [
-    {name: os.path.abspath(src) for name, src in agent.items() if isinstance(src, str)}
-    for agent in agents
+  return [
+    {name: os.path.abspath(src) if isinstance(src, str) else src for name, src in agent.items()}
+    for agent in datastore.agents()
   ]
-  rows = [
-    {name: src for name, src in agent.items() if not isinstance(src, str)}
-    for agent in agents
-  ]
-  return parquets, rows
 
 
 def _cleanup(work_dir: str, keep: bool) -> None:

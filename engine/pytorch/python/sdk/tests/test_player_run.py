@@ -31,7 +31,7 @@ def run(tmp_path_factory):
   rows = [{"x": torch.randn(1).squeeze(), "y": torch.randint(0, 2, (1,)).squeeze()}
           for _ in range(8)]
   try:
-    yield run_plan(_Plan(module), datasets=[{"Xs": rows}],
+    yield run_plan(_Plan(module), agents=[{"Xs": rows}],
                    work_dir=str(tmp_path_factory.mktemp("player-run")))
   finally:
     sys.modules.pop("player_run_plan", None)
@@ -60,3 +60,33 @@ def test_seed_makes_the_next_step_continue_from_a_state_built_here(run):
   assert run.state().params is None
   stepped = run.step()
   assert "trainable.weight" in stepped.params
+
+
+def test_agents_is_a_count_on_its_own_and_the_data_itself_as_a_list():
+  from ifed.player import _agent_specs
+
+  assert _agent_specs(None) == [{}]
+  assert _agent_specs(3) == [{}, {}, {}]
+  assert _agent_specs([{"Xs": [{"x": 1.0}]}]) == [{"Xs": [{"x": 1.0}]}]
+  assert _agent_specs([{"Xs": "a.parquet"}, {"Xs": "b.parquet"}]) == [
+    {"Xs": "a.parquet"}, {"Xs": "b.parquet"},
+  ]
+
+
+def test_agents_refuses_a_shape_that_is_neither_a_count_nor_one_dict_per_agent():
+  from ifed.player import _agent_specs
+
+  with pytest.raises(TypeError, match="agents="):
+    _agent_specs({"Xs": [{"x": 1.0}]})
+  with pytest.raises(TypeError, match=r"agents\[1\]"):
+    _agent_specs([{"Xs": []}, "b.parquet"])
+
+
+def test_a_wrong_agents_shape_is_refused_before_the_plan_compiles(tmp_path):
+  from ifed.player import Run
+
+  def never_compiled(work_dir):
+    raise AssertionError("the agents are read before compiling")
+
+  with pytest.raises(TypeError, match="agents="):
+    Run(never_compiled, agents="iris.parquet", work_dir=str(tmp_path))

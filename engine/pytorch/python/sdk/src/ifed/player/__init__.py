@@ -3,7 +3,7 @@
 import json
 import os
 import tempfile
-from typing import Any
+from typing import Any, Union
 
 import torch
 from safetensors.torch import save_file
@@ -13,6 +13,9 @@ from ifed_server_abi import CALLBACKS_NAME, ServerAbi
 from ifed._wire import CODEC_NAME
 from ifed.phases import load_state, save_agent_state, server_state_cls
 from ifed.agent import train as agent_train, detect_device
+
+# what an agent holds: one dict per agent, or just how many agents hold nothing
+Agents = Union[int, list[dict[str, Any]], None]
 
 
 _SCHEMA_DTYPE_MAP = {
@@ -244,10 +247,9 @@ def play_agent(task_dir: str, agent_state, dataset: tuple[str, list]):
   return result
 
 
-def play(task_dir: str | None = None, datasets: list[dict[str, list]] | None = None,
-         parquets: list[dict[str, str]] | None = None,
-         agents: int = 1, iterations: int = 1, work_dir: str | None = None,
-         input_dir: str | None = None, output_dir: str | None = None) -> Any:
+def play(task_dir: str | None = None, agents: Agents = None, iterations: int = 1,
+         work_dir: str | None = None, input_dir: str | None = None,
+         output_dir: str | None = None) -> Any:
   """Rehearses how a plan is really executed, discovery over the task directory included.
 
   With no argument the task directory is found from the script being run, so a plan says
@@ -256,16 +258,14 @@ def play(task_dir: str | None = None, datasets: list[dict[str, list]] | None = N
   plan_path = os.path.abspath(task_dir) if task_dir is not None else _project_dir()
   return _play(
     lambda work: _compile(plan_path, work, input_dir=input_dir),
-    datasets=datasets, parquets=parquets, agents=agents, iterations=iterations,
-    work_dir=work_dir, output_dir=output_dir,
+    agents=agents, iterations=iterations, work_dir=work_dir, output_dir=output_dir,
   )
 
 
-def play_plan(plan: Any, datasets: list[dict[str, list]] | None = None,
-              parquets: list[dict[str, str]] | None = None,
-              agents: int = 1, iterations: int = 1, work_dir: str | None = None,
-              input_dir: str | None = None, output_dir: str | None = None,
-              assets_dir: str | None = None, announce: bool = True) -> Any:
+def play_plan(plan: Any, agents: Agents = None, iterations: int = 1,
+              work_dir: str | None = None, input_dir: str | None = None,
+              output_dir: str | None = None, assets_dir: str | None = None,
+              announce: bool = True) -> Any:
   """play() for a plan held as live objects — notebook cells, a script — with no task directory.
 
   `plan` is anything carrying `model`, `init`, `prepare`, `aggregate`, `finalize` and `export`.
@@ -273,8 +273,8 @@ def play_plan(plan: Any, datasets: list[dict[str, list]] | None = None,
   """
   return _play(
     lambda work: _compile_plan(plan, work, input_dir=input_dir, assets_dir=assets_dir),
-    datasets=datasets, parquets=parquets, agents=agents, iterations=iterations,
-    work_dir=work_dir, output_dir=output_dir, announce=announce,
+    agents=agents, iterations=iterations, work_dir=work_dir, output_dir=output_dir,
+    announce=announce,
   )
 
 
@@ -298,15 +298,38 @@ def _compile_plan(plan, work_dir: str, input_dir: str | None, assets_dir: str | 
   )
 
 
+_AGENTS_SHAPE = (
+  "agents= takes how many agents run with no data of their own (agents=2), or what each one "
+  "holds, one dict per agent: {'Iris': rows} for rows written here, {'Iris': 'iris.parquet'} "
+  "for a file"
+)
+
+
+def _agent_specs(agents: Agents) -> list[dict]:
+  """What every agent holds, one dict per agent -- the only place agents= is read."""
+  if agents is None:
+    return [{}]
+  if isinstance(agents, int) and not isinstance(agents, bool):
+    return [{} for _ in range(agents)]
+  if not isinstance(agents, list):
+    raise TypeError(f"{_AGENTS_SHAPE}; got {agents!r}")
+  for index, held in enumerate(agents):
+    if not isinstance(held, dict):
+      raise TypeError(f"{_AGENTS_SHAPE}; agents[{index}] is {held!r}")
+  return list(agents)
+
+
+def _is_parquet(source) -> bool:
+  return isinstance(source, (str, os.PathLike))
+
+
 class Run:
   """A compiled plan with its agents materialized, stepped one iteration at a time."""
 
-  def __init__(self, compile_fn, *, datasets=None, parquets=None, agents: int = 1,
-               work_dir: str):
+  def __init__(self, compile_fn, *, agents: Agents = None, work_dir: str):
     import shutil
 
-    if datasets is None and parquets is None:
-      datasets = [{} for _ in range(agents)]
+    held_by = _agent_specs(agents)
     os.makedirs(work_dir, exist_ok=True)
     self.work_dir = work_dir
     self.device = detect_device()
@@ -317,15 +340,14 @@ class Run:
     self._export_fn = export_fn
     meta_map = _read_dataset_meta(config_json)
 
-    # An agent can hold both: parquet files for some datasets, rows in the script for others.
     self._agent_dirs: list[str] = []
-    parquets = parquets or []
-    datasets = datasets or []
-    for a in range(max(len(parquets), len(datasets))):
-      agent_dir = os.path.join(work_dir, "datasets", str(a))
-      for ds_name, parquet_path in (parquets[a] if a < len(parquets) else {}).items():
-        _materialize_parquet(ds_name, parquet_path, agent_dir, meta=meta_map.get(ds_name))
-      _materialize_agent(datasets[a] if a < len(datasets) else {}, agent_dir, meta_map=meta_map)
+    for index, held in enumerate(held_by):
+      agent_dir = os.path.join(work_dir, "datasets", str(index))
+      for ds_name, source in held.items():
+        if _is_parquet(source):
+          _materialize_parquet(ds_name, os.fspath(source), agent_dir, meta=meta_map.get(ds_name))
+      rows = {name: src for name, src in held.items() if not _is_parquet(src)}
+      _materialize_agent(rows, agent_dir, meta_map=meta_map)
       self._agent_dirs.append(agent_dir)
 
     self._server_state_path = os.path.join(work_dir, "server_state.pt")
@@ -380,24 +402,22 @@ class Run:
     self._export_fn(state, out_dir)
 
 
-def run_plan(plan: Any, *, datasets: list[dict[str, list]] | None = None,
-             parquets: list[dict[str, str]] | None = None, agents: int = 1,
-             work_dir: str, input_dir: str | None = None,
-             assets_dir: str | None = None) -> Run:
+def run_plan(plan: Any, *, agents: Agents = None, work_dir: str,
+             input_dir: str | None = None, assets_dir: str | None = None) -> Run:
   """A Run over a plan held as live objects: compiled and materialized, not yet stepped."""
   return Run(
     lambda work: _compile_plan(plan, work, input_dir=input_dir, assets_dir=assets_dir),
-    datasets=datasets, parquets=parquets, agents=agents, work_dir=work_dir,
+    agents=agents, work_dir=work_dir,
   )
 
 
-def _play(compile_fn, *, datasets, parquets, agents: int, iterations: int,
+def _play(compile_fn, *, agents: Agents, iterations: int,
           work_dir: str | None, output_dir: str | None, announce: bool = True):
   """The pipeline itself: materialize the agents, then prepare/train/aggregate/finalize."""
   cleanup = work_dir is None
   if work_dir is None:
     work_dir = tempfile.mkdtemp(prefix="ifed-play-")
-  run = Run(compile_fn, datasets=datasets, parquets=parquets, agents=agents, work_dir=work_dir)
+  run = Run(compile_fn, agents=agents, work_dir=work_dir)
 
   for i in range(iterations):
     print(f"iteration {i + 1}/{iterations}")

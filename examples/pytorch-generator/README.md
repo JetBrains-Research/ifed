@@ -21,7 +21,7 @@ Dependencies in `pyproject.toml` are checked against the target catalog when the
 
 - **Label derivation in `source()`**: the model reads a raw `Noise` column and computes the label from it
 - **Synthetic input**: play mode feeds random noise to each agent — no pre-labeled dataset is needed
-- **Per-agent data**: `play(datasets=[...])` passes one dataset dict per agent
+- **Per-agent data**: `play(agents=[...])` passes one dataset dict per agent
 - **Binary classification** on random features
 
 ## How `source()` Builds the Training Set
@@ -98,7 +98,7 @@ if __name__ == "__main__":
   def make_noise(n=50):
     return [{"x": torch.randn(4)} for _ in range(n)]
 
-  play(datasets=[
+  play(agents=[
     {"Noise": make_noise()},
     {"Noise": make_noise()},
   ])

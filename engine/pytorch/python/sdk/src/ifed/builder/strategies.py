@@ -128,6 +128,9 @@ def _require_finite(params: Dict[str, torch.Tensor]) -> None:
     )
 
 
+_DEFAULT_OPTIMIZER = object()
+
+
 class FedAvg:
   """Federated averaging as the four server phases ``build_train`` needs.
 
@@ -141,10 +144,11 @@ class FedAvg:
     local_epochs: Local training epochs per round.
   """
 
-  def __init__(self, *, weighted: bool = True, optimizer: object = Optimizer.Sgd(),
+  def __init__(self, *, weighted: bool = True, optimizer: object = _DEFAULT_OPTIMIZER,
                local_epochs: int = 1):
     self.weighted = weighted
-    self.optimizer = optimizer
+    # a fresh one per strategy: one shared instance would carry a tweak to lr into every other
+    self.optimizer = Optimizer.Sgd() if optimizer is _DEFAULT_OPTIMIZER else optimizer
     self.local_epochs = local_epochs
 
   def init(self, input_dir: Optional[Path]) -> ServerState:

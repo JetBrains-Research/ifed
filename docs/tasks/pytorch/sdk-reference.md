@@ -1109,19 +1109,17 @@ metrics += multiclass_metrics(metrics, 10)
 
 From the `ifed.player` package — eager-mode helpers for play mode and ad-hoc runs. See [server callbacks — play mode](server-callbacks.md#play-mode).
 
-**`play(plan_dir_or_file: str, datasets: list[dict[str, list]] | None = None, parquets: list[dict[str, str]] | None = None, agents: int = 1, iterations: int = 1, work_dir: str | None = None) -> ServerState`** — compile the plan and run the full pipeline (`init` → `prepare` → agent training → `aggregate` → `finalize`) in one process.
+**`play(plan_dir_or_file: str, agents: int | list[dict[str, list | str]] | None = None, iterations: int = 1, work_dir: str | None = None) -> ServerState`** — compile the plan and run the full pipeline (`init` → `prepare` → agent training → `aggregate` → `finalize`) in one process.
 
 - `plan_dir_or_file` — path to the plan file (`__file__`) or its directory.
-- `datasets` — list (one per agent) of `{dataset_name: [record_dict, ...]}`.
-- `parquets` — list (one per agent) of `{dataset_name: parquet_path}` (alternative to `datasets`).
-- `agents` — number of agents to simulate.
+- `agents` — the agents to simulate, in one of two forms. A number is that many agents holding no data of their own (`agents=2`, for a plan whose datasets generate their rows). A list is one `{dataset_name: source}` dict per agent, so its length is the agent count; a `source` is either `[record_dict, ...]` written here or a path to a parquet file. One agent can hold both kinds, one per dataset. With no `agents` at all, one agent holding nothing.
 - `iterations` — number of rounds to run.
 - `work_dir` — directory to keep artifacts in; a temp dir is used when `None`.
 - **Returns** — the final `ServerState` after the last iteration (inspect `.params`/`.metrics` at the call site).
 
 ```python
 if __name__ == "__main__":
-  play(datasets=[{"Iris": [
+  play(agents=[{"Iris": [
     {"sepal_length": 5.1, "sepal_width": 3.5, "petal_length": 1.4, "petal_width": 0.2, "species": 0},
   ]}], iterations=2)
 ```
