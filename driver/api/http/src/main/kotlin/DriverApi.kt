@@ -1,7 +1,11 @@
 package org.jetbrains.ifed.driver.api.http
 
+/** Header a client sends on create-task so a retry of it is not a second task. */
+const val IDEMPOTENCY_KEY_HEADER = "Idempotency-Key"
+
 interface DriverApi {
-  suspend fun createTask(task: FederatedTask): FederatedTaskStatus
+  /** [idempotencyKey] makes a retried create land on the task the first attempt made, instead of a second one. */
+  suspend fun createTask(task: FederatedTask, idempotencyKey: String? = null): FederatedTaskStatus
   /** Runs the submission checks without creating anything, so a client can fail before it compiles. */
   suspend fun validateTask(task: FederatedTask)
   suspend fun getTaskStatus(taskId: String): FederatedTaskStatus

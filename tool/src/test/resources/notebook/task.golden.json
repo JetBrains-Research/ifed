@@ -1,0 +1,97 @@
+{
+  "population": {
+    "name": "/jetbrains/nightly",
+    "cardinality": 3,
+    "version": {
+      "min": {
+        "major": 2,
+        "minor": 1,
+        "patch": 0
+      },
+      "max": {
+        "major": 3,
+        "minor": 0,
+        "patch": 0
+      }
+    }
+  },
+  "computation": {
+    "engine": {
+      "type": "PYTORCH",
+      "runtime": {
+        "abi": "2.0.0",
+        "python": "3.13",
+        "torch": "2.11"
+      }
+    },
+    "workDir": "",
+    "serverPlan": {
+      "path": "tasks/golden/server_plan.pt",
+      "checksum": "aa11bb22aa11bb22aa11bb22aa11bb22aa11bb22aa11bb22aa11bb22aa11bb22"
+    },
+    "agentPlan": {
+      "path": "tasks/golden/agent_plan.pt",
+      "checksum": "cc33dd44cc33dd44cc33dd44cc33dd44cc33dd44cc33dd44cc33dd44cc33dd44"
+    },
+    "sourceState": {
+      "path": "tasks/golden/init_state.pt",
+      "checksum": "ee55ff66ee55ff66ee55ff66ee55ff66ee55ff66ee55ff66ee55ff66ee55ff66"
+    },
+    "policy": {
+      "dataAvailability": [
+        {
+          "dataset": "Iris",
+          "version": "v3",
+          "minCount": 10,
+          "fields": {
+            "sepal_length": "float32",
+            "sepal_width": "float32",
+            "petal_length": "float32",
+            "petal_width": "float32",
+            "species": "int64"
+          },
+          "slice": 25
+        },
+        {
+          "dataset": "Weights",
+          "version": null,
+          "minCount": 2,
+          "fields": {
+            "weight": "float32"
+          },
+          "slice": null
+        }
+      ],
+      "assignSeparation": {
+        "iterationDelta": 2
+      },
+      "require": {
+        "cpuCount": 4,
+        "memoryMb": 8192,
+        "diskAvailableMb": 20480,
+        "gpu": true,
+        "gpuMemoryMb": 4096,
+        "sandboxHeapMb": 2048,
+        "os": [
+          "linux"
+        ],
+        "arch": [
+          "x86_64",
+          "aarch64"
+        ],
+        "gpuName": [
+          "NVIDIA A100"
+        ],
+        "runtimeVersion": "2.*",
+        "engineVersion": [
+          "2.*"
+        ]
+      }
+    }
+  },
+  "iterationCount": 7,
+  "metrics": {
+    "backend": "trackio",
+    "project": "IrisClassifier"
+  }
+}

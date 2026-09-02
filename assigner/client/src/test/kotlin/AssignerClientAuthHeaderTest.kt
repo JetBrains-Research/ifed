@@ -8,12 +8,7 @@ import org.jetbrains.ifed.assigner.api.http.AgentLogEntry
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/**
- * Log ingest authenticates with a GCP API key, while every other call uses the session credential the
- * `JbfAuth` plugin supplies. Both landing on one request left two `Authorization` headers, and the
- * gateway then rejected the key with `401 Invalid API key` — so log sharing could never authenticate
- * from an agent that also had a session token.
- */
+/** Log ingest authenticates with a GCP API key; every other call uses the `JbfAuth` session credential. */
 class AssignerClientAuthHeaderTest {
 
   private val batch = AgentLogBatch(

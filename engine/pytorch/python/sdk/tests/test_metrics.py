@@ -654,6 +654,50 @@ def test_aggregate_weights_from_per_epoch_n():
   assert weights == [8.0, 12.0]
 
 
+# --- the round's own 'n' is the weight, not an evaluation stage's ---
+
+def test_round_n_outweighs_an_after_train_n():
+  # an eval stage counts the rows it scored; agent 2 scored none of its 30
+  m1 = MetricsBundle(scalars={"n_sum": 10.0, "after_train_n_sum": 10.0}, histograms={})
+  m2 = MetricsBundle(scalars={"n_sum": 30.0, "after_train_n_sum": 0.0}, histograms={})
+  _, weights = aggregate_metrics([m1, m2])
+  assert weights == [10.0, 30.0]
+
+
+def test_round_n_outweighs_a_per_epoch_n():
+  m1 = MetricsBundle(scalars={"n_sum": 10.0, "after_epoch_0_n_sum": 2.0}, histograms={})
+  m2 = MetricsBundle(scalars={"n_sum": 30.0, "after_epoch_0_n_sum": 2.0}, histograms={})
+  _, weights = aggregate_metrics([m1, m2])
+  assert weights == [10.0, 30.0]
+
+
+def test_round_n_outweighs_a_before_train_n():
+  m1 = MetricsBundle(scalars={"n_sum": 10.0, "before_train_n_sum": 4.0}, histograms={})
+  m2 = MetricsBundle(scalars={"n_sum": 30.0, "before_train_n_sum": 4.0}, histograms={})
+  _, weights = aggregate_metrics([m1, m2])
+  assert weights == [10.0, 30.0]
+
+
+def test_round_n_outweighs_an_empty_eval_slice_of_binary_metrics():
+  """The default build_train path: the dump reports the round's rows, BinaryMetrics its own."""
+  def agent(rows: int, scored: int) -> MetricsBundle:
+    m = BinaryMetrics()
+    m.update(torch.ones(scored), torch.ones(scored), EvalContext(4))
+    # _add_sum is what the generated dump uses: 'n' is reserved by BinaryMetrics.update()
+    m._add_sum("n", float(rows), EvalContext(0))
+    return m.collect()
+
+  _, weights = aggregate_metrics([agent(10, 10), agent(30, 0)])
+  assert weights == [10.0, 30.0]
+
+
+def test_stage_n_still_weights_a_round_that_reports_no_round_n():
+  m1 = MetricsBundle(scalars={"after_train_n_sum": 10.0}, histograms={})
+  m2 = MetricsBundle(scalars={"after_train_n_sum": 30.0}, histograms={})
+  _, weights = aggregate_metrics([m1, m2])
+  assert weights == [10.0, 30.0]
+
+
 def test_aggregate_strips_suffixes():
   m = MetricsBundle(scalars={"x_sum": 5.0, "y_avg": 0.5}, histograms={})
   result, _ = aggregate_metrics([m])
@@ -710,6 +754,205 @@ def test_weighted_fedavg_single():
   p = {"a": torch.tensor([5.0])}
   result = weighted_fedavg([p], [1.0])
   assert torch.allclose(result["a"], torch.tensor([5.0]))
+
+
+# --- illegitimate weights raise instead of silently returning a wrong model ---
+
+def test_weighted_fedavg_rejects_all_zero_weights():
+  # every agent reported n zero: normalization is skipped and every parameter averages to zero
+  p1 = {"w": torch.tensor([1.0, 2.0])}
+  p2 = {"w": torch.tensor([3.0, 4.0])}
+  with pytest.raises(ValueError, match="sum to zero"):
+    weighted_fedavg([p1, p2], [0.0, 0.0])
+
+
+def test_weighted_fedavg_skips_the_weight_that_would_cancel_the_total():
+  # unskipped these cancel the divisor, and the skipped normalization returns 1.0 as 200000.0
+  p1 = {"w": torch.tensor([1.0])}
+  p2 = {"w": torch.tensor([-1.0])}
+  with pytest.warns(RuntimeWarning, match="negative"):
+    out = weighted_fedavg([p1, p2], [100000.0, -100000.0])
+  assert float(out["w"]) == pytest.approx(1.0)
+
+
+def test_weighted_fedavg_skips_the_agent_whose_weight_is_negative():
+  # kept in, w = [1.5, -0.5] would extrapolate to -5.0, outside every agent's own value
+  p1 = {"w": torch.tensor([0.0])}
+  p2 = {"w": torch.tensor([10.0])}
+  with pytest.warns(RuntimeWarning, match=r"1: .*negative weight \(-1\.0\)"):
+    out = weighted_fedavg([p1, p2], [3.0, -1.0])
+  assert float(out["w"]) == pytest.approx(0.0)
+
+
+@pytest.mark.parametrize("broken", [float("nan"), float("inf")])
+def test_weighted_fedavg_skips_the_agent_whose_weight_is_not_finite(broken):
+  p1 = {"w": torch.tensor([1.0])}
+  p2 = {"w": torch.tensor([5.0])}
+  with pytest.warns(RuntimeWarning, match="not finite"):
+    out = weighted_fedavg([p1, p2], [1.0, broken])
+  assert float(out["w"]) == pytest.approx(1.0)
+
+
+def test_weighted_fedavg_raises_when_every_weight_is_unusable():
+  p1 = {"w": torch.tensor([1.0])}
+  p2 = {"w": torch.tensor([5.0])}
+  with pytest.raises(ValueError, match="no agent result it can average"):
+    weighted_fedavg([p1, p2], [float("nan"), -1.0])
+
+
+def test_weighted_fedavg_drops_a_weight_with_no_agent_behind_it():
+  # kept in, the phantom weight lands in the divisor and scales the whole model down
+  p1 = {"w": torch.tensor([1.0])}
+  p2 = {"w": torch.tensor([1.0])}
+  with pytest.warns(RuntimeWarning, match="3 weights for 2 agent results"):
+    out = weighted_fedavg([p1, p2], [1.0, 1.0, 1.0])
+  assert float(out["w"]) == pytest.approx(1.0)
+
+
+def test_weighted_fedavg_skips_the_agent_whose_weight_is_not_a_number():
+  # scalars.get("n") hands back None for the agent that reported none
+  p1 = {"w": torch.tensor([1.0])}
+  p2 = {"w": torch.tensor([9.0])}
+  with pytest.warns(RuntimeWarning, match=r"1: .*not a number"):
+    out = weighted_fedavg([p1, p2], [1.0, None])
+  assert float(out["w"]) == pytest.approx(1.0)
+
+
+def test_weighted_fedavg_skips_the_agent_that_has_no_weight_of_its_own():
+  p1 = {"w": torch.tensor([1.0])}
+  p2 = {"w": torch.tensor([3.0])}
+  p3 = {"w": torch.tensor([99.0])}
+  with pytest.warns(RuntimeWarning, match=r"2: .*no weight"):
+    out = weighted_fedavg([p1, p2, p3], [1.0, 1.0])
+  assert float(out["w"]) == pytest.approx(2.0)
+
+
+def test_weighted_fedavg_raises_when_no_agent_of_the_round_has_a_weight():
+  p1 = {"w": torch.tensor([1.0])}
+  with pytest.raises(ValueError, match="no agent result it can average"):
+    weighted_fedavg([p1], [])
+
+
+def test_weighted_fedavg_rejects_no_agents():
+  with pytest.raises(ValueError, match="no agents"):
+    weighted_fedavg([], [])
+
+
+def test_weighted_fedavg_rejects_the_zero_weights_aggregate_metrics_can_hand_it():
+  """The documented aggregate() path: every agent scored no rows, so every weight is zero."""
+  m1 = MetricsBundle(scalars={"after_train_n_sum": 0.0}, histograms={})
+  m2 = MetricsBundle(scalars={"after_train_n_sum": 0.0}, histograms={})
+  _, weights = aggregate_metrics([m1, m2])
+
+  assert weights == [0.0, 0.0]
+  with pytest.raises(ValueError, match="sum to zero"):
+    weighted_fedavg([{"w": torch.tensor([1.0])}, {"w": torch.tensor([2.0])}], weights)
+
+
+# --- an agent result the average cannot use is skipped, not averaged in ---
+
+def _w(value, key="w"):
+  return {key: torch.tensor([float(value)])}
+
+
+def test_weighted_fedavg_skips_an_agent_holding_a_nan():
+  with pytest.warns(RuntimeWarning, match="not finite"):
+    result = weighted_fedavg([_w(0.0), _w(10.0), _w(float("nan"))], [1.0, 1.0, 98.0])
+  # the skipped agent's 98 left the divisor too, or the healthy pair would average to 0.1
+  assert torch.allclose(result["w"], torch.tensor([5.0]))
+
+
+def test_weighted_fedavg_skips_an_agent_holding_an_inf():
+  with pytest.warns(RuntimeWarning, match="not finite"):
+    result = weighted_fedavg([_w(4.0), _w(float("inf"))], [1.0, 3.0])
+  assert torch.allclose(result["w"], torch.tensor([4.0]))
+
+
+def test_weighted_fedavg_skips_the_whole_agent_when_one_of_its_keys_is_broken():
+  healthy = {"a": torch.tensor([2.0]), "b": torch.tensor([6.0])}
+  broken = {"a": torch.tensor([2.0]), "b": torch.tensor([float("nan")])}
+  with pytest.warns(RuntimeWarning):
+    result = weighted_fedavg([healthy, broken], [1.0, 1.0])
+  # 'a' was finite on both, but a partly broken agent contributes nothing at all
+  assert torch.allclose(result["a"], torch.tensor([2.0]))
+  assert torch.allclose(result["b"], torch.tensor([6.0]))
+
+
+def test_weighted_fedavg_skips_an_agent_that_sent_no_params():
+  with pytest.warns(RuntimeWarning, match="no params"):
+    result = weighted_fedavg([_w(4.0), None], [1.0, 3.0])
+  assert torch.allclose(result["w"], torch.tensor([4.0]))
+
+
+def test_weighted_fedavg_skips_an_agent_missing_a_key_the_majority_sent():
+  full = {"a": torch.tensor([2.0]), "b": torch.tensor([4.0])}
+  partial = {"a": torch.tensor([100.0])}
+  with pytest.warns(RuntimeWarning, match="majority"):
+    result = weighted_fedavg([dict(full), dict(full), partial], [1.0, 1.0, 98.0])
+  assert torch.allclose(result["a"], torch.tensor([2.0]))
+  assert torch.allclose(result["b"], torch.tensor([4.0]))
+
+
+def test_weighted_fedavg_skips_an_agent_that_sent_an_extra_key():
+  plain = {"a": torch.tensor([2.0])}
+  extra = {"a": torch.tensor([100.0]), "spare": torch.tensor([1.0])}
+  with pytest.warns(RuntimeWarning, match="majority"):
+    result = weighted_fedavg([dict(plain), dict(plain), extra], [1.0, 1.0, 98.0])
+  assert list(result) == ["a"]
+  assert torch.allclose(result["a"], torch.tensor([2.0]))
+
+
+def test_weighted_fedavg_skips_an_agent_whose_shape_disagrees_with_the_majority():
+  right = {"w": torch.zeros(3)}
+  wrong = {"w": torch.zeros(1)}
+  with pytest.warns(RuntimeWarning, match="majority"):
+    result = weighted_fedavg([dict(right), dict(right), wrong], [1.0, 1.0, 98.0])
+  assert result["w"].shape == (3,)
+
+
+def test_weighted_fedavg_skips_an_agent_whose_dtype_disagrees_with_the_majority():
+  right = {"w": torch.zeros(2, dtype=torch.float32)}
+  wrong = {"w": torch.zeros(2, dtype=torch.float64)}
+  with pytest.warns(RuntimeWarning, match="majority"):
+    result = weighted_fedavg([dict(right), dict(right), wrong], [1.0, 1.0, 98.0])
+  assert result["w"].dtype == torch.float32
+
+
+def test_weighted_fedavg_keeps_quiet_when_it_skips_nothing():
+  import warnings as _warnings
+  with _warnings.catch_warnings():
+    _warnings.simplefilter("error")
+    result = weighted_fedavg([_w(1.0), _w(3.0)], [1.0, 1.0])
+  assert torch.allclose(result["w"], torch.tensor([2.0]))
+
+
+def test_weighted_fedavg_names_every_agent_it_skipped_and_why():
+  with pytest.warns(RuntimeWarning, match=r"skipped 2 of 4") as caught:
+    weighted_fedavg([_w(1.0), None, _w(1.0), _w(float("nan"))], [1.0, 1.0, 1.0, 1.0])
+  message = str(caught[0].message)
+  assert "1" in message and "3" in message
+
+
+def test_weighted_fedavg_rejects_a_round_whose_schemas_have_no_majority():
+  # two agents, two different nets: there is no majority to believe over the other
+  with pytest.raises(ValueError, match="different parameter names"):
+    weighted_fedavg([_w(1.0, "a"), _w(1.0, "b")], [1.0, 1.0])
+
+
+def test_weighted_fedavg_rejects_a_shape_split_with_no_majority():
+  with pytest.raises(ValueError, match="different parameter shapes or dtypes"):
+    weighted_fedavg([{"w": torch.zeros(3)}, {"w": torch.zeros(1)}], [1.0, 1.0])
+
+
+def test_weighted_fedavg_rejects_a_round_where_every_agent_is_unusable():
+  with pytest.raises(ValueError, match="no agent result it can average"):
+    weighted_fedavg([_w(float("nan")), None], [1.0, 1.0])
+
+
+def test_weighted_fedavg_rejects_a_round_whose_surviving_agents_all_weigh_zero():
+  with pytest.warns(RuntimeWarning):
+    with pytest.raises(ValueError, match="sum to zero"):
+      weighted_fedavg([_w(1.0), _w(float("nan"))], [0.0, 30.0])
 
 
 def test_multiclass_update():
@@ -1753,3 +1996,105 @@ def test_stage_0_group_with_real_counts_still_derives():
     "n_sum": 16.0, "tp_sum": 6.0, "fp_sum": 2.0, "tn_sum": 6.0, "fn_sum": 2.0,
   }))
   assert derived.scalars["accuracy"] == pytest.approx(0.75)
+
+
+# --- reading a bundle back ---
+
+def _read_back() -> MetricsBundle:
+  m = Metrics().register_avg("acc").register_sum("hits")
+  m = m.register_histogram("classes", edges=[0.0, 1.0, 2.0])
+  for ctx in (EvalContext(4), EvalContext(1), EvalContext(2, 0)):
+    m.track("acc", 0.5, ctx, 2.0)
+    m.track("hits", 3.0, ctx)
+    m.track("classes", [1.0, 2.0], ctx)
+  m.track_avg("loss", 0.25, EvalContext(0), 10.0)
+  return m.collect()
+
+
+def test_a_score_reads_back_by_name_without_its_suffix():
+  bundle = _read_back()
+  assert bundle.after_train("acc") == pytest.approx(0.5)
+  assert bundle.after_train("hits") == 3.0
+  assert bundle.before_train("acc") == pytest.approx(0.5)
+  assert bundle.after_epoch("acc", 0) == pytest.approx(0.5)
+  assert bundle.overall("loss") == pytest.approx(0.25)
+
+
+def _two_epochs() -> MetricsBundle:
+  m = Metrics().register_avg("acc")
+  m = m.register_histogram("classes", edges=[0.0, 1.0, 2.0])
+  m.track("acc", 0.4, EvalContext(2, 0))
+  m.track("classes", [1.0, 0.0], EvalContext(2, 0))
+  m.track("acc", 0.9, EvalContext(2, 1))
+  m.track("classes", [0.0, 5.0], EvalContext(2, 1))
+  return m.collect()
+
+
+def test_after_epoch_requires_the_epoch_it_reads():
+  bundle = _two_epochs()
+  assert bundle.after_epoch("acc", 1) == pytest.approx(0.9)
+  assert bundle.after_epoch("acc", 0) == pytest.approx(0.4)
+  with pytest.raises(TypeError):
+    bundle.after_epoch("acc")
+  with pytest.raises(ValueError, match="epoch="):
+    bundle.scalar("acc", "after_epoch")
+
+
+def test_the_after_epoch_stage_lists_one_epochs_names_without_its_number():
+  assert _two_epochs().names("after_epoch", 1) == ["acc"]
+  assert _two_epochs().histogram_names("after_epoch", 1) == ["classes"]
+  with pytest.raises(ValueError, match="epoch="):
+    _two_epochs().names("after_epoch")
+
+
+def test_a_histogram_and_its_edges_read_back_from_one_epoch_too():
+  bundle = _two_epochs()
+  assert bundle.histogram("classes", "after_epoch", 1) == [0.0, 5.0]
+  assert bundle.edges("classes", "after_epoch", 1) == [0.0, 1.0, 2.0]
+
+
+def test_a_missing_epoch_score_names_the_epoch_it_looked_in():
+  with pytest.raises(KeyError, match="after_epoch_1_"):
+    _two_epochs().after_epoch("nope", 1)
+
+
+def test_an_unnumbered_epoch_stage_reads_back_with_a_negative_epoch():
+  m = Metrics().register_avg("acc")
+  m.track("acc", 0.3, EvalContext(2))
+  assert m.collect().after_epoch("acc", -1) == pytest.approx(0.3)
+
+
+def test_the_same_names_read_back_after_aggregation():
+  merged, _ = aggregate_metrics([_read_back(), _read_back()])
+  assert merged.after_train("acc") == pytest.approx(0.5)
+  assert merged.after_train("hits") == 6.0
+  assert merged.histogram("classes") == [2.0, 4.0]
+
+
+def test_a_missing_score_says_what_was_reported():
+  with pytest.raises(KeyError, match="acc, hits"):
+    _read_back().after_train("nope")
+
+
+def test_a_stage_prefixed_key_is_not_the_rounds_own():
+  bundle = _read_back()
+  assert bundle.names("overall") == ["loss"]
+  assert bundle.names() == ["acc", "hits"]
+  assert bundle.histogram_names() == ["classes"]
+
+
+def test_a_histogram_carries_its_edges_back():
+  bundle = _read_back()
+  assert bundle.histogram("classes") == [1.0, 2.0]
+  assert bundle.edges("classes") == [0.0, 1.0, 2.0]
+  assert bundle.edges("classes", "before_train") == [0.0, 1.0, 2.0]
+
+
+def test_reading_a_stage_that_does_not_exist_raises():
+  with pytest.raises(ValueError, match="is not a stage"):
+    _read_back().scalar("acc", "at_the_end")
+
+
+def test_an_epoch_only_names_the_after_epoch_stage():
+  with pytest.raises(ValueError, match="epoch="):
+    _read_back().scalar("acc", "after_train", epoch=0)

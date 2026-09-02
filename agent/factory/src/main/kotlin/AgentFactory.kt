@@ -110,6 +110,28 @@ object AgentFactory {
   }
 
   private suspend fun build(config: AgentConfig, opened: MutableList<AutoCloseable>): AgentApi {
+    // Single per-request credential source. accessTokenProvider (a short-lived JBA token) is exchanged
+    // for a refreshable session when the auth API is wired; accessToken (CLI/hive GCP keys) is sent as-is
+    // by leaving auth unset. accessTokenProvider wins when both are configured.
+    val jbaTokenProvider = config.accessTokenProvider
+    val assigner = config.serverOverride ?: AssignerClient(
+      endpoint = config.serverEndpoint,
+      logApiKey = config.shareLogToken,
+      auth = if (jbaTokenProvider != null) AuthAgentClient(config.serverEndpoint) else null,
+      tokenProvider = jbaTokenProvider ?: config.accessToken?.let { token -> suspend { token } },
+    )
+    // Before anything is logged: startup is the window an operator cannot reach on a fleet host.
+    if (config.shareLog) {
+      RemoteLogSharing.install(assigner, config.shareLogLevel)?.also { opened += it }
+    }
+    return RemoteLogSharing.withBootstrapMdc(config.population) { buildAgent(config, assigner, opened) }
+  }
+
+  private suspend fun buildAgent(
+    config: AgentConfig,
+    assigner: AssignerAgentApi,
+    opened: MutableList<AutoCloseable>,
+  ): AgentApi {
     // Stage 1: System capabilities (needed for dependency resolution)
     val system = CapabilityCollector.collectSystem()
     log.info("System capabilities: {}", system)
@@ -122,16 +144,6 @@ object AgentFactory {
     )
     log.info("Hardware capabilities: {}", hardware)
 
-    // Single per-request credential source. accessTokenProvider (a short-lived JBA token) is exchanged
-    // for a refreshable session when the auth API is wired; accessToken (CLI/hive GCP keys) is sent as-is
-    // by leaving auth unset. accessTokenProvider wins when both are configured.
-    val jbaTokenProvider = config.accessTokenProvider
-    val assigner = config.serverOverride ?: AssignerClient(
-      endpoint = config.serverEndpoint,
-      logApiKey = config.shareLogToken,
-      auth = if (jbaTokenProvider != null) AuthAgentClient(config.serverEndpoint) else null,
-      tokenProvider = jbaTokenProvider ?: config.accessToken?.let { token -> suspend { token } },
-    )
     val datastoreDir = config.datastoreDir
     val datasets = ChronicleQueueDatasetStorage(
       ChronicleQueueDatasetStorageContext(
@@ -168,10 +180,8 @@ object AgentFactory {
       pidObserver = pidCollector
     ).also { opened += it }
 
-    // Stage 3: dependencies and engine capabilities (from sandbox diagnostics). The dependency manifest
-    // comes from the assigner, so this is the only stage an outage can block. Everything above is local,
-    // which is why the block is a retriable unit instead of straight-line code: datasets are already
-    // writable, and failing create() here would stop collection over a server the collectors never need.
+    // Stage 3: dependencies and engine capabilities. Retried in the background because the manifest comes
+    // from the assigner, and collection must not wait on a server it never needs.
     val gpuDevice = AtomicReference<String?>()
     val bootstrap: suspend () -> Capabilities = {
       resolver.resolveAll()
@@ -230,10 +240,6 @@ object AgentFactory {
       capabilities = capabilities ?: Capabilities(system, hardware, EngineCapabilities()),
       workerCount = config.workerCount,
     )
-
-    if (config.shareLog) {
-      RemoteLogSharing.install(assigner, config.shareLogLevel)
-    }
 
     return AgentRuntime(
       ctx, assigner, executor, history, datasets, supervisor,

@@ -41,13 +41,13 @@ class Compiler:
   """Knows only where things go; what to compile is given per call."""
 
   def __init__(
-    self, *, output_dir: str, assets_dir: str | None = None, seed_dir: str | None = None,
+    self, *, output_dir: str, assets_dir: str | None = None, input_dir: str | None = None,
     verify: bool = True,
   ):
     self.output_dir = os.path.realpath(output_dir)
     self.verify = verify
     self.assets_dir = os.path.realpath(assets_dir) if assets_dir else None
-    self.seed_dir = os.path.realpath(seed_dir) if seed_dir else None
+    self.input_dir = os.path.realpath(input_dir) if input_dir else None
 
   def compile(self, *, model, init=None, prepare=None, aggregate=None, finalize=None) -> CompileResult:
     import torch
@@ -89,7 +89,7 @@ class Compiler:
 
       init_state = None
       if init is not None:
-        state = init(pathlib.Path(self.seed_dir) if self.seed_dir else None)
+        state = init(pathlib.Path(self.input_dir) if self.input_dir else None)
         init_state = os.path.join(self.output_dir, "init_state.pt")
         _save_init_state(state, init_state)
 

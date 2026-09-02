@@ -79,6 +79,26 @@ generic `"iteration failed"` when no cause message is available. It never carrie
 wrapper detail (which would disclose the executor worker's host and pid), and it is never a stack
 trace. Driver logs keep the full detail.
 
+## Retrying a create
+
+`POST /driver/v1/tasks` accepts an `Idempotency-Key` request header. The driver derives the task's
+workflow id from a hash of the key, so a repeat of the same create — a retry after a `502`, a lost
+response, or a `401` re-auth — answers with the task the first attempt made instead of starting a
+second one. The response is the ordinary `FederatedTaskStatus`, and the task id in it is the same
+every time.
+
+- The key is the client's, opaque to the driver, and must be **one per logical create**: a new key
+  means a new task. The Python SDK sends a fresh `uuid4` per `create_task` call.
+- A key already used by a task that has *finished* is still refused a second run: the create answers
+  with that task, not with a re-run of it.
+- Without the header nothing is deduped — the driver cannot tell a retry from a new task, so a
+  client that retries creates must send the header.
+- A key never names another task: the id is a hash, so a caller cannot pick an id someone else owns.
+- The driver does not compare bodies. The same key with a different spec answers with the first
+  task and creates nothing, so reusing a key silently drops the second spec.
+- Iteration creates need no key. `afterIteration` is their precondition and already dedupes them —
+  see the state machine below.
+
 ## The `afterIteration` state machine
 
 The server assigns the iteration number itself: `completedIteration + 1`. The client never chooses
@@ -235,6 +255,12 @@ without seeing the previous one.
 IFED provides **no differential privacy and no secure aggregation** here. Per-agent contributions
 are aggregated inside the executor and are never returned, but the aggregate itself is unprotected.
 Any DP noise, clipping or aggregation threshold must be implemented inside the server plan.
+
+## Clients
+
+The Python SDK implements this contract: `ifed.session(plan, datastore)` creates the task with
+`iterationCount: 0` and `Session.step(state)` requests one iteration and waits for it — see
+[Manual Iterations](../../examples/pytorch-session/README.md).
 
 ## Not for `ifed task run`
 

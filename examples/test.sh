@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
+TEMP_DIRS=()
 cleanup() {
   [[ "${DOCKER_UP:-false}" == "true" ]] && docker_stop
-  [[ -n "${SHIM_DIR:-}" ]] && rm -rf "$SHIM_DIR"
+  for d in ${TEMP_DIRS[@]+"${TEMP_DIRS[@]}"}; do rm -rf "$d"; done
 }
 trap 'cleanup; exit 130' INT TERM
 
@@ -15,9 +16,13 @@ PROD_SERVER="https://ifed.jbf.app"
 DOCKER_SERVER="http://localhost:15080"
 WARMUP_TIMEOUT=120
 NORMAL_TIMEOUT=30
+# run.sh protocol: this exit code means "this mode does not apply to me" -> SKIP, not FAIL.
+MODE_NOT_APPLICABLE=63
 REMOTE_POLL_INTERVAL=5
 # Global poll cap (× example count); loop exits early when all finish, so a generous cap only aids slow-but-progressing pytorch tasks on 1-node staging.
 REMOTE_PER_TASK_TIMEOUT=120
+# Submission budget per example: an example that drives its own iterations runs them here.
+REMOTE_SUBMIT_TIMEOUT=600
 
 # Colors
 RED='\033[0;31m'
@@ -26,43 +31,6 @@ YELLOW='\033[0;33m'
 CYAN='\033[0;36m'
 BOLD='\033[1m'
 NC='\033[0m'
-
-# Examples pin published ifed versions, so by default they resolve the last release
-# rather than this checkout — and an unreleased version cannot resolve at all. Build
-# the wheels and point uv at them, so every mode tests the working tree. Covers the
-# task venvs and the local simulation executor venv, which uv also resolves.
-: "${IFED_LOCAL_SDK:=true}"
-if [[ "$IFED_LOCAL_SDK" == "true" ]]; then
-  # `ifed` on PATH is whatever the developer installed, whose baked catalog is a
-  # released version: a working-tree task then fails validation against it. Shim the
-  # jar we just built, so the CLI and the SDK come from the same tree.
-  if "$REPO_ROOT/gradlew" -p "$REPO_ROOT" :tool:shadowJar -q --console=plain >/tmp/ifed_cli.log 2>&1; then
-    jar=$(ls "$REPO_ROOT"/tool/build/libs/tool-*-all.jar 2>/dev/null | head -1)
-    if [[ -f "$jar" ]]; then
-      SHIM_DIR=$(mktemp -d)
-      # -jar, not -classpath: the manifest carries the Add-Opens the CLI needs
-      printf '#!/usr/bin/env bash\nexec java -jar "%s" "$@"\n' "$jar" > "$SHIM_DIR/ifed"
-      chmod +x "$SHIM_DIR/ifed"
-      export PATH="$SHIM_DIR:$PATH"
-    else
-      # a build that succeeds without leaving a jar means someone else cleaned tool/build (a
-      # concurrent gradle run): unsaid, the suite silently grades the released CLI instead
-      printf "${YELLOW}Warning:${NC} no CLI jar after a successful build, using the installed one. Is another gradle build running?\n"
-    fi
-  else
-    printf "${YELLOW}Warning:${NC} ifed CLI build failed, using the installed one. See /tmp/ifed_cli.log\n"
-  fi
-  if make -C "$REPO_ROOT/engine/pytorch/python" wheels-pure wheel-native-host >/tmp/ifed_wheels.log 2>&1; then
-    export UV_FIND_LINKS="$REPO_ROOT/engine/pytorch/python/dist"
-    # Same build also produced the agent bridge. Without this, simulated agents try to
-    # fetch it from the release channel and FEDERATE hangs instead of failing.
-    export IFED_BRIDGE_PATH="$REPO_ROOT/engine/pytorch/agent/build/native-libs"
-    # A lock resolved against published versions pins away the wheels just built, so drop it.
-    rm -f "$SCRIPT_DIR"/*/uv.lock
-  else
-    printf "${YELLOW}Warning:${NC} SDK wheel build failed, examples will resolve published versions. See /tmp/ifed_wheels.log\n"
-  fi
-fi
 
 # Parse args
 MODES=()
@@ -86,17 +54,130 @@ while [[ $# -gt 0 ]]; do
       echo "Options:"
       echo "  --filter <pattern>  Only run examples matching pattern (e.g. 'kotlin' or 'pytorch-iris')"
       echo "  --fresh             Force a full docker teardown before rebuild (default: reuse a healthy stack)"
+      echo ""
+      echo "Env:"
+      echo "  IFED_LOCAL_SDK      true: build this checkout for every mode; false: never build."
+      echo "                      Default: build for test/simulation/docker, use the published"
+      echo "                      CLI and index wheels for stgn/prod."
+      echo "  DOCKER_BUILD_TIMEOUT  Seconds allowed for the image build (default 2700)."
       exit 0 ;;
     *) echo "Unknown arg: $1"; exit 1 ;;
   esac
 done
 [[ ${#MODES[@]} -eq 0 ]] && MODES=(test simulation stgn)
 
+# Which ifed the examples run against depends on the mode: a local mode has no deployed
+# service to disagree with, so it tests this checkout; stgn and prod test what is published
+# to their channel, which is what the services there were built from. IFED_LOCAL_SDK=true
+# forces the working tree everywhere (an unreleased SDK against staging), false never builds.
+TOOL_BASE_URL="https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool"
+ORIG_PATH="$PATH"
+LOCAL_TREE_READY=false
+declare -A CHANNEL_DIR=() CHANNEL_VER=()
+
+tests_working_tree() {
+  case "${IFED_LOCAL_SDK:-}" in
+    true) return 0 ;;
+    false) return 1 ;;
+  esac
+  case "$1" in stgn | prod) return 1 ;; *) return 0 ;; esac
+}
+
+# Examples pin published ifed versions, so they resolve the last release rather than this
+# checkout — and an unreleased version cannot resolve at all. Build the wheels and point uv
+# at them. Covers the task venvs and the local simulation executor venv, which uv also resolves.
+prepare_working_tree() {
+  [[ "$LOCAL_TREE_READY" == "true" ]] && return 0
+  LOCAL_TREE_READY=true
+  # `ifed` on PATH is whatever the developer installed, whose baked catalog is a
+  # released version: a working-tree task then fails validation against it. Shim the
+  # jar we just built, so the CLI and the SDK come from the same tree.
+  if "$REPO_ROOT/gradlew" -p "$REPO_ROOT" :tool:shadowJar -q --console=plain >/tmp/ifed_cli.log 2>&1; then
+    jar=$(ls "$REPO_ROOT"/tool/build/libs/tool-*-all.jar 2>/dev/null | head -1)
+    if [[ -f "$jar" ]]; then
+      LOCAL_SHIM_DIR=$(mktemp -d)
+      TEMP_DIRS+=("$LOCAL_SHIM_DIR")
+      # -jar, not -classpath: the manifest carries the Add-Opens the CLI needs
+      printf '#!/usr/bin/env bash\nexec java -jar "%s" "$@"\n' "$jar" > "$LOCAL_SHIM_DIR/ifed"
+      chmod +x "$LOCAL_SHIM_DIR/ifed"
+    else
+      # a build that succeeds without leaving a jar means someone else cleaned tool/build (a
+      # concurrent gradle run): unsaid, the suite silently grades the released CLI instead
+      printf "${YELLOW}Warning:${NC} no CLI jar after a successful build, using the installed one. Is another gradle build running?\n"
+    fi
+  else
+    printf "${YELLOW}Warning:${NC} ifed CLI build failed, using the installed one. See /tmp/ifed_cli.log\n"
+  fi
+  if make -C "$REPO_ROOT/engine/pytorch/python" wheels-pure wheel-native-host >/tmp/ifed_wheels.log 2>&1; then
+    LOCAL_FIND_LINKS="$REPO_ROOT/engine/pytorch/python/dist"
+    # Same build also produced the agent bridge. Without this, simulated agents try to
+    # fetch it from the release channel and FEDERATE hangs instead of failing.
+    LOCAL_BRIDGE_PATH="$REPO_ROOT/engine/pytorch/agent/build/native-libs"
+    # A lock resolved against published versions pins away the wheels just built, so drop it.
+    rm -f "$SCRIPT_DIR"/*/uv.lock
+    # A rebuilt wheel keeps its version, so uv leaves an already-installed ifed-sdk alone and the
+    # examples keep testing the published SDK. Reinstall the three ifed packages in every venv
+    # that already exists; the CLI only creates and syncs one that is missing.
+    for project in "$SCRIPT_DIR"/*/ "$SCRIPT_DIR"/*/*/; do
+      [[ -d "$project/.venv" && -f "$project/pyproject.toml" ]] || continue
+      UV_FIND_LINKS="$LOCAL_FIND_LINKS" uv sync --project "$project" -q \
+        --reinstall-package ifed-sdk --reinstall-package ifed-server-abi \
+        --reinstall-package ifed-agent-abi >>/tmp/ifed_wheels.log 2>&1 || true
+    done
+  else
+    printf "${YELLOW}Warning:${NC} SDK wheel build failed, examples will resolve published versions. See /tmp/ifed_wheels.log\n"
+  fi
+}
+
+# The channel's own CLI, unpacked next to nothing: never touches the developer's install.
+prepare_published_cli() {
+  local ch="$1" ver dir
+  [[ -n "${CHANNEL_DIR[$ch]:-}" ]] && return 0
+  ver=$(curl -fsSL "$TOOL_BASE_URL/$ch/latest.txt" 2>/dev/null | tr -d '[:space:]')
+  if [[ -z "$ver" ]]; then
+    printf "${YELLOW}Warning:${NC} cannot read latest version of channel '%s', using the installed CLI\n" "$ch"
+    return 1
+  fi
+  dir=$(mktemp -d)
+  TEMP_DIRS+=("$dir")
+  if ! curl -fsSL "$TOOL_BASE_URL/$ch/$ver/ifed.tar.gz" | tar -xzf - -C "$dir" --strip-components=1; then
+    printf "${YELLOW}Warning:${NC} cannot download CLI %s from channel '%s', using the installed one\n" "$ver" "$ch"
+    return 1
+  fi
+  chmod +x "$dir/ifed"
+  CHANNEL_DIR[$ch]="$dir"
+  CHANNEL_VER[$ch]="$ver"
+}
+
+activate_mode() {
+  local mode="$1" ch
+  PATH="$ORIG_PATH"
+  unset UV_FIND_LINKS IFED_BRIDGE_PATH
+  if tests_working_tree "$mode"; then
+    # The CLI jar and the SDK wheels take minutes to build, so say so before going quiet.
+    [[ "$LOCAL_TREE_READY" == "true" ]] || printf "  Building the working-tree CLI and SDK wheels...\n"
+    prepare_working_tree
+    [[ -n "${LOCAL_SHIM_DIR:-}" ]] && PATH="$LOCAL_SHIM_DIR:$PATH"
+    if [[ -n "${LOCAL_FIND_LINKS:-}" ]]; then
+      export UV_FIND_LINKS="$LOCAL_FIND_LINKS" IFED_BRIDGE_PATH="$LOCAL_BRIDGE_PATH"
+    fi
+    printf "  ifed: working tree\n"
+  else
+    ch=$([[ "$mode" == "prod" ]] && echo stable || echo "$mode")
+    if prepare_published_cli "$ch"; then
+      PATH="${CHANNEL_DIR[$ch]}:$PATH"
+      printf "  ifed: published %s (channel %s), SDK from the index\n" "${CHANNEL_VER[$ch]}" "$ch"
+    fi
+  fi
+  export PATH
+}
+
 # Collect examples
 EXAMPLES=()
 for d in "$SCRIPT_DIR"/*/; do
   name="$(basename "$d")"
-  [[ -f "$d/type" ]] || continue
+  # A `type` file marks a task directory; an example that is not one ships a run.sh instead.
+  [[ -f "$d/type" || -x "$d/run.sh" ]] || continue
   [[ -n "$FILTER" ]] && [[ "$name" != *"$FILTER"* ]] && continue
   EXAMPLES+=("$name")
 done
@@ -121,9 +202,10 @@ setup_example() {
 }
 
 # How an example is invoked, as argv in EXAMPLE_ARGV: `timeout` runs a command, not a
-# shell function. Most examples are the task directory itself; one whose plan is a
-# workspace member needs different arguments, so it ships a run.sh and the harness stays
-# ignorant of why. Output is still the harness's to interpret.
+# shell function. Most examples are the task directory itself; one whose plan the harness
+# cannot hand to `ifed task` ships a run.sh instead, and the harness stays ignorant of why.
+# Output is still the harness's to interpret, and exit $MODE_NOT_APPLICABLE means the example
+# declines the mode.
 example_argv() {
   local mode="$1" server="${2:-}"
   if [[ -x ./run.sh ]]; then
@@ -153,9 +235,13 @@ declare -A MODE_FIRST
 for mode in "${MODES[@]}"; do MODE_FIRST[$mode]=true; done
 
 get_timeout() {
-  local mode="$1"
+  local mode="$1" dir="$2"
   if [[ "${MODE_FIRST[$mode]}" == "true" ]]; then
     MODE_FIRST[$mode]=false
+    echo "$WARMUP_TIMEOUT"
+  elif [[ -x "$dir/run.sh" ]]; then
+    # An example driving itself may bring up its own stack, so the shared-stack budget
+    # does not apply to it.
     echo "$WARMUP_TIMEOUT"
   else
     echo "$NORMAL_TIMEOUT"
@@ -168,7 +254,7 @@ get_timeout() {
 run_one() {
   local name="$1" mode="$2"
   local t
-  t=$(get_timeout "$mode")
+  t=$(get_timeout "$mode" "$SCRIPT_DIR/$name")
   local start end elapsed status
   local outfile
   outfile=$(mktemp)
@@ -176,19 +262,21 @@ run_one() {
   cd "$SCRIPT_DIR/$name"
   start=$(date +%s)
 
-  case "$mode" in
-    test)  example_argv test
-      timeout --foreground "$t" "${EXAMPLE_ARGV[@]}" >"$outfile" 2>&1 && status="PASS" || status="FAIL" ;;
-    simulation) example_argv simulation
-      timeout --foreground "$t" "${EXAMPLE_ARGV[@]}" >"$outfile" 2>&1 || true
-      # Success marker in plain mode is the `Result: <path>` line printed after the
-      # task finishes and the result state is downloaded. Only emitted on success.
-      if grep -q "^Result: " "$outfile" 2>/dev/null; then status="PASS"
-      else status="FAIL"; fi ;;
-  esac
+  local rc=0
+  example_argv "$mode"
+  timeout --foreground "$t" "${EXAMPLE_ARGV[@]}" >"$outfile" 2>&1 || rc=$?
+  if [[ "$rc" -eq "$MODE_NOT_APPLICABLE" ]]; then
+    status="SKIP"
+  elif [[ "$mode" == "simulation" ]]; then
+    # Success marker in plain mode is the `Result: <path>` line printed after the
+    # task finishes and the result state is downloaded. Only emitted on success.
+    if grep -q "^Result: " "$outfile" 2>/dev/null; then status="PASS"; else status="FAIL"; fi
+  else
+    if [[ "$rc" -eq 0 ]]; then status="PASS"; else status="FAIL"; fi
+  fi
 
   # Keep the output of a failure: the summary alone gives nothing to diagnose from.
-  if [[ "$status" != "PASS" ]]; then
+  if [[ "$status" == "FAIL" || "$status" == "TIMEOUT" ]]; then
     local keep="${TMPDIR:-/tmp}/ifed-example-$name-$mode.log"
     mv "$outfile" "$keep"
     FAILURE_LOGS+=("$keep")
@@ -204,7 +292,17 @@ run_one() {
     PASS)    printf "  ${GREEN}PASS${NC}  %-40s %s  %3ds\n" "$name" "$mode" "$elapsed" ;;
     FAIL)    printf "  ${RED}FAIL${NC}  %-40s %s  %3ds\n" "$name" "$mode" "$elapsed" ;;
     TIMEOUT) printf "  ${YELLOW}TIME${NC}  %-40s %s  %3ds\n" "$name" "$mode" "$elapsed" ;;
+    SKIP)    printf "  ${CYAN}SKIP${NC}  %-40s %s  (mode not applicable)\n" "$name" "$mode" ;;
   esac
+}
+
+remote_failed() {
+  local name="$1" mode="$2" elapsed="$3" output="$4" why="$5"
+  local keep="${TMPDIR:-/tmp}/ifed-example-$name-$mode.log"
+  printf '%s\n' "$output" > "$keep"
+  FAILURE_LOGS+=("$keep")
+  RESULTS["$name:$mode"]="FAIL:$elapsed"
+  printf "    ${RED}FAIL${NC}  %s  %3ds  (%s)\n" "$name" "$elapsed" "$why"
 }
 
 # ---------------------------------------------------------------------------
@@ -231,21 +329,51 @@ run_remote() {
 
     cd "$SCRIPT_DIR/$name"
     TASK_STARTS[$name]=$(date +%s)
-    local output
+    local output rc=0
     # `--plain` forces line-based output (Mordant otherwise stays in pretty mode
     # under shell capture, which buries the task id in the panel title).
     example_argv remote "$server"
-    output=$("${EXAMPLE_ARGV[@]}" 2>&1)
+    output=$(timeout --foreground "$REMOTE_SUBMIT_TIMEOUT" "${EXAMPLE_ARGV[@]}" 2>&1) || rc=$?
     local tid
     tid=$(echo "$output" | grep -o 'Task created: [a-f0-9-]*' | head -1 | cut -d' ' -f3)
+
+    local elapsed=$(($(date +%s) - ${TASK_STARTS[$name]}))
+
+    if [[ "$rc" -eq "$MODE_NOT_APPLICABLE" ]]; then
+      RESULTS["$name:$mode"]="SKIP:0"
+      printf "    ${CYAN}SKIP${NC}  %s  (mode not applicable)\n" "$name"
+      cleanup_example "$name"
+      continue
+    fi
+
+    if [[ "$rc" -eq 124 ]]; then
+      remote_failed "$name" "$mode" "$elapsed" "$output" \
+        "$(printf 'did not return in %ds' "$REMOTE_SUBMIT_TIMEOUT")"
+      cleanup_example "$name"
+      continue
+    fi
+
+    if [[ "$rc" -ne 0 ]]; then
+      remote_failed "$name" "$mode" "$elapsed" "$output" "$(printf 'exit %d' "$rc")"
+      cleanup_example "$name"
+      continue
+    fi
+
+    # An example that ran its iterations here grades on its own exit: a client-closed
+    # session stays at its last iteration, so `task status` never reports COMPLETED.
+    if grep -q "^Result: " <<<"$output"; then
+      RESULTS["$name:$mode"]="PASS:$elapsed"
+      printf "  ${GREEN}PASS${NC}  %-40s %s  %3ds  (self-graded)\n" "$name" "$mode" "$elapsed"
+      cleanup_example "$name"
+      continue
+    fi
 
     if [[ -n "$tid" ]]; then
       TASK_IDS[$name]="$tid"
       remote_examples+=("$name")
       printf "    %-40s %s\n" "$name" "$tid"
     else
-      RESULTS["$name:$mode"]="FAIL:0"
-      printf "    ${RED}FAIL${NC}  %s  (submit failed)\n" "$name"
+      remote_failed "$name" "$mode" "$elapsed" "$output" "no task id"
     fi
     cleanup_example "$name"
   done
@@ -325,6 +453,7 @@ run_remote() {
 DOCKER_UP=false
 # agent-hive, driver, assigner, executor, artifact-storage, temporal-server
 HEALTHY_MIN=6
+: "${DOCKER_BUILD_TIMEOUT:=2700}"
 
 docker_start() {
   printf "  Starting docker compose...\n"
@@ -350,7 +479,32 @@ docker_start() {
   fi
   # Fail fast on a build failure — never fall through to the warmup loop, which would silently
   # start the last-built (stale) images and let a broken rebuild masquerade as a pass.
-  if ! docker compose up --build -d >/tmp/ifed_compose_up.log 2>&1; then
+  # A cold buildkit cache rebuilds 13 images (Gradle runs inside each), so report progress
+  # rather than going silent for a quarter of an hour.
+  printf "  Building images (cold cache: ~15 min, warm: ~1 min)\n"
+  docker compose --progress plain up --build -d >/tmp/ifed_compose_up.log 2>&1 &
+  local build_pid=$! build_start=$SECONDS step="" last="" done_layers=0 el=0 last_print=-60
+  while kill -0 "$build_pid" 2>/dev/null; do
+    el=$((SECONDS - build_start))
+    if [[ "$el" -gt "$DOCKER_BUILD_TIMEOUT" ]]; then
+      kill "$build_pid" 2>/dev/null
+      printf "  ${RED}image build exceeded ${DOCKER_BUILD_TIMEOUT}s — giving up:${NC}\n"
+      tail -20 /tmp/ifed_compose_up.log | sed 's/^/    /'
+      return 1
+    fi
+    step=$(grep -oE '^#[0-9]+ \[[^]]+\]' /tmp/ifed_compose_up.log 2>/dev/null \
+      | tail -1 | sed -E 's/^#[0-9]+ \[//; s/\]$//')
+    # A long step emits no new header, so keep a heartbeat going or it reads as a hang again.
+    if [[ -n "$step" ]] && [[ "$step" != "$last" || $((el - last_print)) -ge 60 ]]; then
+      done_layers=$(grep -cE '^#[0-9]+ (DONE|CACHED)' /tmp/ifed_compose_up.log 2>/dev/null || true)
+      printf "    [%02d:%02d] %s layers done · %s\n" $((el / 60)) $((el % 60)) "$done_layers" "$step"
+      last="$step"; last_print=$el
+    fi
+    sleep 5
+  done
+  wait "$build_pid"
+  local build_rc=$?
+  if [[ "$build_rc" -ne 0 ]]; then
     printf "  ${RED}docker compose up --build failed (not falling back to stale images):${NC}\n"
     tail -20 /tmp/ifed_compose_up.log | sed 's/^/    /'
     return 1
@@ -403,6 +557,7 @@ printf "Timeouts: warmup=%ds, normal=%ds, remote=%ds/task\n\n" \
 
 for mode in "${MODES[@]}"; do
   printf "${BOLD}── %s ──${NC}\n" "$mode"
+  activate_mode "$mode"
   if [[ "$mode" == "docker" ]]; then
     if [[ "$DOCKER_UP" != "true" ]] && ! docker_start; then
       # Stack didn't come up: record docker as an ERROR for every example so it

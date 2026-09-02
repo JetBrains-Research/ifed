@@ -174,7 +174,7 @@ if __name__ == "__main__":
       for _ in range(n)
     ]
 
-  play(datasets=[{"Iris": random_iris(30)}, {"Iris": random_iris(20)}])
+  play(agents=[{"Iris": random_iris(30)}, {"Iris": random_iris(20)}])
 ```
 
 There is no auto-generated `Record` class — values are plain Python scalars or tensors per field. See [server callbacks](server-callbacks.md#play-mode).

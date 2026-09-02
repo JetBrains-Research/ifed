@@ -78,6 +78,32 @@ class LogbackRemoteAppenderTest {
   }
 
   @Test
+  fun `bootstrap entries are forwarded although no task can own them`() = runTest(timeout = 5.seconds) {
+    MDC.put(RemoteLogSink.MDC_STAGE, RemoteLogSink.STAGE_BOOTSTRAP)
+    MDC.put(RemoteLogSink.MDC_POPULATION, "/test/pop")
+    testLogger.info("resolving dependencies")
+    appender.stop()
+
+    val batch = capturedBatches.single()
+    assertEquals(RemoteLogSink.STAGE_BOOTSTRAP, batch.taskId)
+    assertEquals("", batch.agentId)
+    assertEquals("/test/pop", batch.population)
+    assertEquals("resolving dependencies", batch.entries.single().message)
+  }
+
+  @Test
+  fun `a task keeps its own ids once the stage marker is gone`() = runTest(timeout = 5.seconds) {
+    MDC.put(RemoteLogSink.MDC_STAGE, RemoteLogSink.STAGE_BOOTSTRAP)
+    testLogger.info("during bootstrap")
+    MDC.clear()
+    setTaskMdc()
+    testLogger.info("during a round")
+    appender.stop()
+
+    assertEquals(setOf(RemoteLogSink.STAGE_BOOTSTRAP, "task-99"), capturedBatches.map { it.taskId }.toSet())
+  }
+
+  @Test
   fun `batch contains correct agentId from MDC`() = runTest(timeout = 5.seconds) {
     setTaskMdc(agentId = "my-agent")
     testLogger.info("msg")

@@ -12,7 +12,7 @@ NATIVE_WHEEL_DOCKERFILE := Dockerfile.native-wheel
 PYPI_URL := https://packages.jetbrains.team/pypi/p/fed/python/legacy/
 export IFED_BRIDGE_PATH := $(REPO_ROOT)/engine/pytorch/agent/build/native-libs
 
-.PHONY: sync compile play test clean clean-dist build-native wheels-pure wheel-native-host wheels-native-linux wheels publish
+.PHONY: sync compile play test clean clean-dist build-native wheels-pure wheel-native-host wheels-native-linux wheels publish publish-dist
 
 sync:
 	uv sync --all-packages
@@ -51,6 +51,7 @@ build-native:
 wheels-pure: stamp-version
 	@mkdir -p $(DIST)
 	@for pkg in $(PURE_PACKAGES); do uv build $$pkg --out-dir $(DIST); done
+	@uv cache clean $(STAMPED) ifed-server-abi >/dev/null  # a rebuilt wheel keeps its version
 
 # ifed-agent-abi wheel for the host platform (the only way to produce a macOS wheel).
 wheel-native-host: stamp-version build-native
@@ -75,10 +76,15 @@ clean-dist:
 	@mkdir -p $(DIST)
 
 publish: wheels
+	$(MAKE) publish-dist
+
+# Uploads whatever dist holds; --skip-existing because a build target covers every package it
+# owns, so dist can carry a version the index already has (see deploy.sh).
+publish-dist:
 ifndef UV_PUBLISH_USERNAME
 	$(error UV_PUBLISH_USERNAME is not set)
 endif
 ifndef UV_PUBLISH_PASSWORD
 	$(error UV_PUBLISH_PASSWORD is not set)
 endif
-	uv run twine upload $(DIST)/* --repository-url $(PYPI_URL) --username $(UV_PUBLISH_USERNAME) --password $(UV_PUBLISH_PASSWORD)
+	uv run twine upload --skip-existing $(DIST)/* --repository-url $(PYPI_URL) --username $(UV_PUBLISH_USERNAME) --password $(UV_PUBLISH_PASSWORD)

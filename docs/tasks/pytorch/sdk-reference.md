@@ -791,6 +791,102 @@ class Sentiment(FederatedModel):
 
 Runnable plan: [pytorch-text-classification](../../examples/README.md#pytorch).
 
+### With `build_train`
+
+[`ifed.build_train`](../../../examples/pytorch-builder/README.md) has no `__init__` to load the
+tokenizer in, so you load it yourself and pass it as `tokenizer=` — that is what bakes the blob
+into `model.pt`. The path resolves against the caller's directory rather than the compile's
+assets directory.
+
+With `source=` a `Dataset` class there is no `source()` to write: every `String()` field is
+tokenized into `<field>_input_ids` and `<field>_attention_mask`. `features_emb=` picks which
+fields, and names the columns they become. What it names on the left is always a field, never a
+column: a list of field names, or a dict from field to the pair `(ids, mask)`:
+
+| `features_emb=` | Columns |
+|---|---|
+| omitted | every `String()` field, in declaration order, as `<field>_input_ids` / `<field>_attention_mask` |
+| `["body"]` | `body_input_ids`, `body_attention_mask`; `title` is never tokenized and costs nothing |
+| `["body", "title"]` | both fields, and in that order — the order it names is the order they are done in |
+| `("body",)` | the same as the list; any list or tuple of names is accepted |
+| `{"text": ("input_ids", "attention_mask")}` | those two names, as given |
+| `{"body": ("b_ids", "b_mask")}` | `b_ids`, `b_mask` — the key is the field, the value is the pair |
+
+With a list the `<field>_` prefix is always there: naming one field still produces
+`body_input_ids`, not plain `input_ids`. A stock `forward(input_ids, attention_mask)` finds a
+prefixed column only when exactly one field carries that suffix, so with a list it binds only
+while one field is tokenized. A dict is the way out: it gives the column the parameter's own
+name, and the other fields stay tokenized.
+
+```python
+plan = ifed.build_train(net=BertLike(), source=Notes, tokenizer=tok, target="label",
+                        loss=ifed.Loss.cross_entropy,
+                        features_emb={"body": ("input_ids", "attention_mask"),
+                                      "title": ("t_ids", "t_mask")})
+```
+
+What it refuses, each with the fix in the message:
+
+- a bare string (`features_emb="body"`) — write a list even for one field.
+- `[]` or `{}` — nothing would be tokenized. Drop the argument to get every field.
+- a field the dataset does not declare, or one it declares numeric. Only `String()` fields are
+  tokenized; numeric ones go in `features=`.
+- the same field twice — it would be tokenized into the same two columns.
+- a dict entry that is not two names — one name would leave the mask's to a rule the line does
+  not show.
+- a column named after a field the dataset declares — it would replace that field's own column.
+- the same column name given twice, and a column name `forward` cannot take as a parameter.
+- `source=` a function of your own, or no `tokenizer=`. `features_emb=` only drives the
+  generated `source()`; a written one calls `tokenize()` itself and names its own columns.
+
+```python
+tok  = ifed.Tokenizer.from_file("tokenizer.json", max_len=128)
+plan = ifed.build_train(net=TextNet(tok.vocab_size(), tok.pad_id()), source=Reviews,
+                        tokenizer=tok, target="label", loss=ifed.Loss.cross_entropy)
+```
+
+`TextNet.forward` must read the columns apart, because the cat'd tensor is float and token ids
+are int64. Naming them as its parameters is how it does that — the shape a text model off the
+shelf already has:
+
+```python
+def forward(self, input_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor: ...
+```
+
+A parameter matches its column by name, or `<field>_<name>` when exactly one field carries it —
+which is how `input_ids` finds `text_input_ids`. Up to eight are filled, from the front, and
+filling stops at the first parameter naming no column — so a model that ignores the mask
+(`forward(input_ids)`, or `forward(input_ids, token_type_ids=None)`) reads the ids alone, and
+the parameters left over keep their defaults. This shape refuses `features=`, since the net
+picks the columns itself. A lone parameter reads a column only when it names one, and only with
+`source=` a `Dataset` class; otherwise it is handed the cat'd tensor.
+
+`forward(self, data: Dict[str, torch.Tensor])` is `FederatedModel`'s own contract, not a shape
+`build_train` fills; it is refused, and that model is written by hand.
+
+A model `torch.jit.script` cannot compile — a Hugging Face class, or anything taking `**kwargs`
+— goes in traced, and the trace keeps its argument names so they still bind:
+
+```python
+cfg  = BertConfig.from_pretrained("bert-base-uncased", num_labels=2, return_dict=False)
+bert = BertForSequenceClassification.from_pretrained("bert-base-uncased", config=cfg).train()
+plan = ifed.build_train(net=torch.jit.trace(bert, (ids, mask)), source=Reviews, tokenizer=tok,
+                        target="label", loss=ifed.Loss.cross_entropy)
+```
+
+`return_dict=False` is what makes the output a tuple, whose first element is read as the
+prediction; a traced dict output is refused, and it says so. The trace baking rules apply —
+the mode it was traced in, the arguments it was traced with, the branches it took.
+
+A `source()` of your own takes the tokenizer as a last parameter annotated `ifed.Tokenizer`, and
+names the columns itself:
+
+```python
+def source(data: Reviews, tok: ifed.Tokenizer) -> Dict[str, torch.Tensor]:
+    input_ids, attention_mask = data.text.tokenize(tok)
+    return {"input_ids": input_ids, "attention_mask": attention_mask, "label": data.label.tensor()}
+```
+
 ---
 
 ## Parameter helpers
@@ -825,6 +921,10 @@ Agent-side accumulators, filled in `evaluate()` and serialized via `collect()`. 
 ### `MetricsBundle`
 
 **`MetricsBundle(scalars: Dict[str, float], histograms: Dict[str, List[float]])`** — the structured return of `collect()` and the type your `AgentState`/`AggrState` declare for `metrics`. `scalars` holds the suffixed tracked numbers; `histograms` holds per-bin curves (one `List[float]` per key). Read them with `state.metrics.scalars[...]` / `state.metrics.histograms[...]`. `collect()` also fills two optional fields the aggregation helpers consume: `histogram_edges` (bin boundaries per histogram key) and `avg_weights` (the `track_avg` denominator per `_avg` key).
+
+**`bundle.after_train(name)`** / **`before_train(name)`** / **`after_epoch(name, epoch)`** / **`overall(name)`** — one scalar by the name it was tracked under, without the stage prefix or the reduction suffix, so the same call reads an agent bundle and an aggregated one. A missing name raises `KeyError` listing what that stage did report. `overall(name)` reads the keys with no stage prefix: `n`, `loss`. `after_epoch` takes the epoch it reads: one key is written per epoch, so there is no epoch-less form. The general form is **`bundle.scalar(name, at="after_train", epoch=None)`**, where `at` is `"overall"`, `"before_train"`, `"after_epoch"` or `"after_train"`.
+
+**`bundle.histogram(name, at=..., epoch=...)`** / **`bundle.edges(name, ...)`** — one bin-count vector and the bin boundaries recorded with it (`None` if none were). **`bundle.names(at=...)`** and **`bundle.histogram_names(at=...)`** list what a stage reported, prefix and suffix stripped.
 
 **`bundle + other`** — merges `scalars`, `histograms`, `histogram_edges` and `avg_weights` into a new bundle. A `scalars` or `histograms` key present on both sides raises `ValueError` naming the clashing keys instead of overwriting, so the `metrics += classification_metrics(metrics)` idiom fails at the merge when a tracked name collides with a derived one.
 
@@ -963,18 +1063,21 @@ Each `*_metrics` function derives one group per stage prefix — no prefix, `bef
 
 - `metrics_list` — the per-agent bundles (`[s.metrics for s in agent_states]`). Every bundle must carry the same `scalars`, `histograms` and `avg_weights` key sets; a ragged bundle raises `ValueError` naming the divergent keys and which bundles hold or lack them.
 - `_avg` pooling is `sum(value * weight) / sum(weight)` over the bundles' `avg_weights` denominators (`collect()` fills them); a bundle with no weight for a key counts as weight `1.0`, so bundles that carry none at all (hand-built) pool to an equal-weight mean. A non-finite or negative weight raises `ValueError` naming the bundle index.
-- **Returns** — a `(bundle, weights)` tuple: the aggregated `MetricsBundle` plus the per-agent `weights`. The weights are **raw sample counts**, not normalized — each is the agent's `n` from the latest evaluation stage, and only an `n` tracked with `track_sum` (i.e. an `n_sum` key) qualifies. An `n` tracked with any other reduction is ignored and the whole population falls back to uniform `1.0` weights. Pass them straight into `weighted_fedavg`, which normalizes them to sum to 1 internally.
+- **Returns** — a `(bundle, weights)` tuple: the aggregated `MetricsBundle` plus the per-agent `weights`. The weights are **raw sample counts**, not normalized — each is the agent's `n`, and only an `n` tracked with `track_sum` (i.e. an `n_sum` key) qualifies. The round's own `n` — the count the gradient was taken over — wins; the latest evaluation stage's `n` stands in only when no agent reports a round `n`, and it tracks dataset size only while every agent evaluates the same fraction. An `n` tracked with any other reduction is ignored and the whole population falls back to uniform `1.0` weights. Pass them straight into `weighted_fedavg`, which normalizes them to sum to 1 internally.
 
 ```python
 metrics, weights = aggregate_metrics([s.metrics for s in agent_states])
 metrics += multiclass_metrics(metrics, 3)
 ```
 
-**`weighted_fedavg(param_dicts: list[dict[str, torch.Tensor]], weights: list[float]) -> dict[str, torch.Tensor]`** — weighted average of parameter dicts.
+**`weighted_fedavg(param_dicts: list[dict[str, torch.Tensor]], weights: list[float], max_skipped: float = 1.0) -> dict[str, torch.Tensor]`** — weighted average of parameter dicts.
 
 - `param_dicts` — the per-agent parameter dicts (`[s.params for s in agent_states]`).
-- `weights` — the per-agent weights (normalized internally to sum to 1).
+- `weights` — the per-agent row counts, in the same order as `param_dicts` (normalized internally to sum to 1).
 - **Returns** — the averaged parameter dict, ready to store on the new `ServerState`.
+- **`max_skipped`** — how much of the round may be skipped before the round fails, as a share of `param_dicts`. `1.0` here averages whatever is left; `FedAvg(max_skipped=)` and `FedSgd(max_skipped=)` pass their own, which defaults to half. Skipping keeps one bad agent from failing a round, and this keeps a round that is mostly bad from passing as an average of it.
+- **Raises** — `ValueError` only where no single agent is to blame: an empty `param_dicts`, no result surviving the skips below, more of them skipped than `max_skipped` allows, surviving weights that sum to zero, and a parameter schema split with no majority (two different nets in one round is a task bug, not one bad agent).
+- **Skips an unusable agent result** rather than fail the round, warning (`RuntimeWarning`) with the index and the reason: `params=None`, a nan or inf under any key (the whole result is dropped, not just that key), a weight that is negative, not finite or not a number, no weight at all (a `weights` shorter than `param_dicts`), or a parameter schema — names, shapes, dtypes — that the majority of the round disagrees with. The skipped agent's weight leaves the divisor too, so the survivors keep their relative shares, and a weight with no agent behind it is dropped the same way.
 
 ```python
 params = weighted_fedavg([s.params for s in agent_states], weights)
@@ -1009,19 +1112,17 @@ metrics += multiclass_metrics(metrics, 10)
 
 From the `ifed.player` package — eager-mode helpers for play mode and ad-hoc runs. See [server callbacks — play mode](server-callbacks.md#play-mode).
 
-**`play(plan_dir_or_file: str, datasets: list[dict[str, list]] | None = None, parquets: list[dict[str, str]] | None = None, agents: int = 1, iterations: int = 1, work_dir: str | None = None) -> ServerState`** — compile the plan and run the full pipeline (`init` → `prepare` → agent training → `aggregate` → `finalize`) in one process.
+**`play(plan_dir_or_file: str, agents: int | list[dict[str, list | str]] | None = None, iterations: int = 1, work_dir: str | None = None) -> ServerState`** — compile the plan and run the full pipeline (`init` → `prepare` → agent training → `aggregate` → `finalize`) in one process.
 
 - `plan_dir_or_file` — path to the plan file (`__file__`) or its directory.
-- `datasets` — list (one per agent) of `{dataset_name: [record_dict, ...]}`.
-- `parquets` — list (one per agent) of `{dataset_name: parquet_path}` (alternative to `datasets`).
-- `agents` — number of agents to simulate.
+- `agents` — the agents to simulate, in one of two forms. A number is that many agents holding no data of their own (`agents=2`, for a plan whose datasets generate their rows). A list is one `{dataset_name: source}` dict per agent, so its length is the agent count; a `source` is either `[record_dict, ...]` written here or a path to a parquet file. One agent can hold both kinds, one per dataset. With no `agents` at all, one agent holding nothing.
 - `iterations` — number of rounds to run.
 - `work_dir` — directory to keep artifacts in; a temp dir is used when `None`.
 - **Returns** — the final `ServerState` after the last iteration (inspect `.params`/`.metrics` at the call site).
 
 ```python
 if __name__ == "__main__":
-  play(datasets=[{"Iris": [
+  play(agents=[{"Iris": [
     {"sepal_length": 5.1, "sepal_width": 3.5, "petal_length": 1.4, "petal_width": 0.2, "species": 0},
   ]}], iterations=2)
 ```

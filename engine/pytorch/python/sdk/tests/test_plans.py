@@ -768,14 +768,14 @@ class M(FederatedModel):
 if __name__ == "__main__":
   import os
   from ifed.player import play
-  play(os.path.dirname(__file__), datasets={data})
+  play(os.path.dirname(__file__), agents={data})
 """
 
 TAIL = """
 if __name__ == "__main__":
   import os
   from ifed.player import play
-  play(os.path.dirname(__file__), datasets={data})
+  play(os.path.dirname(__file__), agents={data})
 """
 
 
@@ -945,7 +945,7 @@ def _run_multifile(files: dict[str, str], main: str, data: str):
       f.write(textwrap.dedent(content))
   main_path = os.path.join(tmp_dir, main)
   with open(main_path, "a") as f:
-    f.write(f"\nif __name__ == '__main__':\n  from ifed.player import play\n  play('{tmp_dir}', datasets={data})\n")
+    f.write(f"\nif __name__ == '__main__':\n  from ifed.player import play\n  play('{tmp_dir}', agents={data})\n")
   try:
     r = subprocess.run(
       [sys.executable, main_path], capture_output=True, text=True,
@@ -1301,7 +1301,7 @@ def _compile_error(files: dict[str, str], main: str, data: str) -> str:
       f.write(textwrap.dedent(content))
   main_path = os.path.join(tmp_dir, main)
   with open(main_path, "a") as f:
-    f.write(f"\nif __name__ == '__main__':\n  from ifed.player import play\n  play('{tmp_dir}', datasets={data})\n")
+    f.write(f"\nif __name__ == '__main__':\n  from ifed.player import play\n  play('{tmp_dir}', agents={data})\n")
   try:
     r = subprocess.run(
       [sys.executable, main_path], capture_output=True, text=True,
@@ -1430,7 +1430,7 @@ def test_error_points_to_original_source():
     if __name__ == "__main__":
       import os
       from ifed.player import play
-      play(os.path.dirname(__file__), datasets=[{"D": [{"x": 1.0}]}])
+      play(os.path.dirname(__file__), agents=[{"D": [{"x": 1.0}]}])
   """)
   plan_path = os.path.join(tmp_dir, "plan.py")
   with open(plan_path, "w") as f:
@@ -1486,7 +1486,7 @@ def test_evaluate_reserved_name_collision_fails_at_runtime():
     if __name__ == "__main__":
       import os
       from ifed.player import play
-      play(os.path.dirname(__file__), datasets=[{"D": [{"x": 1.0, "label": 0.0}, {"x": 2.0, "label": 1.0}, {"x": 3.0, "label": 0.0}, {"x": 4.0, "label": 1.0}]}])
+      play(os.path.dirname(__file__), agents=[{"D": [{"x": 1.0, "label": 0.0}, {"x": 2.0, "label": 1.0}, {"x": 3.0, "label": 0.0}, {"x": 4.0, "label": 1.0}]}])
   """)
   plan_path = os.path.join(tmp_dir, "plan.py")
   with open(plan_path, "w") as f:

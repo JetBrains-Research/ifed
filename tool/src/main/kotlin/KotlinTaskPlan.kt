@@ -41,7 +41,7 @@ class KotlinTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Task
   // The Kotlin plan format is unversioned, so there is nothing to declare.
   override fun runtime() = emptyMap<String, String>()
 
-  override suspend fun compile(seedDir: Path?): PlanArtifacts = withContext(Dispatchers.IO) {
+  override suspend fun compile(inputDir: Path?): PlanArtifacts = withContext(Dispatchers.IO) {
     val jar = compileJar()
     val discovered = parsed.discoverBuilders()
     if (discovered.isEmpty()) return@withContext PlanArtifacts(jar, jar)

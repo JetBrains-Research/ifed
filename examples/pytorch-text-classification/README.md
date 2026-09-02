@@ -41,4 +41,5 @@ ifed task run . --server simulation
 ## See also
 
 - [pytorch-iris-classification](../pytorch-iris-classification/) — numeric features.
+- [Off-the-Shelf Encoder](../pytorch-text-session/README.md) — the same tokenization with `build_train()` and a traced HF model.
 - [simulation.yaml](../../docs/tasks/simulation-yaml.md) — inline `values:` schema.

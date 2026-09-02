@@ -16,7 +16,7 @@ Optional:
 
 | Function | Signature | Description |
 |---|---|---|
-| `init` | `(dir: Optional[Path]) -> ServerState` | First iteration's state, **computed at compile time in the tool** and shipped with the task. `dir` is the `--input` seed directory, or `None` when unseeded. Omit it to default-seed (see below). |
+| `init` | `(dir: Optional[Path]) -> ServerState` | First iteration's state, **computed at compile time in the tool** and shipped with the task. `dir` is the `--input` directory, or `None` when there is none. Omit it to default-seed (see below). |
 | `export` | `(state, dir) -> None` | Runs in the tool after the task completes. Receives the final `ServerState`; writes result files into the `--output` directory. |
 | `test` | `() -> None` | Eager-mode smoke test for `ifed task play`. |
 
@@ -191,14 +191,13 @@ if __name__ == "__main__":
       for _ in range(n)
     ]
 
-  play(datasets=[{"Iris": random_iris(30)}, {"Iris": random_iris(20)}])
+  play(agents=[{"Iris": random_iris(30)}, {"Iris": random_iris(20)}])
 ```
 
 `play()` arguments:
 
-- `datasets` — a list with one entry per simulated agent; each entry maps `"DatasetName"` to a list of record dicts (field name → scalar/tensor).
-- `parquets` — alternatively, a list mapping `"DatasetName"` to a parquet file path per agent.
-- `agents`, `iterations` — counts (default 1 each); `agents` is implied by the length of `datasets`/`parquets`.
+- `agents` — a list with one entry per simulated agent; each entry maps `"DatasetName"` to what that agent holds for it: a list of record dicts (field name → scalar/tensor), or a path to a parquet file. A number instead of a list — `play(agents=2)` — runs that many agents holding no data, which is what a plan whose datasets generate their own rows needs.
+- `iterations` — how many rounds to run (one by default).
 
 For a single-agent, single-phase check, `play_agent(__file__, agent_state, ("Iris", records))` runs just the agent training loop and returns the resulting `AgentState`.
 
@@ -208,7 +207,7 @@ Anything you `print(...)` from plan code is forwarded to your terminal during `i
 
 ```python
 def init(dir: Optional[Path]) -> ServerState:
-  print(f"round=0, seed_dir={dir}")
+  print(f"round=0, input_dir={dir}")
   ...
 
 class IrisClassifier(FederatedModel):
@@ -229,4 +228,4 @@ Tracing is only active in simulation mode (`--server simulation`). When the same
 - [Model](model.md) — agent-side training loop.
 - [Metrics](metrics.md) — `aggregate_metrics`, `weighted_fedavg`, metric functions.
 - [Federate config](federate-config.md) — agent-side hyperparameters.
-- [task.yaml](../task-yaml.md) — `init:` sets the seed directory passed to `init(dir)`.
+- [task.yaml](../task-yaml.md) — `init:` sets the input directory passed to `init(dir)`.

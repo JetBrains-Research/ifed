@@ -40,7 +40,7 @@ interface TaskPlan {
   suspend fun prepare()
   /** What this plan is compiled against, keyed as the executor catalog reports it. */
   fun runtime(): Map<String, String>
-  suspend fun compile(seedDir: Path? = null): PlanArtifacts
+  suspend fun compile(inputDir: Path? = null): PlanArtifacts
   fun template(): Path
 
   /** Runs the plan's `export()` on the final state; removes the raw state file when it converted it. */

@@ -4,6 +4,7 @@ from ifed.types import (
   Dataset, _DatasetMeta,
   Integer, Float, Boolean, String, Categorical,
 )
+from ifed.errors import DriverError, TaskFailed
 from ifed.tokenizer import Tokenizer
 from ifed.config import (
   EvalContext, EvalStage, FederateConfig, FederatedModel, Flow, Optimizer, TrainEvaluate,
@@ -13,6 +14,10 @@ from ifed.metrics import (
   Metrics, BinaryMetrics, MulticlassMetrics, RegressionMetrics, MetricsBundle,
   aggregate_metrics, classification_metrics, multiclass_metrics, regression_metrics,
   weighted_fedavg,
+)
+from ifed.task import (
+  BuiltInDataset, FederatedDataset, FederatedDatastore, LocalDatastore, ParquetDataset, Plan,
+  session, submit,
 )
 
 from typing import Dict, Optional
@@ -59,6 +64,17 @@ def _register_param_ops() -> None:
 _register_param_ops()
 
 
+from ifed.states import AgentState, AggrState, InterState, ServerState
+
+# last: hooks.py reads load_params/dump_params off this module while it is still being built
+from ifed.builder import (
+  EmbNames, Evaluate, EvaluateFn, LossFn, LossValue, Output, Rows, Scores, SourceFn, Target,
+  build_train,
+)
+from ifed.builder.hooks import Loss
+from ifed.builder.strategies import FedAvg, FedSgd, Strategy
+
+
 __all__ = [
   "Dataset", "_DatasetMeta",
   "Integer", "Float", "Boolean", "String", "Categorical",
@@ -68,4 +84,12 @@ __all__ = [
   "Metrics", "BinaryMetrics", "MulticlassMetrics", "RegressionMetrics", "MetricsBundle",
   "aggregate_metrics", "classification_metrics", "multiclass_metrics", "regression_metrics",
   "weighted_fedavg",
+  "DriverError", "TaskFailed",
+  "BuiltInDataset", "FederatedDataset", "FederatedDatastore", "LocalDatastore",
+  "ParquetDataset", "Plan",
+  "session", "submit",
+  "AgentState", "AggrState", "Evaluate", "FedAvg", "FedSgd", "InterState", "ServerState",
+  "Loss", "Strategy", "build_train",
+  "SourceFn", "LossFn", "EvaluateFn", "Rows", "Scores", "Output", "Target", "LossValue",
+  "EmbNames",
 ]

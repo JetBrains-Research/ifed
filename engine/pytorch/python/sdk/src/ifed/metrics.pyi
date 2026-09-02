@@ -341,10 +341,13 @@ def aggregate_metrics(
   Raises ``ValueError`` if the same base name has different suffixes
   (e.g., both ``x_sum`` and ``x_avg``).
 
-  Returns ``(bundle, weights)`` where weights are per-agent sample counts from
-  the latest evaluation stage's ``n`` tracked with ``track_sum`` (``n_sum``).
-  An ``n`` tracked with any other reduction does not qualify, and the whole
-  population falls back to uniform ``1.0`` weights.
+  Returns ``(bundle, weights)`` where weights are the per-agent row counts
+  reported as ``n`` with ``track_sum`` (``n_sum``): the round's own ``n`` --
+  the count the gradient was taken over -- and only if no agent reports one,
+  the latest evaluation stage's ``n`` as a proxy, which tracks dataset size
+  only while every agent evaluates the same fraction. An ``n`` tracked with
+  any other reduction does not qualify, and the whole population falls back
+  to uniform ``1.0`` weights.
 
   Example::
 
@@ -364,11 +367,34 @@ def aggregate_metrics(
 def weighted_fedavg(
     param_dicts: list[dict[str, torch.Tensor]],
     weights: list[float],
+    max_skipped: float = 1.0,
 ) -> dict[str, torch.Tensor]:
   """Weighted federated averaging of model parameters.
 
   Normalizes ``weights`` to sum to 1, then returns a weighted sum of
   the parameter dicts.
+
+  Weights are row counts, one per agent in the same order.
+
+  An agent result the average cannot use is skipped, with a
+  ``RuntimeWarning`` naming which and why, so one broken agent cannot fail
+  the round: ``params=None``, a nan or inf under any key (the whole result
+  goes, not that key), a weight that is negative, not finite or not a
+  number, no weight at all (a ``weights`` shorter than ``param_dicts``), or
+  a parameter schema -- names, shapes, dtypes -- that the majority of the
+  round disagrees with. A skipped weight leaves the divisor, so the agents
+  that remain keep their shares of each other, and a weight with no agent
+  behind it is dropped with the same warning.
+
+  ``max_skipped`` is how much of the round may be skipped before the round
+  fails, as a share of ``param_dicts`` -- ``1.0`` (the default here)
+  averages whatever is left, ``0.0`` fails on the first unusable result.
+  ``FedAvg`` and ``FedSgd`` pass their own, which defaults to half.
+
+  Raises ``ValueError`` only where no single agent is to blame: an empty
+  ``param_dicts``, no result surviving the skips, more of them skipped than
+  ``max_skipped`` allows, surviving weights that sum to zero, and a
+  parameter schema split with no majority to believe over the rest.
 
   Example::
 

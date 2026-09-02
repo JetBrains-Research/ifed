@@ -24,7 +24,19 @@ class IrisClassifier(FederatedModel):
     return AgentState(params=dump_params(), metrics=self.metrics.collect())
 ```
 
-`collect()` returns a `MetricsBundle(scalars, histograms)` — `scalars` is the suffixed `Dict[str, float]` of tracked numbers, `histograms` a `Dict[str, List[float]]` of per-bin curves. Your `AgentState`/`AggrState` declare the field as `metrics: MetricsBundle`. Read the two halves with `state.metrics.scalars[...]` and `state.metrics.histograms[...]`.
+`collect()` returns a `MetricsBundle(scalars, histograms)` — `scalars` is the suffixed `Dict[str, float]` of tracked numbers, `histograms` a `Dict[str, List[float]]` of per-bin curves. Your `AgentState`/`AggrState` declare the field as `metrics: MetricsBundle`. The two halves are dicts — `state.metrics.scalars[...]` and `state.metrics.histograms[...]` — keyed by the full `{stage}_{name}_{suffix}` string.
+
+Reading a key back by hand means spelling the prefix and the suffix, and the suffix is gone once the server has aggregated. The bundle reads itself instead:
+
+```python
+state.metrics.after_train("acc")     # 'after_train_acc_avg' on an agent, 'after_train_acc' after aggregation
+state.metrics.after_epoch("acc", 1)
+state.metrics.overall("loss")        # the keys with no stage prefix: n, loss
+state.metrics.histogram("roc_pos")   # and .edges("roc_pos")
+state.metrics.names()                # what this stage reported, prefix and suffix stripped
+```
+
+A name that is not there raises `KeyError` naming the ones that are.
 
 The accumulator is a submodule with no trainable parameters, so it stays out of the federated state. Because each agent round runs in a fresh process, the accumulator starts empty every round — no manual reset needed.
 
@@ -118,7 +130,7 @@ def aggregate(agent_states: list[AgentState]) -> AggrState:
 
 ### `aggregate_metrics(metrics_list)`
 
-Takes the per-agent `MetricsBundle`s. Merges `scalars` by reduction suffix (`_sum` adds, `_avg` averages with the shipped `avg_weights` denominator, `_min`/`_max` reduce) and sums `histograms` element-wise across agents (raising `ValueError` on mismatched lengths). Returns `(bundle, weights)` where `bundle` is the merged `MetricsBundle` of pooled raw counts and `weights` are per-agent sample counts derived from the latest stage's `n_sum` — pass them straight to `weighted_fedavg`. Turn the pooled counts into human-readable metrics with a `*_metrics` function (next).
+Takes the per-agent `MetricsBundle`s. Merges `scalars` by reduction suffix (`_sum` adds, `_avg` averages with the shipped `avg_weights` denominator, `_min`/`_max` reduce) and sums `histograms` element-wise across agents (raising `ValueError` on mismatched lengths). Returns `(bundle, weights)` where `bundle` is the merged `MetricsBundle` of pooled raw counts and `weights` are per-agent row counts taken from the round's own `n_sum`, falling back to the latest evaluation stage's — pass them straight to `weighted_fedavg`. Turn the pooled counts into human-readable metrics with a `*_metrics` function (next).
 
 Every agent must report the **same** `scalars`, `histograms` and `avg_weights` keys: a bundle whose key set differs from its peers' raises `ValueError` naming the divergent keys and which bundles hold or lack them, rather than letting the absent agent silently drop out of one metric while counting in the others. Track unconditionally — don't guard a `track_*` call with a data-dependent `if`, and don't skip `track_histogram` when a batch happens to have no matching rows.
 
@@ -200,7 +212,11 @@ From `n`, `se` (sum of squared error), `ae` (sum of absolute error) and the targ
 
 ### `weighted_fedavg(param_dicts, weights)`
 
-Sample-weighted average of parameter dicts — standard weighted FedAvg. Pair it with the `weights` returned by `aggregate_metrics`, or pass your own per-agent counts.
+Sample-weighted average of parameter dicts — standard weighted FedAvg. Pair it with the `weights` returned by `aggregate_metrics`, or pass your own per-agent counts — one per agent, in the same order. It raises `ValueError` only where no single agent is to blame: an empty `param_dicts`, no result surviving the skips below, more of the round skipped than `max_skipped` allows, surviving weights that sum to zero, and a schema split with no majority.
+
+An agent result it cannot use is skipped with a `RuntimeWarning` instead of failing the round — `params=None`, a nan or inf anywhere in the dict, a weight that is negative, non-finite, not a number or missing entirely, or a parameter schema the majority of the round disagrees with — and its weight leaves the divisor with it. A weight with no agent behind it is dropped the same way.
+
+`max_skipped` is how much of the round may be skipped before the round fails, as a share of `param_dicts` — `1.0` here averages whatever is left, while `FedAvg` and `FedSgd` pass their own, defaulting to half. Skipping keeps one bad agent from failing a round; `max_skipped` keeps a round that is mostly bad from passing as an average of it.
 
 ## See also
 

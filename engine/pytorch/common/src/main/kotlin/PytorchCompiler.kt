@@ -19,7 +19,7 @@ object PytorchCompiler {
     venvDir: Path,
     planDir: Path,
     outputDir: Path,
-    seedDir: Path? = null,
+    inputDir: Path? = null,
   ): CompileResult {
     Files.createDirectories(outputDir)
     val python = venvDir.resolve("bin/python").toString()
@@ -27,7 +27,7 @@ object PytorchCompiler {
     val command = buildList {
       add(python); add("-m"); add("ifed.compiler")
       add(planDir.toString()); add(outputDir.toString())
-      if (seedDir != null) { add("--seed-dir"); add(seedDir.toString()) }
+      if (inputDir != null) { add("--input-dir"); add(inputDir.toString()) }
     }
 
     log.debug("Running ifed.compiler: {}", command)

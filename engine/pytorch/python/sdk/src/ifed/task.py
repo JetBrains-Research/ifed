@@ -1,0 +1,471 @@
+"""``submit(plan, datastore)``: apply what code, to what data, how.
+
+The datastore decides where the run happens: ``FederatedDatastore`` submits to a driver and
+real agents train on their own data; ``LocalDatastore`` runs the same plan in this process
+over parquet files. Both return a handle with ``wait()``, ``result()`` and ``export()``.
+
+``session(plan, datastore)`` runs the same thing one iteration at a time: ``step()`` returns
+the server state each iteration produced, and the next step continues from it.
+"""
+
+import os
+import shutil
+import weakref
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Callable, NoReturn, Optional, Union
+
+if TYPE_CHECKING:
+  from ifed.remote import Session, Task
+
+PHASES = ("prepare", "aggregate", "finalize")
+
+
+@dataclass(frozen=True)
+class Plan:
+  """The code: a ``FederatedModel`` and the server callbacks around it."""
+
+  model: type
+  init: Optional[Callable[..., Any]] = None
+  prepare: Optional[Callable[..., Any]] = None
+  aggregate: Optional[Callable[..., Any]] = None
+  finalize: Optional[Callable[..., Any]] = None
+  export: Optional[Callable[[Any, str], None]] = None
+  # Where the build reads from: handed to init(), and where the compile step stands.
+  # The CLI's --input sets it; None compiles where the caller stands and passes init() None.
+  input_dir: Optional[str] = None
+
+  def __post_init__(self) -> None:
+    if self.model is None:
+      raise ValueError("Plan needs model=<FederatedModel subclass>.")
+    missing = [name for name in PHASES if getattr(self, name) is None]
+    if missing:
+      raise ValueError(
+        f"A plan defines all of {list(PHASES)} or none of them, and {missing} are missing."
+      )
+    if self.init is None:
+      raise ValueError(
+        "init= is required: PyTorch's serverComputesInitialState is false, so the initial server "
+        "state is computed at compile time and uploaded as sourceState."
+      )
+
+  @property
+  def name(self) -> str:
+    return getattr(self.model, "__name__", "plan")
+
+
+@dataclass(frozen=True)
+class FederatedDataset:
+  """A dataset an agent must hold, overriding what the plan's ``source()`` implies."""
+
+  name: str
+  min_count: int = 1
+  slice: Optional[int] = None
+  version: Optional[str] = None
+  alias: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class ParquetDataset:
+  """A dataset one local agent reads, as a parquet file on this machine."""
+
+  name: str
+  path: str
+
+  def __post_init__(self) -> None:
+    if not self.name:
+      raise ValueError("ParquetDataset needs a dataset name.")
+    if not self.path:
+      raise ValueError(f"ParquetDataset('{self.name}') needs path=<parquet file>.")
+
+  @property
+  def _source(self) -> Any:
+    return self.path
+
+
+@dataclass(frozen=True)
+class BuiltInDataset:
+  """A dataset one local agent holds as rows written in the script, strings included.
+
+  ``rows`` is one ``{field: value}`` per record; a column's type comes from its first value,
+  so a ``str`` field arrives as text and needs no parquet on disk.
+  """
+
+  name: str
+  rows: list[dict[str, Any]]
+
+  def __post_init__(self) -> None:
+    if not self.name:
+      raise ValueError("BuiltInDataset needs a dataset name.")
+    if not self.rows:
+      raise ValueError(f"BuiltInDataset('{self.name}') needs rows=[{{field: value}}, ...].")
+    for index, row in enumerate(self.rows):
+      if not isinstance(row, dict):
+        raise TypeError(
+          f"BuiltInDataset('{self.name}') row {index} is {type(row).__name__}, not a "
+          f"{{field: value}} dict."
+        )
+
+  @property
+  def _source(self) -> Any:
+    return self.rows
+
+
+@dataclass(frozen=True, kw_only=True)
+class FederatedDatastore:
+  """The agents and the data they hold: which population, how many, and what they must have."""
+
+  server: str = "prod"
+  population: str = "/"
+  cardinality: int = 2
+  datasets: Optional[list[FederatedDataset]] = None
+  version: Optional[str] = None
+  cpu_count: Optional[int] = None
+  memory_mb: Optional[int] = None
+  disk_available_mb: Optional[int] = None
+  gpu: Optional[bool] = None
+  gpu_memory_mb: Optional[int] = None
+  gpu_name: Optional[str] = None
+  sandbox_heap_mb: Optional[int] = None
+  platform: Optional[str] = None
+  arch: Optional[str] = None
+  engine_version: Optional[list[str]] = None
+  runtime_version: str = "*"
+
+  def __post_init__(self) -> None:
+    from ifed.remote import _spec
+
+    if self.cardinality < 1:
+      raise ValueError(f"cardinality must be at least 1, got {self.cardinality}.")
+    _spec.validate_datasets(self.datasets)
+
+
+@dataclass(frozen=True, kw_only=True)
+class LocalDatastore:
+  """Data on this machine: one parquet file or one row list per dataset per agent.
+
+  Listing a dataset once per agent is what sets the agent count, so the same file or the same
+  rows repeated twice makes two agents.
+  """
+
+  datasets: list[Union[ParquetDataset, BuiltInDataset]] = field(default_factory=list)
+
+  def __post_init__(self) -> None:
+    counts: dict[str, int] = {}
+    for dataset in self.datasets:
+      counts[dataset.name] = counts.get(dataset.name, 0) + 1
+    if len(set(counts.values())) > 1:
+      raise ValueError(
+        f"LocalDatastore has a different number of files per dataset ({counts}), so the agent "
+        f"count is ambiguous. List every dataset once per agent, repeating a shared file."
+      )
+
+  def agents(self) -> list[dict[str, Any]]:
+    """One ``{dataset: source}`` per agent — a parquet path, or the rows held in the script."""
+    by_name: dict[str, list[Any]] = {}
+    for dataset in self.datasets:
+      by_name.setdefault(dataset.name, []).append(dataset._source)
+    count = max((len(paths) for paths in by_name.values()), default=1)
+    return [{name: paths[index] for name, paths in by_name.items()} for index in range(count)]
+
+
+class LocalTask:
+  """A plan run in this process. The loop runs on the first ``wait()`` or ``result()``."""
+
+  task_id: str = "local"
+  url: Optional[str] = None
+  metrics_url: Optional[str] = None
+
+  def __init__(
+    self, *, plan: Plan, datastore: LocalDatastore, iterations: int, keep: bool = False
+  ) -> None:
+    self._plan = plan
+    self._datastore = datastore
+    self._iterations = iterations
+    self._keep = keep
+    self._work_dir: Optional[str] = None
+    self._state: Any = None
+    self._done = False
+    self._finalizer: Optional[weakref.finalize] = None
+
+  @property
+  def work_dir(self) -> Optional[str]:
+    """The scratch dir holding the compiled plan and the materialized datasets, once it exists."""
+    return self._work_dir
+
+  def wait(self) -> "LocalTask":
+    """Run the plan, in this process."""
+    self._run()
+    return self
+
+  def result(self) -> Any:
+    """The decoded server state after the last iteration."""
+    self._run()
+    return self._state
+
+  def export(self, out_dir: str) -> None:
+    """Run the plan's ``export(state, out_dir)`` on the result."""
+    if self._plan.export is None:
+      raise ValueError(f"plan '{self._plan.name}' has no export(); pass export= to Plan()")
+    os.makedirs(out_dir, exist_ok=True)
+    self._plan.export(self.result(), out_dir)
+
+  def cancel(self, force: bool = False) -> NoReturn:
+    raise ValueError(
+      "a local run has nothing to cancel: it happens inside wait()/result(), so it is either "
+      "not started or already finished."
+    )
+
+  def close(self) -> None:
+    """Delete the local scratch dir, unless it was submitted with ``keep=True``."""
+    if self._finalizer is not None:
+      self._finalizer()
+
+  def __enter__(self) -> "LocalTask":
+    return self
+
+  def __exit__(self, *exc) -> None:
+    self.close()
+
+  def __repr__(self) -> str:
+    return f"LocalTask(plan={self._plan.name!r}, finished={self._done})"
+
+  def _run(self) -> None:
+    if self._done:
+      return
+    import tempfile
+
+    from ifed.player import play_plan
+
+    agents = _agent_data(self._datastore)
+    if self._work_dir is None:
+      self._work_dir = tempfile.mkdtemp(prefix="ifed-local-")
+      self._finalizer = weakref.finalize(self, _cleanup, self._work_dir, self._keep)
+    # This handle owns the scratch dir, so the player does not announce it.
+    self._state = play_plan(
+      self._plan,
+      agents=agents,
+      iterations=self._iterations,
+      work_dir=self._work_dir,
+      input_dir=self._plan.input_dir,
+      announce=False,
+    )
+    self._done = True
+    if self._keep:
+      print(f"Scratch kept at {self._work_dir}")
+
+
+class LocalSession:
+  """A plan stepped in this process, one iteration per ``step()``."""
+
+  task_id: str = "local"
+  url: Optional[str] = None
+  metrics_url: Optional[str] = None
+
+  def __init__(self, *, plan: Plan, datastore: LocalDatastore, keep: bool = False) -> None:
+    self._plan = plan
+    self._datastore = datastore
+    self._keep = keep
+    self._work_dir: Optional[str] = None
+    self._run: Any = None
+    self._state: Any = None
+    self._stepped = False
+    self._closed = False
+    self._finalizer: Optional[weakref.finalize] = None
+
+  @property
+  def work_dir(self) -> Optional[str]:
+    """The scratch dir holding the compiled plan and the materialized datasets, once it exists."""
+    return self._work_dir
+
+  @property
+  def iteration(self) -> int:
+    """The number of iterations run so far."""
+    return 0 if self._run is None else self._run.iteration
+
+  def step(self, state: Any) -> Any:
+    """Run one iteration from ``state`` and return the server state it produced.
+
+    ``state`` is required, as on a remote session: pass ``None`` to start from what the run
+    already holds — the plan's ``init()`` state before the first step, the last step's state
+    after it. A remote step also takes ``cardinality``, ``timeout`` and ``poll``; none of the
+    three means anything to an in-process iteration, so this one does not take them.
+    """
+    run = self._start()
+    if state is not None:
+      run.seed(state)
+    self._state = run.step()
+    self._stepped = True
+    return self._state
+
+  def result(self) -> Any:
+    """The state the last ``step()`` produced."""
+    if not self._stepped:
+      raise ValueError("this session has run no iteration yet: call step() first.")
+    return self._state
+
+  def export(self, out_dir: str) -> None:
+    """Run the plan's ``export(state, out_dir)`` on the current state."""
+    if self._plan.export is None:
+      raise ValueError(f"plan '{self._plan.name}' has no export(); pass export= to Plan()")
+    os.makedirs(out_dir, exist_ok=True)
+    self._plan.export(self.result(), out_dir)
+
+  def cancel(self, force: bool = False) -> NoReturn:
+    raise ValueError(
+      "a local session has nothing to cancel: an iteration happens inside step(), so it is "
+      "either not started or already finished."
+    )
+
+  def close(self) -> None:
+    """Delete the local scratch dir, unless it was opened with ``keep=True``."""
+    if self._finalizer is not None:
+      self._finalizer()
+    self._run = None
+    self._closed = True
+
+  def __enter__(self) -> "LocalSession":
+    return self
+
+  def __exit__(self, *exc) -> None:
+    self.close()
+
+  def __repr__(self) -> str:
+    return f"LocalSession(plan={self._plan.name!r}, iteration={self.iteration})"
+
+  def _start(self):
+    if self._run is not None:
+      return self._run
+    if self._closed:
+      raise ValueError(
+        "this session is closed, and stepping it would compile the plan again and start it "
+        "over from init(). result() still holds the last state; open a new session to run more."
+      )
+    import tempfile
+
+    from ifed.player import run_plan
+
+    agents = _agent_data(self._datastore)
+    self._work_dir = tempfile.mkdtemp(prefix="ifed-local-")
+    self._finalizer = weakref.finalize(self, _cleanup, self._work_dir, self._keep)
+    if self._keep:
+      print(f"Scratch kept at {self._work_dir}")
+    self._run = run_plan(
+      self._plan,
+      agents=agents,
+      work_dir=self._work_dir,
+      input_dir=self._plan.input_dir,
+    )
+    return self._run
+
+
+def _agent_data(datastore: LocalDatastore) -> list[dict]:
+  """What every agent holds -- a parquet path or the rows themselves -- files checked up front."""
+  for dataset in datastore.datasets:
+    if isinstance(dataset, ParquetDataset) and not os.path.isfile(dataset.path):
+      raise FileNotFoundError(
+        f"dataset '{dataset.name}' has no parquet at '{dataset.path}' (cwd {os.getcwd()})"
+      )
+  return [
+    {name: os.path.abspath(src) if isinstance(src, str) else src for name, src in agent.items()}
+    for agent in datastore.agents()
+  ]
+
+
+def _cleanup(work_dir: str, keep: bool) -> None:
+  if not keep:
+    shutil.rmtree(work_dir, ignore_errors=True)
+
+
+def submit(
+  plan: Plan,
+  datastore: Union[FederatedDatastore, LocalDatastore],
+  *,
+  iterations: int = 2,
+  assign_delta: Optional[int] = None,
+  metrics: Optional[str] = None,
+  metrics_project: Optional[str] = None,
+  keep: bool = False,
+) -> Union["Task", LocalTask]:
+  """Run ``plan`` over ``datastore`` for ``iterations`` iterations, and return a handle.
+
+  ``assign_delta`` is the assignment separation: how many iterations an agent sits out after
+  contributing. ``metrics`` names a metrics backend for the driver to report to.
+  """
+  _check_plan(plan, "submit")
+  if iterations < 1:
+    raise ValueError(
+      f"iterations must be at least 1, got {iterations}. To run the iterations yourself, "
+      "open a session with ifed.session(plan, datastore) and call step()."
+    )
+  if isinstance(datastore, LocalDatastore):
+    _reject_driver_settings(assign_delta, metrics, metrics_project)
+    return LocalTask(plan=plan, datastore=datastore, iterations=iterations, keep=keep)
+  if isinstance(datastore, FederatedDatastore):
+    from ifed.remote import _client
+
+    return _client.submit_to_driver(
+      plan,
+      datastore,
+      iterations=iterations,
+      assign_delta=assign_delta,
+      metrics=metrics,
+      metrics_project=metrics_project,
+      keep=keep,
+    )
+  raise TypeError(
+    f"submit() takes a FederatedDatastore or a LocalDatastore, got {type(datastore).__name__}."
+  )
+
+
+def session(
+  plan: Plan,
+  datastore: Union[FederatedDatastore, LocalDatastore],
+  *,
+  assign_delta: Optional[int] = None,
+  metrics: Optional[str] = None,
+  metrics_project: Optional[str] = None,
+  keep: bool = False,
+) -> Union["Session", LocalSession]:
+  """Open ``plan`` over ``datastore`` with no iteration count: ``step()`` runs one iteration.
+
+  Each step returns the server state that iteration produced, and the next step continues from
+  it — or from a state passed as ``step(state)``. A remote session is a client-driven task
+  (``iterationCount = 0``) and runs until ``close()`` ends it.
+  """
+  _check_plan(plan, "session")
+  if isinstance(datastore, LocalDatastore):
+    _reject_driver_settings(assign_delta, metrics, metrics_project)
+    return LocalSession(plan=plan, datastore=datastore, keep=keep)
+  if isinstance(datastore, FederatedDatastore):
+    from ifed.remote import _client
+
+    return _client.submit_to_driver(
+      plan,
+      datastore,
+      iterations=0,
+      assign_delta=assign_delta,
+      metrics=metrics,
+      metrics_project=metrics_project,
+      keep=keep,
+    )
+  raise TypeError(
+    f"session() takes a FederatedDatastore or a LocalDatastore, got {type(datastore).__name__}."
+  )
+
+
+def _check_plan(plan: Plan, caller: str) -> None:
+  if not isinstance(plan, Plan):
+    raise TypeError(
+      f"{caller}() takes a Plan first, got {type(plan).__name__}. "
+      "Build one with Plan(model=..., init=..., prepare=..., aggregate=..., finalize=...)."
+    )
+
+
+def _reject_driver_settings(assign_delta, metrics, metrics_project) -> None:
+  for name, value in (("assign_delta", assign_delta), ("metrics", metrics),
+                      ("metrics_project", metrics_project)):
+    if value is not None:
+      raise ValueError(
+        f"{name}= is a driver setting and a LocalDatastore has no driver; drop it or "
+        f"use a FederatedDatastore."
+      )

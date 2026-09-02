@@ -13,16 +13,16 @@
       name: Iris
       schema: { sepal_length: float32, sepal_width: float32, petal_length: float32, petal_width: float32, species: int64 }
     - name: Reviews
-      schema: { text: string, label: int64 }
+      schema: { text: string, note: string, label: int64 }
       values:
-        - { text: "this movie was great and i loved it", label: 1 }
-        - { text: "an absolute masterpiece of cinema", label: 1 }
-        - { text: "wonderful acting and a brilliant story", label: 1 }
-        - { text: "a delightful and heartwarming experience", label: 1 }
-        - { text: "a terrible boring waste of time", label: 0 }
-        - { text: "i hated every minute of this film", label: 0 }
-        - { text: "dull predictable and poorly written", label: 0 }
-        - { text: "the worst movie i have ever seen", label: 0 }
+        - { text: "this movie was great and i loved it", note: "not tokenized", label: 1 }
+        - { text: "an absolute masterpiece of cinema", note: "not tokenized", label: 1 }
+        - { text: "wonderful acting and a brilliant story", note: "not tokenized", label: 1 }
+        - { text: "a delightful and heartwarming experience", note: "not tokenized", label: 1 }
+        - { text: "a terrible boring waste of time", note: "not tokenized", label: 0 }
+        - { text: "i hated every minute of this film", note: "not tokenized", label: 0 }
+        - { text: "dull predictable and poorly written", note: "not tokenized", label: 0 }
+        - { text: "the worst movie i have ever seen", note: "not tokenized", label: 0 }
 
 - version: "251.23774.207"
   population: /hive/wasps
@@ -39,16 +39,16 @@
       name: Iris
       schema: { sepal_length: float32, sepal_width: float32, petal_length: float32, petal_width: float32, species: int64 }
     - name: Reviews
-      schema: { text: string, label: int64 }
+      schema: { text: string, note: string, label: int64 }
       values:
-        - { text: "this movie was great and i loved it", label: 1 }
-        - { text: "an absolute masterpiece of cinema", label: 1 }
-        - { text: "wonderful acting and a brilliant story", label: 1 }
-        - { text: "a delightful and heartwarming experience", label: 1 }
-        - { text: "a terrible boring waste of time", label: 0 }
-        - { text: "i hated every minute of this film", label: 0 }
-        - { text: "dull predictable and poorly written", label: 0 }
-        - { text: "the worst movie i have ever seen", label: 0 }
+        - { text: "this movie was great and i loved it", note: "not tokenized", label: 1 }
+        - { text: "an absolute masterpiece of cinema", note: "not tokenized", label: 1 }
+        - { text: "wonderful acting and a brilliant story", note: "not tokenized", label: 1 }
+        - { text: "a delightful and heartwarming experience", note: "not tokenized", label: 1 }
+        - { text: "a terrible boring waste of time", note: "not tokenized", label: 0 }
+        - { text: "i hated every minute of this film", note: "not tokenized", label: 0 }
+        - { text: "dull predictable and poorly written", note: "not tokenized", label: 0 }
+        - { text: "the worst movie i have ever seen", note: "not tokenized", label: 0 }
 
 - version: "1.0.0"
   population: /hive/trigger

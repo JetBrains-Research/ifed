@@ -21,7 +21,7 @@ def dumped_param_names(tmp_path_factory):
   try:
     rows = [{"x": torch.randn(1).squeeze(), "y": torch.randint(0, 2, (1,)).squeeze()}
             for _ in range(8)]
-    play(str(FIXTURE), datasets=[{"Xs": rows}])
+    play(str(FIXTURE), agents=[{"Xs": rows}])
   finally:
     os.environ.pop("IFED_FROZEN_TEST_OUT", None)
   return json.loads(out.read_text())

@@ -18,6 +18,8 @@ class RemoteLogSink(
     const val MDC_TASK_ID = "ifed.taskId"
     const val MDC_POPULATION = "ifed.population"
     const val MDC_ITERATION_ID = "ifed.iterationId"
+    const val MDC_STAGE = "ifed.stage"
+    const val STAGE_BOOTSTRAP = "bootstrap"
 
     private const val MAX_BUFFER_SIZE = 50
     private const val FLUSH_INTERVAL_MS = 2000L
@@ -52,8 +54,9 @@ class RemoteLogSink(
   }
 
   /**
-   * Buffers one log entry. Entries without an agent id and task id in [mdc] are dropped: they cannot be
-   * attributed to a task, and the assigner has nowhere to file them.
+   * Buffers one log entry. An entry is attributed either by the task ids in [mdc] or by a stage marker
+   * ([MDC_STAGE], for the startup window that runs before any task exists); anything else is dropped,
+   * because the assigner has nowhere to file it.
    */
   fun submit(
     millis: Long,
@@ -63,13 +66,16 @@ class RemoteLogSink(
     thrown: Throwable? = null,
     mdc: Map<String, String>,
   ) {
-    val agentId = mdc[MDC_AGENT_ID] ?: return
-    val taskId = mdc[MDC_TASK_ID] ?: return
+    val stage = mdc[MDC_STAGE]
+    val agentId = mdc[MDC_AGENT_ID]
+    val taskId = mdc[MDC_TASK_ID]
+    if (stage == null && (agentId == null || taskId == null)) return
 
     val buffered = BufferedEntry(
       key = BatchKey(
-        agentId = agentId,
-        taskId = taskId,
+        // the server hands out an agent id per assignment, so startup has none to report
+        agentId = agentId ?: "",
+        taskId = taskId ?: stage ?: "",
         population = mdc[MDC_POPULATION] ?: "",
         iterationId = mdc[MDC_ITERATION_ID],
       ),

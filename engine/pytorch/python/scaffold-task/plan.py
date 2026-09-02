@@ -106,7 +106,7 @@ if __name__ == "__main__":
       for _ in range(n)
     ]
 
-  play(datasets=[
+  play(agents=[
     {"Iris": random_iris(30)},
     {"Iris": random_iris(20)},
   ])

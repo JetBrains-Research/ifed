@@ -62,7 +62,7 @@ class DriverValidationTest {
     private val stubDriver = object : DriverApi {
         override suspend fun validateTask(task: FederatedTask) = Unit
 
-        override suspend fun createTask(task: FederatedTask): FederatedTaskStatus =
+        override suspend fun createTask(task: FederatedTask, idempotencyKey: String?): FederatedTaskStatus =
             FederatedTaskStatus(taskId = "stub", result = null, error = null)
 
         override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus =
@@ -361,6 +361,35 @@ class DriverValidationTest {
         val spec = validIterationSpec().copy(cardinality = 1)
         val response = postIteration("task-1", spec)
         assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    // --- Idempotency-Key header → createTask ---
+
+    @Test
+    fun `the Idempotency-Key header reaches createTask`() = runTest {
+        val seen = mutableListOf<String?>()
+        val recordingDriver = object : DriverApi by stubDriver {
+            override suspend fun createTask(task: FederatedTask, idempotencyKey: String?): FederatedTaskStatus {
+                seen.add(idempotencyKey)
+                return FederatedTaskStatus(taskId = "stub", result = null, error = null)
+            }
+        }
+        withDriver(recordingDriver) { baseUrl ->
+            for (header in listOf("key-1", "  key-2  ", "   ")) {
+                val response = client.post("$baseUrl/driver/v1/tasks") {
+                    contentType(ContentType.Application.Json)
+                    header(IDEMPOTENCY_KEY_HEADER, header)
+                    setBody(mapper.writeValueAsBytes(validTask()))
+                }
+                assertEquals(HttpStatusCode.OK, response.status)
+            }
+            val response = client.post("$baseUrl/driver/v1/tasks") {
+                contentType(ContentType.Application.Json)
+                setBody(mapper.writeValueAsBytes(validTask()))
+            }
+            assertEquals(HttpStatusCode.OK, response.status)
+        }
+        assertEquals(listOf("key-1", "key-2", null, null), seen, "a blank or absent header must read as no key")
     }
 
     // --- IterationConflictException → 409 ---

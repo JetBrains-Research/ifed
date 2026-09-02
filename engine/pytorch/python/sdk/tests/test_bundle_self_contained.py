@@ -103,6 +103,11 @@ def test_bundle_loads_with_no_sdk_on_the_reader(tmp_path, monkeypatch):
   assert "OK" in done.stdout
 
 
+def test_bundle_bytes_carry_no_oauth_client_secret(tmp_path, monkeypatch):
+  bundle = _dumped(tmp_path, monkeypatch)
+  assert b"GOCSPX" not in bundle.read_bytes()
+
+
 def test_dump_rejects_a_call_time_sdk_import(tmp_path, monkeypatch):
   src = tmp_path / "plan_late_import.py"
   src.write_text(textwrap.dedent(_PLAN).replace(

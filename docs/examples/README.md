@@ -21,6 +21,7 @@ ifed task run <example-dir> --server simulation
 | Example | Description |
 |---------|-------------|
 | [pytorch-iris-classification](../../examples/pytorch-iris-classification/README.md) | Hello world — 3-class Iris classification with SGD and FedAvg |
+| [pytorch-builder](../../examples/pytorch-builder/README.md) | `ifed.build_train()` — a plain `nn.Module` plus `source()`/`loss()`, no `FederatedModel` and no server callbacks written by hand |
 | [pytorch-text-classification](../../examples/pytorch-text-classification/README.md) | Native text tokenization — HF `tokenizer.json` baked into `model.pt`, `StringColumn.tokenize` |
 | [pytorch-regression](../../examples/pytorch-regression/README.md) | Linear regression with Adam optimizer and MSE loss |
 | [pytorch-transformer](../../examples/pytorch-transformer/README.md) | Feature engineering and row filtering in `source()` |
@@ -33,6 +34,11 @@ ifed task run <example-dir> --server simulation
 | [pytorch-dpo](../../examples/pytorch-dpo/README.md) | Direct Preference Optimization (frozen reference policy) |
 | [pytorch-drpo](../../examples/pytorch-drpo/README.md) | Direct Reward Policy Optimization (KL penalty against frozen ref) |
 | [pytorch-kto](../../examples/pytorch-kto/README.md) | Kahneman-Tversky Optimization (unpaired preferences, batch-rolled `z_0`, federated lambda broadcast via state-dict) |
+| [pytorch-notebook](../../examples/pytorch-notebook/README.md) | `ifed.submit(plan, datastore)` from a Jupyter notebook — no plan directory, so no `ifed task play` |
+| [pytorch-script](../../examples/pytorch-script/README.md) | `ifed.Plan` + `FederatedDatastore`/`LocalDatastore` from a plain Python script — `uv run python iris.py` |
+| [pytorch-session](../../examples/pytorch-session/README.md) | `ifed.session(plan, datastore)` — the client owns the loop, `step()` per iteration, stops on convergence |
+| [pytorch-text-session](../../examples/pytorch-text-session/README.md) | A stock HF `BertForSequenceClassification` handed over traced, tokenized natively, stepped by `ifed.session()` until a metric says stop |
+| [pytorch-client-optimizer](../../examples/pytorch-client-optimizer/README.md) | The optimizer on the client — a strategy that returns the averaged gradient, and `torch.optim.Adam` stepping it in the script |
 
 ## Kotlin
 
@@ -68,7 +74,10 @@ ifed task run <example-dir> --server simulation
 | MSE loss | pytorch-regression |
 | Custom loss | pytorch-adamw |
 | Transform / feature-engineer in `source()` | pytorch-transformer, pytorch-generator, kotlin-transformer |
-| Native text tokenization (`ifed.Tokenizer`, `StringColumn.tokenize`) | pytorch-text-classification |
+| Native text tokenization (`ifed.Tokenizer`, `StringColumn.tokenize`) | pytorch-text-classification, pytorch-text-session |
+| Off-the-shelf model handed over traced (`net=torch.jit.trace(...)`) | pytorch-text-session |
+| Local rows written in the script (`ifed.BuiltInDataset`) | pytorch-text-session |
+| Gradients returned to the client, optimizer in the script | pytorch-client-optimizer |
 | Synthetic data generator | kotlin-generator |
 | Multiple datasets | pytorch-multi-dataset, kotlin-multi-dataset, pytorch-ppo-multi-ds |
 | Dataset truncation (`slice`) | kotlin-slice |
@@ -79,7 +88,7 @@ ifed task run <example-dir> --server simulation
 | Auxiliary RL tensors in `source()` (advantages, ref log-probs) | pytorch-ppo, pytorch-ppo-multi-ds, pytorch-dpo, pytorch-drpo, pytorch-kto |
 | Frozen reference policy (auto-excluded from federated state) | pytorch-dpo, pytorch-drpo, pytorch-kto |
 | Per-key aggregation (SUM vs MEAN) | pytorch-kto |
-| Inline values (`values`) | pytorch-multi-dataset, pytorch-inline-values, kotlin-counter, kotlin-weighted-average, kotlin-inline-values |
+| Inline values (`values`) | pytorch-multi-dataset, pytorch-inline-values, pytorch-text-session (text rows), kotlin-counter, kotlin-weighted-average, kotlin-inline-values |
 | Local file (`path`) | pytorch-regression, pytorch-parquet-local, pytorch-safetensors |
 | Remote URL (`url`) | pytorch-iris-classification, pytorch-transformer, pytorch-adamw, pytorch-gpu, pytorch-parquet-url |
 | IFED datastore | pytorch-ifed-store |

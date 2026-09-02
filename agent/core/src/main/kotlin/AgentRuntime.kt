@@ -194,22 +194,24 @@ class AgentRuntime(
   private suspend fun awaitBootstrap() {
     val bootstrap = bootstrap ?: return
     var failures = 0
-    while (true) {
-      try {
-        capabilities = bootstrap()
-        log.info("Engine bootstrap completed after {} failed attempt(s): {}", failures, capabilities.engine)
-        return
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        failures++
-        val retryIn = retryMillis(failures).milliseconds
-        // no stack: a retried outage repeats one failure per attempt, and its stack names ktor, not us
-        log.warn(
-          "Engine bootstrap failed [category={}, failures={}]: {}, retrying in {}",
-          ErrorClassifier.classify(e), failures, e.message ?: e::class.simpleName, retryIn,
-        )
-        delay(retryIn)
+    RemoteLogSharing.withBootstrapMdc(ctx.population) {
+      while (true) {
+        try {
+          capabilities = bootstrap()
+          log.info("Engine bootstrap completed after {} failed attempt(s): {}", failures, capabilities.engine)
+          return@withBootstrapMdc
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          failures++
+          val retryIn = retryMillis(failures).milliseconds
+          // no stack: a retried outage repeats one failure per attempt, and its stack names ktor, not us
+          log.warn(
+            "Engine bootstrap failed [category={}, failures={}]: {}, retrying in {}",
+            ErrorClassifier.classify(e), failures, e.message ?: e::class.simpleName, retryIn,
+          )
+          delay(retryIn)
+        }
       }
     }
   }

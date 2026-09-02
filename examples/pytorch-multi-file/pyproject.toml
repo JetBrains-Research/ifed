@@ -3,7 +3,7 @@ name = "pytorch-multi-file"
 version = "1.0.0"
 requires-python = ">=3.10"
 dependencies = [
-    "ifed-sdk==4.1.0",
+    "ifed-sdk==5.1.0",
     "torch==2.11.0",
 ]
 

@@ -1,0 +1,490 @@
+"""Plan, the two datastores, and the dispatch of submit()/session() — validated before anything runs."""
+
+import dataclasses
+import os
+
+import pytest
+
+from ifed.task import (
+  BuiltInDataset, FederatedDataset, FederatedDatastore, LocalDatastore, LocalSession, LocalTask,
+  ParquetDataset, Plan, _agent_data, session, submit,
+)
+
+
+def _plan_fields(**overrides) -> dict:
+  fields = {name: (lambda *a: None) for name in ("init", "prepare", "aggregate", "finalize")}
+  fields["model"] = type("Model", (), {})
+  fields.update(overrides)
+  return fields
+
+
+def _plan(**overrides) -> Plan:
+  return Plan(**_plan_fields(**overrides))
+
+
+# --- Plan: the code ---
+
+def test_plan_is_frozen():
+  plan = _plan()
+  with pytest.raises(dataclasses.FrozenInstanceError):
+    plan.model = None
+
+
+def test_plan_rejects_an_unknown_field():
+  with pytest.raises(TypeError):
+    _plan(finalise=lambda *a: None)
+
+
+def test_plan_takes_the_model_first_positionally():
+  fields = _plan_fields()
+  plan = Plan(fields["model"], fields["init"], fields["prepare"], fields["aggregate"],
+              fields["finalize"])
+  assert plan.model is fields["model"]
+
+
+def test_plan_requires_a_model():
+  with pytest.raises(ValueError, match="model"):
+    _plan(model=None)
+
+
+def test_plan_names_the_missing_callbacks():
+  with pytest.raises(ValueError) as excinfo:
+    Plan(model=_plan_fields()["model"], init=lambda *a: None)
+  message = str(excinfo.value)
+  assert "prepare" in message and "aggregate" in message and "finalize" in message
+
+
+def test_plan_name_is_the_model_class_name():
+  assert _plan().name == "Model"
+
+
+def test_plan_export_and_input_dir_default_to_none():
+  plan = _plan()
+  assert (plan.export, plan.input_dir) == (None, None)
+
+
+# --- FederatedDatastore: the agents and what they must hold ---
+
+def test_federated_datastore_defaults_match_the_driver_defaults():
+  store = FederatedDatastore()
+  assert (store.server, store.population, store.cardinality) == ("prod", "/", 2)
+  assert store.runtime_version == "*"
+  assert store.datasets is None
+
+
+def test_federated_datastore_is_frozen():
+  store = FederatedDatastore()
+  with pytest.raises(dataclasses.FrozenInstanceError):
+    store.cardinality = 5
+
+
+def test_federated_datastore_takes_no_positional_arguments():
+  with pytest.raises(TypeError):
+    FederatedDatastore("stgn")
+
+
+def test_federated_datastore_rejects_a_cardinality_below_one():
+  with pytest.raises(ValueError, match="cardinality"):
+    FederatedDatastore(cardinality=0)
+
+
+def test_federated_datastore_validates_its_datasets():
+  with pytest.raises(ValueError, match="minCount"):
+    FederatedDatastore(datasets=[FederatedDataset(name="Iris", min_count=-1)])
+
+
+def test_federated_datastore_carries_the_agent_requirements():
+  store = FederatedDatastore(gpu=True, memory_mb=4096, platform="linux")
+  assert (store.gpu, store.memory_mb, store.platform) == (True, 4096, "linux")
+
+
+# --- LocalDatastore: parquet files on this machine ---
+
+def test_local_datastore_defaults_to_no_datasets_and_one_agent():
+  store = LocalDatastore()
+  assert store.datasets == []
+  assert store.agents() == [{}]
+
+
+def test_local_datastore_makes_one_agent_per_file_of_a_dataset():
+  store = LocalDatastore(datasets=[
+    ParquetDataset("Iris", "a.parquet"), ParquetDataset("Iris", "b.parquet"),
+  ])
+  assert store.agents() == [{"Iris": "a.parquet"}, {"Iris": "b.parquet"}]
+
+
+def test_local_datastore_gives_each_agent_one_file_of_every_dataset():
+  store = LocalDatastore(datasets=[
+    ParquetDataset("Iris", "a.parquet"), ParquetDataset("Pairs", "p.parquet"),
+    ParquetDataset("Iris", "b.parquet"), ParquetDataset("Pairs", "q.parquet"),
+  ])
+  assert store.agents() == [
+    {"Iris": "a.parquet", "Pairs": "p.parquet"},
+    {"Iris": "b.parquet", "Pairs": "q.parquet"},
+  ]
+
+
+def test_local_datastore_rejects_a_different_file_count_per_dataset():
+  with pytest.raises(ValueError, match="ambiguous"):
+    LocalDatastore(datasets=[
+      ParquetDataset("Iris", "a.parquet"), ParquetDataset("Iris", "b.parquet"),
+      ParquetDataset("Pairs", "p.parquet"),
+    ])
+
+
+def test_parquet_dataset_requires_a_path():
+  with pytest.raises(ValueError, match="path"):
+    ParquetDataset("Iris", "")
+
+
+# --- BuiltInDataset: rows written in the script ---
+
+def test_built_in_dataset_makes_one_agent_per_row_list():
+  rows = [{"text": "good", "label": 1}]
+  store = LocalDatastore(datasets=[
+    BuiltInDataset("Reviews", rows), BuiltInDataset("Reviews", rows),
+  ])
+  assert store.agents() == [{"Reviews": rows}, {"Reviews": rows}]
+
+
+def test_built_in_dataset_requires_rows():
+  with pytest.raises(ValueError, match="rows"):
+    BuiltInDataset("Reviews", [])
+
+
+def test_built_in_dataset_rejects_a_row_that_is_not_a_dict():
+  with pytest.raises(TypeError, match="row 1"):
+    BuiltInDataset("Reviews", [{"label": 1}, ("label", 1)])
+
+
+def test_agent_data_holds_a_parquet_path_and_rows_side_by_side(tmp_path):
+  parquet = tmp_path / "iris.parquet"
+  parquet.write_bytes(b"")
+  rows = [{"text": "good", "label": 1}]
+  store = LocalDatastore(datasets=[
+    ParquetDataset("Iris", str(parquet)), BuiltInDataset("Reviews", rows),
+  ])
+  assert _agent_data(store) == [{"Iris": str(parquet), "Reviews": rows}]
+
+
+def test_agent_data_checks_only_the_parquets(tmp_path):
+  store = LocalDatastore(datasets=[BuiltInDataset("Reviews", [{"label": 1}])])
+  assert _agent_data(store) == [{"Reviews": [{"label": 1}]}]
+  with pytest.raises(FileNotFoundError, match="no parquet"):
+    _agent_data(LocalDatastore(datasets=[ParquetDataset("Iris", str(tmp_path / "gone"))]))
+
+
+# --- submit(): dispatch on the datastore, and the arguments each side accepts ---
+
+def test_submit_rejects_something_that_is_not_a_plan():
+  with pytest.raises(TypeError, match="Plan"):
+    submit(_plan_fields()["model"], LocalDatastore())
+
+
+def test_submit_rejects_an_unknown_datastore():
+  with pytest.raises(TypeError, match="FederatedDatastore"):
+    submit(_plan(), "iris.parquet")
+
+
+def test_submit_rejects_iterations_below_one():
+  with pytest.raises(ValueError, match="iterations"):
+    submit(_plan(), LocalDatastore(), iterations=0)
+
+
+@pytest.mark.parametrize("driver_only", ["assign_delta", "metrics", "metrics_project"])
+def test_submit_rejects_driver_settings_on_a_local_datastore(driver_only):
+  value = 1 if driver_only == "assign_delta" else "prometheus"
+  with pytest.raises(ValueError, match=driver_only):
+    submit(_plan(), LocalDatastore(), **{driver_only: value})
+
+
+def test_submit_to_a_local_datastore_returns_a_task_without_running_anything():
+  task = submit(_plan(), LocalDatastore(datasets=[ParquetDataset("Iris", "iris.parquet")]))
+  assert isinstance(task, LocalTask)
+  assert task.work_dir is None
+
+
+# --- LocalTask: the same handle shape as a remote Task ---
+
+def test_local_task_reports_a_missing_parquet_before_compiling(tmp_path):
+  missing = str(tmp_path / "absent.parquet")
+  task = submit(_plan(), LocalDatastore(datasets=[ParquetDataset("Iris", missing)]))
+  with pytest.raises(FileNotFoundError, match="Iris"):
+    task.wait()
+  assert task.work_dir is None
+
+
+def test_local_task_export_without_an_export_callback_says_so():
+  task = submit(_plan(), LocalDatastore())
+  with pytest.raises(ValueError, match="export"):
+    task.export(os.devnull)
+
+
+def test_local_task_cannot_be_cancelled():
+  task = submit(_plan(), LocalDatastore())
+  with pytest.raises(ValueError, match="cancel"):
+    task.cancel()
+
+
+def test_local_task_close_before_a_run_removes_nothing():
+  task = submit(_plan(), LocalDatastore())
+  task.close()
+  assert task.work_dir is None
+
+
+def test_local_task_is_a_context_manager():
+  with submit(_plan(), LocalDatastore()) as task:
+    assert isinstance(task, LocalTask)
+
+
+# --- LocalTask's scratch dir and one-shot run, with the player itself stubbed out ---
+
+@pytest.fixture
+def fake_player(monkeypatch, tmp_path):
+  """Records the play_plan() calls and returns a sentinel state, so no plan is compiled."""
+  import ifed.player
+
+  calls = []
+
+  def play_plan(plan, **kwargs):
+    calls.append(kwargs)
+    return "state"
+
+  monkeypatch.setattr(ifed.player, "play_plan", play_plan)
+  parquet = tmp_path / "iris.parquet"
+  parquet.write_bytes(b"")
+  return calls, LocalDatastore(datasets=[ParquetDataset("Iris", str(parquet))] * 3)
+
+
+def test_local_run_gives_the_player_one_agent_per_file(fake_player):
+  calls, store = fake_player
+  submit(_plan(), store, iterations=4).wait()
+  assert len(calls[0]["agents"]) == 3
+  assert calls[0]["iterations"] == 4
+  assert list(calls[0]["agents"][0]) == ["Iris"]
+
+
+def test_local_run_happens_once_however_often_it_is_asked_for(fake_player):
+  calls, store = fake_player
+  task = submit(_plan(), store)
+  task.wait()
+  assert task.result() == "state"
+  assert task.wait().result() == "state"
+  assert len(calls) == 1
+
+
+def test_local_task_close_removes_the_scratch_dir(fake_player):
+  calls, store = fake_player
+  task = submit(_plan(), store)
+  task.wait()
+  scratch = task.work_dir
+  assert os.path.isdir(scratch)
+  task.close()
+  assert not os.path.exists(scratch)
+
+
+def test_local_task_keep_preserves_the_scratch_dir(fake_player):
+  import shutil
+
+  calls, store = fake_player
+  task = submit(_plan(), store, keep=True)
+  task.wait()
+  task.close()
+  assert os.path.isdir(task.work_dir)
+  shutil.rmtree(task.work_dir, ignore_errors=True)
+
+
+def test_local_task_export_runs_the_plans_export_on_the_result(fake_player, tmp_path):
+  calls, store = fake_player
+  exported = []
+  out_dir = tmp_path / "out"
+  with submit(_plan(export=lambda state, d: exported.append((state, d))), store) as task:
+    task.export(str(out_dir))
+  assert exported == [("state", str(out_dir))]
+  assert out_dir.is_dir()
+
+
+# --- session(): the same dispatch, one iteration per step() ---
+
+def test_session_rejects_something_that_is_not_a_plan():
+  with pytest.raises(TypeError, match="Plan"):
+    session(_plan_fields()["model"], LocalDatastore())
+
+
+def test_session_rejects_an_unknown_datastore():
+  with pytest.raises(TypeError, match="FederatedDatastore"):
+    session(_plan(), "iris.parquet")
+
+
+@pytest.mark.parametrize("driver_only", ["assign_delta", "metrics", "metrics_project"])
+def test_session_rejects_driver_settings_on_a_local_datastore(driver_only):
+  value = 1 if driver_only == "assign_delta" else "prometheus"
+  with pytest.raises(ValueError, match=driver_only):
+    session(_plan(), LocalDatastore(), **{driver_only: value})
+
+
+def test_session_on_a_local_datastore_returns_a_local_session_without_running_anything():
+  handle = session(_plan(), LocalDatastore(datasets=[ParquetDataset("Iris", "iris.parquet")]))
+  assert isinstance(handle, LocalSession)
+  assert (handle.work_dir, handle.iteration) == (None, 0)
+
+
+def test_submit_points_at_session_when_iterations_is_zero():
+  with pytest.raises(ValueError, match="ifed.session"):
+    submit(_plan(), LocalDatastore(), iterations=0)
+
+
+# --- LocalSession: the same handle shape as a remote Session ---
+
+def test_local_session_reports_a_missing_parquet_before_compiling(tmp_path):
+  missing = str(tmp_path / "absent.parquet")
+  handle = session(_plan(), LocalDatastore(datasets=[ParquetDataset("Iris", missing)]))
+  with pytest.raises(FileNotFoundError, match="Iris"):
+    handle.step(None)
+  assert handle.work_dir is None
+
+
+def test_local_session_result_before_the_first_step_raises():
+  with pytest.raises(ValueError, match="no iteration yet"):
+    session(_plan(), LocalDatastore()).result()
+
+
+def test_local_session_cannot_cancel_an_iteration():
+  with pytest.raises(ValueError, match="cancel"):
+    session(_plan(), LocalDatastore()).cancel()
+
+
+def test_local_session_close_before_a_step_removes_nothing():
+  handle = session(_plan(), LocalDatastore())
+  handle.close()
+  assert handle.work_dir is None
+
+
+def test_local_session_is_a_context_manager():
+  with session(_plan(), LocalDatastore()) as handle:
+    assert isinstance(handle, LocalSession)
+
+
+# --- LocalSession's scratch dir and stepping, with the player's Run stubbed out ---
+
+class _FakeRun:
+  def __init__(self):
+    self.iteration = 0
+    self.seeded = []
+
+  def seed(self, state):
+    self.seeded.append(state)
+
+  def step(self):
+    self.iteration += 1
+    return f"state-{self.iteration}"
+
+
+@pytest.fixture
+def fake_run(monkeypatch, tmp_path):
+  """Records the run_plan() calls and steps a sentinel Run, so no plan is compiled."""
+  import ifed.player
+
+  runs = []
+  calls = []
+
+  def run_plan(plan, **kwargs):
+    calls.append(kwargs)
+    run = _FakeRun()
+    runs.append(run)
+    return run
+
+  monkeypatch.setattr(ifed.player, "run_plan", run_plan)
+  parquet = tmp_path / "iris.parquet"
+  parquet.write_bytes(b"")
+  store = LocalDatastore(datasets=[ParquetDataset("Iris", str(parquet))] * 3)
+  return calls, runs, store
+
+
+def test_local_session_gives_the_player_one_agent_per_file_once(fake_run):
+  calls, runs, store = fake_run
+  handle = session(_plan(), store)
+  handle.step(None)
+  handle.step(None)
+  assert len(calls) == 1
+  assert len(calls[0]["agents"]) == 3
+  assert list(calls[0]["agents"][0]) == ["Iris"]
+
+
+def test_local_session_step_returns_each_iterations_state(fake_run):
+  calls, runs, store = fake_run
+  handle = session(_plan(), store)
+  assert handle.step(None) == "state-1"
+  assert handle.step(None) == "state-2"
+  assert handle.iteration == 2
+  assert handle.result() == "state-2"
+
+
+def test_local_session_step_with_a_state_seeds_the_run(fake_run):
+  calls, runs, store = fake_run
+  handle = session(_plan(), store)
+  handle.step(None)
+  handle.step("mine")
+  assert runs[0].seeded == ["mine"]
+
+
+def test_local_session_step_requires_a_state_argument(fake_run):
+  calls, runs, store = fake_run
+  handle = session(_plan(), store)
+  with pytest.raises(TypeError):
+    handle.step()
+
+
+def test_local_session_close_removes_the_scratch_dir(fake_run):
+  calls, runs, store = fake_run
+  handle = session(_plan(), store)
+  handle.step(None)
+  scratch = handle.work_dir
+  assert os.path.isdir(scratch)
+  handle.close()
+  assert not os.path.exists(scratch)
+
+
+def test_local_session_after_close_starts_no_second_run(fake_run):
+  calls, runs, store = fake_run
+  handle = session(_plan(), store)
+  handle.step(None)
+  handle.close()
+  with pytest.raises(ValueError, match="closed"):
+    handle.step(None)
+  assert len(calls) == 1
+
+
+def test_local_session_result_survives_close(fake_run):
+  calls, runs, store = fake_run
+  handle = session(_plan(), store)
+  handle.step(None)
+  handle.close()
+  assert handle.result() == "state-1"
+
+
+def test_local_session_keep_preserves_the_scratch_dir(fake_run):
+  import shutil
+
+  calls, runs, store = fake_run
+  handle = session(_plan(), store, keep=True)
+  handle.step(None)
+  handle.close()
+  assert os.path.isdir(handle.work_dir)
+  shutil.rmtree(handle.work_dir, ignore_errors=True)
+
+
+def test_local_session_export_runs_the_plans_export_on_the_current_state(fake_run, tmp_path):
+  calls, runs, store = fake_run
+  exported = []
+  out_dir = tmp_path / "out"
+  with session(_plan(export=lambda state, d: exported.append((state, d))), store) as handle:
+    handle.step(None)
+    handle.export(str(out_dir))
+  assert exported == [("state-1", str(out_dir))]
+  assert out_dir.is_dir()
+
+
+def test_local_session_export_without_an_export_callback_says_so():
+  with pytest.raises(ValueError, match="export"):
+    session(_plan(), LocalDatastore()).export(os.devnull)

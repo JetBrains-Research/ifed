@@ -68,12 +68,9 @@ class AssignerClient(
     if (manager != null || provider != null) {
       install(createClientPlugin("JbfAuth") {
         onRequest { request, _ ->
-          // A credential the caller set explicitly wins: log ingest presents a GCP API key, and appending
-          // the session token would leave two Authorization headers on the request. The gateway then sees
-          // the wrong one (or a single comma-joined value) and rejects the key.
+          // an explicit caller credential wins: two Authorization headers make the gateway reject the key
           if (request.headers.contains(HttpHeaders.Authorization)) return@onRequest
-          // With a session manager, send the auto-refreshed session token (never the raw JBA token);
-          // otherwise send tokenProvider's credential as-is. A null result skips the header.
+          // a session manager refreshes the token; otherwise tokenProvider's credential goes as-is
           val token = if (manager != null) manager.currentAccessToken() else provider?.invoke()
           token?.let { request.header(HttpHeaders.Authorization, "Bearer $it") }
         }
