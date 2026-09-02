@@ -60,9 +60,33 @@ def _encode_string_column(values: list[str]) -> tuple[torch.Tensor, torch.Tensor
   return offsets_t, data_t
 
 
-def _materialize_parquet(ds_name: str, parquet_path: str, out_dir: str, meta: _DatasetMeta | None = None):
+def _apply_transform(ds_name: str, table, transform):
+  """The dataset's transform, over the table just read off disk."""
+  import pyarrow as pa
+
+  result = transform(table)
+  if isinstance(result, pa.Table):
+    return result
+  if result is None:
+    raise TypeError(
+      f"dataset '{ds_name}': transform= returned None; return the table to train on."
+    )
+  try:  # a pandas DataFrame is the other shape a transform naturally returns
+    return pa.Table.from_pandas(result, preserve_index=False)
+  except (TypeError, AttributeError, ImportError) as error:
+    raise TypeError(
+      f"dataset '{ds_name}': transform= returned {type(result).__name__}, not a pyarrow.Table "
+      f"or a pandas DataFrame."
+    ) from error
+
+
+def _materialize_parquet(
+  ds_name: str, parquet_path: str, out_dir: str, meta: _DatasetMeta | None = None, transform=None
+):
   import pyarrow.parquet as pq
   table = pq.ParquetFile(parquet_path).read()
+  if transform is not None:
+    table = _apply_transform(ds_name, table, transform)
   schema_dtypes = meta.dtypes if meta else {}
   tensors = {}
   string_col_names = []
@@ -345,7 +369,10 @@ class Run:
       agent_dir = os.path.join(work_dir, "datasets", str(index))
       for ds_name, source in held.items():
         if _is_parquet(source):
-          _materialize_parquet(ds_name, os.fspath(source), agent_dir, meta=meta_map.get(ds_name))
+          _materialize_parquet(
+            ds_name, os.fspath(source), agent_dir, meta=meta_map.get(ds_name),
+            transform=getattr(source, "transform", None),
+          )
       rows = {name: src for name, src in held.items() if not _is_parquet(src)}
       _materialize_agent(rows, agent_dir, meta_map=meta_map)
       self._agent_dirs.append(agent_dir)

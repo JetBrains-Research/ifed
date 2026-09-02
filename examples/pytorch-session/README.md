@@ -86,7 +86,7 @@ the population as it converges.
 iteration, so a clean exit means every step finished and the states decoded:
 
 ```bash
-./setup.sh              # uv sync, and download iris.parquet
+./setup.sh              # download iris.parquet
 ./run.sh test           # LocalDatastore: this process, no server, no agents
 ./run.sh simulation     # local `ifed server` + two `ifed agent` processes, no cluster
 ./run.sh stgn           # a real server ('prod' or a base URL also work); needs credentials
@@ -99,9 +99,11 @@ run over `iris.parquet` — no driver, no assigner, no agent processes, and no i
 assigner, two real agents that train on `iris.parquet`, and every intermediate state downloaded
 and decoded by the script.
 
-Both scripts prefer this checkout over the published packages, and fall back when it has nothing
-built: `setup.sh` installs from `engine/pytorch/python/dist` if wheels are there, and `run.sh` uses
-`engine/pytorch/agent/build/native-libs` as the bridge if that directory exists.
+A local target (`test`, `simulation`, `docker`) prefers this checkout over the published packages
+and falls back when it has nothing built: `run.sh` installs from `engine/pytorch/python/dist` if
+wheels are there, and uses `engine/pytorch/agent/build/native-libs` as the bridge if that directory
+exists. A remote target always installs the published packages, so it exercises them the way a
+consumer's install does.
 
 ## See also
 

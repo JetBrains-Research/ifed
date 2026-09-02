@@ -252,7 +252,7 @@ Optimizer](../pytorch-client-optimizer/README.md) gets gradients out to a `torch
 ## Running
 
 ```bash
-./setup.sh                       # uv sync, and download iris.parquet
+./setup.sh                       # download iris.parquet
 uv run python iris.py local      # this process, over iris.parquet
 uv run python iris.py stgn       # a real server; needs credentials
 ```

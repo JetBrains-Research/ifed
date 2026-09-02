@@ -111,7 +111,7 @@ those, because its data is its own and never travels in a config.
 ## Setup
 
 ```bash
-./setup.sh          # uv sync
+uv sync
 ```
 
 The first federated `ifed.session()` opens a Google device-flow prompt and caches the credentials
@@ -140,7 +140,6 @@ round. Raise `ITERATIONS` to watch it climb to 1.000, which takes four to six it
 ## Checking the example still runs
 
 ```bash
-./setup.sh              # uv sync
 ./run.sh test           # LocalDatastore: this process, no server, no agents
 ./run.sh simulation     # local `ifed server` + two `ifed agent` processes, no cluster
 ./run.sh stgn           # a real server ('prod' or a base URL also work); needs credentials
@@ -152,9 +151,11 @@ no assigner and no agent processes. `simulation` is a real client-driven task â€
 parking between iterations, two real agents each building a datastore from `datastore.yaml`, and
 every intermediate state downloaded by the script.
 
-Both scripts prefer this checkout over the published packages, and fall back when it has nothing
-built: `setup.sh` installs from `engine/pytorch/python/dist` if wheels are there, and `run.sh`
-uses `engine/pytorch/agent/build/native-libs` as the bridge if that directory exists.
+A local target (`test`, `simulation`, `docker`) prefers this checkout over the published packages
+and falls back when it has nothing built: `run.sh` installs from `engine/pytorch/python/dist` if
+wheels are there, and uses `engine/pytorch/agent/build/native-libs` as the bridge if that directory
+exists. A remote target always installs the published packages, so it exercises them the way a
+consumer's install does.
 
 ## See also
 

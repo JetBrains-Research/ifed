@@ -68,7 +68,7 @@ gradient and not a weight.
 ## Setup
 
 ```bash
-./setup.sh          # uv sync, and download iris.parquet
+./setup.sh          # download iris.parquet
 ```
 
 The first federated `ifed.session()` opens a Google device-flow prompt and caches the credentials
@@ -96,7 +96,7 @@ eight to clear 90%, so raise it to watch the accuracy climb.
 ## Checking the example still runs
 
 ```bash
-./setup.sh              # uv sync, and download iris.parquet
+./setup.sh              # download iris.parquet
 ./run.sh test           # LocalDatastore: this process, no server, no agents
 ./run.sh simulation     # local `ifed server` + two `ifed agent` processes, no cluster
 ./run.sh stgn           # a real server ('prod' or a base URL also work); needs credentials
@@ -107,9 +107,11 @@ loop, with no driver, no assigner and no agent processes. `simulation` is a real
 task — a real driver parking between iterations, two real agents reading `datastore.yaml`, and
 every gradient downloaded and every weight uploaded by this script.
 
-Both scripts prefer this checkout over the published packages, and fall back when it has nothing
-built: `setup.sh` installs from `engine/pytorch/python/dist` if wheels are there, and `run.sh`
-uses `engine/pytorch/agent/build/native-libs` as the bridge if that directory exists.
+A local target (`test`, `simulation`, `docker`) prefers this checkout over the published packages
+and falls back when it has nothing built: `run.sh` installs from `engine/pytorch/python/dist` if
+wheels are there, and uses `engine/pytorch/agent/build/native-libs` as the bridge if that directory
+exists. A remote target always installs the published packages, so it exercises them the way a
+consumer's install does.
 
 ## See also
 

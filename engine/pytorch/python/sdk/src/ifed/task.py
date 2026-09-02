@@ -64,22 +64,48 @@ class FederatedDataset:
   alias: Optional[str] = None
 
 
+class _ParquetSource(os.PathLike):
+  """A parquet path that carries its ``transform`` to the materializer."""
+
+  def __init__(self, path: str, transform: Callable[[Any], Any]) -> None:
+    self.path = path
+    self.transform = transform
+
+  def __fspath__(self) -> str:
+    return self.path
+
+
 @dataclass(frozen=True)
 class ParquetDataset:
-  """A dataset one local agent reads, as a parquet file on this machine."""
+  """A dataset one local agent reads, as a parquet file on this machine.
+
+  ``transform`` rewrites the loaded file before it is materialized: it takes the
+  ``pyarrow.Table`` read off disk and returns the table to train on, so it can drop rows, add
+  columns or rename them without touching the file. It runs in this process, on this machine's
+  copy of the data, so it applies to a local run only -- a real agent's data is its own.
+  """
 
   name: str
   path: str
+  transform: Optional[Callable[[Any], Any]] = None
 
   def __post_init__(self) -> None:
     if not self.name:
       raise ValueError("ParquetDataset needs a dataset name.")
     if not self.path:
       raise ValueError(f"ParquetDataset('{self.name}') needs path=<parquet file>.")
+    if self.transform is not None and not callable(self.transform):
+      raise TypeError(
+        f"ParquetDataset('{self.name}') transform= is {type(self.transform).__name__}, not a "
+        f"function of one pyarrow.Table."
+      )
 
   @property
   def _source(self) -> Any:
-    return self.path
+    # A plain path when there is nothing to carry, so an untransformed dataset stays a string.
+    if self.transform is None:
+      return self.path
+    return _ParquetSource(self.path, self.transform)
 
 
 @dataclass(frozen=True)
@@ -366,9 +392,16 @@ def _agent_data(datastore: LocalDatastore) -> list[dict]:
         f"dataset '{dataset.name}' has no parquet at '{dataset.path}' (cwd {os.getcwd()})"
       )
   return [
-    {name: os.path.abspath(src) if isinstance(src, str) else src for name, src in agent.items()}
+    {name: _absolute(src) for name, src in agent.items()}
     for agent in datastore.agents()
   ]
+
+
+def _absolute(src: Any) -> Any:
+  """A parquet source with its path resolved; rows are left alone."""
+  if isinstance(src, _ParquetSource):
+    return _ParquetSource(os.path.abspath(src.path), src.transform)
+  return os.path.abspath(src) if isinstance(src, str) else src
 
 
 def _cleanup(work_dir: str, keep: bool) -> None:

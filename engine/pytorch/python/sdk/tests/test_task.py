@@ -137,6 +137,28 @@ def test_parquet_dataset_requires_a_path():
     ParquetDataset("Iris", "")
 
 
+def test_parquet_dataset_rejects_a_transform_that_is_not_callable():
+  with pytest.raises(TypeError, match="transform="):
+    ParquetDataset("Iris", "a.parquet", transform="drop the nulls")
+
+
+def test_parquet_dataset_without_a_transform_holds_a_plain_path():
+  store = LocalDatastore(datasets=[ParquetDataset("Iris", "a.parquet")])
+  assert store.agents() == [{"Iris": "a.parquet"}]
+
+
+def test_agent_data_carries_the_transform_next_to_an_absolute_path(tmp_path):
+  parquet = tmp_path / "iris.parquet"
+  parquet.write_bytes(b"")
+  transform = lambda table: table
+  store = LocalDatastore(datasets=[
+    ParquetDataset("Iris", os.path.relpath(parquet), transform=transform),
+  ])
+  source = _agent_data(store)[0]["Iris"]
+  assert os.fspath(source) == str(parquet)
+  assert source.transform is transform
+
+
 # --- BuiltInDataset: rows written in the script ---
 
 def test_built_in_dataset_makes_one_agent_per_row_list():

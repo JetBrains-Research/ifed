@@ -346,6 +346,42 @@ def test_bce_on_a_real_binary_target_trains_with_a_loss_above_zero(binary_store)
   assert state.metrics.scalars["loss"] > 0.0
 
 
+def _binarize(table):
+  import pyarrow as pa
+
+  labels = [value % 2 for value in table["species"].to_pylist()]
+  return table.drop(["species"]).append_column("species", pa.array(labels, pa.int64()))
+
+
+def test_a_transform_makes_the_target_binary_without_rewriting_the_file():
+  dataset = ifed.ParquetDataset("Iris", path=IRIS_PATH, transform=_binarize)
+  plan = ifed.build_train(net=OneLogit(), source=source, target="species", loss=Loss.bce)
+  state = _run(plan, iterations=6, store=ifed.LocalDatastore(datasets=[dataset, dataset]))
+  assert state.round == 6
+  assert state.metrics.scalars["loss"] > 0.0
+
+
+def test_a_transform_that_drops_rows_trains_on_what_it_left():
+  keep = lambda table: table.filter([value != 2 for value in table["species"].to_pylist()])
+  dataset = ifed.ParquetDataset("Iris", path=IRIS_PATH, transform=keep)
+  plan = ifed.build_train(net=OneLogit(), source=source, target="species", loss=Loss.bce)
+  # 50 of the 150 rows carry the class BCE cannot represent, so dropping them is what lets it run.
+  state = _run(plan, iterations=1, store=ifed.LocalDatastore(datasets=[dataset, dataset]))
+  assert state.metrics.scalars["loss"] > 0.0
+
+
+def test_a_transform_that_returns_nothing_says_so():
+  dataset = ifed.ParquetDataset("Iris", path=IRIS_PATH, transform=lambda table: None)
+  with pytest.raises(TypeError, match="returned None"):
+    _run(_floor(), iterations=1, store=ifed.LocalDatastore(datasets=[dataset, dataset]))
+
+
+def test_a_transform_that_returns_the_wrong_type_says_so():
+  dataset = ifed.ParquetDataset("Iris", path=IRIS_PATH, transform=lambda table: "a table")
+  with pytest.raises(TypeError, match="not a pyarrow.Table"):
+    _run(_floor(), iterations=1, store=ifed.LocalDatastore(datasets=[dataset, dataset]))
+
+
 # --- strategy= ---
 
 def test_fedsgd_with_no_seed_trains_from_the_weights_the_net_baked_in():
