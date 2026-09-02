@@ -277,15 +277,18 @@ def _template_load(self, state: AgentState) -> None:
   self.loss_sum.zero_()
 
 
+def _loss_avg(rows: torch.Tensor, loss_sum: torch.Tensor) -> float:
+  """The round's own loss off the two buffers loss() accumulates: every row weighted once."""
+  return float((loss_sum / rows.clamp_min(1.0)).item())
+
+
 def _template_dump(self) -> AgentState:
   # EvalStage.NONE: these are the round's own numbers, not one evaluation stage's
   ctx = EvalContext(0, -1, False, False, False)
   seen = float(self.rows.item())
   # loss() counts every row of every local epoch, so n_sum needs the epochs divided back out
   self.metrics._add_sum("n", seen / float(self.epochs), ctx)
-  self.metrics.track_avg(
-    "loss", float((self.loss_sum / self.rows.clamp_min(1.0)).item()), ctx, seen,
-  )
+  self.metrics.track_avg("loss", _loss_avg(self.rows, self.loss_sum), ctx, seen)
   params: Dict[str, torch.Tensor] = {}
   cut = len(self.prefix)
   for key, value in dump_params().items():

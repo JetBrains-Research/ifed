@@ -49,6 +49,18 @@ def _read_dataset_meta(config_json_path: str) -> dict[str, _DatasetMeta]:
   return result
 
 
+def _meta_from_schema(dataset_class: Any) -> _DatasetMeta:
+  """The meta _read_dataset_meta builds, off a declared Dataset class instead of a config."""
+  fields = getattr(dataset_class, "schema", []) or []
+  dtypes = {}
+  for field in fields:
+    dtype = _SCHEMA_DTYPE_MAP.get(field.dtype)
+    if dtype is not None:
+      dtypes[field.name] = dtype
+  cats = {f.name for f in fields if f.dtype == "categorical"}
+  return _DatasetMeta(categoricals=cats, dtypes=dtypes)
+
+
 def _encode_string_column(values: list[str]) -> tuple[torch.Tensor, torch.Tensor]:
   encoded = [v.encode("utf-8") for v in values]
   offsets = [0]
@@ -80,14 +92,16 @@ def _apply_transform(ds_name: str, table, transform):
     ) from error
 
 
-def _materialize_parquet(
-  ds_name: str, parquet_path: str, out_dir: str, meta: _DatasetMeta | None = None, transform=None
-):
+def _read_table(ds_name: str, parquet_path: str, transform):
   import pyarrow.parquet as pq
   table = pq.ParquetFile(parquet_path).read()
   if transform is not None:
     table = _apply_transform(ds_name, table, transform)
-  schema_dtypes = meta.dtypes if meta else {}
+  return table
+
+
+def _parquet_tensors(ds_name: str, table, schema_dtypes: dict[str, torch.dtype]):
+  """One tensor per parquet column, plus the columns that hold text and the ones that hold nulls."""
   tensors = {}
   string_col_names = []
   null_col_names = []
@@ -119,18 +133,61 @@ def _materialize_parquet(
       if schema_dt is not None and schema_dt != dtype:
         raise ValueError(f"Column '{col_name}': schema expects {schema_dt} but parquet has {col.type}")
       tensors[col_name] = torch.tensor([float(v) if v is not None else float('nan') for v in arr], dtype=dtype)
+  return tensors, string_col_names, null_col_names
+
+
+def _dataset_metadata(
+  tensors: dict[str, torch.Tensor], string_col_names: list[str], null_col_names: list[str],
+  meta: _DatasetMeta | None,
+) -> dict[str, str]:
+  """The metadata a dataset file carries, which is what a reader splits its columns by."""
   metadata = {}
   if string_col_names:
     metadata["string_columns"] = ",".join(string_col_names)
   if null_col_names:
     metadata["null_columns"] = ",".join(null_col_names)
-  cat_cols = meta.categoricals if meta else set()
-  if cat_cols:
-    cat_present = sorted(c for c in cat_cols if c in tensors)
-    if cat_present:
-      metadata["categorical_columns"] = ",".join(cat_present)
+  cat_present = sorted(c for c in (meta.categoricals if meta else set()) if c in tensors)
+  if cat_present:
+    metadata["categorical_columns"] = ",".join(cat_present)
+  return metadata
+
+
+def _materialize_parquet(
+  ds_name: str, parquet_path: str, out_dir: str, meta: _DatasetMeta | None = None, transform=None
+):
+  table = _read_table(ds_name, parquet_path, transform)
+  tensors, string_col_names, null_col_names = _parquet_tensors(
+    ds_name, table, meta.dtypes if meta else {},
+  )
+  metadata = _dataset_metadata(tensors, string_col_names, null_col_names, meta)
   os.makedirs(out_dir, exist_ok=True)
   save_file(tensors, os.path.join(out_dir, f"{ds_name}.safetensors"), metadata=metadata)
+
+
+def _row_tensors(rows: list[dict]):
+  """One tensor per column of hand-written rows, plus the columns that hold text.
+
+  A column's type comes from its first value, which is the contract BuiltInDataset states.
+  """
+  columns: dict[str, list] = {}
+  for row in rows:
+    for k, v in row.items():
+      columns.setdefault(k, []).append(v)
+  tensors = {}
+  string_col_names = []
+  for name, values in columns.items():
+    if isinstance(values[0], str):
+      tensors[f"{name}.__offsets__"], tensors[f"{name}.__data__"] = _encode_string_column(values)
+      string_col_names.append(name)
+    elif isinstance(values[0], torch.Tensor):
+      tensors[name] = torch.stack(values)
+    elif isinstance(values[0], bool):
+      tensors[name] = torch.tensor(values, dtype=torch.bool)
+    elif isinstance(values[0], int):
+      tensors[name] = torch.tensor(values, dtype=torch.int64)
+    else:
+      tensors[name] = torch.tensor(values, dtype=torch.float32)
+  return tensors, string_col_names
 
 
 def _materialize_agent(agent_data: dict[str, list], out_dir: str, meta_map: dict[str, _DatasetMeta] | None = None):
@@ -139,34 +196,27 @@ def _materialize_agent(agent_data: dict[str, list], out_dir: str, meta_map: dict
     if not rows:
       continue
     meta = (meta_map or {}).get(ds_name)
-    schema_dtypes = meta.dtypes if meta else {}
-    columns: dict[str, list] = {}
-    for row in rows:
-      for k, v in row.items():
-        columns.setdefault(k, []).append(v)
-    tensors = {}
-    string_col_names = []
-    for name, values in columns.items():
-      if isinstance(values[0], str):
-        tensors[f"{name}.__offsets__"], tensors[f"{name}.__data__"] = _encode_string_column(values)
-        string_col_names.append(name)
-      elif isinstance(values[0], torch.Tensor):
-        tensors[name] = torch.stack(values)
-      elif isinstance(values[0], bool):
-        tensors[name] = torch.tensor(values, dtype=torch.bool)
-      elif isinstance(values[0], int):
-        tensors[name] = torch.tensor(values, dtype=torch.int64)
-      else:
-        tensors[name] = torch.tensor(values, dtype=torch.float32)
-    metadata = {}
-    if string_col_names:
-      metadata["string_columns"] = ",".join(string_col_names)
-    cat_cols = meta.categoricals if meta else set()
-    if cat_cols:
-      cat_present = sorted(c for c in cat_cols if c in tensors)
-      if cat_present:
-        metadata["categorical_columns"] = ",".join(cat_present)
+    tensors, string_col_names = _row_tensors(rows)
+    metadata = _dataset_metadata(tensors, string_col_names, [], meta)
     save_file(tensors, os.path.join(out_dir, f"{ds_name}.safetensors"), metadata=metadata)
+
+
+# the keys a dataset file carries next to a column, which a reader splits back out
+OFFSETS, DATA, NULL = ".__offsets__", ".__data__", ".__null__"
+
+
+def dataset_columns(
+  ds_name: str, source: Any, dataset_class: Any,
+) -> tuple[dict[str, torch.Tensor], dict[str, str]]:
+  """The columns and metadata a materialized dataset file holds, built in memory not saved."""
+  meta = _meta_from_schema(dataset_class)
+  if _is_parquet(source):
+    table = _read_table(ds_name, os.fspath(source), getattr(source, "transform", None))
+    tensors, string_col_names, null_col_names = _parquet_tensors(ds_name, table, meta.dtypes)
+  else:
+    tensors, string_col_names = _row_tensors(source)
+    null_col_names = []
+  return tensors, _dataset_metadata(tensors, string_col_names, null_col_names, meta)
 
 
 def _project_dir() -> str:

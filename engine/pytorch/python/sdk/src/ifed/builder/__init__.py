@@ -31,6 +31,7 @@ from ifed.builder.hooks import (
   _template_load, _template_loss, _template_track,
   _template_track_update,
 )
+from ifed.builder import local as _local
 from ifed.metrics import Metrics
 from ifed.builder.strategies import FedAvg, Strategy
 from ifed.task import Plan
@@ -592,6 +593,9 @@ def build_train(*, net: torch.nn.Module,
   attributes = {
     "__init__": __init__,
     "__module__": module.__name__,
+    # underscored, so entry.py leaves them out of the TorchScript surface
+    "_ifed_local": _local.Spec(datasets=tuple(datasets)),
+    "_ifed_loss": classmethod(_local.loss),
     # TorchScript reads Final off the class annotations, which is what makes these constants
     "__annotations__": {
       "features": Final[List[str]],

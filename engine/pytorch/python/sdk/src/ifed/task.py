@@ -52,6 +52,55 @@ class Plan:
   def name(self) -> str:
     return getattr(self.model, "__name__", "plan")
 
+  def loss(
+    self,
+    params: dict[str, Any],
+    dataset: Union[
+      "BuiltInDataset", "ParquetDataset", list[Union["BuiltInDataset", "ParquetDataset"]]
+    ],
+    *,
+    batch_size: Optional[int] = None,
+    device: str = "cpu",
+  ) -> float:
+    """The row-weighted mean of the plan's own loss over rows this process holds.
+
+    Local post-processing: the plan's own ``source()``, ``forward()`` and ``loss()`` run right
+    here, over data this machine already has. No agent is involved, nothing is sent, and
+    nothing is added to the privacy cost -- which is why it sits on the plan, inert code,
+    rather than on the session that talks to clients.
+
+    It is the number a round reports as its ``loss``: put the same rows through a round whose
+    ``local_epochs`` is 1 and whose batch holds every row, and it reports exactly this value.
+    A round that trains longer than that reports an average over weights that moved during it,
+    which this does not and should not match. Two more differences are worth knowing:
+
+    * A plan built with ``evaluate=`` trains on a random ``1 - holdout`` share of each agent's
+      rows, redrawn every round, and only those rows reach the loss it reports. This scores
+      every row you pass, so the two numbers differ and no local call could align them.
+    * Dropout and batch-norm layers run here in eval mode, so repeated calls at the same
+      weights give one number. A round trains through them instead.
+
+    Args:
+      params: The weights to score, as ``plan.init(None).params`` and every round's
+        ``ServerState.params`` carry them.
+      dataset: One ``ifed.BuiltInDataset`` or ``ifed.ParquetDataset``, or a list of them for a
+        plan reading more than one -- the same objects ``LocalDatastore(datasets=[...])``
+        takes. Not a bare row list: the dataset names the fields ``source()`` reads under.
+      batch_size: Rows per forward pass; ``None`` runs one full batch. The reduction is
+        row-weighted, so the result does not depend on it.
+      device: Where the forward runs.
+    """
+    run = getattr(self.model, "_ifed_loss", None)
+    if run is None:
+      raise ValueError(
+        f"plan.loss needs what build_train knows -- which datasets source() reads and in what "
+        f"order -- and '{self.name}' was written by hand, so nothing here knows that. Call "
+        f"model.source(...) with your own dataset views and then model.loss(output, data): it "
+        f"accumulates the same rows and loss_sum buffers, so loss_sum / rows.clamp_min(1) is "
+        f"the number a round reports."
+      )
+    return run(params, dataset, batch_size=batch_size, device=device)
+
 
 @dataclass(frozen=True)
 class FederatedDataset:
