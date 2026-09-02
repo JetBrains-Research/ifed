@@ -138,11 +138,16 @@ class BuiltInDataset:
 
 @dataclass(frozen=True, kw_only=True)
 class FederatedDatastore:
-  """The agents and the data they hold: which population, how many, and what they must have."""
+  """The agents and the data they hold: which population, how many, what they must have.
+
+  ``assign_delta`` is the assignment separation: how many iterations an agent sits out after
+  contributing, so ``1`` has it contribute to every other iteration.
+  """
 
   server: str = "prod"
   population: str = "/"
   cardinality: int = 2
+  assign_delta: int = 0
   datasets: Optional[list[FederatedDataset]] = None
   version: Optional[str] = None
   cpu_count: Optional[int] = None
@@ -162,6 +167,11 @@ class FederatedDatastore:
 
     if self.cardinality < 1:
       raise ValueError(f"cardinality must be at least 1, got {self.cardinality}.")
+    if self.assign_delta < 0:
+      raise ValueError(
+        f"assign_delta is how many iterations an agent sits out after contributing, so it "
+        f"cannot be negative; got {self.assign_delta}."
+      )
     _spec.validate_datasets(self.datasets)
 
 
@@ -414,15 +424,14 @@ def submit(
   datastore: Union[FederatedDatastore, LocalDatastore],
   *,
   iterations: int = 2,
-  assign_delta: Optional[int] = None,
   metrics: Optional[str] = None,
   metrics_project: Optional[str] = None,
   keep: bool = False,
 ) -> Union["Task", LocalTask]:
   """Run ``plan`` over ``datastore`` for ``iterations`` iterations, and return a handle.
 
-  ``assign_delta`` is the assignment separation: how many iterations an agent sits out after
-  contributing. ``metrics`` names a metrics backend for the driver to report to.
+  ``metrics`` names a metrics backend for the driver to report to. Who contributes and how
+  often is the datastore's own business: see ``FederatedDatastore``.
   """
   _check_plan(plan, "submit")
   if iterations < 1:
@@ -431,7 +440,7 @@ def submit(
       "open a session with ifed.session(plan, datastore) and call step()."
     )
   if isinstance(datastore, LocalDatastore):
-    _reject_driver_settings(assign_delta, metrics, metrics_project)
+    _reject_driver_settings(metrics, metrics_project)
     return LocalTask(plan=plan, datastore=datastore, iterations=iterations, keep=keep)
   if isinstance(datastore, FederatedDatastore):
     from ifed.remote import _client
@@ -440,7 +449,6 @@ def submit(
       plan,
       datastore,
       iterations=iterations,
-      assign_delta=assign_delta,
       metrics=metrics,
       metrics_project=metrics_project,
       keep=keep,
@@ -454,7 +462,6 @@ def session(
   plan: Plan,
   datastore: Union[FederatedDatastore, LocalDatastore],
   *,
-  assign_delta: Optional[int] = None,
   metrics: Optional[str] = None,
   metrics_project: Optional[str] = None,
   keep: bool = False,
@@ -467,7 +474,7 @@ def session(
   """
   _check_plan(plan, "session")
   if isinstance(datastore, LocalDatastore):
-    _reject_driver_settings(assign_delta, metrics, metrics_project)
+    _reject_driver_settings(metrics, metrics_project)
     return LocalSession(plan=plan, datastore=datastore, keep=keep)
   if isinstance(datastore, FederatedDatastore):
     from ifed.remote import _client
@@ -476,7 +483,6 @@ def session(
       plan,
       datastore,
       iterations=0,
-      assign_delta=assign_delta,
       metrics=metrics,
       metrics_project=metrics_project,
       keep=keep,
@@ -494,9 +500,8 @@ def _check_plan(plan: Plan, caller: str) -> None:
     )
 
 
-def _reject_driver_settings(assign_delta, metrics, metrics_project) -> None:
-  for name, value in (("assign_delta", assign_delta), ("metrics", metrics),
-                      ("metrics_project", metrics_project)):
+def _reject_driver_settings(metrics, metrics_project) -> None:
+  for name, value in (("metrics", metrics), ("metrics_project", metrics_project)):
     if value is not None:
       raise ValueError(
         f"{name}= is a driver setting and a LocalDatastore has no driver; drop it or "

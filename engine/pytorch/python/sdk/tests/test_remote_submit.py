@@ -287,7 +287,7 @@ def stub():
 
 
 _PLAN_FIELDS = ("model", "init", "prepare", "aggregate", "finalize", "export", "input_dir")
-_SUBMIT_ARGS = ("iterations", "assign_delta", "metrics", "metrics_project", "keep")
+_SUBMIT_ARGS = ("iterations", "metrics", "metrics_project", "keep")
 
 
 def _submit(plan, stub, **overrides):
@@ -339,6 +339,12 @@ def test_happy_path_validate_is_first_and_uses_empty_refs_with_no_dataset_policy
   assert body["computation"]["agentPlan"] == _spec.EMPTY_REF
   assert body["computation"]["sourceState"] == _spec.EMPTY_REF
   assert body["computation"]["policy"]["dataAvailability"] == []
+
+
+def test_the_stores_assignment_separation_reaches_the_policy(plan, stub):
+  _submit(plan, stub, assign_delta=1)
+  for body in (stub.validate_bodies[0], stub.create_bodies[0]):
+    assert body["computation"]["policy"]["assignSeparation"] == {"iterationDelta": 1}
 
 
 def test_happy_path_agent_bundle_is_exactly_model_and_config_at_the_zip_root(happy):

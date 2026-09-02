@@ -68,6 +68,7 @@ def test_plan_export_and_input_dir_default_to_none():
 def test_federated_datastore_defaults_match_the_driver_defaults():
   store = FederatedDatastore()
   assert (store.server, store.population, store.cardinality) == ("prod", "/", 2)
+  assert store.assign_delta == 0
   assert store.runtime_version == "*"
   assert store.datasets is None
 
@@ -86,6 +87,11 @@ def test_federated_datastore_takes_no_positional_arguments():
 def test_federated_datastore_rejects_a_cardinality_below_one():
   with pytest.raises(ValueError, match="cardinality"):
     FederatedDatastore(cardinality=0)
+
+
+def test_federated_datastore_rejects_a_negative_assignment_separation():
+  with pytest.raises(ValueError, match="assign_delta"):
+    FederatedDatastore(assign_delta=-1)
 
 
 def test_federated_datastore_validates_its_datasets():
@@ -213,11 +219,10 @@ def test_submit_rejects_iterations_below_one():
     submit(_plan(), LocalDatastore(), iterations=0)
 
 
-@pytest.mark.parametrize("driver_only", ["assign_delta", "metrics", "metrics_project"])
+@pytest.mark.parametrize("driver_only", ["metrics", "metrics_project"])
 def test_submit_rejects_driver_settings_on_a_local_datastore(driver_only):
-  value = 1 if driver_only == "assign_delta" else "prometheus"
   with pytest.raises(ValueError, match=driver_only):
-    submit(_plan(), LocalDatastore(), **{driver_only: value})
+    submit(_plan(), LocalDatastore(), **{driver_only: "prometheus"})
 
 
 def test_submit_to_a_local_datastore_returns_a_task_without_running_anything():
@@ -338,11 +343,10 @@ def test_session_rejects_an_unknown_datastore():
     session(_plan(), "iris.parquet")
 
 
-@pytest.mark.parametrize("driver_only", ["assign_delta", "metrics", "metrics_project"])
+@pytest.mark.parametrize("driver_only", ["metrics", "metrics_project"])
 def test_session_rejects_driver_settings_on_a_local_datastore(driver_only):
-  value = 1 if driver_only == "assign_delta" else "prometheus"
   with pytest.raises(ValueError, match=driver_only):
-    session(_plan(), LocalDatastore(), **{driver_only: value})
+    session(_plan(), LocalDatastore(), **{driver_only: "prometheus"})
 
 
 def test_session_on_a_local_datastore_returns_a_local_session_without_running_anything():
