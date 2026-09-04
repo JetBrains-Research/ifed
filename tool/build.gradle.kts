@@ -141,7 +141,8 @@ tasks.withType<Test> {
     "pytorch.native.libs",
     project(":engine:pytorch:agent").layout.buildDirectory.dir("native-libs").get().asFile.absolutePath
   )
-  systemProperty(
+  // Simulator reads this with System.getenv, and the CLI subprocess inherits the worker's env.
+  environment(
     "IFED_BRIDGE_PATH",
     project(":engine:pytorch:agent").layout.buildDirectory.dir("native-libs").get().asFile.absolutePath
   )
