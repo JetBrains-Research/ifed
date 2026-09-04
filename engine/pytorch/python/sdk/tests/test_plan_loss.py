@@ -31,6 +31,14 @@ class Extra(Dataset):
   bonus = Float()
 
 
+class Wide(Dataset):
+  """Iris declared at the width a pandas-written file carries, under its own name: two Dataset
+  classes of one name share one generated view, so the schema of the last one declared wins."""
+
+  sepal_length = Float(bits=64); sepal_width = Float(bits=64)
+  petal_length = Float(bits=64); petal_width = Float(bits=64); species = Integer()
+
+
 class Grouped(Dataset):
   value = Float()
   group = Categorical()
@@ -164,6 +172,39 @@ def test_the_batch_size_does_not_move_the_number():
   plan = _plan()
   seed = plan.init(None).params
   assert plan.loss(seed, IRIS, batch_size=3) == pytest.approx(plan.loss(seed, IRIS), rel=1e-6)
+
+
+def test_the_batch_size_defaults_to_the_plans_own(monkeypatch):
+  """A holdout too large to forward whole is batched the way the plan trains, not at a size
+  nothing chose -- and being row-weighted, the batching does not move the number."""
+  from ifed.builder import local
+
+  batches = []
+  forward = local._forward
+  monkeypatch.setattr(
+    local, "_forward",
+    lambda model, data, batch_size, device: (
+      batches.append(batch_size) or forward(model, data, batch_size, device)
+    ),
+  )
+  plan = _plan(batch_size=32)
+  seed = plan.init(None).params
+  first = plan.loss(seed, IRIS)
+  assert plan.loss(seed, IRIS, batch_size=len(_rows())) == pytest.approx(first, rel=1e-6)
+  assert batches == [32, len(_rows())]
+
+
+def test_it_leaves_the_callers_random_stream_where_it_found_it():
+  """A plan built with evaluate= draws its holdout by permuting rows inside source(), and no
+  holdout is drawn here: a call that costs nothing and sends nothing must not shift a seeded
+  stream the caller draws its own noise from."""
+  plan = _plan(evaluate=Evaluate(_accuracy, holdout=0.4),
+               metrics=ifed.Metrics().register_avg("acc"))
+  seed = plan.init(None).params
+  torch.manual_seed(0)
+  before = torch.get_rng_state().clone()
+  plan.loss(seed, IRIS)
+  assert torch.equal(before, torch.get_rng_state())
 
 
 def test_it_leaves_the_net_it_was_built_from_alone():
@@ -373,3 +414,61 @@ def test_a_batch_size_of_zero_is_refused():
   plan = _plan()
   with pytest.raises(ValueError, match="at least one row per batch"):
     plan.loss(plan.init(None).params, IRIS, batch_size=0)
+
+
+def test_a_state_carrying_a_weight_this_net_does_not_have_is_refused():
+  """Every trainable name present and one more: the net loads fine and the number is right,
+  which is exactly why it has to be refused -- the caller is scoring plan A with plan B's
+  state and nothing else would say so."""
+  plan = _plan()
+  seed = {**plan.init(None).params, "head.weight": torch.zeros(2)}
+  with pytest.raises(ValueError, match=r"carries \['head.weight'\]"):
+    plan.loss(seed, IRIS)
+
+
+def test_a_column_wider_than_the_plan_declares_is_refused_with_a_way_out(tmp_path):
+  """The holdout file is written by the caller, and pandas and pyarrow both write a float
+  column as double, so this is the first thing plan.loss hits on real data."""
+  plan = _plan()
+  with pytest.raises(ValueError) as caught:
+    plan.loss(plan.init(None).params, ifed.ParquetDataset("Iris", path=_double(tmp_path)))
+  assert "Float(bits=64)" in str(caught.value)
+
+
+def test_both_ways_out_of_a_double_column_score_the_original_file(tmp_path):
+  """The two the message names -- declare the field at the file's width, or cast the column --
+  reach the same number as the float32 file, since source() cats its columns as float."""
+  path = _double(tmp_path)
+  wide = _plan(source=Wide)
+  narrow = _plan()
+  seed = narrow.init(None).params
+  declared = wide.loss(wide.init(None).params, ifed.ParquetDataset("Wide", path=path))
+  cast = narrow.loss(seed, ifed.ParquetDataset("Iris", path=path, transform=_to_float32))
+  assert declared == pytest.approx(cast, rel=1e-6)
+  assert declared == pytest.approx(narrow.loss(seed, IRIS), rel=1e-6)
+
+
+_FLOATS = ["sepal_length", "sepal_width", "petal_length", "petal_width"]
+
+
+def _to_float32(table):
+  import pyarrow as pa
+
+  for name in _FLOATS:
+    index = table.schema.get_field_index(name)
+    table = table.set_column(index, name, table.column(name).cast(pa.float32()))
+  return table
+
+
+def _double(tmp_path) -> str:
+  """iris.parquet with its float columns written as double, which is what pandas writes."""
+  import pyarrow as pa
+  import pyarrow.parquet as pq
+
+  table = pq.ParquetFile(IRIS_PATH).read()
+  for name in _FLOATS:
+    index = table.schema.get_field_index(name)
+    table = table.set_column(index, name, table.column(name).cast(pa.float64()))
+  path = str(tmp_path / "double.parquet")
+  pq.write_table(table, path)
+  return path

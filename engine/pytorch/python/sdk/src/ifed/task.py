@@ -129,7 +129,9 @@ class Plan:
       dataset: One ``ifed.BuiltInDataset`` or ``ifed.ParquetDataset``, or a list of them for a
         plan reading more than one -- the same objects ``LocalDatastore(datasets=[...])``
         takes. Not a bare row list: the dataset names the fields ``source()`` reads under.
-      batch_size: Rows per forward pass; ``None`` runs one full batch. The reduction is
+      batch_size: Rows per forward pass, defaulting to the plan's own
+        ``build_train(batch_size=...)`` -- so a holdout too large to forward whole is batched
+        the way the plan trains, rather than at a size nothing chose. The reduction is
         row-weighted, so the result does not depend on it.
       device: Where the forward runs.
     """

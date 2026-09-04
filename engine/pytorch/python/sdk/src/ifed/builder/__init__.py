@@ -594,7 +594,7 @@ def build_train(*, net: torch.nn.Module,
     "__init__": __init__,
     "__module__": module.__name__,
     # underscored, so entry.py leaves them out of the TorchScript surface
-    "_ifed_local": _local.Spec(datasets=tuple(datasets)),
+    "_ifed_local": _local.Spec(datasets=tuple(datasets), batch_size=batch_size),
     "_ifed_loss": classmethod(_local.loss),
     # the weights round one starts from when the server carries none; it is already a submodule,
     # so this is the same object under a name Plan.init_state reaches without instantiating

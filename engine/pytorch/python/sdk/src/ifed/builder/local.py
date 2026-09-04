@@ -20,6 +20,8 @@ class Spec:
   """What the generated class needs to run its own loss here, filled by ``build_train``."""
 
   datasets: Tuple[type, ...]
+  # the plan's own, so scoring batches at the size the caller chose, not at one full batch
+  batch_size: Optional[int] = None
   # the copy plan.loss runs, built on the first call so the caller's net is never touched
   model: Any = None
 
@@ -28,11 +30,14 @@ def loss(cls, params, dataset, *, batch_size: Optional[int] = None, device: str 
   spec = cls._ifed_local
   model = _model(cls, spec, params, device)
   views = _views(spec, dataset)
+  step = spec.batch_size if batch_size is None else batch_size
   model.rows.zero_()
   model.loss_sum.zero_()
-  with torch.no_grad():
+  # evaluate= draws its holdout by permuting inside source(), and none is drawn here: scoring
+  # leaves the caller's own random stream where it found it
+  with torch.random.fork_rng(devices=[]), torch.no_grad():
     data = model.source(*views)
-    for output, batch in _forward(model, data, batch_size, device):
+    for output, batch in _forward(model, data, step, device):
       model.loss(output, batch)
   return _loss_avg(model.rows, model.loss_sum)
 
@@ -48,8 +53,8 @@ def _forward(
     step = int(batch_size)
     if step < 1:
       raise ValueError(
-        f"plan.loss(batch_size={batch_size!r}) needs at least one row per batch, or None for "
-        f"one full batch."
+        f"plan.loss(batch_size={batch_size!r}) needs at least one row per batch. Leave it out "
+        f"for the plan's own build_train(batch_size=...)."
       )
   for start in range(0, count, step):
     index = torch.arange(start, min(start + step, count))
@@ -84,14 +89,21 @@ def _load(net, params) -> None:
       f"plan.loss(params=...) takes the {{name: tensor}} dict plan.init() and every round's "
       f"ServerState carry, got {type(params).__name__}."
     )
-  missing = net.load_state_dict(params, strict=False).missing_keys
+  report = net.load_state_dict(params, strict=False)
   trained = {name for name, value in net.named_parameters() if value.requires_grad}
-  absent = sorted(name for name in missing if name in trained)
+  absent = sorted(name for name in report.missing_keys if name in trained)
   if absent:
     raise ValueError(
       f"plan.loss(params=...) carries no parameter {absent}, and the plan's net trains those, "
       f"so an agent handed this state would fail loading it too. Pass the whole dict a round's "
       f"ServerState.params holds."
+    )
+  if report.unexpected_keys:
+    raise ValueError(
+      f"plan.loss(params=...) carries {sorted(report.unexpected_keys)}, and this plan's net "
+      f"holds no weight of that name, so this is another net's state and the number would be "
+      f"scored from whatever the two happen to share. Pass this plan's own "
+      f"ServerState.params, or plan.init_state.params."
     )
 
 

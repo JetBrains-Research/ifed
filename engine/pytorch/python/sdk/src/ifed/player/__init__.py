@@ -100,6 +100,47 @@ def _read_table(ds_name: str, parquet_path: str, transform):
   return table
 
 
+_INT_MAP = {'int8': torch.int8, 'int16': torch.int16, 'int32': torch.int32, 'int64': torch.int64}
+_FLOAT_MAP = {'float': torch.float32, 'float16': torch.float16, 'halffloat': torch.float16,
+              'double': torch.float64, 'float32': torch.float32, 'float64': torch.float64}
+
+# the field descriptor that declares a column at the width the file already carries
+_DECLARE = {
+  torch.float16: "Float(bits=16)", torch.float32: "Float()", torch.float64: "Float(bits=64)",
+  torch.int8: "Integer(bits=8)", torch.int16: "Integer(bits=16)",
+  torch.int32: "Integer(bits=32)", torch.int64: "Integer()",
+}
+
+
+def _column_tensor(col, dtype: torch.dtype, fill):
+  """One column as one tensor of ``dtype``, read off arrow's own buffer when the column is flat
+  and holds no nulls -- the per-row path costs some 50x more. ``fill`` types a null."""
+  import pyarrow as pa
+
+  if col.null_count == 0 and pa.types.is_primitive(col.type):
+    # arrow hands out a read-only view and torch refuses to wrap one
+    return torch.from_numpy(col.to_numpy().copy()).to(dtype)
+  return torch.tensor([fill(v) for v in col.to_pylist()], dtype=dtype)
+
+
+def _check_dtype(ds_name: str, col_name: str, col_type, schema_dt, file_dt) -> None:
+  """The width the plan declares against the width the file carries. Nothing here casts: the
+  schema is what an agent's reader types its tensors by, so a mismatch is settled once, in the
+  plan or in the file, and reads the same everywhere."""
+  if schema_dt is None or schema_dt == file_dt:
+    return
+  alias = str(schema_dt).removeprefix("torch.")
+  raise ValueError(
+    f"dataset '{ds_name}' column '{col_name}': the plan declares {schema_dt} and the file "
+    f"carries {col_type} -- pandas and pyarrow both write a float column as double by "
+    f"default. Declare the field at the file's own width, "
+    f"{_DECLARE.get(file_dt, str(file_dt))}, or cast the column: "
+    f"ParquetDataset('{ds_name}', path=..., transform=lambda t: t.set_column("
+    f"t.schema.get_field_index('{col_name}'), '{col_name}', "
+    f"t.column('{col_name}').cast('{alias}'))) rewrites the table before it is read."
+  )
+
+
 def _parquet_tensors(ds_name: str, table, schema_dtypes: dict[str, torch.dtype]):
   """One tensor per parquet column, plus the columns that hold text and the ones that hold nulls."""
   tensors = {}
@@ -107,32 +148,23 @@ def _parquet_tensors(ds_name: str, table, schema_dtypes: dict[str, torch.dtype])
   null_col_names = []
   for col_name in table.column_names:
     col = table.column(col_name)
-    arr = col.to_pylist()
-    has_nulls = col.null_count > 0
-    if has_nulls:
-      null_mask = torch.tensor([v is None for v in arr], dtype=torch.bool)
-      tensors[f"{col_name}.__null__"] = null_mask
+    if col.null_count > 0:
+      tensors[f"{col_name}.__null__"] = _column_tensor(col.is_null(), torch.bool, bool)
       null_col_names.append(col_name)
     if col.type in ('string', 'large_string', 'utf8', 'large_utf8') or (hasattr(col.type, 'value_type') and str(col.type.value_type) in ('string', 'utf8')):
-      values = [str(v) if v is not None else "" for v in arr]
+      values = [str(v) if v is not None else "" for v in col.to_pylist()]
       tensors[f"{col_name}.__offsets__"], tensors[f"{col_name}.__data__"] = _encode_string_column(values)
       string_col_names.append(col_name)
     elif str(col.type) == 'bool':
-      tensors[col_name] = torch.tensor([bool(v) if v is not None else False for v in arr], dtype=torch.bool)
+      tensors[col_name] = _column_tensor(col, torch.bool, lambda v: bool(v) if v is not None else False)
     elif 'int' in str(col.type):
-      _INT_MAP = {'int8': torch.int8, 'int16': torch.int16, 'int32': torch.int32, 'int64': torch.int64}
       dtype = _INT_MAP.get(str(col.type), torch.int64)
-      schema_dt = schema_dtypes.get(col_name)
-      if schema_dt is not None and schema_dt != dtype:
-        raise ValueError(f"Column '{col_name}': schema expects {schema_dt} but parquet has {col.type}")
-      tensors[col_name] = torch.tensor([int(v) if v is not None else 0 for v in arr], dtype=dtype)
+      _check_dtype(ds_name, col_name, col.type, schema_dtypes.get(col_name), dtype)
+      tensors[col_name] = _column_tensor(col, dtype, lambda v: int(v) if v is not None else 0)
     else:
-      _FLOAT_MAP = {'float': torch.float32, 'float16': torch.float16, 'halffloat': torch.float16, 'double': torch.float64, 'float32': torch.float32, 'float64': torch.float64}
       dtype = _FLOAT_MAP.get(str(col.type), torch.float32)
-      schema_dt = schema_dtypes.get(col_name)
-      if schema_dt is not None and schema_dt != dtype:
-        raise ValueError(f"Column '{col_name}': schema expects {schema_dt} but parquet has {col.type}")
-      tensors[col_name] = torch.tensor([float(v) if v is not None else float('nan') for v in arr], dtype=dtype)
+      _check_dtype(ds_name, col_name, col.type, schema_dtypes.get(col_name), dtype)
+      tensors[col_name] = _column_tensor(col, dtype, lambda v: float(v) if v is not None else float('nan'))
   return tensors, string_col_names, null_col_names
 
 
