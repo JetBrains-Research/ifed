@@ -2,6 +2,8 @@
 
 import dataclasses
 import os
+from pathlib import Path
+from typing import NamedTuple, Optional
 
 import pytest
 
@@ -61,6 +63,72 @@ def test_plan_name_is_the_model_class_name():
 def test_plan_export_and_input_dir_default_to_none():
   plan = _plan()
   assert (plan.export, plan.input_dir) == (None, None)
+
+
+# --- Plan.init_state: init() run once ---
+
+class _State(NamedTuple):
+  """A state naming its weights itself, so nothing in the SDK knows where they live."""
+
+  model_params: Optional[dict]
+  round: int
+
+
+def _counting_init():
+  """An init that hands back a different state every call, and says how often it ran."""
+  calls = []
+
+  def init(input_dir):
+    calls.append((input_dir, os.getcwd()))
+    return _State(model_params=None, round=len(calls))
+
+  init.calls = calls
+  return init
+
+
+def test_init_state_runs_init_once_and_keeps_what_it_returned():
+  init = _counting_init()
+  plan = _plan(init=init)
+  first = plan.init_state
+  assert plan.init_state is first
+  assert len(init.calls) == 1
+
+
+def test_init_state_hands_init_the_input_dir_and_compiles_where_it_points(tmp_path):
+  init = _counting_init()
+  here = os.getcwd()
+  _plan(init=init, input_dir=str(tmp_path)).init_state
+  passed, cwd = init.calls[0]
+  assert passed == Path(str(tmp_path))
+  assert os.path.realpath(cwd) == os.path.realpath(str(tmp_path))
+  assert os.getcwd() == here
+
+
+def test_init_state_passes_none_and_stays_put_without_an_input_dir():
+  init = _counting_init()
+  _plan(init=init).init_state
+  assert init.calls[0] == (None, os.getcwd())
+
+
+def test_init_state_leaves_a_state_that_names_its_own_weight_field_alone():
+  init = _counting_init()
+  plan = _plan(init=init)
+  # nothing here can know that model_params is where the weights go, so nothing is filled in
+  assert plan.init_state is plan._initial
+  assert plan.init_state == _State(model_params=None, round=1)
+
+
+def test_a_second_plan_over_the_same_init_draws_its_own_state():
+  init = _counting_init()
+  assert _plan(init=init).init_state.round == 1
+  assert _plan(init=init).init_state.round == 2
+
+
+def test_replacing_a_field_drops_the_state_the_plan_had_run():
+  init = _counting_init()
+  plan = _plan(init=init)
+  assert plan.init_state.round == 1
+  assert dataclasses.replace(plan, input_dir=None).init_state.round == 2
 
 
 # --- FederatedDatastore: the agents and what they must hold ---

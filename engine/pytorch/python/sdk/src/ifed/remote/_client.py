@@ -165,7 +165,9 @@ def _compile(plan, work_dir: str):
     input_dir=plan.input_dir,
   ).compile(
     model=plan.model,
-    init=plan.init,
+    # init() runs once per plan, here or wherever it was first read; the state goes up as the
+    # plan wrote it, so params=None still means "the weights model.pt already carries"
+    init_state=plan._initial,
     prepare=plan.prepare,
     aggregate=plan.aggregate,
     finalize=plan.finalize,

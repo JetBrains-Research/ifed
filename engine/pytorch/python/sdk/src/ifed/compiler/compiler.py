@@ -49,7 +49,15 @@ class Compiler:
     self.assets_dir = os.path.realpath(assets_dir) if assets_dir else None
     self.input_dir = os.path.realpath(input_dir) if input_dir else None
 
-  def compile(self, *, model, init=None, prepare=None, aggregate=None, finalize=None) -> CompileResult:
+  def compile(
+    self, *, model, init=None, init_state=None, prepare=None, aggregate=None, finalize=None,
+  ) -> CompileResult:
+    """``init_state`` is a state already computed; ``init`` is the callback that computes one.
+
+    A ``Plan`` runs its ``init`` once and hands the state over, so the same value reaches the
+    task and the caller; a plan read off disk is only a set of functions, so it hands the
+    callback. Given both, the state wins.
+    """
     import torch
 
     from ifed._callbacks import resolve as resolve_callbacks
@@ -87,13 +95,15 @@ class Compiler:
       with open(config_json, "w") as f:
         json.dump(analysis.config_json, f, indent=2)
 
-      init_state = None
-      if init is not None:
+      state = init_state
+      if state is None and init is not None:
         state = init(pathlib.Path(self.input_dir) if self.input_dir else None)
-        init_state = os.path.join(self.output_dir, "init_state.pt")
-        _save_init_state(state, init_state)
+      state_path = None
+      if state is not None:
+        state_path = os.path.join(self.output_dir, "init_state.pt")
+        _save_init_state(state, state_path)
 
-    return CompileResult(model_pt, config_json, server_dir, init_state)
+    return CompileResult(model_pt, config_json, server_dir, state_path)
 
 
 def _save_init_state(state, path):

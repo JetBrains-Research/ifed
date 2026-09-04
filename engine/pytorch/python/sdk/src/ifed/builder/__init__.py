@@ -596,6 +596,9 @@ def build_train(*, net: torch.nn.Module,
     # underscored, so entry.py leaves them out of the TorchScript surface
     "_ifed_local": _local.Spec(datasets=tuple(datasets)),
     "_ifed_loss": classmethod(_local.loss),
+    # the weights round one starts from when the server carries none; it is already a submodule,
+    # so this is the same object under a name Plan.init_state reaches without instantiating
+    "_ifed_net": net,
     # TorchScript reads Final off the class annotations, which is what makes these constants
     "__annotations__": {
       "features": Final[List[str]],

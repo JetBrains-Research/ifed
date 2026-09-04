@@ -352,6 +352,17 @@ def play_plan(plan: Any, agents: Agents = None, iterations: int = 1,
   )
 
 
+def _state_of(plan, input_dir: str | None):
+  """The state a ``Plan`` ran ``init()`` for, so this run starts where the caller was told.
+
+  A duck-typed plan has none, and a run reading from somewhere else than the plan does is not
+  the run that state was computed for: both leave the callback to the compiler.
+  """
+  if getattr(plan, "input_dir", input_dir) != input_dir:
+    return None
+  return getattr(plan, "_initial", None)
+
+
 def _compile_plan(plan, work_dir: str, input_dir: str | None, assets_dir: str | None):
   from ifed.compiler import Compiler, report
 
@@ -362,8 +373,8 @@ def _compile_plan(plan, work_dir: str, input_dir: str | None, assets_dir: str | 
     assets_dir=assets_dir or input_dir or os.getcwd(),
     input_dir=input_dir,
   ).compile(
-    model=plan.model, init=plan.init, prepare=plan.prepare,
-    aggregate=plan.aggregate, finalize=plan.finalize,
+    model=plan.model, init=plan.init, init_state=_state_of(plan, input_dir),
+    prepare=plan.prepare, aggregate=plan.aggregate, finalize=plan.finalize,
   )
   report(result)
   return (

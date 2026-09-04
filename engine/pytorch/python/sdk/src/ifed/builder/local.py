@@ -76,8 +76,8 @@ def _load(net, params) -> None:
     raise ValueError(
       "plan.loss(params=None) has no weights to run. FedAvg's init() leaves params None -- "
       "round one starts from the weights net= baked into the plan, so the server carries none "
-      "yet. Pass a round's own state.params, or the net's state_dict() to score the weights "
-      "before the first round."
+      "yet. Pass plan.init_state.params, which fills those weights in, or a round's own "
+      "state.params."
     )
   if not isinstance(params, dict):
     raise TypeError(

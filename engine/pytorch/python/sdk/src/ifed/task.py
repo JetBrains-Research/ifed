@@ -12,12 +12,16 @@ import os
 import shutil
 import weakref
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import TYPE_CHECKING, Any, Callable, NoReturn, Optional, Union
 
 if TYPE_CHECKING:
   from ifed.remote import Session, Task
 
 PHASES = ("prepare", "aggregate", "finalize")
+
+# absent, as opposed to a state that carries the slot and left it None
+_UNSET = object()
 
 
 @dataclass(frozen=True)
@@ -52,6 +56,45 @@ class Plan:
   def name(self) -> str:
     return getattr(self.model, "__name__", "plan")
 
+  @cached_property
+  def init_state(self) -> Any:
+    """The state iteration one starts from — ``init()`` run once, with the weights filled in.
+
+    ``init()`` runs on the first read and the value is kept, so this is the state the task
+    uploads and not another draw: an ``init`` that initializes a net at random, or reads a
+    checkpoint that has since changed on disk, still names one starting point here.
+
+    A state whose ``params`` are ``None`` carries no weights on purpose — round one starts from
+    the ones ``net=`` baked into the plan, which is what ``FedAvg`` leaves to the agents. Those
+    weights are filled in here, so ``plan.loss(plan.init_state.params, data)`` scores the round
+    the plan is about to run either way. Weights the plan did set are left exactly as they are.
+
+    The dict is this plan's own copy: writing into it cannot reach the ``net`` the task
+    compiles or the state it uploads.
+    """
+    state = self._initial
+    params = getattr(state, "params", _UNSET)
+    # a state naming the slot something else keeps its own shape: nothing here knows where a
+    # field called model_params holds weights, and a plan written by hand bakes in none to fill
+    if params is _UNSET or not hasattr(state, "_replace"):
+      return state
+    if params is None:
+      params = _baked_params(self.model)
+    if not isinstance(params, dict):
+      return state
+    return state._replace(params={name: value.detach().clone() for name, value in params.items()})
+
+  @cached_property
+  def _initial(self) -> Any:
+    """What ``init()`` returned, run once: the state a task uploads, weights and all."""
+    import pathlib
+
+    from ifed.compiler.compiler import _in
+
+    # the compile runs a plan's own callbacks where its assets are, and this is one of them
+    with _in(self.input_dir):
+      return self.init(pathlib.Path(self.input_dir) if self.input_dir else None)
+
   def loss(
     self,
     params: dict[str, Any],
@@ -81,7 +124,7 @@ class Plan:
       weights give one number. A round trains through them instead.
 
     Args:
-      params: The weights to score, as ``plan.init(None).params`` and every round's
+      params: The weights to score, as ``plan.init_state.params`` and every round's
         ``ServerState.params`` carry them.
       dataset: One ``ifed.BuiltInDataset`` or ``ifed.ParquetDataset``, or a list of them for a
         plan reading more than one -- the same objects ``LocalDatastore(datasets=[...])``
@@ -100,6 +143,14 @@ class Plan:
         f"the number a round reports."
       )
     return run(params, dataset, batch_size=batch_size, device=device)
+
+
+def _baked_params(model) -> Optional[dict]:
+  """The trainable weights ``build_train``'s ``net=`` baked in, or None for a hand-written plan."""
+  net = getattr(model, "_ifed_net", None)
+  if net is None:
+    return None
+  return {name: value for name, value in net.named_parameters() if value.requires_grad}
 
 
 @dataclass(frozen=True)
