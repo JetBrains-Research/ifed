@@ -33,7 +33,7 @@ Each rung is one keyword. `iris.py` turns every one of them on; drop any and the
 | `batch_size=` / `shuffle=` | 32, shuffled |
 | `tokenizer=` | no text; the `String()` fields become `<field>_input_ids` and `<field>_attention_mask` |
 | `features_emb=` | every `String()` field; a list picks them, a dict also names their columns |
-| `input_dir=` | the caller's directory; it is handed to `init(dir)` and is where the build reads its files |
+| `input_dir=` | the caller's directory; it is where the build stands, so `init()` and the model's `__init__` read their files relative to it |
 
 None of these takes `self`. `source`, `loss` and `evaluate` are plain functions:
 

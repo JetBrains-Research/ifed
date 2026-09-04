@@ -6,7 +6,6 @@ Imports the same `Iris` schema and `fedavg` helper from the shared
 
 import torch
 import torch.nn as nn
-from pathlib import Path
 from typing import Dict, NamedTuple, Optional
 
 from ifed import FederatedModel, Flow, Optimizer, load_params, dump_params
@@ -54,7 +53,7 @@ class ClassifierModel(FederatedModel):
     return torch.nn.functional.cross_entropy(output, data['species'].long())
 
 
-def init(dir: Optional[Path]) -> ServerState:
+def init() -> ServerState:
   return ServerState(params=None, round=0)
 
 

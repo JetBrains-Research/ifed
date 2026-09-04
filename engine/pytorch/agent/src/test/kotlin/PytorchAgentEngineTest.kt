@@ -70,7 +70,7 @@ class TrivialModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(), metrics={"_": 0.0})
 
-def init(dir) -> AgentState:
+def init() -> AgentState:
     return AgentState(params=None, metrics={"_": 0.0})
 """
 
@@ -120,7 +120,7 @@ class MultiModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(), metrics={"_": 0.0})
 
-def init(dir) -> AgentState:
+def init() -> AgentState:
     return AgentState(params=None, metrics={"_": 0.0})
 """
 
@@ -170,7 +170,7 @@ class MultiDatasetModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(), metrics={"_": 0.0})
 
-def init(dir) -> AgentState:
+def init() -> AgentState:
     return AgentState(params=None, metrics={"_": 0.0})
 """
   }
@@ -262,7 +262,7 @@ class GenModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(), metrics={"_": 0.0})
 
-def init(dir) -> AgentState:
+def init() -> AgentState:
     return AgentState(params=None, metrics={"_": 0.0})
 """.trimIndent()
     )
@@ -391,7 +391,7 @@ class L1RegModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(), metrics={"_": 0.0})
 
-def init(dir) -> AgentState:
+def init() -> AgentState:
     return AgentState(params=None, metrics={"_": 0.0})
 """.trimIndent()
     )
@@ -477,7 +477,7 @@ class ClassifierModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(), metrics={"_": 0.0})
 
-def init(dir) -> AgentState:
+def init() -> AgentState:
     return AgentState(params=None, metrics={"_": 0.0})
 """.trimIndent()
     )
@@ -776,7 +776,7 @@ class EvalModel(FederatedModel):
         avg_loss = float((self.loss_sum / self.n.clamp_min(1.0)).item())
         return AgentState(params=dump_params(), metrics={"eval_loss": avg_loss})
 
-def init(dir) -> AgentState:
+def init() -> AgentState:
     return AgentState(params=None, metrics={"_": 0.0})
 """.trimIndent()
     )
@@ -872,7 +872,7 @@ class NoShuffleModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(), metrics={"_": 0.0})
 
-def init(dir) -> AgentState:
+def init() -> AgentState:
     return AgentState(params=None, metrics={"_": 0.0})
 """.trimIndent()
     )

@@ -1,5 +1,4 @@
-from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict
 import torch, torch.nn as nn
 from ifed import Dataset, FederatedModel, Float, Flow, Optimizer, dump_params, load_params
 from mylib.shapes import AgentState, ServerState, Weights  # package-relative sibling
@@ -32,7 +31,7 @@ class Tiny(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params())
 
-def init(dir: Optional[Path]) -> ServerState:
+def init() -> ServerState:
     return ServerState(params=None)
 
 def prepare(server_state: ServerState):

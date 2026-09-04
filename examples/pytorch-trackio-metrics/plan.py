@@ -16,7 +16,6 @@ prints the dashboard URL.
 
 import torch
 import torch.nn as nn
-from pathlib import Path
 from typing import Dict, NamedTuple, Optional
 
 from ifed import (
@@ -121,7 +120,7 @@ def _weight_norm(params: Optional[Dict[str, torch.Tensor]]) -> Optional[float]:
   return torch.sqrt(total).item()
 
 
-def init(dir: Optional[Path]) -> ServerState:
+def init() -> ServerState:
   return ServerState(model_params=None, round=0)
 
 

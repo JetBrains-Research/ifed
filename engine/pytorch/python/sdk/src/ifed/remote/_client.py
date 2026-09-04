@@ -161,7 +161,6 @@ def _compile(plan, work_dir: str):
   return Compiler(
     output_dir=os.path.join(work_dir, "build"),
     # a plan reads its own files with relative paths, so it compiles where input_dir points
-    assets_dir=plan.input_dir or os.getcwd(),
     input_dir=plan.input_dir,
   ).compile(
     model=plan.model,

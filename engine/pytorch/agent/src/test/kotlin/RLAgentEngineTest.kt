@@ -69,7 +69,7 @@ class FrozenRefModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(), metrics={"_": 0.0})
 
-def init(dir) -> AgentState:
+def init() -> AgentState:
     return AgentState(params=None, metrics={"_": 0.0})
 """
   }

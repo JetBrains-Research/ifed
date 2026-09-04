@@ -163,14 +163,14 @@ def test_the_number_is_what_those_rows_contribute_to_a_round():
   """Parity holds because local_epochs=1, batch_size=None and shuffle=False make the round one
   full-batch forward at the seed weights, which is exactly what plan.loss runs."""
   plan = _plan()
-  seed = plan.init(None).params
+  seed = plan.init().params
   state = _round(plan, ifed.LocalDatastore(datasets=[IRIS, IRIS]))
   assert plan.loss(seed, IRIS) == pytest.approx(state.metrics.scalars["loss"], rel=1e-6)
 
 
 def test_the_batch_size_does_not_move_the_number():
   plan = _plan()
-  seed = plan.init(None).params
+  seed = plan.init().params
   assert plan.loss(seed, IRIS, batch_size=3) == pytest.approx(plan.loss(seed, IRIS), rel=1e-6)
 
 
@@ -188,7 +188,7 @@ def test_the_batch_size_defaults_to_the_plans_own(monkeypatch):
     ),
   )
   plan = _plan(batch_size=32)
-  seed = plan.init(None).params
+  seed = plan.init().params
   first = plan.loss(seed, IRIS)
   assert plan.loss(seed, IRIS, batch_size=len(_rows())) == pytest.approx(first, rel=1e-6)
   assert batches == [32, len(_rows())]
@@ -200,7 +200,7 @@ def test_it_leaves_the_callers_random_stream_where_it_found_it():
   stream the caller draws its own noise from."""
   plan = _plan(evaluate=Evaluate(_accuracy, holdout=0.4),
                metrics=ifed.Metrics().register_avg("acc"))
-  seed = plan.init(None).params
+  seed = plan.init().params
   torch.manual_seed(0)
   before = torch.get_rng_state().clone()
   plan.loss(seed, IRIS)
@@ -211,7 +211,7 @@ def test_it_leaves_the_net_it_was_built_from_alone():
   net = MyNet()
   plan = _plan(net=net)
   before = {name: value.clone() for name, value in net.state_dict().items()}
-  shifted = {name: value + 1.0 for name, value in plan.init(None).params.items()}
+  shifted = {name: value + 1.0 for name, value in plan.init().params.items()}
   plan.loss(shifted, IRIS)
   after = net.state_dict()
   assert set(before) == set(after)
@@ -221,7 +221,7 @@ def test_it_leaves_the_net_it_was_built_from_alone():
 
 def test_two_calls_at_the_same_weights_give_the_same_number():
   plan = _plan()
-  seed = plan.init(None).params
+  seed = plan.init().params
   first = plan.loss(seed, IRIS)
   plan.loss({name: value + 1.0 for name, value in seed.items()}, IRIS)
   assert plan.loss(seed, IRIS) == pytest.approx(first, rel=1e-9)
@@ -230,7 +230,7 @@ def test_two_calls_at_the_same_weights_give_the_same_number():
 def test_it_adds_nothing_to_the_metrics_accumulator():
   metrics = ifed.Metrics().register_avg("acc")
   plan = _plan(metrics=metrics)
-  plan.loss(plan.init(None).params, IRIS)
+  plan.loss(plan.init().params, IRIS)
   assert metrics.collect().scalars == {}
   # its own accumulator, so nothing it did could have landed in the round's
   assert plan.model._ifed_local.model.metrics is not metrics
@@ -239,7 +239,7 @@ def test_it_adds_nothing_to_the_metrics_accumulator():
 
 def test_rows_written_in_the_script_score_the_same_as_the_parquet_file():
   plan = _plan()
-  seed = plan.init(None).params
+  seed = plan.init().params
   rows = ifed.BuiltInDataset("Iris", _rows())
   assert plan.loss(seed, rows) == pytest.approx(plan.loss(seed, IRIS), rel=1e-6)
 
@@ -256,7 +256,7 @@ def test_a_named_forward_reads_its_own_columns():
       return self.fc(torch.cat(columns, dim=1))
 
   plan = _plan(net=TwoColumn())
-  seed = plan.init(None).params
+  seed = plan.init().params
   state = _round(plan, ifed.LocalDatastore(datasets=[IRIS, IRIS]))
   assert plan.loss(seed, IRIS) == pytest.approx(state.metrics.scalars["loss"], rel=1e-6)
 
@@ -264,7 +264,7 @@ def test_a_named_forward_reads_its_own_columns():
 def test_it_scores_a_round_that_moved_the_weights():
   plan = _plan()
   state = _round(plan, ifed.LocalDatastore(datasets=[IRIS, IRIS]))
-  assert plan.loss(state.params, IRIS) != pytest.approx(plan.loss(plan.init(None).params, IRIS))
+  assert plan.loss(state.params, IRIS) != pytest.approx(plan.loss(plan.init().params, IRIS))
 
 
 def test_a_source_of_your_own_runs_here_too():
@@ -274,7 +274,7 @@ def test_a_source_of_your_own_runs_here_too():
     return data.filter(data.sepal_length.tensor() > 5.0).tensors()
 
   plan = _plan(source=source)
-  seed = plan.init(None).params
+  seed = plan.init().params
   state = _round(plan, ifed.LocalDatastore(datasets=[IRIS, IRIS]))
   assert plan.loss(seed, IRIS) == pytest.approx(state.metrics.scalars["loss"], rel=1e-6)
   assert plan.loss(seed, IRIS) != pytest.approx(_plan().loss(seed, IRIS))
@@ -287,7 +287,7 @@ def test_a_source_that_reads_two_datasets_runs_here_too():
     return out
 
   plan = _plan(net=FiveColumn(), source=source)
-  seed = plan.init(None).params
+  seed = plan.init().params
   state = _round(plan, ifed.LocalDatastore(datasets=[IRIS, EXTRA]))
   assert plan.loss(seed, [IRIS, EXTRA]) == pytest.approx(state.metrics.scalars["loss"], rel=1e-6)
 
@@ -296,7 +296,7 @@ def test_a_tokenized_plan_runs_here_too():
   """source() tokenizes natively, and the native tokenizer runs in this process as it does in
   the agent's."""
   plan = _text_plan()
-  seed = plan.init(None).params
+  seed = plan.init().params
   reviews = ifed.BuiltInDataset("Reviews", REVIEWS)
   state = _round(plan, ifed.LocalDatastore(datasets=[reviews, reviews]))
   assert plan.loss(seed, reviews) == pytest.approx(state.metrics.scalars["loss"], rel=1e-6)
@@ -313,7 +313,7 @@ def test_a_categorical_column_reads_here_as_it_does_in_the_agent():
     }
 
   plan = _plan(net=TwoWide(), source=source)
-  seed = plan.init(None).params
+  seed = plan.init().params
   grouped = ifed.BuiltInDataset("Grouped", _grouped_rows())
   state = _round(plan, ifed.LocalDatastore(datasets=[grouped, grouped]))
   assert plan.loss(seed, grouped) == pytest.approx(state.metrics.scalars["loss"], rel=1e-6)
@@ -329,7 +329,7 @@ def test_a_holdout_plan_scores_every_row_and_so_parts_from_the_round():
   those rows. This scores them all, and the random row order it draws does not move the mean."""
   plan = _plan(evaluate=Evaluate(_accuracy, holdout=0.4),
                metrics=ifed.Metrics().register_avg("acc"))
-  seed = plan.init(None).params
+  seed = plan.init().params
   first = plan.loss(seed, IRIS)
   # a fresh row order per call only reorders the summation, so the mean holds to float noise
   assert plan.loss(seed, IRIS) == pytest.approx(first, rel=1e-6)
@@ -358,20 +358,20 @@ def test_a_dataset_the_plan_does_not_read_is_refused():
   plan = _plan()
   match = r"handed \['Other'\] and this plan's source\(\) reads \['Iris'\]"
   with pytest.raises(ValueError, match=match):
-    plan.loss(plan.init(None).params, ifed.ParquetDataset("Other", path=IRIS_PATH))
+    plan.loss(plan.init().params, ifed.ParquetDataset("Other", path=IRIS_PATH))
 
 
 def test_a_bare_row_list_is_refused():
   plan = _plan()
   with pytest.raises(TypeError, match="carries no dataset name"):
-    plan.loss(plan.init(None).params, _rows())
+    plan.loss(plan.init().params, _rows())
 
 
 def test_a_field_the_plan_reads_and_the_rows_do_not_carry_is_refused():
   plan = _plan()
   rows = [{name: value for name, value in row.items() if name != "petal_width"} for row in _rows()]
   with pytest.raises(ValueError, match="carries no such column"):
-    plan.loss(plan.init(None).params, ifed.BuiltInDataset("Iris", rows))
+    plan.loss(plan.init().params, ifed.BuiltInDataset("Iris", rows))
 
 
 def test_a_row_that_omits_a_field_is_refused():
@@ -379,26 +379,26 @@ def test_a_row_that_omits_a_field_is_refused():
   rows = _rows()
   rows[0] = {name: value for name, value in rows[0].items() if name != "petal_width"}
   with pytest.raises(ValueError, match="does not carry the same number of every column"):
-    plan.loss(plan.init(None).params, ifed.BuiltInDataset("Iris", rows))
+    plan.loss(plan.init().params, ifed.BuiltInDataset("Iris", rows))
 
 
 def test_a_string_where_a_tensor_column_is_expected_is_refused():
   plan = _plan()
   rows = [{**row, "petal_width": str(row["petal_width"])} for row in _rows()]
   with pytest.raises(ValueError, match="carries text there"):
-    plan.loss(plan.init(None).params, ifed.BuiltInDataset("Iris", rows))
+    plan.loss(plan.init().params, ifed.BuiltInDataset("Iris", rows))
 
 
 def test_a_number_where_a_string_field_is_declared_is_refused():
   plan = _text_plan()
   rows = [{**row, "text": index} for index, row in enumerate(REVIEWS)]
   with pytest.raises(ValueError, match="carries numbers there"):
-    plan.loss(plan.init(None).params, ifed.BuiltInDataset("Reviews", rows))
+    plan.loss(plan.init().params, ifed.BuiltInDataset("Reviews", rows))
 
 
 def test_params_without_a_trained_weight_is_refused():
   plan = _plan()
-  seed = dict(plan.init(None).params)
+  seed = dict(plan.init().params)
   seed.pop("fc2.bias")
   with pytest.raises(ValueError, match=r"carries no parameter \['fc2.bias'\]"):
     plan.loss(seed, IRIS)
@@ -407,13 +407,13 @@ def test_params_without_a_trained_weight_is_refused():
 def test_fedavgs_empty_init_params_is_refused_by_name():
   plan = _plan(strategy=FedAvg())
   with pytest.raises(ValueError, match="FedAvg's init"):
-    plan.loss(plan.init(None).params, IRIS)
+    plan.loss(plan.init().params, IRIS)
 
 
 def test_a_batch_size_of_zero_is_refused():
   plan = _plan()
   with pytest.raises(ValueError, match="at least one row per batch"):
-    plan.loss(plan.init(None).params, IRIS, batch_size=0)
+    plan.loss(plan.init().params, IRIS, batch_size=0)
 
 
 def test_a_state_carrying_a_weight_this_net_does_not_have_is_refused():
@@ -421,7 +421,7 @@ def test_a_state_carrying_a_weight_this_net_does_not_have_is_refused():
   which is exactly why it has to be refused -- the caller is scoring plan A with plan B's
   state and nothing else would say so."""
   plan = _plan()
-  seed = {**plan.init(None).params, "head.weight": torch.zeros(2)}
+  seed = {**plan.init().params, "head.weight": torch.zeros(2)}
   with pytest.raises(ValueError, match=r"carries \['head.weight'\]"):
     plan.loss(seed, IRIS)
 
@@ -431,7 +431,7 @@ def test_a_column_wider_than_the_plan_declares_is_refused_with_a_way_out(tmp_pat
   column as double, so this is the first thing plan.loss hits on real data."""
   plan = _plan()
   with pytest.raises(ValueError) as caught:
-    plan.loss(plan.init(None).params, ifed.ParquetDataset("Iris", path=_double(tmp_path)))
+    plan.loss(plan.init().params, ifed.ParquetDataset("Iris", path=_double(tmp_path)))
   assert "Float(bits=64)" in str(caught.value)
 
 
@@ -441,8 +441,8 @@ def test_both_ways_out_of_a_double_column_score_the_original_file(tmp_path):
   path = _double(tmp_path)
   wide = _plan(source=Wide)
   narrow = _plan()
-  seed = narrow.init(None).params
-  declared = wide.loss(wide.init(None).params, ifed.ParquetDataset("Wide", path=path))
+  seed = narrow.init().params
+  declared = wide.loss(wide.init().params, ifed.ParquetDataset("Wide", path=path))
   cast = narrow.loss(seed, ifed.ParquetDataset("Iris", path=path, transform=_to_float32))
   assert declared == pytest.approx(cast, rel=1e-6)
   assert declared == pytest.approx(narrow.loss(seed, IRIS), rel=1e-6)

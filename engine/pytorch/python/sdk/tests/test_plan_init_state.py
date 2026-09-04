@@ -1,5 +1,6 @@
 """plan.init_state: init() run once, and the weights round one starts from filled in."""
 
+import os
 from pathlib import Path
 from typing import Dict
 
@@ -57,9 +58,9 @@ def _counted(plan):
   """The same plan with its init() counted, so a read and a submit can be told apart."""
   calls = []
 
-  def init(input_dir):
-    calls.append(input_dir)
-    return plan.init(input_dir)
+  def init():
+    calls.append(os.getcwd())
+    return plan.init()
 
   return ifed.Plan(
     model=plan.model, init=init, prepare=plan.prepare,
@@ -116,7 +117,7 @@ def test_scoring_the_filled_weights_matches_scoring_the_same_net_seeded_by_hand(
 
 
 def test_a_hand_written_plan_gets_the_state_its_init_returned():
-  init = lambda input_dir: ServerState(params=None, round=0, metrics=_EMPTY)
+  init = lambda: ServerState(params=None, round=0, metrics=_EMPTY)
   plan = ifed.Plan(
     model=type("Model", (), {}), init=init,
     prepare=lambda s: None, aggregate=lambda s: None, finalize=lambda a, i: None,
@@ -152,7 +153,7 @@ def test_init_runs_once_however_often_the_state_is_read():
   first = plan.init_state
   assert plan.init_state is first
   assert plan._initial is plan._initial
-  assert calls == [None]
+  assert len(calls) == 1
 
 
 def test_the_submitted_state_is_the_one_the_plan_already_ran(tmp_path):
@@ -173,8 +174,8 @@ def test_a_local_run_starts_from_the_weights_the_plan_reported():
   built = _plan(strategy=FedSgd())
   draws = []
 
-  def init(input_dir):
-    state = built.init(input_dir)
+  def init():
+    state = built.init()
     draws.append(None)
     return state._replace(
       params={name: torch.randn_like(value) for name, value in state.params.items()})

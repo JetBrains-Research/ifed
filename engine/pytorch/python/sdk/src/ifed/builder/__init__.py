@@ -57,7 +57,7 @@ _UNSET = object()
 
 # the four server phases: call shape and how many arguments each is called with
 _PHASES = {
-  "init": ("init(dir) -> ServerState", 1),
+  "init": ("init() -> ServerState", 0),
   "prepare": ("prepare(server_state) -> (AgentState, inter_state)", 1),
   "aggregate": ("aggregate(agent_states) -> AggrState", 1),
   "finalize": ("finalize(aggr_state, inter_state) -> ServerState", 2),
@@ -258,10 +258,9 @@ def build_train(*, net: torch.nn.Module,
       was loaded from is read where you call ``from_file``, not where the build stands. The net
       is yours, so size its embedding with ``tok.vocab_size()`` and ``tok.pad_id()``; an
       off-the-shelf ``forward(input_ids, attention_mask)`` finds both columns by name.
-    input_dir: The directory the build reads from: it is handed to ``init(dir)``, and it is
-      where the compile step stands, so a relative path in the model's ``__init__`` or in a
-      callback resolves against it. Must exist. Defaults to the caller's directory, and
-      ``init(dir)`` gets ``None``.
+    input_dir: The directory the build reads from: it is where the compile step stands, so a
+      relative path in the model's ``__init__``, in ``init()`` or in a callback resolves
+      against it. Must exist. Defaults to the caller's directory.
   """
   if not isinstance(net, torch.nn.Module):
     raise TypeError(f"build_train(net=...) takes an nn.Module, got {type(net).__name__}.")
@@ -499,8 +498,8 @@ def build_train(*, net: torch.nn.Module,
   if input_dir is not None:
     if not isinstance(input_dir, (str, os.PathLike)):
       raise TypeError(
-        f"build_train(input_dir=...) is a directory handed to init(dir), so it takes a path, "
-        f"got {input_dir!r}."
+        f"build_train(input_dir=...) is the directory the build reads its files from, so it "
+        f"takes a path, got {input_dir!r}."
       )
     input_dir = os.path.realpath(os.fspath(input_dir))
     if not os.path.isdir(input_dir):

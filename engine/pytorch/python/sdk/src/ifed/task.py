@@ -29,13 +29,14 @@ class Plan:
   """The code: a ``FederatedModel`` and the server callbacks around it."""
 
   model: type
-  init: Optional[Callable[..., Any]] = None
+  init: Optional[Callable[[], Any]] = None
   prepare: Optional[Callable[..., Any]] = None
   aggregate: Optional[Callable[..., Any]] = None
   finalize: Optional[Callable[..., Any]] = None
   export: Optional[Callable[[Any, str], None]] = None
-  # Where the build reads from: handed to init(), and where the compile step stands.
-  # The CLI's --input sets it; None compiles where the caller stands and passes init() None.
+  # Where the build reads from: the directory the compile step stands in, so init() and the
+  # model's __init__ read their files relative to it. The CLI's --input sets it; None
+  # compiles where the caller stands.
   input_dir: Optional[str] = None
 
   def __post_init__(self) -> None:
@@ -87,13 +88,11 @@ class Plan:
   @cached_property
   def _initial(self) -> Any:
     """What ``init()`` returned, run once: the state a task uploads, weights and all."""
-    import pathlib
-
     from ifed.compiler.compiler import _in
 
-    # the compile runs a plan's own callbacks where its assets are, and this is one of them
+    # the compile runs a plan's own callbacks where its files are, and this is one of them
     with _in(self.input_dir):
-      return self.init(pathlib.Path(self.input_dir) if self.input_dir else None)
+      return self.init()
 
   def loss(
     self,

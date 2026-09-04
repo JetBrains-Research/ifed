@@ -441,15 +441,15 @@ def test_a_strategy_overriding_finalize_lands_its_own_round_arithmetic():
   assert state.round == 20
 
 
-def test_input_dir_reaches_init_and_is_where_the_build_stands(tmp_path):
+def test_input_dir_is_where_init_and_the_build_stand(tmp_path):
   (tmp_path / "seed.txt").write_text("42")
   seen = {}
 
   class Seeded(FedAvg):
-    def init(self, input_dir) -> ServerState:
-      seen["dir"] = str(input_dir)
+    def init(self) -> ServerState:
+      seen["dir"] = os.path.realpath(os.getcwd())
       seen["relative"] = Path("seed.txt").read_text()
-      return super().init(input_dir)
+      return super().init()
 
   _run(_floor(strategy=Seeded(), input_dir=str(tmp_path)), iterations=1)
   assert seen["dir"] == os.path.realpath(str(tmp_path))
@@ -458,7 +458,7 @@ def test_input_dir_reaches_init_and_is_where_the_build_stands(tmp_path):
 
 def test_a_strategy_of_your_own_that_is_not_a_fedavg_at_all():
   class Halving:
-    def init(self, input_dir) -> ServerState:
+    def init(self) -> ServerState:
       return ServerState(params=None, round=0, metrics=_EMPTY)
 
     def prepare(self, server_state: ServerState):

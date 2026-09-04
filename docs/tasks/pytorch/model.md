@@ -117,7 +117,7 @@ class DPOModel(FederatedModel):
       p.requires_grad_(False)
 ```
 
-The loaded values become part of the compiled `model.pt` artifact. To capture those weights into `ServerState` as well, instantiate the model inside `init(dir)` — the `init` callback no longer receives the model. See [external weights](external-weights.md).
+The loaded values become part of the compiled `model.pt` artifact. To capture those weights into `ServerState` as well, instantiate the model inside `init()` — the `init` callback does not receive the model. See [external weights](external-weights.md).
 
 ## TorchScript constraints
 
@@ -148,7 +148,7 @@ Plain Python — no TorchScript constraints. `prepare`, `aggregate`, and `finali
 
 | Callback | What happens |
 |---|---|
-| `init(dir)` | Compile time, in the tool. Receives the `--input` directory (or `None`), returns the first iteration's `ServerState` (shipped with the task). |
+| `init()` | Compile time, in the tool. Runs in the input directory (`--input`, `task.yaml`'s `init:`, else the plan directory), returns the first iteration's `ServerState` (shipped with the task). |
 | `prepare(server_state)` | Splits server state into `(AgentState, InterState)`. `AgentState` is sent to agents. |
 | `aggregate(agent_states)` | Combines all agent results into `AggrState` (e.g., FedAvg). |
 | `finalize(aggr_state, inter_state)` | Produces the next iteration's `ServerState`. |

@@ -288,7 +288,7 @@ def _compile(task_dir: str, work_dir: str, input_dir: str | None = None):
   print(f"Compiling {plan_path}")
   plan = load(plan_path)
   result = Compiler(
-    output_dir=output_dir, assets_dir=plan.plan_dir, input_dir=input_dir,
+    output_dir=output_dir, input_dir=input_dir or plan.plan_dir,
   ).compile(model=plan.model, init=plan.init, **plan.callbacks)
   report(result)
   return (
@@ -370,15 +370,14 @@ def play(task_dir: str | None = None, agents: Agents = None, iterations: int = 1
 
 def play_plan(plan: Any, agents: Agents = None, iterations: int = 1,
               work_dir: str | None = None, input_dir: str | None = None,
-              output_dir: str | None = None, assets_dir: str | None = None,
-              announce: bool = True) -> Any:
+              output_dir: str | None = None, announce: bool = True) -> Any:
   """play() for a plan held as live objects — notebook cells, a script — with no task directory.
 
   `plan` is anything carrying `model`, `init`, `prepare`, `aggregate`, `finalize` and `export`.
   `announce` prints where a caller-owned `work_dir` left its artifacts.
   """
   return _play(
-    lambda work: _compile_plan(plan, work, input_dir=input_dir, assets_dir=assets_dir),
+    lambda work: _compile_plan(plan, work, input_dir=input_dir),
     agents=agents, iterations=iterations, work_dir=work_dir, output_dir=output_dir,
     announce=announce,
   )
@@ -395,14 +394,13 @@ def _state_of(plan, input_dir: str | None):
   return getattr(plan, "_initial", None)
 
 
-def _compile_plan(plan, work_dir: str, input_dir: str | None, assets_dir: str | None):
+def _compile_plan(plan, work_dir: str, input_dir: str | None):
   from ifed.compiler import Compiler, report
 
-  # Live objects have no plan directory, so relative asset paths resolve against input_dir,
-  # or where the caller stands.
+  # Live objects have no plan directory, so relative paths resolve against input_dir, or
+  # where the caller stands.
   result = Compiler(
     output_dir=os.path.join(work_dir, "build"),
-    assets_dir=assets_dir or input_dir or os.getcwd(),
     input_dir=input_dir,
   ).compile(
     model=plan.model, init=plan.init, init_state=_state_of(plan, input_dir),
@@ -523,10 +521,10 @@ class Run:
 
 
 def run_plan(plan: Any, *, agents: Agents = None, work_dir: str,
-             input_dir: str | None = None, assets_dir: str | None = None) -> Run:
+             input_dir: str | None = None) -> Run:
   """A Run over a plan held as live objects: compiled and materialized, not yet stepped."""
   return Run(
-    lambda work: _compile_plan(plan, work, input_dir=input_dir, assets_dir=assets_dir),
+    lambda work: _compile_plan(plan, work, input_dir=input_dir),
     agents=agents, work_dir=work_dir,
   )
 

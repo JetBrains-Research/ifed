@@ -72,7 +72,7 @@ class IrisClassifier(FederatedModel):
     return torch.nn.functional.cross_entropy(output, data['species'].long())
 
 
-def init(dir: Optional[Path]) -> ServerState:
+def init() -> ServerState:
   return ServerState(model_params=None, round=0)
 
 

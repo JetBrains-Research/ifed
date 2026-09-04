@@ -7,7 +7,6 @@ Demonstrates regression with Adam optimizer and MSE loss.
 
 import torch
 import torch.nn as nn
-from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional
 
 from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, MetricsBundle, load_params, dump_params
@@ -67,7 +66,7 @@ class LinearModel(FederatedModel):
     return torch.nn.functional.mse_loss(output, data['sepal_width'])
 
 
-def init(dir: Optional[Path]) -> ServerState:
+def init() -> ServerState:
   return ServerState(model_params=None, round=0)
 
 

@@ -24,7 +24,6 @@ from ifed.remote._http import Driver
 _PLAN_MODULE_NAME = "remote_submit_plan"
 
 _PLAN_SOURCE = '''
-from pathlib import Path
 from typing import Dict, NamedTuple, Optional
 
 import torch
@@ -74,7 +73,7 @@ class BrokenModel(FederatedModel):
     super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.1)), batch_size=1)
 
 
-def init(input_dir: Optional[Path]) -> ServerState:
+def init() -> ServerState:
   return ServerState(params=None)
 
 

@@ -17,7 +17,6 @@ and agent execution, so `from datasets import ...` and
 """
 
 import torch
-from pathlib import Path
 from typing import Dict, NamedTuple, Optional
 
 from ifed import MetricsBundle
@@ -38,7 +37,7 @@ class InterState(NamedTuple):
   round: int
 
 
-def init(dir: Optional[Path]) -> ServerState:
+def init() -> ServerState:
   return ServerState(model_params=None, round=0)
 
 

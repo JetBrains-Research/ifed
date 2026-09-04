@@ -9,7 +9,6 @@ hyperparameters.
 import torch
 import torch.nn as nn
 from typing import Dict, List, NamedTuple, Optional
-from pathlib import Path
 
 from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, MetricsBundle, load_params, dump_params
 
@@ -81,7 +80,7 @@ class DeeperClassifier(FederatedModel):
     return torch.nn.functional.cross_entropy(output, data['species'].long())
 
 
-def init(dir: Optional[Path]) -> ServerState:
+def init() -> ServerState:
   return ServerState(model_params=None, round=0)
 
 

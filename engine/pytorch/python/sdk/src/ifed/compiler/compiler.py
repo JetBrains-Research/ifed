@@ -4,7 +4,6 @@ import contextlib
 import io
 import json
 import os
-import pathlib
 import shutil
 
 CALLBACK_NAMES = ("prepare", "aggregate", "finalize")
@@ -20,11 +19,12 @@ class CompileResult:
 
 @contextlib.contextmanager
 def _in(directory: str | None):
-  """Run with the plan's assets as the working directory.
+  """Run with the directory the plan reads from as the working directory.
 
-  A plan reads its own files with plain relative paths, and it is compiled wherever it
-  happens to live, so the directory is declared rather than inferred. Restored on exit:
-  a caller compiling twice in one process must not inherit the first plan's location.
+  A plan reads its own files with plain relative paths -- in the model's ``__init__``, in
+  ``init()``, in a callback -- and it is compiled wherever it happens to live, so the
+  directory is declared rather than inferred. Restored on exit: a caller compiling twice in
+  one process must not inherit the first plan's location.
   """
   if directory is None:
     yield
@@ -40,13 +40,11 @@ def _in(directory: str | None):
 class Compiler:
   """Knows only where things go; what to compile is given per call."""
 
-  def __init__(
-    self, *, output_dir: str, assets_dir: str | None = None, input_dir: str | None = None,
-    verify: bool = True,
-  ):
+  def __init__(self, *, output_dir: str, input_dir: str | None = None, verify: bool = True):
     self.output_dir = os.path.realpath(output_dir)
     self.verify = verify
-    self.assets_dir = os.path.realpath(assets_dir) if assets_dir else None
+    # the one directory the compile stands in, so every callback resolves a relative path
+    # against the same place; None compiles where the caller stands
     self.input_dir = os.path.realpath(input_dir) if input_dir else None
 
   def compile(
@@ -72,7 +70,7 @@ class Compiler:
     for d in (agent_dir, server_dir):
       os.makedirs(d, exist_ok=True)
 
-    with _in(self.assets_dir):
+    with _in(self.input_dir):
       callbacks = resolve_callbacks([], prepare=prepare, aggregate=aggregate, finalize=finalize)
       if callbacks:
         bundle = os.path.join(server_dir, CALLBACKS_NAME)
@@ -97,7 +95,7 @@ class Compiler:
 
       state = init_state
       if state is None and init is not None:
-        state = init(pathlib.Path(self.input_dir) if self.input_dir else None)
+        state = init()
       state_path = None
       if state is not None:
         state_path = os.path.join(self.output_dir, "init_state.pt")

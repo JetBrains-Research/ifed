@@ -154,7 +154,7 @@ class IrisClassifier(FederatedModel):
 # --- Server callbacks: module-level functions forming the FedAvg loop ---
 
 # Compile time, in the tool: seed the first ServerState (None keeps model.pt's weights).
-def init(dir: Optional[Path]) -> ServerState:
+def init() -> ServerState:
   return ServerState(model_params=None, round=0)
 
 # Start of each iteration: split ServerState into what agents get vs. server-only scratch.

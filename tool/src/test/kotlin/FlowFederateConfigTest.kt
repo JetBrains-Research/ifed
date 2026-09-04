@@ -303,7 +303,7 @@ class BadModel(FederatedModel):
     def save(self) -> None:
         pass
 
-def init(dir): pass
+def init(): pass
 def prepare(s): pass
 def aggregate(states): pass
 def finalize(a, i): pass
@@ -372,7 +372,7 @@ class GoodModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(), metrics={"_": 0.0})
 
-def init(dir) -> AgentState:
+def init() -> AgentState:
     return AgentState(params=None, metrics={"_": 0.0})
 
 def prepare(s): pass
@@ -429,7 +429,7 @@ class NoLoadModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(), metrics={"_": 0.0})
 
-def init(dir): pass
+def init(): pass
 def prepare(s): pass
 def aggregate(states): pass
 def finalize(a, i): pass
@@ -493,7 +493,7 @@ class NoDumpModel(FederatedModel):
 
     # dump() is intentionally absent
 
-def init(dir): pass
+def init(): pass
 def prepare(s): pass
 def aggregate(states): pass
 def finalize(a, i): pass
@@ -558,7 +558,7 @@ class GoodModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(), metrics={"_": 0.0})
 
-def init(dir) -> AgentState:
+def init() -> AgentState:
     return AgentState(params=None, metrics={"_": 0.0})
 
 def prepare(s): pass
@@ -666,7 +666,7 @@ class OldShapeModel(nn.Module):
     def federate() -> FederateConfig:
         return FederateConfig(optimizer=Optimizer.Sgd(lr=0.01))
 
-def init(dir): pass
+def init(): pass
 def prepare(s): pass
 def aggregate(states): pass
 def finalize(a, i): pass
@@ -731,7 +731,7 @@ class MissingReturnAnnotation(FederatedModel):
     def dump(self):  # no return annotation!
         return AgentState(params=dump_params(), metrics={"_": 0.0})
 
-def init(dir): pass
+def init(): pass
 def prepare(s): pass
 def aggregate(states): pass
 def finalize(a, i): pass
@@ -797,7 +797,7 @@ class BadDumpAnnotation(FederatedModel):
     def dump(self) -> NotANamedTuple:  # dataclass, not NamedTuple
         return NotANamedTuple(params=dump_params())
 
-def init(dir): pass
+def init(): pass
 def prepare(s): pass
 def aggregate(states): pass
 def finalize(a, i): pass
@@ -862,7 +862,7 @@ class FedSGDMultiEpoch(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(), metrics={"_": 0.0})
 
-def init(dir): pass
+def init(): pass
 def prepare(s): pass
 def aggregate(states): pass
 def finalize(a, i): pass
@@ -937,7 +937,7 @@ class LinearModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(), metrics={"_": 0.0})
 
-def init(dir) -> ServerState:
+def init() -> ServerState:
     return ServerState(model_params=None, round=0)
 
 def prepare(server_state: ServerState):

@@ -96,7 +96,7 @@ class IrisClassifier(FederatedModel):
     self.n += float(data['species'].numel())
 
 
-def init(dir: Optional[Path]) -> ServerState:
+def init() -> ServerState:
   return ServerState(model_params=None, round=0)
 
 

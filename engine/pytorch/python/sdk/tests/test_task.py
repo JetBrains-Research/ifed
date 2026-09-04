@@ -2,7 +2,6 @@
 
 import dataclasses
 import os
-from pathlib import Path
 from typing import NamedTuple, Optional
 
 import pytest
@@ -75,11 +74,11 @@ class _State(NamedTuple):
 
 
 def _counting_init():
-  """An init that hands back a different state every call, and says how often it ran."""
+  """An init that hands back a different state every call, and says where each one ran."""
   calls = []
 
-  def init(input_dir):
-    calls.append((input_dir, os.getcwd()))
+  def init():
+    calls.append(os.getcwd())
     return _State(model_params=None, round=len(calls))
 
   init.calls = calls
@@ -94,20 +93,18 @@ def test_init_state_runs_init_once_and_keeps_what_it_returned():
   assert len(init.calls) == 1
 
 
-def test_init_state_hands_init_the_input_dir_and_compiles_where_it_points(tmp_path):
+def test_init_state_runs_init_where_the_input_dir_points(tmp_path):
   init = _counting_init()
   here = os.getcwd()
   _plan(init=init, input_dir=str(tmp_path)).init_state
-  passed, cwd = init.calls[0]
-  assert passed == Path(str(tmp_path))
-  assert os.path.realpath(cwd) == os.path.realpath(str(tmp_path))
+  assert os.path.realpath(init.calls[0]) == os.path.realpath(str(tmp_path))
   assert os.getcwd() == here
 
 
-def test_init_state_passes_none_and_stays_put_without_an_input_dir():
+def test_init_state_stays_put_without_an_input_dir():
   init = _counting_init()
   _plan(init=init).init_state
-  assert init.calls[0] == (None, os.getcwd())
+  assert init.calls == [os.getcwd()]
 
 
 def test_init_state_leaves_a_state_that_names_its_own_weight_field_alone():

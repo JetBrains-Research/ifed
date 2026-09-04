@@ -25,7 +25,6 @@ What this plan demonstrates:
 
 import torch
 import torch.nn as nn
-from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional
 
 from ifed import FederatedModel, Flow, Optimizer, MetricsBundle, load_params, dump_params
@@ -118,7 +117,7 @@ class PPOModel(FederatedModel):
 # Server callbacks — standard FedAvg (same as the single-dataset PPO example)
 # ---------------------------------------------------------------------------
 
-def init(dir: Optional[Path]) -> ServerState:
+def init() -> ServerState:
   return ServerState(model_params=None, round=0)
 
 

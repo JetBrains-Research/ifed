@@ -9,7 +9,6 @@ import torch
 import torch.nn as nn
 # module scope, so it travels inside the compiled plan: the executor installs nothing
 from tabulate import tabulate
-from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional
 
 from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, TrainEvaluate, EvalStage, EvalContext, MetricsBundle, load_params, dump_params
@@ -104,7 +103,7 @@ class IrisClassifier(FederatedModel):
     self.n += float(data['species'].numel())
 
 
-def init(dir: Optional[Path]) -> ServerState:
+def init() -> ServerState:
   return ServerState(model_params=None, round=0)
 
 

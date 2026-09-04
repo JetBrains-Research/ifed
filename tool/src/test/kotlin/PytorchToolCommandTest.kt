@@ -248,7 +248,7 @@ class Model(FederatedModel):
     return AgentState(params=dump_params(), metrics={"_": 0.0})
 
 
-def init(dir) -> ServerState:
+def init() -> ServerState:
   return ServerState(model_params=None, round=0)
 
 def prepare(s: ServerState):
@@ -338,7 +338,7 @@ class Model(FederatedModel):
     return AgentState(params=dump_params(), metrics={"_": 0.0})
 
 
-def init(dir) -> ServerState:
+def init() -> ServerState:
   return ServerState(model_params=None, round=0)
 
 def prepare(s: ServerState):

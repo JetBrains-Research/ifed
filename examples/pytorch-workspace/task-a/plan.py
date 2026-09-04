@@ -6,7 +6,6 @@ workspace package, so this task carries no dataset definition of its own.
 
 import torch
 import torch.nn as nn
-from pathlib import Path
 from typing import Dict, NamedTuple, Optional
 
 from ifed import FederatedModel, Flow, Optimizer, load_params, dump_params
@@ -50,7 +49,7 @@ class RegressionModel(FederatedModel):
     return torch.nn.functional.mse_loss(output, data['sepal_width'])
 
 
-def init(dir: Optional[Path]) -> ServerState:
+def init() -> ServerState:
   return ServerState(params=None, round=0)
 
 

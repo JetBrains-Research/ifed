@@ -1,7 +1,6 @@
 """``Strategy``: the four server phases, plus the ``FedAvg`` and ``FedSgd`` you get for free."""
 
 import math
-from pathlib import Path
 from typing import Dict, List, Optional, Protocol, Tuple, TypeVar, runtime_checkable
 
 import torch
@@ -33,7 +32,7 @@ class Strategy(Protocol[S, G, I]):
   ``seed``; ``build_train`` reads each one if it is there and defaults it if not.
   """
 
-  def init(self, input_dir: Optional[Path]) -> S: ...
+  def init(self) -> S: ...
 
   def prepare(self, server_state: S) -> Tuple[AgentState, I]: ...
 
@@ -189,7 +188,7 @@ class FedAvg:
     self.optimizer = Optimizer.Sgd() if optimizer is _DEFAULT_OPTIMIZER else optimizer
     self.local_epochs = local_epochs
 
-  def init(self, input_dir: Optional[Path]) -> ServerState:
+  def init(self) -> ServerState:
     return ServerState(
       params=None,
       round=0,
@@ -244,7 +243,7 @@ class FedSgd(FedAvg):
     self.seed = seed
     self.lr = lr
 
-  def init(self, input_dir: Optional[Path]) -> ServerState:
+  def init(self) -> ServerState:
     histograms: Dict[str, List[float]] = {}
     return ServerState(
       params=self.seed, round=0, metrics=MetricsBundle(scalars={}, histograms=histograms),
