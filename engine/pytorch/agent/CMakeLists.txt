@@ -5,9 +5,11 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-# Match the macOS target the Rust tokenizers objects are built for (silences link warnings).
-if(APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
-    set(CMAKE_OSX_DEPLOYMENT_TARGET "15.2" CACHE STRING "" FORCE)
+# The published wheel is tagged macosx_11_0, so the dylib has to load there; cargo is given the
+# same target below, which is what keeps the Rust objects from warning at link time. Unconditional:
+# a guard on the variable reads the cache an earlier configure wrote and would never update it.
+if(APPLE)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "" FORCE)
 endif()
 
 # --- Dependencies ---
@@ -64,6 +66,7 @@ add_custom_command(
     OUTPUT ${TOKENIZERS_RUST_LIB}
     COMMAND ${CMAKE_COMMAND} -E env
         CARGO_TARGET_DIR=${TOKENIZERS_CARGO_TARGET_DIR}
+        MACOSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}
         ${CARGO_EXECUTABLE} build --release --target ${TOKENIZERS_CARGO_TARGET}
     WORKING_DIRECTORY ${TOKENIZERS_RUST_SRC}
     COMMENT "Building tokenizers Rust staticlib (${TOKENIZERS_CARGO_TARGET})"

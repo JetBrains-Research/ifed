@@ -7,7 +7,6 @@ and deriving a stacked feature tensor consumed by forward()/loss().
 
 import torch
 import torch.nn as nn
-from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional
 
 from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, MetricsBundle, load_params, dump_params
@@ -87,7 +86,7 @@ class FeatureModel(FederatedModel):
     return torch.nn.functional.cross_entropy(output, data['label'].long())
 
 
-def init(dir: Optional[Path]) -> ServerState:
+def init() -> ServerState:
   return ServerState(model_params=None, round=0)
 
 

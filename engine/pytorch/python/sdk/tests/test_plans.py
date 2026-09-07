@@ -750,7 +750,7 @@ from ifed import Dataset, Float, Integer, Boolean, String, Categorical, Federate
 
 class S(NamedTuple):
   p: Optional[Dict[str, torch.Tensor]]
-def init(d): return S(p=None)
+def init(): return S(p=None)
 def prepare(s: S): return s, s
 def aggregate(ss: list[S]) -> S: return ss[0]
 def finalize(a: S, i: S) -> S: return a
@@ -992,7 +992,7 @@ def test_server_constant_preserved():
         from data import S, D, WEIGHTS
         from agent import M
 
-        def init(d): return S(p=None)
+        def init(): return S(p=None)
         def prepare(s: S): return s, s
         def aggregate(ss: list[S]) -> S:
           _ = WEIGHTS[0]
@@ -1039,7 +1039,7 @@ def test_server_named_tuple_with_nested_dict_type():
         from data import AgentState, D
         from agent import M
 
-        def init(d): return AgentState(tensors=None, counts={})
+        def init(): return AgentState(tensors=None, counts={})
         def prepare(s: AgentState): return s, s
         def aggregate(ss: list[AgentState]) -> AgentState: return ss[0]
         def finalize(a: AgentState, i: AgentState) -> AgentState: return a
@@ -1085,7 +1085,7 @@ def test_server_aggregate_in_separate_file():
         from data import S, D, aggregate
         from agent import M
 
-        def init(d): return S(p=None)
+        def init(): return S(p=None)
         def prepare(s: S): return s, s
         def finalize(a: S, i: S) -> S: return a
       """,
@@ -1132,7 +1132,7 @@ def test_server_helper_class_used_by_phase():
         from data import S, D, Merger
         from agent import M
 
-        def init(d): return S(p=None)
+        def init(): return S(p=None)
         def prepare(s: S):
           _ = Merger()
           return s, s
@@ -1180,7 +1180,7 @@ def test_server_module_level_comprehension_used_by_aggregate():
         from data import S, D, LOOKUP
         from agent import M
 
-        def init(d): return S(p=None)
+        def init(): return S(p=None)
         def prepare(s: S): return s, s
         def aggregate(ss: list[S]) -> S:
           _ = LOOKUP[0]
@@ -1232,7 +1232,7 @@ def test_compile_name_collision():
         def helper():
           return S(p=None)
 
-        def init(d): return helper()
+        def init(): return helper()
         def prepare(s: S):
           helper2()
           return s, s
@@ -1283,7 +1283,7 @@ def test_compile_collect_flow():
         from data import S, D
         from agent import M
 
-        def init(d): return S(p=None, stats={})
+        def init(): return S(p=None, stats={})
         def prepare(s: S): return s, s
         def aggregate(ss: list[S]) -> S: return ss[0]
         def finalize(a: S, i: S) -> S: return a
@@ -1345,7 +1345,7 @@ def test_collect_rejects_forward():
       "plan.py": """\
         from data import S, D
         from agent import M
-        def init(m: M): return S(p=dict(m.state_dict()))
+        def init(): return S(p=dict(M().state_dict()))
         def prepare(s: S): return s, s
         def aggregate(ss: list[S]) -> S: return ss[0]
         def finalize(a: S, i: S) -> S: return a
@@ -1389,7 +1389,7 @@ def test_collect_rejects_loss():
       "plan.py": """\
         from data import S, D
         from agent import M
-        def init(m: M): return S(p=dict(m.state_dict()))
+        def init(): return S(p=dict(M().state_dict()))
         def prepare(s: S): return s, s
         def aggregate(ss: list[S]) -> S: return ss[0]
         def finalize(a: S, i: S) -> S: return a
@@ -1422,7 +1422,7 @@ def test_error_points_to_original_source():
       def loss(self, o: torch.Tensor, d: Dict[str, torch.Tensor]) -> torch.Tensor: return o.square().sum()
       def load(self, s: S) -> None: load_params(s.p)
       def dump(self) -> S: return S(p=dump_params())
-    def init(m): return S(p=dict(m.state_dict()))
+    def init(): return S(p=dict(M().state_dict()))
     def prepare(s: S): return s, s
     def aggregate(ss: list[S]) -> S: return ss[0]
     def finalize(a: S, i: S) -> S: return a
@@ -1478,7 +1478,7 @@ def test_evaluate_reserved_name_collision_fails_at_runtime():
         self.metrics.track_sum("tp", 5.0, ctx)
       def load(self, s: S) -> None: load_params(s.p)
       def dump(self) -> S: return S(p=dump_params(), metrics=self.metrics.collect())
-    def init(d): return S(p=None, metrics=MetricsBundle(scalars={}, histograms={}))
+    def init(): return S(p=None, metrics=MetricsBundle(scalars={}, histograms={}))
     def prepare(s: S): return s, s
     def aggregate(ss: list[S]) -> S: return ss[0]
     def finalize(a: S, i: S) -> S: return a

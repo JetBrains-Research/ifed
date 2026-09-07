@@ -49,6 +49,18 @@ def _read_dataset_meta(config_json_path: str) -> dict[str, _DatasetMeta]:
   return result
 
 
+def _meta_from_schema(dataset_class: Any) -> _DatasetMeta:
+  """The meta _read_dataset_meta builds, off a declared Dataset class instead of a config."""
+  fields = getattr(dataset_class, "schema", []) or []
+  dtypes = {}
+  for field in fields:
+    dtype = _SCHEMA_DTYPE_MAP.get(field.dtype)
+    if dtype is not None:
+      dtypes[field.name] = dtype
+  cats = {f.name for f in fields if f.dtype == "categorical"}
+  return _DatasetMeta(categoricals=cats, dtypes=dtypes)
+
+
 def _encode_string_column(values: list[str]) -> tuple[torch.Tensor, torch.Tensor]:
   encoded = [v.encode("utf-8") for v in values]
   offsets = [0]
@@ -60,53 +72,154 @@ def _encode_string_column(values: list[str]) -> tuple[torch.Tensor, torch.Tensor
   return offsets_t, data_t
 
 
-def _materialize_parquet(ds_name: str, parquet_path: str, out_dir: str, meta: _DatasetMeta | None = None):
+def _apply_transform(ds_name: str, table, transform):
+  """The dataset's transform, over the table just read off disk."""
+  import pyarrow as pa
+
+  result = transform(table)
+  if isinstance(result, pa.Table):
+    return result
+  if result is None:
+    raise TypeError(
+      f"dataset '{ds_name}': transform= returned None; return the table to train on."
+    )
+  try:  # a pandas DataFrame is the other shape a transform naturally returns
+    return pa.Table.from_pandas(result, preserve_index=False)
+  except (TypeError, AttributeError, ImportError) as error:
+    raise TypeError(
+      f"dataset '{ds_name}': transform= returned {type(result).__name__}, not a pyarrow.Table "
+      f"or a pandas DataFrame."
+    ) from error
+
+
+def _read_table(ds_name: str, parquet_path: str, transform):
   import pyarrow.parquet as pq
   table = pq.ParquetFile(parquet_path).read()
-  schema_dtypes = meta.dtypes if meta else {}
+  if transform is not None:
+    table = _apply_transform(ds_name, table, transform)
+  return table
+
+
+_INT_MAP = {'int8': torch.int8, 'int16': torch.int16, 'int32': torch.int32, 'int64': torch.int64}
+_FLOAT_MAP = {'float': torch.float32, 'float16': torch.float16, 'halffloat': torch.float16,
+              'double': torch.float64, 'float32': torch.float32, 'float64': torch.float64}
+
+# the field descriptor that declares a column at the width the file already carries
+_DECLARE = {
+  torch.float16: "Float(bits=16)", torch.float32: "Float()", torch.float64: "Float(bits=64)",
+  torch.int8: "Integer(bits=8)", torch.int16: "Integer(bits=16)",
+  torch.int32: "Integer(bits=32)", torch.int64: "Integer()",
+}
+
+
+def _column_tensor(col, dtype: torch.dtype, fill):
+  """One column as one tensor of ``dtype``, read off arrow's own buffer when the column is flat
+  and holds no nulls -- the per-row path costs some 50x more. ``fill`` types a null."""
+  import pyarrow as pa
+
+  if col.null_count == 0 and pa.types.is_primitive(col.type):
+    # arrow hands out a read-only view and torch refuses to wrap one
+    return torch.from_numpy(col.to_numpy().copy()).to(dtype)
+  return torch.tensor([fill(v) for v in col.to_pylist()], dtype=dtype)
+
+
+def _check_dtype(ds_name: str, col_name: str, col_type, schema_dt, file_dt) -> None:
+  """The width the plan declares against the width the file carries. Nothing here casts: the
+  schema is what an agent's reader types its tensors by, so a mismatch is settled once, in the
+  plan or in the file, and reads the same everywhere."""
+  if schema_dt is None or schema_dt == file_dt:
+    return
+  alias = str(schema_dt).removeprefix("torch.")
+  raise ValueError(
+    f"dataset '{ds_name}' column '{col_name}': the plan declares {schema_dt} and the file "
+    f"carries {col_type} -- pandas and pyarrow both write a float column as double by "
+    f"default. Declare the field at the file's own width, "
+    f"{_DECLARE.get(file_dt, str(file_dt))}, or cast the column: "
+    f"ParquetDataset('{ds_name}', path=..., transform=lambda t: t.set_column("
+    f"t.schema.get_field_index('{col_name}'), '{col_name}', "
+    f"t.column('{col_name}').cast('{alias}'))) rewrites the table before it is read."
+  )
+
+
+def _parquet_tensors(ds_name: str, table, schema_dtypes: dict[str, torch.dtype]):
+  """One tensor per parquet column, plus the columns that hold text and the ones that hold nulls."""
   tensors = {}
   string_col_names = []
   null_col_names = []
   for col_name in table.column_names:
     col = table.column(col_name)
-    arr = col.to_pylist()
-    has_nulls = col.null_count > 0
-    if has_nulls:
-      null_mask = torch.tensor([v is None for v in arr], dtype=torch.bool)
-      tensors[f"{col_name}.__null__"] = null_mask
+    if col.null_count > 0:
+      tensors[f"{col_name}.__null__"] = _column_tensor(col.is_null(), torch.bool, bool)
       null_col_names.append(col_name)
     if col.type in ('string', 'large_string', 'utf8', 'large_utf8') or (hasattr(col.type, 'value_type') and str(col.type.value_type) in ('string', 'utf8')):
-      values = [str(v) if v is not None else "" for v in arr]
+      values = [str(v) if v is not None else "" for v in col.to_pylist()]
       tensors[f"{col_name}.__offsets__"], tensors[f"{col_name}.__data__"] = _encode_string_column(values)
       string_col_names.append(col_name)
     elif str(col.type) == 'bool':
-      tensors[col_name] = torch.tensor([bool(v) if v is not None else False for v in arr], dtype=torch.bool)
+      tensors[col_name] = _column_tensor(col, torch.bool, lambda v: bool(v) if v is not None else False)
     elif 'int' in str(col.type):
-      _INT_MAP = {'int8': torch.int8, 'int16': torch.int16, 'int32': torch.int32, 'int64': torch.int64}
       dtype = _INT_MAP.get(str(col.type), torch.int64)
-      schema_dt = schema_dtypes.get(col_name)
-      if schema_dt is not None and schema_dt != dtype:
-        raise ValueError(f"Column '{col_name}': schema expects {schema_dt} but parquet has {col.type}")
-      tensors[col_name] = torch.tensor([int(v) if v is not None else 0 for v in arr], dtype=dtype)
+      _check_dtype(ds_name, col_name, col.type, schema_dtypes.get(col_name), dtype)
+      tensors[col_name] = _column_tensor(col, dtype, lambda v: int(v) if v is not None else 0)
     else:
-      _FLOAT_MAP = {'float': torch.float32, 'float16': torch.float16, 'halffloat': torch.float16, 'double': torch.float64, 'float32': torch.float32, 'float64': torch.float64}
       dtype = _FLOAT_MAP.get(str(col.type), torch.float32)
-      schema_dt = schema_dtypes.get(col_name)
-      if schema_dt is not None and schema_dt != dtype:
-        raise ValueError(f"Column '{col_name}': schema expects {schema_dt} but parquet has {col.type}")
-      tensors[col_name] = torch.tensor([float(v) if v is not None else float('nan') for v in arr], dtype=dtype)
+      _check_dtype(ds_name, col_name, col.type, schema_dtypes.get(col_name), dtype)
+      tensors[col_name] = _column_tensor(col, dtype, lambda v: float(v) if v is not None else float('nan'))
+  return tensors, string_col_names, null_col_names
+
+
+def _dataset_metadata(
+  tensors: dict[str, torch.Tensor], string_col_names: list[str], null_col_names: list[str],
+  meta: _DatasetMeta | None,
+) -> dict[str, str]:
+  """The metadata a dataset file carries, which is what a reader splits its columns by."""
   metadata = {}
   if string_col_names:
     metadata["string_columns"] = ",".join(string_col_names)
   if null_col_names:
     metadata["null_columns"] = ",".join(null_col_names)
-  cat_cols = meta.categoricals if meta else set()
-  if cat_cols:
-    cat_present = sorted(c for c in cat_cols if c in tensors)
-    if cat_present:
-      metadata["categorical_columns"] = ",".join(cat_present)
+  cat_present = sorted(c for c in (meta.categoricals if meta else set()) if c in tensors)
+  if cat_present:
+    metadata["categorical_columns"] = ",".join(cat_present)
+  return metadata
+
+
+def _materialize_parquet(
+  ds_name: str, parquet_path: str, out_dir: str, meta: _DatasetMeta | None = None, transform=None
+):
+  table = _read_table(ds_name, parquet_path, transform)
+  tensors, string_col_names, null_col_names = _parquet_tensors(
+    ds_name, table, meta.dtypes if meta else {},
+  )
+  metadata = _dataset_metadata(tensors, string_col_names, null_col_names, meta)
   os.makedirs(out_dir, exist_ok=True)
   save_file(tensors, os.path.join(out_dir, f"{ds_name}.safetensors"), metadata=metadata)
+
+
+def _row_tensors(rows: list[dict]):
+  """One tensor per column of hand-written rows, plus the columns that hold text.
+
+  A column's type comes from its first value, which is the contract BuiltInDataset states.
+  """
+  columns: dict[str, list] = {}
+  for row in rows:
+    for k, v in row.items():
+      columns.setdefault(k, []).append(v)
+  tensors = {}
+  string_col_names = []
+  for name, values in columns.items():
+    if isinstance(values[0], str):
+      tensors[f"{name}.__offsets__"], tensors[f"{name}.__data__"] = _encode_string_column(values)
+      string_col_names.append(name)
+    elif isinstance(values[0], torch.Tensor):
+      tensors[name] = torch.stack(values)
+    elif isinstance(values[0], bool):
+      tensors[name] = torch.tensor(values, dtype=torch.bool)
+    elif isinstance(values[0], int):
+      tensors[name] = torch.tensor(values, dtype=torch.int64)
+    else:
+      tensors[name] = torch.tensor(values, dtype=torch.float32)
+  return tensors, string_col_names
 
 
 def _materialize_agent(agent_data: dict[str, list], out_dir: str, meta_map: dict[str, _DatasetMeta] | None = None):
@@ -115,34 +228,27 @@ def _materialize_agent(agent_data: dict[str, list], out_dir: str, meta_map: dict
     if not rows:
       continue
     meta = (meta_map or {}).get(ds_name)
-    schema_dtypes = meta.dtypes if meta else {}
-    columns: dict[str, list] = {}
-    for row in rows:
-      for k, v in row.items():
-        columns.setdefault(k, []).append(v)
-    tensors = {}
-    string_col_names = []
-    for name, values in columns.items():
-      if isinstance(values[0], str):
-        tensors[f"{name}.__offsets__"], tensors[f"{name}.__data__"] = _encode_string_column(values)
-        string_col_names.append(name)
-      elif isinstance(values[0], torch.Tensor):
-        tensors[name] = torch.stack(values)
-      elif isinstance(values[0], bool):
-        tensors[name] = torch.tensor(values, dtype=torch.bool)
-      elif isinstance(values[0], int):
-        tensors[name] = torch.tensor(values, dtype=torch.int64)
-      else:
-        tensors[name] = torch.tensor(values, dtype=torch.float32)
-    metadata = {}
-    if string_col_names:
-      metadata["string_columns"] = ",".join(string_col_names)
-    cat_cols = meta.categoricals if meta else set()
-    if cat_cols:
-      cat_present = sorted(c for c in cat_cols if c in tensors)
-      if cat_present:
-        metadata["categorical_columns"] = ",".join(cat_present)
+    tensors, string_col_names = _row_tensors(rows)
+    metadata = _dataset_metadata(tensors, string_col_names, [], meta)
     save_file(tensors, os.path.join(out_dir, f"{ds_name}.safetensors"), metadata=metadata)
+
+
+# the keys a dataset file carries next to a column, which a reader splits back out
+OFFSETS, DATA, NULL = ".__offsets__", ".__data__", ".__null__"
+
+
+def dataset_columns(
+  ds_name: str, source: Any, dataset_class: Any,
+) -> tuple[dict[str, torch.Tensor], dict[str, str]]:
+  """The columns and metadata a materialized dataset file holds, built in memory not saved."""
+  meta = _meta_from_schema(dataset_class)
+  if _is_parquet(source):
+    table = _read_table(ds_name, os.fspath(source), getattr(source, "transform", None))
+    tensors, string_col_names, null_col_names = _parquet_tensors(ds_name, table, meta.dtypes)
+  else:
+    tensors, string_col_names = _row_tensors(source)
+    null_col_names = []
+  return tensors, _dataset_metadata(tensors, string_col_names, null_col_names, meta)
 
 
 def _project_dir() -> str:
@@ -182,7 +288,7 @@ def _compile(task_dir: str, work_dir: str, input_dir: str | None = None):
   print(f"Compiling {plan_path}")
   plan = load(plan_path)
   result = Compiler(
-    output_dir=output_dir, assets_dir=plan.plan_dir, input_dir=input_dir,
+    output_dir=output_dir, input_dir=input_dir or plan.plan_dir,
   ).compile(model=plan.model, init=plan.init, **plan.callbacks)
   report(result)
   return (
@@ -264,32 +370,41 @@ def play(task_dir: str | None = None, agents: Agents = None, iterations: int = 1
 
 def play_plan(plan: Any, agents: Agents = None, iterations: int = 1,
               work_dir: str | None = None, input_dir: str | None = None,
-              output_dir: str | None = None, assets_dir: str | None = None,
-              announce: bool = True) -> Any:
+              output_dir: str | None = None, announce: bool = True) -> Any:
   """play() for a plan held as live objects — notebook cells, a script — with no task directory.
 
   `plan` is anything carrying `model`, `init`, `prepare`, `aggregate`, `finalize` and `export`.
   `announce` prints where a caller-owned `work_dir` left its artifacts.
   """
   return _play(
-    lambda work: _compile_plan(plan, work, input_dir=input_dir, assets_dir=assets_dir),
+    lambda work: _compile_plan(plan, work, input_dir=input_dir),
     agents=agents, iterations=iterations, work_dir=work_dir, output_dir=output_dir,
     announce=announce,
   )
 
 
-def _compile_plan(plan, work_dir: str, input_dir: str | None, assets_dir: str | None):
+def _state_of(plan, input_dir: str | None):
+  """The state a ``Plan`` ran ``init()`` for, so this run starts where the caller was told.
+
+  A duck-typed plan has none, and a run reading from somewhere else than the plan does is not
+  the run that state was computed for: both leave the callback to the compiler.
+  """
+  if getattr(plan, "input_dir", input_dir) != input_dir:
+    return None
+  return getattr(plan, "_initial", None)
+
+
+def _compile_plan(plan, work_dir: str, input_dir: str | None):
   from ifed.compiler import Compiler, report
 
-  # Live objects have no plan directory, so relative asset paths resolve against input_dir,
-  # or where the caller stands.
+  # Live objects have no plan directory, so relative paths resolve against input_dir, or
+  # where the caller stands.
   result = Compiler(
     output_dir=os.path.join(work_dir, "build"),
-    assets_dir=assets_dir or input_dir or os.getcwd(),
     input_dir=input_dir,
   ).compile(
-    model=plan.model, init=plan.init, prepare=plan.prepare,
-    aggregate=plan.aggregate, finalize=plan.finalize,
+    model=plan.model, init=plan.init, init_state=_state_of(plan, input_dir),
+    prepare=plan.prepare, aggregate=plan.aggregate, finalize=plan.finalize,
   )
   report(result)
   return (
@@ -345,7 +460,10 @@ class Run:
       agent_dir = os.path.join(work_dir, "datasets", str(index))
       for ds_name, source in held.items():
         if _is_parquet(source):
-          _materialize_parquet(ds_name, os.fspath(source), agent_dir, meta=meta_map.get(ds_name))
+          _materialize_parquet(
+            ds_name, os.fspath(source), agent_dir, meta=meta_map.get(ds_name),
+            transform=getattr(source, "transform", None),
+          )
       rows = {name: src for name, src in held.items() if not _is_parquet(src)}
       _materialize_agent(rows, agent_dir, meta_map=meta_map)
       self._agent_dirs.append(agent_dir)
@@ -403,10 +521,10 @@ class Run:
 
 
 def run_plan(plan: Any, *, agents: Agents = None, work_dir: str,
-             input_dir: str | None = None, assets_dir: str | None = None) -> Run:
+             input_dir: str | None = None) -> Run:
   """A Run over a plan held as live objects: compiled and materialized, not yet stepped."""
   return Run(
-    lambda work: _compile_plan(plan, work, input_dir=input_dir, assets_dir=assets_dir),
+    lambda work: _compile_plan(plan, work, input_dir=input_dir),
     agents=agents, work_dir=work_dir,
   )
 

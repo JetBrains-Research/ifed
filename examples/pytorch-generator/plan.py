@@ -14,7 +14,6 @@ import math
 import os
 import torch
 import torch.nn as nn
-from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional
 
 from ifed import (
@@ -86,7 +85,7 @@ class BinaryClassifier(FederatedModel):
     self.metrics.update(output, data['label'], ctx)
 
 
-def init(dir: Optional[Path]) -> ServerState:
+def init() -> ServerState:
   return ServerState(
     model_params=None,
     metrics=MetricsBundle(scalars={}, histograms={}),

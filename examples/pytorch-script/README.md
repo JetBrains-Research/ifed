@@ -87,7 +87,7 @@ inspection; call `task.cancel()` to stop the task without closing the handle.
 task, so a clean exit means the run finished and the state decoded:
 
 ```bash
-./setup.sh              # uv sync, and download iris.parquet
+./setup.sh              # download iris.parquet
 ./run.sh test           # LocalDatastore: this process, no server, no agents
 ./run.sh simulation     # local `ifed server` + two `ifed agent` processes, no cluster
 ./run.sh stgn           # a real server ('prod' or a base URL also work); needs credentials
@@ -101,10 +101,12 @@ in-process over `iris.parquet` — no driver, no assigner, no agent processes.
 the services live. The one client-side difference is artifact transfer — `ifed server` hands out
 `Fs` storage rooted in its work dir, so `ifed.remote` copies files instead of PUTting them.
 
-Both scripts prefer this checkout over the published packages, and fall back when it has nothing
-built: `setup.sh` installs from `engine/pytorch/python/dist` if wheels are there, and `run.sh` uses
-`engine/pytorch/agent/build/native-libs` as the bridge if that directory exists. So testing a
-working-tree SDK needs no environment variables, only the build:
+A local target (`test`, `simulation`, `docker`) prefers this checkout over the published packages
+and falls back when it has nothing built: `run.sh` installs from `engine/pytorch/python/dist` if
+wheels are there, and uses `engine/pytorch/agent/build/native-libs` as the bridge if that directory
+exists. A remote target always installs the published packages, so it exercises them the way a
+consumer's install does. So testing a working-tree SDK needs no environment variables, only
+the build:
 
 ```bash
 make -C ../../engine/pytorch/python wheels-pure

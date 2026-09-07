@@ -7,7 +7,6 @@ mean-pooled embedding classifier. Demonstrates ifed.Tokenizer + StringColumn.tok
 
 import torch
 import torch.nn as nn
-from pathlib import Path
 from typing import Dict, NamedTuple, Optional
 
 import ifed
@@ -77,7 +76,7 @@ class TextClassifier(FederatedModel):
     return torch.nn.functional.cross_entropy(output, data['label'].long())
 
 
-def init(dir: Optional[Path]) -> ServerState:
+def init() -> ServerState:
   return ServerState(model_params=None, round=0)
 
 

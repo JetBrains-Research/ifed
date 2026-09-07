@@ -64,7 +64,7 @@ ifed task run my_task --cardinality 10 --iterations 5 --gpu true --runtime-versi
 
 `--input` and `--output` are directories.
 
-- `--input <dir>` is passed to the plan's `init(dir)` callback at compile time. Without `--input`, `init` receives `None`.
+- `--input <dir>` is where the plan compiles: the model's `__init__`, `init()` and the callbacks read their files relative to it. Without `--input`, that is the task directory (or `task.yaml`'s `init:`).
 - `--output <dir>` is where the plan's `export(state, dir)` writes after the task completes. If the plan defines no `export`, the raw `result.state` blob lands in `--output` instead.
 
 `--resume <task-id>` attaches to a task that already exists on `--server` instead of creating a new one: it skips upload and creation, renders the same live panel until the task finishes, then downloads the result and runs `export`. The task directory is still required — its plan is compiled locally to run `export`. `--resume` needs a remote server; combining it with `--server simulation` fails, because a simulated stack ends with the run that started it. Use it when an earlier `task run` (or `--no-wait`) detached before the task completed.

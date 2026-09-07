@@ -15,7 +15,6 @@ from ifed.compiler.plan import _module_name, _sibling_imports
 
 PLAN = '''
 from typing import Dict, NamedTuple, Optional
-from pathlib import Path
 import torch
 import torch.nn as nn
 from ifed import Dataset, Float, FederatedModel, Flow, Optimizer, dump_params, load_params
@@ -54,7 +53,7 @@ class M(FederatedModel):
     return o.sum()
 
 
-def init(dir: Optional[Path]) -> ServerState:
+def init() -> ServerState:
   return ServerState(params=None)
 '''
 

@@ -128,7 +128,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     ArgType.String,
     fullName = "input",
     shortName = "i",
-    description = "input directory passed to the plan's init(dir)",
+    description = "directory the plan compiles in: the model's __init__, init() and the callbacks read their files relative to it",
   )
 
   private val output by option(

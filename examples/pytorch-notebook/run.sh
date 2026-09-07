@@ -5,6 +5,7 @@
 set -uo pipefail
 cd "$(dirname "$0")"
 source ../local-stack.sh
+source ../local-wheels.sh
 mode="${1:-}"
 server="${2:-}"
 
@@ -21,12 +22,7 @@ trap 'exit 130' INT TERM
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
-# Simulated agents and the compile step need the bridge from this checkout when there is one:
-# a published bridge has a different hash, and FEDERATE would stall instead of failing.
-BRIDGE=../../engine/pytorch/agent/build/native-libs
-if [[ -z "${IFED_BRIDGE_PATH:-}" && -d "$BRIDGE" ]]; then
-  export IFED_BRIDGE_PATH="$(cd "$BRIDGE" && pwd)"
-fi
+prepare_env "$mode"
 
 case "$mode" in
   test)       # LocalDatastore: no server, no agents, this process trains on iris.parquet.
@@ -38,11 +34,9 @@ case "$mode" in
   *)          server="$mode" ;;  # invoked by hand: ./run.sh stgn
 esac
 
-[[ -d .venv ]] || fail "no .venv: run ./setup.sh first"
-
 # The notebook reads IFED_SERVER, so it runs unmodified. Markdown on stdout carries the cell
 # output (the task id with it); a cell that raises makes nbconvert exit non-zero. --no-sync
-# because setup.sh owns the environment, and re-resolving here would lose its local wheels.
+# because prepare_env owns the environment, and re-resolving here would lose its local wheels.
 IFED_SERVER="$server" uv run --no-sync jupyter nbconvert --to markdown --execute --stdout \
   iris.ipynb --ExecutePreprocessor.timeout=1800 || fail "the notebook did not run to completion"
 

@@ -2,6 +2,7 @@
 
 import dataclasses
 import os
+from typing import NamedTuple, Optional
 
 import pytest
 
@@ -63,11 +64,76 @@ def test_plan_export_and_input_dir_default_to_none():
   assert (plan.export, plan.input_dir) == (None, None)
 
 
+# --- Plan.init_state: init() run once ---
+
+class _State(NamedTuple):
+  """A state naming its weights itself, so nothing in the SDK knows where they live."""
+
+  model_params: Optional[dict]
+  round: int
+
+
+def _counting_init():
+  """An init that hands back a different state every call, and says where each one ran."""
+  calls = []
+
+  def init():
+    calls.append(os.getcwd())
+    return _State(model_params=None, round=len(calls))
+
+  init.calls = calls
+  return init
+
+
+def test_init_state_runs_init_once_and_keeps_what_it_returned():
+  init = _counting_init()
+  plan = _plan(init=init)
+  first = plan.init_state
+  assert plan.init_state is first
+  assert len(init.calls) == 1
+
+
+def test_init_state_runs_init_where_the_input_dir_points(tmp_path):
+  init = _counting_init()
+  here = os.getcwd()
+  _plan(init=init, input_dir=str(tmp_path)).init_state
+  assert os.path.realpath(init.calls[0]) == os.path.realpath(str(tmp_path))
+  assert os.getcwd() == here
+
+
+def test_init_state_stays_put_without_an_input_dir():
+  init = _counting_init()
+  _plan(init=init).init_state
+  assert init.calls == [os.getcwd()]
+
+
+def test_init_state_leaves_a_state_that_names_its_own_weight_field_alone():
+  init = _counting_init()
+  plan = _plan(init=init)
+  # nothing here can know that model_params is where the weights go, so nothing is filled in
+  assert plan.init_state is plan._initial
+  assert plan.init_state == _State(model_params=None, round=1)
+
+
+def test_a_second_plan_over_the_same_init_draws_its_own_state():
+  init = _counting_init()
+  assert _plan(init=init).init_state.round == 1
+  assert _plan(init=init).init_state.round == 2
+
+
+def test_replacing_a_field_drops_the_state_the_plan_had_run():
+  init = _counting_init()
+  plan = _plan(init=init)
+  assert plan.init_state.round == 1
+  assert dataclasses.replace(plan, input_dir=None).init_state.round == 2
+
+
 # --- FederatedDatastore: the agents and what they must hold ---
 
 def test_federated_datastore_defaults_match_the_driver_defaults():
   store = FederatedDatastore()
   assert (store.server, store.population, store.cardinality) == ("prod", "/", 2)
+  assert store.assign_delta == 0
   assert store.runtime_version == "*"
   assert store.datasets is None
 
@@ -86,6 +152,11 @@ def test_federated_datastore_takes_no_positional_arguments():
 def test_federated_datastore_rejects_a_cardinality_below_one():
   with pytest.raises(ValueError, match="cardinality"):
     FederatedDatastore(cardinality=0)
+
+
+def test_federated_datastore_rejects_a_negative_assignment_separation():
+  with pytest.raises(ValueError, match="assign_delta"):
+    FederatedDatastore(assign_delta=-1)
 
 
 def test_federated_datastore_validates_its_datasets():
@@ -135,6 +206,28 @@ def test_local_datastore_rejects_a_different_file_count_per_dataset():
 def test_parquet_dataset_requires_a_path():
   with pytest.raises(ValueError, match="path"):
     ParquetDataset("Iris", "")
+
+
+def test_parquet_dataset_rejects_a_transform_that_is_not_callable():
+  with pytest.raises(TypeError, match="transform="):
+    ParquetDataset("Iris", "a.parquet", transform="drop the nulls")
+
+
+def test_parquet_dataset_without_a_transform_holds_a_plain_path():
+  store = LocalDatastore(datasets=[ParquetDataset("Iris", "a.parquet")])
+  assert store.agents() == [{"Iris": "a.parquet"}]
+
+
+def test_agent_data_carries_the_transform_next_to_an_absolute_path(tmp_path):
+  parquet = tmp_path / "iris.parquet"
+  parquet.write_bytes(b"")
+  transform = lambda table: table
+  store = LocalDatastore(datasets=[
+    ParquetDataset("Iris", os.path.relpath(parquet), transform=transform),
+  ])
+  source = _agent_data(store)[0]["Iris"]
+  assert os.fspath(source) == str(parquet)
+  assert source.transform is transform
 
 
 # --- BuiltInDataset: rows written in the script ---
@@ -191,11 +284,10 @@ def test_submit_rejects_iterations_below_one():
     submit(_plan(), LocalDatastore(), iterations=0)
 
 
-@pytest.mark.parametrize("driver_only", ["assign_delta", "metrics", "metrics_project"])
+@pytest.mark.parametrize("driver_only", ["metrics", "metrics_project"])
 def test_submit_rejects_driver_settings_on_a_local_datastore(driver_only):
-  value = 1 if driver_only == "assign_delta" else "prometheus"
   with pytest.raises(ValueError, match=driver_only):
-    submit(_plan(), LocalDatastore(), **{driver_only: value})
+    submit(_plan(), LocalDatastore(), **{driver_only: "prometheus"})
 
 
 def test_submit_to_a_local_datastore_returns_a_task_without_running_anything():
@@ -316,11 +408,10 @@ def test_session_rejects_an_unknown_datastore():
     session(_plan(), "iris.parquet")
 
 
-@pytest.mark.parametrize("driver_only", ["assign_delta", "metrics", "metrics_project"])
+@pytest.mark.parametrize("driver_only", ["metrics", "metrics_project"])
 def test_session_rejects_driver_settings_on_a_local_datastore(driver_only):
-  value = 1 if driver_only == "assign_delta" else "prometheus"
   with pytest.raises(ValueError, match=driver_only):
-    session(_plan(), LocalDatastore(), **{driver_only: value})
+    session(_plan(), LocalDatastore(), **{driver_only: "prometheus"})
 
 
 def test_session_on_a_local_datastore_returns_a_local_session_without_running_anything():

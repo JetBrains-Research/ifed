@@ -122,7 +122,7 @@ class TinyModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params())
 
-def init(dir) -> ServerState:
+def init() -> ServerState:
     return ServerState(model_params=dict(TinyModel().state_dict()), round=0)
 
 def prepare(server_state: ServerState):

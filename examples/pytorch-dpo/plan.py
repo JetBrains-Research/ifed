@@ -18,7 +18,6 @@ Demonstrates:
 
 import torch
 import torch.nn as nn
-from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional
 
 from ifed import FederatedModel, Flow, Optimizer, MetricsBundle, load_params, dump_params
@@ -139,7 +138,7 @@ def _split_params(params: Dict[str, torch.Tensor]) -> tuple[dict, dict]:
   return policy, ref
 
 
-def init(dir: Optional[Path]) -> ServerState:
+def init() -> ServerState:
   # Reference-model plan: the frozen ref derives from the initial weights, so seed them.
   return ServerState(model_params=dict(DPOModel().state_dict()), round=0)
 

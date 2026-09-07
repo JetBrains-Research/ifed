@@ -34,7 +34,6 @@ private val FORWARDED_PROPS = listOf(
   "pytorch.test.venv",
   "ifed.pytorch.home",
   "pytorch.native.libs",
-  "IFED_BRIDGE_PATH",
   "pytorch.bridge.version",
 )
 

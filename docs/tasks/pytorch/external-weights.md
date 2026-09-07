@@ -5,8 +5,8 @@
 Load pretrained or frozen weights directly inside the model's `__init__`
 with plain `torch.load(...)`. The values become part of the compiled
 `model.pt` artifact. To also capture those weights into `ServerState`,
-instantiate the model class inside the `init(dir)` callback — `init` runs
-at compile time but no longer receives the model.
+instantiate the model class inside the `init()` callback — `init` runs
+at compile time and does not receive the model.
 
 ## When to use
 
@@ -64,14 +64,14 @@ Python objects.
 2. Frozen parameters are excluded from the federated state — agents
    only upload trainable params.
 
-## Seeding `ServerState` in `init(dir)`
+## Seeding `ServerState` in `init()`
 
-`init(dir)` runs at compile time but does not receive the model.
+`init()` runs at compile time and does not receive the model.
 Instantiate the model class to read its initial weights, then filter out
 frozen keys so only trainable params enter `ServerState`:
 
 ```python
-def init(dir: Optional[Path]) -> ServerState:
+def init() -> ServerState:
   model = MyModel()
   policy = {k: v for k, v in model.state_dict().items()
             if not k.startswith("reference.")}

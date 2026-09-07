@@ -12,6 +12,7 @@ import os
 import shutil
 import weakref
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import TYPE_CHECKING, Any, Callable, NoReturn, Optional, Union
 
 if TYPE_CHECKING:
@@ -19,19 +20,23 @@ if TYPE_CHECKING:
 
 PHASES = ("prepare", "aggregate", "finalize")
 
+# absent, as opposed to a state that carries the slot and left it None
+_UNSET = object()
+
 
 @dataclass(frozen=True)
 class Plan:
   """The code: a ``FederatedModel`` and the server callbacks around it."""
 
   model: type
-  init: Optional[Callable[..., Any]] = None
+  init: Optional[Callable[[], Any]] = None
   prepare: Optional[Callable[..., Any]] = None
   aggregate: Optional[Callable[..., Any]] = None
   finalize: Optional[Callable[..., Any]] = None
   export: Optional[Callable[[Any, str], None]] = None
-  # Where the build reads from: handed to init(), and where the compile step stands.
-  # The CLI's --input sets it; None compiles where the caller stands and passes init() None.
+  # Where the build reads from: the directory the compile step stands in, so init() and the
+  # model's __init__ read their files relative to it. The CLI's --input sets it; None
+  # compiles where the caller stands.
   input_dir: Optional[str] = None
 
   def __post_init__(self) -> None:
@@ -52,6 +57,102 @@ class Plan:
   def name(self) -> str:
     return getattr(self.model, "__name__", "plan")
 
+  @cached_property
+  def init_state(self) -> Any:
+    """The state iteration one starts from — ``init()`` run once, with the weights filled in.
+
+    ``init()`` runs on the first read and the value is kept, so this is the state the task
+    uploads and not another draw: an ``init`` that initializes a net at random, or reads a
+    checkpoint that has since changed on disk, still names one starting point here.
+
+    A state whose ``params`` are ``None`` carries no weights on purpose — round one starts from
+    the ones ``net=`` baked into the plan, which is what ``FedAvg`` leaves to the agents. Those
+    weights are filled in here, so ``plan.loss(plan.init_state.params, data)`` scores the round
+    the plan is about to run either way. Weights the plan did set are left exactly as they are.
+
+    The dict is this plan's own copy: writing into it cannot reach the ``net`` the task
+    compiles or the state it uploads.
+    """
+    state = self._initial
+    params = getattr(state, "params", _UNSET)
+    # a state naming the slot something else keeps its own shape: nothing here knows where a
+    # field called model_params holds weights, and a plan written by hand bakes in none to fill
+    if params is _UNSET or not hasattr(state, "_replace"):
+      return state
+    if params is None:
+      params = _baked_params(self.model)
+    if not isinstance(params, dict):
+      return state
+    return state._replace(params={name: value.detach().clone() for name, value in params.items()})
+
+  @cached_property
+  def _initial(self) -> Any:
+    """What ``init()`` returned, run once: the state a task uploads, weights and all."""
+    from ifed.compiler.compiler import _in
+
+    # the compile runs a plan's own callbacks where its files are, and this is one of them
+    with _in(self.input_dir):
+      return self.init()
+
+  def loss(
+    self,
+    params: dict[str, Any],
+    dataset: Union[
+      "BuiltInDataset", "ParquetDataset", list[Union["BuiltInDataset", "ParquetDataset"]]
+    ],
+    *,
+    batch_size: Optional[int] = None,
+    device: str = "cpu",
+  ) -> float:
+    """The row-weighted mean of the plan's own loss over rows this process holds.
+
+    Local post-processing: the plan's own ``source()``, ``forward()`` and ``loss()`` run right
+    here, over data this machine already has. No agent is involved, nothing is sent, and
+    nothing is added to the privacy cost -- which is why it sits on the plan, inert code,
+    rather than on the session that talks to clients.
+
+    It is the number a round reports as its ``loss``: put the same rows through a round whose
+    ``local_epochs`` is 1 and whose batch holds every row, and it reports exactly this value.
+    A round that trains longer than that reports an average over weights that moved during it,
+    which this does not and should not match. Two more differences are worth knowing:
+
+    * A plan built with ``evaluate=`` trains on a random ``1 - holdout`` share of each agent's
+      rows, redrawn every round, and only those rows reach the loss it reports. This scores
+      every row you pass, so the two numbers differ and no local call could align them.
+    * Dropout and batch-norm layers run here in eval mode, so repeated calls at the same
+      weights give one number. A round trains through them instead.
+
+    Args:
+      params: The weights to score, as ``plan.init_state.params`` and every round's
+        ``ServerState.params`` carry them.
+      dataset: One ``ifed.BuiltInDataset`` or ``ifed.ParquetDataset``, or a list of them for a
+        plan reading more than one -- the same objects ``LocalDatastore(datasets=[...])``
+        takes. Not a bare row list: the dataset names the fields ``source()`` reads under.
+      batch_size: Rows per forward pass, defaulting to the plan's own
+        ``build_train(batch_size=...)`` -- so a holdout too large to forward whole is batched
+        the way the plan trains, rather than at a size nothing chose. The reduction is
+        row-weighted, so the result does not depend on it.
+      device: Where the forward runs.
+    """
+    run = getattr(self.model, "_ifed_loss", None)
+    if run is None:
+      raise ValueError(
+        f"plan.loss needs what build_train knows -- which datasets source() reads and in what "
+        f"order -- and '{self.name}' was written by hand, so nothing here knows that. Call "
+        f"model.source(...) with your own dataset views and then model.loss(output, data): it "
+        f"accumulates the same rows and loss_sum buffers, so loss_sum / rows.clamp_min(1) is "
+        f"the number a round reports."
+      )
+    return run(params, dataset, batch_size=batch_size, device=device)
+
+
+def _baked_params(model) -> Optional[dict]:
+  """The trainable weights ``build_train``'s ``net=`` baked in, or None for a hand-written plan."""
+  net = getattr(model, "_ifed_net", None)
+  if net is None:
+    return None
+  return {name: value for name, value in net.named_parameters() if value.requires_grad}
+
 
 @dataclass(frozen=True)
 class FederatedDataset:
@@ -64,22 +165,48 @@ class FederatedDataset:
   alias: Optional[str] = None
 
 
+class _ParquetSource(os.PathLike):
+  """A parquet path that carries its ``transform`` to the materializer."""
+
+  def __init__(self, path: str, transform: Callable[[Any], Any]) -> None:
+    self.path = path
+    self.transform = transform
+
+  def __fspath__(self) -> str:
+    return self.path
+
+
 @dataclass(frozen=True)
 class ParquetDataset:
-  """A dataset one local agent reads, as a parquet file on this machine."""
+  """A dataset one local agent reads, as a parquet file on this machine.
+
+  ``transform`` rewrites the loaded file before it is materialized: it takes the
+  ``pyarrow.Table`` read off disk and returns the table to train on, so it can drop rows, add
+  columns or rename them without touching the file. It runs in this process, on this machine's
+  copy of the data, so it applies to a local run only -- a real agent's data is its own.
+  """
 
   name: str
   path: str
+  transform: Optional[Callable[[Any], Any]] = None
 
   def __post_init__(self) -> None:
     if not self.name:
       raise ValueError("ParquetDataset needs a dataset name.")
     if not self.path:
       raise ValueError(f"ParquetDataset('{self.name}') needs path=<parquet file>.")
+    if self.transform is not None and not callable(self.transform):
+      raise TypeError(
+        f"ParquetDataset('{self.name}') transform= is {type(self.transform).__name__}, not a "
+        f"function of one pyarrow.Table."
+      )
 
   @property
   def _source(self) -> Any:
-    return self.path
+    # A plain path when there is nothing to carry, so an untransformed dataset stays a string.
+    if self.transform is None:
+      return self.path
+    return _ParquetSource(self.path, self.transform)
 
 
 @dataclass(frozen=True)
@@ -112,11 +239,16 @@ class BuiltInDataset:
 
 @dataclass(frozen=True, kw_only=True)
 class FederatedDatastore:
-  """The agents and the data they hold: which population, how many, and what they must have."""
+  """The agents and the data they hold: which population, how many, what they must have.
+
+  ``assign_delta`` is the assignment separation: how many iterations an agent sits out after
+  contributing, so ``1`` has it contribute to every other iteration.
+  """
 
   server: str = "prod"
   population: str = "/"
   cardinality: int = 2
+  assign_delta: int = 0
   datasets: Optional[list[FederatedDataset]] = None
   version: Optional[str] = None
   cpu_count: Optional[int] = None
@@ -136,6 +268,11 @@ class FederatedDatastore:
 
     if self.cardinality < 1:
       raise ValueError(f"cardinality must be at least 1, got {self.cardinality}.")
+    if self.assign_delta < 0:
+      raise ValueError(
+        f"assign_delta is how many iterations an agent sits out after contributing, so it "
+        f"cannot be negative; got {self.assign_delta}."
+      )
     _spec.validate_datasets(self.datasets)
 
 
@@ -366,9 +503,16 @@ def _agent_data(datastore: LocalDatastore) -> list[dict]:
         f"dataset '{dataset.name}' has no parquet at '{dataset.path}' (cwd {os.getcwd()})"
       )
   return [
-    {name: os.path.abspath(src) if isinstance(src, str) else src for name, src in agent.items()}
+    {name: _absolute(src) for name, src in agent.items()}
     for agent in datastore.agents()
   ]
+
+
+def _absolute(src: Any) -> Any:
+  """A parquet source with its path resolved; rows are left alone."""
+  if isinstance(src, _ParquetSource):
+    return _ParquetSource(os.path.abspath(src.path), src.transform)
+  return os.path.abspath(src) if isinstance(src, str) else src
 
 
 def _cleanup(work_dir: str, keep: bool) -> None:
@@ -381,15 +525,14 @@ def submit(
   datastore: Union[FederatedDatastore, LocalDatastore],
   *,
   iterations: int = 2,
-  assign_delta: Optional[int] = None,
   metrics: Optional[str] = None,
   metrics_project: Optional[str] = None,
   keep: bool = False,
 ) -> Union["Task", LocalTask]:
   """Run ``plan`` over ``datastore`` for ``iterations`` iterations, and return a handle.
 
-  ``assign_delta`` is the assignment separation: how many iterations an agent sits out after
-  contributing. ``metrics`` names a metrics backend for the driver to report to.
+  ``metrics`` names a metrics backend for the driver to report to. Who contributes and how
+  often is the datastore's own business: see ``FederatedDatastore``.
   """
   _check_plan(plan, "submit")
   if iterations < 1:
@@ -398,7 +541,7 @@ def submit(
       "open a session with ifed.session(plan, datastore) and call step()."
     )
   if isinstance(datastore, LocalDatastore):
-    _reject_driver_settings(assign_delta, metrics, metrics_project)
+    _reject_driver_settings(metrics, metrics_project)
     return LocalTask(plan=plan, datastore=datastore, iterations=iterations, keep=keep)
   if isinstance(datastore, FederatedDatastore):
     from ifed.remote import _client
@@ -407,7 +550,6 @@ def submit(
       plan,
       datastore,
       iterations=iterations,
-      assign_delta=assign_delta,
       metrics=metrics,
       metrics_project=metrics_project,
       keep=keep,
@@ -421,7 +563,6 @@ def session(
   plan: Plan,
   datastore: Union[FederatedDatastore, LocalDatastore],
   *,
-  assign_delta: Optional[int] = None,
   metrics: Optional[str] = None,
   metrics_project: Optional[str] = None,
   keep: bool = False,
@@ -434,7 +575,7 @@ def session(
   """
   _check_plan(plan, "session")
   if isinstance(datastore, LocalDatastore):
-    _reject_driver_settings(assign_delta, metrics, metrics_project)
+    _reject_driver_settings(metrics, metrics_project)
     return LocalSession(plan=plan, datastore=datastore, keep=keep)
   if isinstance(datastore, FederatedDatastore):
     from ifed.remote import _client
@@ -443,7 +584,6 @@ def session(
       plan,
       datastore,
       iterations=0,
-      assign_delta=assign_delta,
       metrics=metrics,
       metrics_project=metrics_project,
       keep=keep,
@@ -461,9 +601,8 @@ def _check_plan(plan: Plan, caller: str) -> None:
     )
 
 
-def _reject_driver_settings(assign_delta, metrics, metrics_project) -> None:
-  for name, value in (("assign_delta", assign_delta), ("metrics", metrics),
-                      ("metrics_project", metrics_project)):
+def _reject_driver_settings(metrics, metrics_project) -> None:
+  for name, value in (("metrics", metrics), ("metrics_project", metrics_project)):
     if value is not None:
       raise ValueError(
         f"{name}= is a driver setting and a LocalDatastore has no driver; drop it or "

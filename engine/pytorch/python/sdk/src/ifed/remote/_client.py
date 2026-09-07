@@ -31,7 +31,6 @@ def submit_to_driver(
   store,
   *,
   iterations: int = 2,
-  assign_delta=None,
   metrics=None,
   metrics_project=None,
   keep: bool = False,
@@ -70,7 +69,7 @@ def submit_to_driver(
     "cardinality": store.cardinality,
     "version": store.version,
     "runtime": _runtime(),
-    "assign_separation": assign_delta,
+    "assign_separation": store.assign_delta,
     "require": require,
     "iterations": iterations,
     "metrics": metrics_body,
@@ -162,11 +161,12 @@ def _compile(plan, work_dir: str):
   return Compiler(
     output_dir=os.path.join(work_dir, "build"),
     # a plan reads its own files with relative paths, so it compiles where input_dir points
-    assets_dir=plan.input_dir or os.getcwd(),
     input_dir=plan.input_dir,
   ).compile(
     model=plan.model,
-    init=plan.init,
+    # init() runs once per plan, here or wherever it was first read; the state goes up as the
+    # plan wrote it, so params=None still means "the weights model.pt already carries"
+    init_state=plan._initial,
     prepare=plan.prepare,
     aggregate=plan.aggregate,
     finalize=plan.finalize,

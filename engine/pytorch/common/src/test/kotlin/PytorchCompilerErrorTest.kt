@@ -128,7 +128,7 @@ class InitFailsModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params())
 
-def init(dir):
+def init():
     raise ValueError('seed data missing: expected train.csv')
       """.trimIndent()
     )

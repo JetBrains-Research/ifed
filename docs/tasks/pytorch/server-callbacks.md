@@ -122,7 +122,7 @@ The standard averaging pattern, weighted by sample count via the [metrics helper
 ```python
 from ifed import MetricsBundle, aggregate_metrics, multiclass_metrics, weighted_fedavg
 
-def init(dir: Optional[Path]) -> ServerState:
+def init() -> ServerState:
   return ServerState(model_params=None, round=0)
 
 def prepare(server_state: ServerState):
@@ -161,7 +161,7 @@ def aggregate(agent_states: list[AgentState]) -> AggrState:
 For RL plans with a frozen reference policy (DPO, DRPO, KTO, distillation), bake the reference weights into the scripted `model.pt` at compile time via plain `torch.load(...)` directly inside `__init__`. The ref never enters `ServerState`, so there is no per-iteration bandwidth cost.
 
 ```python
-def init(dir: Optional[Path]) -> ServerState:
+def init() -> ServerState:
   # Instantiate the model to read its initial weights; keep only policy keys.
   model = DPOModel()
   policy = {k: v for k, v in model.state_dict().items()
@@ -169,7 +169,7 @@ def init(dir: Optional[Path]) -> ServerState:
   return ServerState(model_params=policy, round=0)
 ```
 
-`init` no longer receives the model, so instantiate the model class directly to read its initial weights. The frozen ref still bakes into `model.pt` exactly as before. See [external weights](external-weights.md) and [RL recipes](rl-recipes.md).
+`init` does not receive the model, so instantiate the model class directly to read its initial weights. The frozen ref still bakes into `model.pt` exactly as before. See [external weights](external-weights.md) and [RL recipes](rl-recipes.md).
 
 ## Play mode
 
@@ -206,8 +206,8 @@ For a single-agent, single-phase check, `play_agent(__file__, agent_state, ("Iri
 Anything you `print(...)` from plan code is forwarded to your terminal during `ifed task run --server simulation`:
 
 ```python
-def init(dir: Optional[Path]) -> ServerState:
-  print(f"round=0, input_dir={dir}")
+def init() -> ServerState:
+  print("round=0")
   ...
 
 class IrisClassifier(FederatedModel):
@@ -228,4 +228,4 @@ Tracing is only active in simulation mode (`--server simulation`). When the same
 - [Model](model.md) — agent-side training loop.
 - [Metrics](metrics.md) — `aggregate_metrics`, `weighted_fedavg`, metric functions.
 - [Federate config](federate-config.md) — agent-side hyperparameters.
-- [task.yaml](../task-yaml.md) — `init:` sets the input directory passed to `init(dir)`.
+- [task.yaml](../task-yaml.md) — `init:` sets the directory the compile runs in, so `init()` reads its files relative to it.

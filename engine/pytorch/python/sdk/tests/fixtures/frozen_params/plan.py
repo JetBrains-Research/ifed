@@ -48,7 +48,7 @@ class Model(FederatedModel):
     return torch.nn.functional.cross_entropy(output, data['y'].long())
 
 
-def init(dir: Optional[Path]) -> ServerState:
+def init() -> ServerState:
   return ServerState(params=None)
 
 

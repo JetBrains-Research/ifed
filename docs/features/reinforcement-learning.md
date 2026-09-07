@@ -40,5 +40,5 @@ For frozen-reference methods (DPO/DRPO/KTO), bake the reference weights into the
 ## See also
 
 - [Multi-dataset](multi-dataset.md) — `source()` accepts multiple datasets for trajectory + baseline.
-- [Aggregation](aggregation.md) — RL plans bake frozen reference weights into `model.pt`; the user's `init(dir)` instantiates the model, extracts the policy keys, and `ServerState` carries only those.
+- [Aggregation](aggregation.md) — RL plans bake frozen reference weights into `model.pt`; the user's `init()` instantiates the model, extracts the policy keys, and `ServerState` carries only those.
 - [Transforming data in `source()`](../tasks/pytorch/virtual-datasets.md) — building auxiliary tensors.

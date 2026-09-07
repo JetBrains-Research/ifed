@@ -1272,7 +1272,7 @@ def test_a_strategy_phase_that_is_not_callable_raises(phase):
 
 def test_strategy_missing_a_phase_raises():
   class Half:
-    def init(self, input_dir):
+    def init(self):
       ...
 
     def prepare(self, server_state):
@@ -1282,7 +1282,7 @@ def test_strategy_missing_a_phase_raises():
     _floor(strategy=Half())
 
 
-@pytest.mark.parametrize("phase,extra", [("init", 2), ("prepare", 2), ("finalize", 3)])
+@pytest.mark.parametrize("phase,extra", [("init", 1), ("prepare", 2), ("finalize", 3)])
 def test_a_strategy_phase_whose_arity_does_not_match_its_call_raises(phase, extra):
   names = ", ".join(f"a{i}" for i in range(extra))
   namespace: dict = {}
@@ -1356,7 +1356,7 @@ def test_fedsgd_sets_the_optimizer_to_none_and_one_local_epoch():
 
 def test_fedsgd_needs_no_seed_because_the_builder_takes_it_off_the_net():
   net = MyNet()
-  seed = _with_net(net, strategy=FedSgd()).init(None).params
+  seed = _with_net(net, strategy=FedSgd()).init().params
   assert sorted(seed) == sorted(name for name, _ in net.named_parameters())
   for name, value in net.named_parameters():
     assert torch.equal(seed[name], value)
@@ -1365,14 +1365,14 @@ def test_fedsgd_needs_no_seed_because_the_builder_takes_it_off_the_net():
 def test_a_frozen_parameter_stays_out_of_the_seed_as_it_does_out_of_the_gradients():
   net = MyNet()
   net.fc2.bias.requires_grad_(False)
-  seed = _with_net(net, strategy=FedSgd()).init(None).params
+  seed = _with_net(net, strategy=FedSgd()).init().params
   assert "fc2.bias" not in seed
   assert "fc2.weight" in seed
 
 
 def test_the_seed_is_a_copy_so_moving_the_net_afterwards_leaves_it_where_it_was():
   net = MyNet()
-  seed = _with_net(net, strategy=FedSgd()).init(None).params
+  seed = _with_net(net, strategy=FedSgd()).init().params
   with torch.no_grad():
     net.fc1.weight.add_(1.0)
   assert not torch.equal(seed["fc1.weight"], net.fc1.weight)
@@ -1387,8 +1387,8 @@ def test_the_builder_leaves_the_strategy_instance_it_was_handed_alone():
 def test_two_plans_off_one_fedsgd_seed_from_their_own_net():
   strategy = FedSgd()
   first, second = MyNet(), MyNet()
-  one = _with_net(first, strategy=strategy).init(None).params
-  two = _with_net(second, strategy=strategy).init(None).params
+  one = _with_net(first, strategy=strategy).init().params
+  two = _with_net(second, strategy=strategy).init().params
   assert torch.equal(one["fc1.weight"], first.fc1.weight)
   assert torch.equal(two["fc1.weight"], second.fc1.weight)
   assert not torch.equal(one["fc1.weight"], two["fc1.weight"])
@@ -1396,7 +1396,7 @@ def test_two_plans_off_one_fedsgd_seed_from_their_own_net():
 
 def test_a_seed_you_pass_yourself_wins_over_the_net():
   chosen = MyNet().state_dict()
-  assert _with_net(MyNet(), strategy=FedSgd(chosen)).init(None).params is chosen
+  assert _with_net(MyNet(), strategy=FedSgd(chosen)).init().params is chosen
 
 
 def test_export_is_read_off_the_strategy():
@@ -1430,7 +1430,7 @@ def test_input_dir_reaches_the_plan_absolute(tmp_path):
 
 
 def test_input_dir_needs_no_init_of_your_own(tmp_path):
-  # it is the build's asset directory too, so the default init ignoring it is no error
+  # it is where the whole build stands, so a default init reading nothing is no error
   assert _floor(strategy=FedAvg(), input_dir=str(tmp_path)).input_dir is not None
 
 
@@ -1732,17 +1732,17 @@ def test_fedavg_finalize_counts_the_round():
 # --- FedSgd in isolation ---
 
 def test_fedsgd_on_its_own_starts_with_no_seed_at_all():
-  assert FedSgd().init(None).params is None
+  assert FedSgd().init().params is None
 
 
 def test_fedsgd_init_returns_the_seed_it_was_given():
   seed = _p(7.0)
-  assert FedSgd(seed).init(None).params is seed
+  assert FedSgd(seed).init().params is seed
 
 
 def test_fedsgd_prepare_carries_the_weights_past_the_agents():
   strategy = FedSgd(_p(7.0))
-  agent_state, inter = strategy.prepare(strategy.init(None))
+  agent_state, inter = strategy.prepare(strategy.init())
   assert agent_state.params is inter.params
   assert float(inter.params["w"]) == 7.0
 
@@ -1828,7 +1828,7 @@ def test_the_shipped_strategies_match_the_strategy_shape():
 
 def test_four_methods_are_a_strategy_without_inheriting_anything():
   class Mine:
-    def init(self, input_dir): ...
+    def init(self): ...
     def prepare(self, server_state): ...
     def aggregate(self, agent_states): ...
     def finalize(self, aggr_state, inter_state): ...
@@ -1838,7 +1838,7 @@ def test_four_methods_are_a_strategy_without_inheriting_anything():
 
 def test_a_missing_phase_is_not_a_strategy():
   class Missing:
-    def init(self, input_dir): ...
+    def init(self): ...
     def prepare(self, server_state): ...
     def aggregate(self, agent_states): ...
 
