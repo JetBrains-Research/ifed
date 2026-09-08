@@ -101,7 +101,7 @@ class Simulator(
     ?: ArtifactStorageSpec.Http("https://packages.jetbrains.team/files/p/fed/fedor/ifed")
 
   // Local dev: point agents at an already-built bridge dir (e.g. engine/pytorch/agent/build/native-libs).
-  private val localBridgeDir = System.getenv("IFED_BRIDGE_PATH")?.takeIf { it.isNotBlank() }?.let { Path.of(it) }
+  private val localBridgeDir = envPath("IFED_BRIDGE_PATH")
 
   private val dependencyRegistry = DependencyRegistryOverStorage(DependencyConfig(dependencyStorage))
   private val assigner = AssignerCore(DEFAULT_ASSIGNER_CONTEXT, workflowClient, dependencyRegistry)

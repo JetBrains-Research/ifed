@@ -8,7 +8,7 @@ The PyTorch engine runs on GPU via **CUDA** (Linux) or **MPS/Metal** (macOS Appl
 
 | Platform        | Backend     | Setup required                                                  |
 |-----------------|-------------|-----------------------------------------------------------------|
-| Linux x86_64    | CUDA 12.4   | `IFED_ALLOW_PYTORCH_CUDA=true` on the agent (downloads CUDA libtorch). |
+| Linux x86_64    | CUDA 12.6   | `IFED_ALLOW_PYTORCH_CUDA=true` on the agent (downloads CUDA libtorch). |
 | macOS arm64     | MPS (Metal) | None — standard libtorch ships with MPS.                        |
 | Other           | CPU only    | —                                                               |
 

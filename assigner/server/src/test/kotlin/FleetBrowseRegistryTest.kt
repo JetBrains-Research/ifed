@@ -123,6 +123,8 @@ class FleetBrowseRegistryTest {
 
     @Test
     fun `parked agent appears in snapshot by population and engine`() = runBlocking {
+        // byEngine keys on the abi string verbatim, so the value itself is arbitrary.
+        val abi = "3.0.0"
         val poll = async {
             client.post("${baseUrl()}/assigner/v2/task:request") {
                 contentType(ContentType.Application.Json)
@@ -131,7 +133,7 @@ class FleetBrowseRegistryTest {
                         population = "/test/pop",
                         version = Version(1, 0, 0),
                         runtimeVersion = Version(2, 1, 0),
-                        capabilities = Capabilities(engine = EngineCapabilities(pytorch = true)),
+                        capabilities = Capabilities(engine = EngineCapabilities(pytorch = true, pytorchAbi = abi)),
                         capacity = 1,
                     )
                 )
@@ -150,7 +152,7 @@ class FleetBrowseRegistryTest {
             val result = requireNotNull(snap)
             assertTrue(result.totalAvailable >= 1)
             assertEquals(1, result.byPopulation["/test/pop"])
-            assertEquals(1, result.byEngine["pytorch"])
+            assertEquals(1, result.byEngine["pytorch:$abi"])
             assertEquals(1, result.replicasReached)
             assertEquals(1, result.replicasTotal)
         } finally {

@@ -211,7 +211,7 @@ private suspend fun RoutingContext.validatePlanRuntime(
     validateThat(
       "policy.require.engine-version",
       "is required for ${engine.type.name.lowercase()}: the task must declare which agent ABI " +
-        "versions can run this plan (e.g. \"2.*\"); use \"*\" to accept any",
+        "versions can run this plan (e.g. \"3.*\"); use \"*\" to accept any",
     ) { !required.isNullOrEmpty() } ?: return null
     for (spec in required!!) {
       validateVersionRange("policy.require.engine-version", spec) ?: return null

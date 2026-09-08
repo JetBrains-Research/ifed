@@ -219,4 +219,69 @@ class DependencyResolverTest {
     assertTrue(cacheDir.resolve("deps/mylib/include/mylib.h").exists())
     assertEquals("header", cacheDir.resolve("deps/mylib/include/mylib.h").readText())
   }
+
+  private fun bridgeDir(root: Path, vararg names: String): Path =
+    root.resolve("native-libs").also { dir ->
+      Files.createDirectories(dir)
+      for (name in names) Files.writeString(dir.resolve(name), "native")
+    }
+
+  @Test
+  fun `resolveAll links a local bridge dir and its libraries`(@TempDir tmpDir: Path) = runTest {
+    val bridge = bridgeDir(tmpDir, "libpytorch_agent_bridge-osx-aarch64.dylib", "libtorch.dylib", "notes.txt")
+    val assigner = mockk<AssignerAgentApi>()
+    val resolver = DependencyResolver(
+      tmpDir.resolve("cache"), assigner, SystemCapabilities(os = "linux", arch = "x86_64"),
+      localBridgeDir = bridge,
+    )
+
+    resolver.resolveAll()
+
+    val link = resolver.dependencyDir.resolve("pytorch-agent-bridge")
+    assertTrue(Files.isSymbolicLink(link))
+    assertEquals(bridge.toAbsolutePath(), Files.readSymbolicLink(link))
+    assertTrue(resolver.libraryDir.resolve("libpytorch_agent_bridge-osx-aarch64.dylib").exists())
+    assertTrue(resolver.libraryDir.resolve("libtorch.dylib").exists())
+    assertFalse(resolver.libraryDir.resolve("notes.txt").exists())
+    // The local branch must never reach the assigner.
+    coVerify(exactly = 0) { assigner.resolveDependencies(any()) }
+  }
+
+  @Test
+  fun `resolveAll rejects a local bridge dir without the bridge library`(@TempDir tmpDir: Path) = runTest {
+    val bridge = bridgeDir(tmpDir, "libtorch.dylib")
+    val resolver = DependencyResolver(
+      tmpDir.resolve("cache"), mockk<AssignerAgentApi>(), SystemCapabilities(os = "linux", arch = "x86_64"),
+      localBridgeDir = bridge,
+    )
+
+    val error = assertFailsWith<IllegalArgumentException> { resolver.resolveAll() }
+
+    assertTrue(error.message!!.contains("libpytorch_agent_bridge"), error.message)
+    assertFalse(resolver.dependencyDir.resolve("pytorch-agent-bridge").exists())
+    assertFalse(resolver.libraryDir.resolve("libtorch.dylib").exists())
+  }
+
+  @Test
+  fun `resolveAll rejects an empty local bridge dir`(@TempDir tmpDir: Path) = runTest {
+    val resolver = DependencyResolver(
+      tmpDir.resolve("cache"), mockk<AssignerAgentApi>(), SystemCapabilities(os = "linux", arch = "x86_64"),
+      localBridgeDir = bridgeDir(tmpDir),
+    )
+
+    assertFailsWith<IllegalArgumentException> { resolver.resolveAll() }
+  }
+
+  @Test
+  fun `resolveAll rejects a local bridge path that is not a directory`(@TempDir tmpDir: Path) = runTest {
+    val file = tmpDir.resolve("bridge-file").also { Files.writeString(it, "not a dir") }
+    val resolver = DependencyResolver(
+      tmpDir.resolve("cache"), mockk<AssignerAgentApi>(), SystemCapabilities(os = "linux", arch = "x86_64"),
+      localBridgeDir = file,
+    )
+
+    val error = assertFailsWith<IllegalArgumentException> { resolver.resolveAll() }
+
+    assertTrue(error.message!!.contains("not a directory"), error.message)
+  }
 }

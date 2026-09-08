@@ -9,19 +9,21 @@ Your task's `pyproject.toml` lists the Python packages your `plan.py` imports:
 ```toml
 [project]
 name = "my_task"
-requires-python = ">=3.10"
+requires-python = ">=3.10,<3.14"
 dependencies = [
-    "torch==2.11.0",
+    "torch==2.14.0",
 ]
 ```
 
 Packages that match the selected IFED catalog must use the exact pinned version (`==`). `ifed task run` validates those pins before compiling the plan.
 
+Python 3.14 is excluded on purpose: IFED compiles plans with TorchScript, and PyTorch 2.14 reports it as unsupported there.
+
 ## Adding extra packages
 
 ```toml
 dependencies = [
-    "torch==2.11.0",
+    "torch==2.14.0",
     "tabulate>=0.9",
 ]
 ```

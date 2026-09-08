@@ -56,7 +56,7 @@ class ExecutorClientTest {
   fun `fetch returns parsed catalog when server responds with valid catalog json`() {
     val expected = Catalog(
       dependencies = mapOf(
-        "pytorch" to mapOf("torch" to "2.11.0", "safetensors" to "0.7.0"),
+        "pytorch" to mapOf("torch" to "2.14.0", "safetensors" to "0.7.0"),
         "kotlin" to mapOf("stdlib" to "2.2.0"),
       ),
     )

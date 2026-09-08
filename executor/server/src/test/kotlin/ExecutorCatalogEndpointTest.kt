@@ -45,7 +45,7 @@ class ExecutorCatalogEndpointTest {
   private val envFactory = object : TaskEnvironmentFactory {
     override fun create(engineType: ExecutionEngineType): TaskEnvironment = error("not used")
     override fun dependencies(): Map<String, Map<String, String>> = mapOf(
-      "pytorch" to mapOf("python" to "3.13", "torch" to "2.11"),
+      "pytorch" to mapOf("python" to "3.13", "torch" to "2.14"),
       "kotlin" to mapOf("stdlib" to "2.2.0"),
     )
   }
@@ -150,7 +150,7 @@ class ExecutorCatalogEndpointTest {
   @Test
   fun `GET executor v1 catalog pytorch torch version matches engine pyproject`() = runBlocking {
     val rawCatalog = Catalog(
-      dependencies = mapOf("pytorch" to mapOf("python" to "3.13", "torch" to "2.11")),
+      dependencies = mapOf("pytorch" to mapOf("python" to "3.13", "torch" to "2.14")),
     )
     val client = HttpClient(CIO)
     try {

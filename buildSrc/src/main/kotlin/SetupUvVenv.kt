@@ -38,7 +38,8 @@ abstract class SetupUvVenv : DefaultTask() {
   val memberSources: FileTree
     get() = workspaceDir.get().asFileTree.matching {
       include("**/*.py", "**/*.pyi", "**/pyproject.toml")
-      exclude("**/.venv/**", "**/build/**", "**/__pycache__/**", "**/*.egg-info/**")
+      // dist/ holds built wheels, which another task declares as its output.
+      exclude("**/.venv/**", "**/build/**", "**/__pycache__/**", "**/*.egg-info/**", "**/dist/**")
     }
 
   @get:Input

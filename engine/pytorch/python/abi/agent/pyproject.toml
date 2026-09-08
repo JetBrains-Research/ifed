@@ -5,11 +5,11 @@ build-backend = "hatchling.build"
 [project]
 name = "ifed-agent-abi"
 # versioned independently of the shared VERSION: the agent-side ABI moves rarely
-version = "2.0.0"
+version = "3.0.0"
 description = "IFED agent-side ABI: the ctypes bridge to the compiled C++ libtorch runtime"
-requires-python = ">=3.10"
+requires-python = ">=3.10,<3.14"
 dependencies = [
-    "torch==2.11.0",
+    "torch==2.14.0",
 ]
 
 [tool.hatch.build.targets.wheel]

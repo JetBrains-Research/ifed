@@ -83,7 +83,9 @@ def encoder(vocab: int, pad: int, device: str) -> torch.jit.ScriptModule:
     intermediate_size=64, max_position_embeddings=MAX_LEN, pad_token_id=pad, num_labels=2,
   )
   cfg.return_dict = False  # element 0 of a tuple is read as the prediction; a dict is refused
-  bert = BertForSequenceClassification(cfg).train().to(device)
+  # eval(): a trace bakes dropout_p as a constant and cannot switch modes later, and MPS
+  # scaled_dot_product_attention rejects a non-zero one.
+  bert = BertForSequenceClassification(cfg).eval().to(device)
   example = (
     torch.zeros(2, MAX_LEN, dtype=torch.long, device=device),
     torch.ones(2, MAX_LEN, dtype=torch.long, device=device),
@@ -91,8 +93,7 @@ def encoder(vocab: int, pad: int, device: str) -> torch.jit.ScriptModule:
   with warnings.catch_warnings():
     # the trace bakes the branches it took, and [N, MAX_LEN] int64 is the only shape it ever sees
     warnings.simplefilter("ignore", torch.jit.TracerWarning)
-    # check_trace= off because dropout is on: two runs of the same input differ by design
-    traced = torch.jit.trace(bert, example, check_trace=False)
+    traced = torch.jit.trace(bert, example)
   return traced.cpu()  # the weights travel as CPU tensors; the baked constants keep `device`
 
 

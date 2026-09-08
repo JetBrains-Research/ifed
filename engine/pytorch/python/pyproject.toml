@@ -1,7 +1,7 @@
 [project]
 name = "ifed-workspace"
 version = "0.0.0"
-requires-python = ">=3.10"
+requires-python = ">=3.10,<3.14"
 dependencies = [
     "ifed-server-abi",
     "ifed-sdk",
@@ -47,5 +47,6 @@ index-strategy = "unsafe-first-match"
 [tool.pytest.ini_options]
 addopts = ["--import-mode=importlib"]
 filterwarnings = [
-    "ignore::DeprecationWarning:torch.jit",
+    # Message-matched, not module-matched: torch warns with stacklevel pointing at the caller.
+    "ignore:`torch.jit.*` is deprecated:FutureWarning",
 ]

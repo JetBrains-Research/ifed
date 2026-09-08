@@ -57,6 +57,13 @@ class AgentFactoryCleanupTest {
     fun alive(): List<Long> = seen.filter { pid -> ProcessHandle.of(pid).map { it.isAlive }.orElse(false) }
   }
 
+  // A local bridge dir keeps dependency resolution offline. The resolver requires it to hold a
+  // bridge library; these tests exercise worker-process lifecycle, so a placeholder is enough.
+  private fun bridgeDir(tempDir: Path): Path =
+    Files.createDirectories(tempDir.resolve("bridge")).also {
+      Files.createFile(it.resolve("libpytorch_agent_bridge-test.dylib"))
+    }
+
   private fun config(cacheDir: Path, bridgeDir: Path) = AgentConfig(
     serverEndpoint = "http://127.0.0.1:1",
     population = "/test",
@@ -74,7 +81,7 @@ class AgentFactoryCleanupTest {
     // after the worker pool is started and diagnostics have run, so the failure lands in the window
     // where a worker process is already alive.
     Files.createFile(datastoreDir.resolve(TaskHistoryStorage.metadata.name))
-    val bridgeDir = Files.createDirectories(tempDir.resolve("bridge"))
+    val bridgeDir = bridgeDir(tempDir)
 
     val watcher = ChildWatcher()
     val failure = assertThrows<Exception> {
@@ -91,7 +98,7 @@ class AgentFactoryCleanupTest {
   fun closeStopsWorkerProcesses(@TempDir tempDir: Path) {
     val cacheDir = tempDir.resolve("cache")
     Files.createDirectories(cacheDir.resolve("datastore"))
-    val bridgeDir = Files.createDirectories(tempDir.resolve("bridge"))
+    val bridgeDir = bridgeDir(tempDir)
 
     val watcher = ChildWatcher()
     val agent = runBlocking { AgentFactory.create(config(cacheDir, bridgeDir)) }

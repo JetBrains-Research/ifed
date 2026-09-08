@@ -1,4 +1,3 @@
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlin.time.Duration.Companion.minutes
@@ -65,7 +64,7 @@ class DriverTest : FederatedTestBase() {
 
     var status = client.createTask(task)
     while (!status.isFinished()) {
-      delay(200)
+      pause(200)
       status = client.getTaskStatus(status.taskId)
     }
 
@@ -122,7 +121,7 @@ class DriverTest : FederatedTestBase() {
     var runningPolls = 0
     while (status.progress == null && !status.isFinished()) {
       check(runningPolls++ < maxPolls) { "Task did not reach RUNNING within $maxPolls polls" }
-      delay(pollIntervalMs)
+      pause(pollIntervalMs)
       status = client.getTaskStatus(taskId)
     }
     assertFalse(status.isFinished(), "Task must still be running before abort")
@@ -134,7 +133,7 @@ class DriverTest : FederatedTestBase() {
     var cancelPolls = 0
     while (!status.cancelled) {
       check(cancelPolls++ < maxPolls) { "Task did not reach cancelled within $maxPolls polls after abort" }
-      delay(pollIntervalMs)
+      pause(pollIntervalMs)
       status = client.getTaskStatus(taskId)
     }
 
@@ -176,7 +175,7 @@ class DriverTest : FederatedTestBase() {
     val progressSnapshots = mutableListOf<TaskProgress>()
 
     while (!status.isFinished()) {
-      delay(200)
+      pause(200)
       status = client.getTaskStatus(status.taskId)
       val progress = status.progress
       if (progress != null) {
