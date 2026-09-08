@@ -125,7 +125,7 @@ def datastore(target: str):
   """Where the data is: "local" is this machine's parquet, anything else is a server's agents."""
   if target == "local":
     # One file per agent, so listing it twice is what makes two agents.
-    iris = ifed.ParquetDataset("Iris", path=str(Path(__file__).with_name("iris.parquet")))
+    iris = Iris.from_parquet(Path(__file__).with_name("iris.parquet"))
     return ifed.LocalDatastore(datasets=[iris, iris])
   return ifed.FederatedDatastore(server=target, population="/hive", cardinality=2)
 

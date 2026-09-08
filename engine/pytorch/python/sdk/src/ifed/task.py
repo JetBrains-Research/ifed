@@ -215,10 +215,15 @@ class BuiltInDataset:
 
   ``rows`` is one ``{field: value}`` per record; a column's type comes from its first value,
   so a ``str`` field arrives as text and needs no parquet on disk.
+
+  ``schema`` is the field descriptors the rows must carry -- ``Iris.schema``, which
+  ``Iris.from_rows(rows)`` passes. Given, the rows are checked against it right here, where
+  the mistake is, rather than deep inside the run.
   """
 
   name: str
   rows: list[dict[str, Any]]
+  schema: tuple = field(default=(), repr=False, compare=False)
 
   def __post_init__(self) -> None:
     if not self.name:
@@ -231,10 +236,67 @@ class BuiltInDataset:
           f"BuiltInDataset('{self.name}') row {index} is {type(row).__name__}, not a "
           f"{{field: value}} dict."
         )
+    _check_rows(self.name, self.rows, self.schema)
 
   @property
   def _source(self) -> Any:
     return self.rows
+
+
+def _check_rows(name: str, rows: list, schema: tuple) -> None:
+  """Every field the Dataset declares, in every row, of the kind ``source()`` will read it as."""
+  declared = {descriptor.name for descriptor in schema}
+  for index, row in enumerate(rows):
+    missing = declared.difference(row)
+    if missing:
+      raise ValueError(
+        f"{name} row {index} carries no {sorted(missing)}, which {name} declares, so "
+        f"source() would fail the same read. The row carries {sorted(row)}."
+      )
+  for descriptor in schema:
+    # a categorical arrives either as its text or as its index, so both kinds are right
+    if descriptor.dtype == "categorical":
+      continue
+    value = rows[0][descriptor.name]
+    if descriptor.dtype == "string" and not isinstance(value, str):
+      raise TypeError(
+        f"{name} declares {descriptor.name!r} String() and the rows hold "
+        f"{type(value).__name__} there. A column's type comes from its values, so source() "
+        f"would read a number where it reads text."
+      )
+    if descriptor.dtype != "string" and isinstance(value, str):
+      raise TypeError(
+        f"{name} declares {descriptor.name!r} a number and the rows hold text there. "
+        f"data.tensors() leaves string columns out, so source() would fail the lookup: give "
+        f"the field a number, or declare it String()."
+      )
+
+
+def _rows_from_columns(name: str, columns: dict) -> list[dict[str, Any]]:
+  """``from_columns(field=[...], ...)`` as the rows ``BuiltInDataset`` holds."""
+  if not columns:
+    raise ValueError(f"{name}.from_columns() needs at least one column, as field=[value, ...].")
+  counts = {}
+  for field_name, values in columns.items():
+    # a str is sized too, and would silently become one record per character
+    if isinstance(values, (str, bytes, dict)) or not hasattr(values, "__len__"):
+      raise TypeError(
+        f"{name}.from_columns({field_name}=...) takes one value per record -- a list, or a "
+        f"tensor whose first dimension is the records -- and got {type(values).__name__}."
+      )
+    counts[field_name] = len(values)
+  if len(set(counts.values())) > 1:
+    raise ValueError(
+      f"{name}.from_columns() got columns of different lengths ({counts}), so the record "
+      f"count is ambiguous. Every column carries one value per record."
+    )
+  count = next(iter(counts.values()))
+  if count == 0:
+    raise ValueError(f"{name}.from_columns() got {sorted(counts)} empty, so there are no records.")
+  return [
+    {field_name: values[index] for field_name, values in columns.items()}
+    for index in range(count)
+  ]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -535,6 +597,7 @@ def submit(
   often is the datastore's own business: see ``FederatedDatastore``.
   """
   _check_plan(plan, "submit")
+  _check_datasets(plan, datastore, "submit")
   if iterations < 1:
     raise ValueError(
       f"iterations must be at least 1, got {iterations}. To run the iterations yourself, "
@@ -574,6 +637,7 @@ def session(
   (``iterationCount = 0``) and runs until ``close()`` ends it.
   """
   _check_plan(plan, "session")
+  _check_datasets(plan, datastore, "session")
   if isinstance(datastore, LocalDatastore):
     _reject_driver_settings(metrics, metrics_project)
     return LocalSession(plan=plan, datastore=datastore, keep=keep)
@@ -591,6 +655,30 @@ def session(
   raise TypeError(
     f"session() takes a FederatedDatastore or a LocalDatastore, got {type(datastore).__name__}."
   )
+
+
+def _check_datasets(plan: Plan, datastore, caller: str) -> None:
+  """The datastore's datasets against the ones the plan's ``source()`` reads, before any compile.
+
+  Only a ``build_train`` plan knows its own dataset classes; a plan written by hand keeps them
+  in its source, so there is nothing here to compare it with.
+  """
+  spec = getattr(plan.model, "_ifed_local", None)
+  if spec is None or not spec.datasets:
+    return
+  declared = [dataset.__name__ for dataset in spec.datasets]
+  if isinstance(datastore, LocalDatastore):
+    held = {dataset.name for dataset in datastore.datasets}
+    if held != set(declared):
+      raise ValueError(
+        f"{caller}() got a datastore holding {sorted(held)} and this plan's source() reads "
+        f"{declared}. List every dataset the plan reads, once per agent, as "
+        f"{declared[0]}.from_parquet(path) or {declared[0]}.from_rows(rows)."
+      )
+  elif isinstance(datastore, FederatedDatastore):
+    from ifed.remote import _spec
+
+    _spec.validate_dataset_names(datastore.datasets, declared)
 
 
 def _check_plan(plan: Plan, caller: str) -> None:

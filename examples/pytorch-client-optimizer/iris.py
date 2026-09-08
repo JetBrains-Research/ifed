@@ -107,7 +107,7 @@ def datastore(target: str):
   cardinality = 2
   if target == "local":
     # One file per agent, so listing it twice is what makes two agents.
-    iris = ifed.ParquetDataset("Iris", path=str(Path(__file__).with_name("iris.parquet")))
+    iris = Iris.from_parquet(Path(__file__).with_name("iris.parquet"))
     return ifed.LocalDatastore(datasets=[iris] * cardinality)
   return ifed.FederatedDatastore(server=target, population="/hive", cardinality=cardinality)
 

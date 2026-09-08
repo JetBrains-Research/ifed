@@ -1,3 +1,5 @@
+import os
+
 import torch
 
 
@@ -96,6 +98,57 @@ class Categorical(_FieldDescriptor):
     super().__init__("categorical", shape=shape, bits=64, tags=tags)
 
 
+def _from_rows(cls, rows: list):
+  """One agent's rows, written in the script: ``Iris.from_rows([{"sepal_length": 5.1, ...}])``."""
+  from ifed.task import BuiltInDataset
+
+  return BuiltInDataset(cls.__name__, rows, schema=tuple(cls.schema))
+
+
+def _from_columns(cls, **columns):
+  """The same rows, a column at a time: ``Iris.from_rows`` without the dict per record.
+
+  ``Reviews.from_columns(text=["good", "bad"], label=[1, 0])`` -- one value per record in each
+  column, or a tensor whose first dimension is the records.
+  """
+  from ifed.task import BuiltInDataset, _rows_from_columns
+
+  rows = _rows_from_columns(cls.__name__, columns)
+  return BuiltInDataset(cls.__name__, rows, schema=tuple(cls.schema))
+
+
+def _from_parquet(cls, path, transform=None):
+  """One agent's rows, as a parquet file on this machine: ``Iris.from_parquet("iris.parquet")``."""
+  from ifed.task import ParquetDataset
+
+  return ParquetDataset(cls.__name__, os.fspath(path), transform)
+
+
+def _from_federation(cls, *, min_count: int = 1, slice=None, version=None, name=None):
+  """What a real agent must hold: ``Iris.from_federation(min_count=100)``.
+
+  ``name`` is the dataset name the agents registered, for a physical dataset that goes by
+  something other than the declared class; this class is then its alias.
+  """
+  from ifed.task import FederatedDataset
+
+  if name is None:
+    return FederatedDataset(cls.__name__, min_count=min_count, slice=slice, version=version)
+  return FederatedDataset(
+    name, min_count=min_count, slice=slice, version=version, alias=cls.__name__
+  )
+
+
+# Attached to every Dataset subclass, so the datastore names its datasets by class and not by
+# a string that has to match one. Classmethods: TorchScript compiles neither.
+_HELPERS = {
+  "from_rows": _from_rows,
+  "from_columns": _from_columns,
+  "from_parquet": _from_parquet,
+  "from_federation": _from_federation,
+}
+
+
 class _DatasetMeta(type):
   def __new__(mcs, name, bases, namespace):
     fields = []
@@ -120,6 +173,9 @@ class _DatasetMeta(type):
     view = _viewgen.build(name, [(f.name, f.dtype) for f in fields])
     view.schema = fields
     view._ifed_dataset = True
+    # after the build: the generated view has its own namespace, and this one is not scripted
+    for attr, helper in _HELPERS.items():
+      setattr(view, attr, classmethod(helper))
     return view
 
 
@@ -131,6 +187,9 @@ class Dataset(metaclass=_DatasetMeta):
 
   In ``source()``, numeric/boolean fields return ``TensorColumn`` (call ``.tensor()`` for raw Tensor),
   string fields return ``StringColumn``.
+
+  Constructors, for the datastore a script runs on: ``Iris.from_parquet(path)``,
+  ``Iris.from_rows(rows)``, ``Iris.from_columns(field=[...])``, ``Iris.from_federation()``.
 
   Methods available in ``source()`` (via C++ engine):
     - ``data.field_name`` — access a field (TensorColumn or StringColumn)

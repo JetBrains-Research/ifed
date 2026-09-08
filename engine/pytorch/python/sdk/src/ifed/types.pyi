@@ -1,6 +1,9 @@
-from typing import Dict, List, Tuple, TypeVar
+import os
+from typing import Any, Callable, Dict, List, Optional, Tuple, TypeVar, Union
 
 import torch
+
+from ifed.task import BuiltInDataset, FederatedDataset, ParquetDataset
 
 # Row-preserving Dataset methods return the caller's own subclass, so chained
 # calls keep the declared field surface (typing.Self needs 3.11; floor is 3.10).
@@ -636,6 +639,57 @@ class Dataset:
     float_names = [f.name for f in MyData.schema if "float" in f.dtype]
     cat_names = [f.name for f in MyData.schema if "categorical" in f.tags]
   """
+  @classmethod
+  def from_rows(cls, rows: List[Dict[str, Any]]) -> BuiltInDataset:
+    """One local agent's rows, written in the script. Checked against the schema here.
+
+    Example::
+
+      rows = [{"sepal_length": 5.1, "species": 0}, ...]
+      store = ifed.LocalDatastore(datasets=[Iris.from_rows(rows)] * 2)
+    """
+    ...
+  @classmethod
+  def from_columns(cls, **columns: Any) -> BuiltInDataset:
+    """The same rows, a column at a time — one value per record in each column.
+
+    Example::
+
+      reviews = Reviews.from_columns(text=["good", "bad"], label=[1, 0])
+    """
+    ...
+  @classmethod
+  def from_parquet(
+    cls, path: Union[str, os.PathLike], transform: Optional[Callable[[Any], Any]] = None
+  ) -> ParquetDataset:
+    """One local agent's rows, as a parquet file on this machine.
+
+    ``transform`` rewrites the ``pyarrow.Table`` read off disk before it is materialized.
+
+    Example::
+
+      store = ifed.LocalDatastore(datasets=[Iris.from_parquet("iris.parquet")] * 2)
+    """
+    ...
+  @classmethod
+  def from_federation(
+    cls,
+    *,
+    min_count: int = 1,
+    slice: Optional[int] = None,
+    version: Optional[str] = None,
+    name: Optional[str] = None,
+  ) -> FederatedDataset:
+    """What a real agent must hold for the assigner to pick it.
+
+    ``name`` is the name the agents registered, when the physical dataset goes by something
+    other than this class; this class is then its alias.
+
+    Example::
+
+      store = ifed.FederatedDatastore(datasets=[Iris.from_federation(min_count=100)])
+    """
+    ...
   def tensors(self) -> Dict[str, torch.Tensor]:
     """All non-string fields as Dict[str, Tensor].
 

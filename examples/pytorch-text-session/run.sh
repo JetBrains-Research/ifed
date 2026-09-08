@@ -25,7 +25,7 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 prepare_env "$mode"
 
 case "$mode" in
-  test)       # LocalDatastore over BuiltInDataset: no server, no agents, and no data file.
+  test)       # LocalDatastore over Reviews.from_rows: no server, no agents, and no data file.
               server=local ;;
   simulation) # the agents read datastore.yaml, which holds the same rows inline
               start_local_stack "$WORK" 2 || fail "the local stack did not come up" ;;

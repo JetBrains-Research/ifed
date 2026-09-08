@@ -125,6 +125,13 @@ def validate_slice(ref, inferred: dict) -> None:
     )
 
 
+def validate_dataset_names(overrides, declared: list) -> None:
+  """The ``datasets=`` overrides name datasets the plan declares — checked before the compile."""
+  inferred = {name: [] for name in declared}
+  for ref in overrides or ():
+    _dataset_key(ref, inferred)
+
+
 def data_availability_policies(inferred: dict, overrides=None) -> list:
   """One policy per inferred dataset; a matching ``FederatedDataset`` overrides its fields."""
   validate_datasets(overrides)

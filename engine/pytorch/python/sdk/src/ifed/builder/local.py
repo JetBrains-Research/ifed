@@ -117,16 +117,15 @@ def _views(spec, dataset) -> List[Any]:
   for item in given:
     if not isinstance(item, (BuiltInDataset, ParquetDataset)):
       raise TypeError(
-        f"plan.loss takes the datasets LocalDatastore takes -- ifed.BuiltInDataset(name, rows) "
-        f"or ifed.ParquetDataset(name, path=...) -- and got {type(item).__name__}, which "
-        f"carries no dataset name for source() to read its fields under. Write "
-        f"ifed.BuiltInDataset({expected[0]!r}, rows)."
+        f"plan.loss takes the datasets LocalDatastore takes -- {expected[0]}.from_rows(rows) "
+        f"or {expected[0]}.from_parquet(path) -- and got {type(item).__name__}, which "
+        f"carries no dataset name for source() to read its fields under."
       )
   names = [item.name for item in given]
   if sorted(names) != sorted(expected):
     raise ValueError(
       f"plan.loss was handed {names} and this plan's source() reads {expected}. Pass one "
-      f"dataset per name, as ifed.BuiltInDataset({expected[0]!r}, rows)."
+      f"dataset per name, as {expected[0]}.from_rows(rows)."
     )
   by_name = {item.name: item for item in given}
   views = []
