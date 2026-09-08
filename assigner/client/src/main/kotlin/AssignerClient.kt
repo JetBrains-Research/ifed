@@ -19,6 +19,7 @@ import org.jetbrains.ifed.common.serialize.durationModule
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -139,14 +140,26 @@ class AssignerClient(
   }
 
   override suspend fun ingestLogs(batch: AgentLogBatch) {
-    postGzip("/assigner/v2/log:ingest", batch, "Log ingest", requireAuth = true)
+    // The sink discards the failure by design, so an unreachable endpoint must not fill the console.
+    postGzip("/assigner/v2/log:ingest", batch, "Log ingest", requireAuth = true, quiet = true)
   }
 
   override suspend fun abort(batch: AgentAbortBatch) {
-    postGzip("/assigner/v2/task:abort", batch, "Abort ingest", requireAuth = false)
+    postGzip("/assigner/v2/task:abort", batch, "Abort ingest", requireAuth = false, quiet = false)
   }
 
-  private suspend inline fun <reified T : Any> postGzip(path: String, body: T, label: String, requireAuth: Boolean) {
+  private val quietFailureReported = AtomicBoolean(false)
+
+  /** A quiet caller's failure is worth saying once; after that it is DEBUG. */
+  private fun loud(quiet: Boolean): Boolean = !(quiet && quietFailureReported.getAndSet(true))
+
+  private suspend inline fun <reified T : Any> postGzip(
+    path: String,
+    body: T,
+    label: String,
+    requireAuth: Boolean,
+    quiet: Boolean,
+  ) {
     try {
       val json = mapper.writeValueAsBytes(body)
       val compressed = java.io.ByteArrayOutputStream().use { baos ->
@@ -164,13 +177,16 @@ class AssignerClient(
         }
       }
       if (!resp.status.isSuccess()) {
-        log.warn("{} failed: {} {}", label, resp.status, resp.bodyAsText().take(200))
+        val text = resp.bodyAsText().take(200)
+        if (loud(quiet)) log.warn("{} failed: {} {}", label, resp.status, text)
+        else log.debug("{} failed: {} {}", label, resp.status, text)
       }
     } catch (e: CancellationException) {
       // Swallowing this would break the caller's cancellation, and a shutdown is not a request failure.
       throw e
     } catch (e: Exception) {
-      log.warn("{} request failed: {}", label, e.message)
+      if (loud(quiet)) log.warn("{} request failed: {}", label, e.message)
+      else log.debug("{} request failed: {}", label, e.message)
     }
   }
 
