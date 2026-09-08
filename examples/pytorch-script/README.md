@@ -57,10 +57,10 @@ PLAN = ifed.Plan(model=IrisClassifier, init=init, prepare=prepare, aggregate=agg
                  finalize=finalize)
 
 store = ifed.FederatedDatastore(server="stgn", population="/hive", cardinality=2)
-# or: ifed.LocalDatastore(datasets=[ifed.ParquetDataset("Iris", path="iris.parquet")] * 2)
+# or: ifed.LocalDatastore(datasets=[Iris.from_parquet("iris.parquet")] * 2)
 #     — a LocalDatastore has no cardinality: one file per dataset per agent, so two
-#       entries are two agents. ifed.BuiltInDataset("Iris", rows) takes the records
-#       themselves, one {field: value} dict per row, and needs no file.
+#       entries are two agents. Iris.from_rows(rows) takes the records themselves,
+#       one {field: value} dict per row, and needs no file.
 
 with ifed.submit(PLAN, store, iterations=3) as task:
   task.wait()
@@ -68,7 +68,7 @@ with ifed.submit(PLAN, store, iterations=3) as task:
 ```
 
 Requirements live on the federated datastore — `FederatedDatastore(..., gpu=True, memory_mb=4096)`,
-and `datasets=[ifed.FederatedDataset("Iris", min_count=100)]` to raise what an agent must hold.
+and `datasets=[Iris.from_federation(min_count=100)]` to raise what an agent must hold.
 
 A federated submit prints the resolved requirements before compiling, so the accepted runtime range
 is visible rather than implicit:

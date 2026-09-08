@@ -120,8 +120,8 @@ def build(device: str) -> ifed.Plan:
 def datastore(target: str):
   """Where the data is: "local" is the rows above, anything else is a server's agents."""
   if target == "local":
-    # BuiltInDataset holds the rows themselves, so a local run reads no file at all.
-    reviews = ifed.BuiltInDataset("Reviews", rows())
+    # from_rows holds the rows themselves, so a local run reads no file at all.
+    reviews = Reviews.from_rows(rows())
     return ifed.LocalDatastore(datasets=[reviews, reviews])
   # gpu=False so every agent trains on the CPU, the device main() traces on for a server.
   return ifed.FederatedDatastore(server=target, population="/hive", cardinality=2, gpu=False)

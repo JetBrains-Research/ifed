@@ -228,6 +228,30 @@ class Iris(Dataset):
 feature_names = [f.name for f in Telemetry.schema if "feature" in f.tags]
 ```
 
+#### Naming the data a script runs on
+
+Four constructors on every `Dataset` subclass build the entries a datastore takes, so the dataset
+is named by its class instead of a string that has to match one. Rows are checked against the
+declared fields as they are handed over.
+
+| Constructor | Returns | Use |
+|---|---|---|
+| `Iris.from_parquet(path, transform=None)` | `ParquetDataset` | one local agent's parquet file; `transform` rewrites the loaded `pyarrow.Table` |
+| `Iris.from_rows([{field: value}, ...])` | `BuiltInDataset` | rows written in the script, no file on disk |
+| `Iris.from_columns(field=[...], ...)` | `BuiltInDataset` | the same rows a column at a time; every column carries one value per record |
+| `Iris.from_federation(min_count=1, slice=None, version=None, name=None)` | `FederatedDataset` | what a real agent must hold; `name` is the registered dataset name when it differs from the class, which then becomes its alias |
+
+```python
+store = ifed.LocalDatastore(datasets=[Iris.from_parquet("iris.parquet")] * 2)
+store = ifed.LocalDatastore(datasets=[Iris.from_rows(rows), Iris.from_rows(rows)])
+store = ifed.FederatedDatastore(server="stgn", population="/hive", cardinality=2,
+                                datasets=[Iris.from_federation(min_count=100)])
+```
+
+One entry per agent: a `LocalDatastore` has no cardinality, so two entries of a dataset are two
+agents. `submit()` and `session()` compare the datastore against the datasets a `build_train`
+plan reads and fail before compiling anything.
+
 > In the signatures below, `self` is the `Dataset` instance — i.e. the `raw` parameter your `source(self, raw: Iris)` receives. Examples call them on `raw`.
 
 **`len(self) -> int`** — number of rows.

@@ -18,7 +18,7 @@ which owns the loop but trains on numbers.
 - **`tokenizer=`** — `tokenizer.json` is baked into `model.pt`, so agents tokenize with no Python
 - **`features_emb=["text"]`** — one of the two `String()` fields is tokenized, and `note` is left alone
 - **`ifed.session(plan, datastore)`** — the client owns the loop, and reads a metric off every state
-- **`ifed.BuiltInDataset`** — a local run trains on the rows written in `reviews.py`, with no data file
+- **`Reviews.from_rows`** — a local run trains on the rows written in `reviews.py`, with no data file
 
 ## Three things to know
 
@@ -82,13 +82,14 @@ close to something training saw.
 A local run passes those rows straight to the player:
 
 ```python
-reviews = ifed.BuiltInDataset("Reviews", rows())      # one {field: value} dict per record
+reviews = Reviews.from_rows(rows())                   # one {field: value} dict per record
 store = ifed.LocalDatastore(datasets=[reviews, reviews])
 ```
 
 A column's type comes from its first value, so `text` and `note` arrive as text and are
-tokenized exactly as a parquet's string columns would be. `ParquetDataset` is the alternative
-and mixes freely with it — one dataset from a file, another from the script.
+tokenized exactly as a parquet's string columns would be. The rows are checked against the
+fields `Reviews` declares as they are handed over. `Reviews.from_parquet(path)` is the
+alternative and mixes freely with it — one dataset from a file, another from the script.
 
 A simulated agent holds its own copy, and takes it in the datastore spec `ifed agent` reads —
 rows included, under `values:`. That is `datastore.yaml`, the same sixteen sentences written as

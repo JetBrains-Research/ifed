@@ -60,6 +60,10 @@ def _stub_methods():
     for item in node.body:
       if not isinstance(item, ast.FunctionDef) or item.name.startswith("_"):
         continue
+      # a classmethod is a Dataset constructor (from_rows, from_parquet, ...), which the
+      # metaclass attaches in Python and TorchScript never sees
+      if any(getattr(d, "id", None) == "classmethod" for d in item.decorator_list):
+        continue
       params = [
         (a.arg, ast.unparse(a.annotation) if a.annotation else None)
         for a in item.args.args

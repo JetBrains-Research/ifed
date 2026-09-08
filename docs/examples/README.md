@@ -76,7 +76,7 @@ ifed task run <example-dir> --server simulation
 | Transform / feature-engineer in `source()` | pytorch-transformer, pytorch-generator, kotlin-transformer |
 | Native text tokenization (`ifed.Tokenizer`, `StringColumn.tokenize`) | pytorch-text-classification, pytorch-text-session |
 | Off-the-shelf model handed over traced (`net=torch.jit.trace(...)`) | pytorch-text-session |
-| Local rows written in the script (`ifed.BuiltInDataset`) | pytorch-text-session |
+| Local rows written in the script (`Reviews.from_rows`) | pytorch-text-session |
 | Gradients returned to the client, optimizer in the script | pytorch-client-optimizer |
 | Synthetic data generator | kotlin-generator |
 | Multiple datasets | pytorch-multi-dataset, kotlin-multi-dataset, pytorch-ppo-multi-ds |
