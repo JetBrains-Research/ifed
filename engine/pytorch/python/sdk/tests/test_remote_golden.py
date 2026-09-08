@@ -35,7 +35,7 @@ def _golden_task_json():
   ])
   return _spec.task(
     population="/jetbrains/nightly", cardinality=3, version="2.1.*..3.0.0",
-    runtime={"abi": "2.0.0", "python": "3.13", "torch": "2.11"},
+    runtime={"abi": "2.0.0", "python": "3.13", "torch": "2.14"},
     server_plan={"path": "tasks/golden/server_plan.pt", "checksum": "aa11bb22" * 8},
     agent_plan={"path": "tasks/golden/agent_plan.pt", "checksum": "cc33dd44" * 8},
     source_state={"path": "tasks/golden/init_state.pt", "checksum": "ee55ff66" * 8},

@@ -74,7 +74,7 @@ A federated submit prints the resolved requirements before compiling, so the acc
 is visible rather than implicit:
 
 ```
-requires: runtime_version='*', engine_version=['2.*']
+requires: runtime_version='*', engine_version=['3.*']
 ```
 
 Leaving the `with` block calls `task.close()`, which stops the task unless it already finished and

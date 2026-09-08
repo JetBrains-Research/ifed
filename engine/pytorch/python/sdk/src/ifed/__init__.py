@@ -55,7 +55,15 @@ def dump_params() -> Dict[str, torch.Tensor]:
 
 def _register_param_ops() -> None:
   """Bind the two stubs to the bridge ops so TorchScript compiles them directly."""
-  from torch.jit._builtins import _register_builtin
+  try:
+    from torch.jit._builtins import _register_builtin
+  except ImportError as e:
+    raise ImportError(
+      f"torch {torch.__version__} has no 'torch.jit._builtins._register_builtin'. It is a "
+      f"private torch API that IFED depends on: without it load_params() and dump_params() "
+      f"fail deep inside TorchScript compilation. Lower the torch pin in 'ifed-sdk' to a "
+      f"version that still has it, or update the SDK to one that supports this torch."
+    ) from e
 
   _register_builtin(load_params, "ifed::load_params")
   _register_builtin(dump_params, "ifed::dump_params")

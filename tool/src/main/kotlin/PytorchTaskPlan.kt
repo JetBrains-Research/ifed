@@ -40,8 +40,7 @@ class PytorchTaskPlan(
   private val workspaceDir: Path? = resolveWorkspace(workspace, taskDir)
   // Local dev, mirroring IFED_BRIDGE_PATH: compile against an already-provisioned venv rather
   // than resolving this task's pins, so repo sources can be tested before they are published.
-  private val prebuiltVenv: Path? =
-    System.getenv("IFED_PYTHON_VENV")?.takeIf { it.isNotBlank() }?.let { Path.of(it) }
+  private val prebuiltVenv: Path? = envPath("IFED_PYTHON_VENV")
   private val venvDir = prebuiltVenv ?: (workspaceDir ?: taskDir).resolve(".venv")
   override val engine = ExecutionEngineType.PYTORCH
   override val filename = "plan.pt"   // ytodo: remove

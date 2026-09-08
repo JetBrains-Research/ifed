@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.tool
 
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import java.nio.file.Path
 
 data class ServerTarget(
   val driver: String,
@@ -40,6 +41,9 @@ const val DEFAULT_SERVER = "prod"
 const val SIMULATION = "simulation"
 
 fun isDevMode(): Boolean = System.getenv("IFED_DEV_MODE") == "1"
+
+// Unset and set-but-blank both mean "not overridden": exported-then-cleared is a common shell state.
+fun envPath(name: String): Path? = System.getenv(name)?.takeIf { it.isNotBlank() }?.let { Path.of(it) }
 
 fun resolveServer(server: String, devMode: Boolean = isDevMode()): ServerTarget {
   require(server != SIMULATION) {

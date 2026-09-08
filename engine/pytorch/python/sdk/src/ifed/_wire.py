@@ -14,6 +14,8 @@ import os
 
 import torch
 
+from ifed._torchscript import load as jit_load, save as jit_save
+
 IFED_MAGIC = b"IFED"
 CPKL_MAGIC = b"CPKL"
 ZIP_MAGIC = b"PK\x03\x04"
@@ -50,7 +52,7 @@ def as_plain_tuples(value):
 def _load_codec(codec_path):
   # deliberately uncached: this module travels by value, and a module-level cache
   # holding a scripted codec would be pickled along with it
-  return torch.jit.load(codec_path, map_location="cpu")
+  return jit_load(codec_path, map_location="cpu")
 
 
 def save_agent_state(state, path, codec_path) -> None:
@@ -74,7 +76,7 @@ def save_agent_state(state, path, codec_path) -> None:
   parent = os.path.dirname(os.path.abspath(path))
   if parent:
     os.makedirs(parent, exist_ok=True)
-  torch.jit.save(codec, tmp)
+  jit_save(codec, tmp)
   os.replace(tmp, path)
 
 

@@ -34,6 +34,7 @@ class DependencyResolver(
     private val SAFE_NAME = Regex("^[A-Za-z0-9._-]+$")
     private val VERSION_RESOURCES = mapOf("pytorch-agent-bridge" to "bridge-version.txt")
     private val LIB_NAME_PATTERN = Regex(".*\\.(so|dylib|dll)(\\.[0-9]+)*$")
+    private const val BRIDGE_LIB_PREFIX = "libpytorch_agent_bridge-"
   }
 
   val dependencyDir: Path = cacheDir.resolve("deps").also { it.createDirectories() }
@@ -66,14 +67,20 @@ class DependencyResolver(
   private fun installLocalBridge(dir: Path) {
     require(Files.isDirectory(dir)) { "IFED_BRIDGE_PATH is not a directory: $dir" }
     val src = dir.toAbsolutePath()
+    val libs = Files.list(src).use { paths ->
+      paths.filter { it.fileName.toString().matches(LIB_NAME_PATTERN) }.toList()
+    }
+    // A wrong or emptied dir would otherwise link nothing, leaving the engine unavailable and
+    // the agent unassignable - a FEDERATE stall that reports nothing anywhere.
+    require(libs.any { it.fileName.toString().startsWith(BRIDGE_LIB_PREFIX) }) {
+      "IFED_BRIDGE_PATH=$dir holds no $BRIDGE_LIB_PREFIX* library"
+    }
     val bridge = dependencyDir.resolve("pytorch-agent-bridge")
     if (Files.exists(bridge, LinkOption.NOFOLLOW_LINKS)) deleteRecursivelyNoFollow(bridge)
     Files.createSymbolicLink(bridge, src)
     libraryDir.toFile().listFiles()?.forEach { it.delete() }
-    Files.list(src).use { paths ->
-      paths.filter { it.fileName.toString().matches(LIB_NAME_PATTERN) }.forEach { lib ->
-        Files.createSymbolicLink(libraryDir.resolve(lib.fileName.toString()), lib.toAbsolutePath())
-      }
+    for (lib in libs) {
+      Files.createSymbolicLink(libraryDir.resolve(lib.fileName.toString()), lib.toAbsolutePath())
     }
     log.info("Using local pytorch-agent-bridge from {} (IFED_BRIDGE_PATH)", src)
   }

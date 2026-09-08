@@ -2,7 +2,10 @@ import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.agent.hive.AgentHiveControl
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
@@ -126,6 +129,9 @@ abstract class FederatedTestBase {
   }.toURI())
 
   fun readTaskSpec(path: String): FederatedTask = mapper.readValue(resource(path).toFile())
+
+  // runTest's delay() is virtual time, so a poll loop must pace itself off the test dispatcher.
+  suspend fun pause(millis: Long) = withContext(Dispatchers.Default) { delay(millis) }
 
   suspend fun runAgents(): AgentHiveControl {
     val populationDir = resource("input")

@@ -12,9 +12,8 @@ from the method schema.
 
 from typing import get_type_hints
 
-import torch
-
 from ifed._codec import wrapper_for
+from ifed._torchscript import save as jit_save
 from ifed._wire import CODEC_NAME
 
 def agent_state_class(model_class):
@@ -37,7 +36,7 @@ def build(model_class, path) -> bool:
   state_cls = agent_state_class(model_class)
   if state_cls is None:
     return False
-  torch.jit.save(wrapper_for(state_cls), path)
+  jit_save(wrapper_for(state_cls), path)
   return True
 
 
@@ -51,4 +50,4 @@ def save_state(state, path) -> None:
 
   wrapper = wrapper_for(type(state))
   wrapper.put_state(as_plain_tuples(state))
-  torch.jit.save(wrapper, path)
+  jit_save(wrapper, path)

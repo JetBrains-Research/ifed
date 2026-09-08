@@ -1,8 +1,5 @@
 import io.ktor.http.HttpStatusCode
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoBuf
@@ -78,9 +75,6 @@ class ClientDrivenTaskTest : FederatedTestBase() {
       iterationCount = 0L,
     )
   }
-
-  // runTest's delay() is virtual time, so a poll loop must pace itself off the test dispatcher.
-  private suspend fun pause(millis: Long) = withContext(Dispatchers.Default) { delay(millis) }
 
   // Polls getIteration until isFinished(), retrying 404s while the record is not yet committed.
   private suspend fun pollIterationFinished(

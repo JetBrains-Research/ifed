@@ -73,7 +73,7 @@ ENV IFED_CMAKE_JOBS=1
 # uv is needed to compile the bundled pytorch diagnostic plan (uv run ...).
 COPY --from=ghcr.io/astral-sh/uv:0.11.31 /uv /uvx /bin/
 RUN --mount=type=cache,target=/root/.cache/pip,id=pip-cache \
-    pip install --break-system-packages --extra-index-url https://download.pytorch.org/whl/cpu torch==2.11.0 safetensors numpy packaging
+    pip install --break-system-packages --extra-index-url https://download.pytorch.org/whl/cpu torch==2.14.0 safetensors numpy packaging
 WORKDIR /workspace
 COPY . .
 COPY --from=seccomp-x86 /seccomp-exec-x86_64 engine/sandbox/isolation/linux/build/generated-resources/seccomp-exec-x86_64

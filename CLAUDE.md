@@ -192,7 +192,7 @@ The PyTorch engine supports GPU execution via CUDA (Linux) and MPS/Metal (macOS)
 
 **Environment variables:**
 - `IFED_ALLOW_PYTORCH_CUDA` — set to `true` to download the CUDA-enabled libtorch variant on Linux (default: `false`). Not needed on macOS (MPS comes with standard libtorch). Read once at agent startup in `AgentConfig`.
-- `LIBTORCH_VARIANT` — Gradle property or env var for build system: `"cpu"` (default) or `"cuda"` (CUDA 12.4)
+- `LIBTORCH_VARIANT` — Gradle property or env var for build system: `"cpu"` (default) or `"cuda"` (CUDA 12.6)
 
 **Data flow:** Model and batch tensors are moved to the target device in the C++ training loop. Datasets are materialized as CPU safetensors on disk; batches are transferred to device per-batch during training. `save_safetensors()` calls `.cpu()` before serialization.
 

@@ -40,7 +40,7 @@
       "assignSeparation": {
         "iterationDelta": 0
       },
-      "require": {}
+      "require": { "runtimeVersion": "*" }
     }
   },
   "iterationCount": 2

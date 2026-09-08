@@ -68,7 +68,7 @@ A federated submit echoes the resolved requirements before it compiles, so the a
 range is visible rather than implicit:
 
 ```
-requires: runtime_version='*', engine_version=['2.*']
+requires: runtime_version='*', engine_version=['3.*']
 ```
 
 `task.close()` stops the task unless it already finished, and then removes the local scratch

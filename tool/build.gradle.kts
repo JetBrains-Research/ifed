@@ -81,7 +81,13 @@ val setupPytorchTestHome by tasks.registering {
   val testHome = layout.buildDirectory.dir("pytorch-test-home")
   val pythonPackagesDir = rootProject.file("engine/pytorch/python")
   inputs.dir(testVenv)
-  inputs.dir(pythonPackagesDir)
+  // Only the three packages installed below, sources only: dist/ is another task's output.
+  inputs.files(
+    fileTree(pythonPackagesDir) {
+      include("sdk/**", "abi/server/**", "abi/agent/**")
+      exclude("**/.venv/**", "**/build/**", "**/dist/**", "**/__pycache__/**", "**/*.egg-info/**")
+    }
+  )
   outputs.dir(testHome)
   outputs.file(testHome.map { it.file("env/sim/executor/venv/bin/python") })
   doLast {

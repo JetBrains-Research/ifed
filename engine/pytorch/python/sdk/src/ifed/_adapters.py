@@ -19,6 +19,7 @@ import torch
 
 # module scope, not call time: a call-time import would run on the reader, which has no ifed
 from ifed.server import _envelope_of
+from ifed._torchscript import load as jit_load
 from ifed._wire import (
   CODEC_NAME,
   CPKL_MAGIC,
@@ -64,7 +65,7 @@ def _load_state(path, expected_cls=None):
     magic = f.read(4)
 
   if magic == ZIP_MAGIC:
-    module = torch.jit.load(path, map_location="cpu")
+    module = jit_load(path, map_location="cpu")
     original_name = getattr(module, "original_name", None)
     if original_name != "_StateWrapper":
       raise ValueError(

@@ -57,7 +57,7 @@ The check runs a real forward+backward pass on the device to prove it works (not
 # CPU build (default)
 ./engine/pytorch/agent/deploy.sh linux-x86_64
 
-# CUDA 12.4 build
+# CUDA 12.6 build
 ./engine/pytorch/agent/deploy.sh linux-x86_64 --variant cuda
 ```
 

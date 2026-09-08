@@ -15,6 +15,7 @@ from typing import get_type_hints
 import torch
 import torch.nn as nn
 
+from ifed._torchscript import script as jit_script
 from ifed.compiler.duck import is_dataset_meta
 
 _ENTRY_MODULE = "_ifed_entry"
@@ -101,7 +102,7 @@ def _script_signature_dataclasses(model_class) -> None:
         and not getattr(hint, "_ifed_scripted", False)
       ):
         seen.add(id(hint))
-        torch.jit.script(hint)
+        jit_script(hint)
         hint._ifed_scripted = True
 
 

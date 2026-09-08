@@ -6,6 +6,8 @@ import json
 import os
 import shutil
 
+from ifed._torchscript import save as jit_save, script as jit_script
+
 CALLBACK_NAMES = ("prepare", "aggregate", "finalize")
 
 
@@ -56,8 +58,6 @@ class Compiler:
     task and the caller; a plan read off disk is only a set of functions, so it hands the
     callback. Given both, the state wins.
     """
-    import torch
-
     from ifed._callbacks import resolve as resolve_callbacks
     from ifed._serverplan import CALLBACKS_NAME, dryrun, dump as dump_callbacks
     from ifed.compiler.analyze import analyze
@@ -82,9 +82,9 @@ class Compiler:
       build_codec(model, os.path.join(server_dir, CODEC_NAME))
 
       analysis = analyze(model)
-      scripted = torch.jit.script(transpile(model, analysis=analysis))
+      scripted = jit_script(transpile(model, analysis=analysis))
       buf = io.BytesIO()
-      torch.jit.save(scripted, buf)
+      jit_save(scripted, buf)
       model_pt = os.path.join(agent_dir, "model.pt")
       with open(model_pt, "wb") as f:
         f.write(buf.getvalue())

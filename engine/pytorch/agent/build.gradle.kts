@@ -13,15 +13,15 @@ val os: OperatingSystem = OperatingSystem.current()
 val arch: String = System.getProperty("os.arch")
 
 // Pre-built libtorch is glibc-only; Linux aarch64 has no official CPU build.
-// LIBTORCH_VARIANT: "cpu" (default) or "cuda" (CUDA 12.4, Linux x86_64 only).
+// LIBTORCH_VARIANT: "cpu" (default) or "cuda" (CUDA 12.6, Linux x86_64 only).
 val libtorchVariant: String = (findProperty("libtorchVariant") as? String)
   ?: System.getenv("LIBTORCH_VARIANT")
   ?: "cpu"
 
-val libtorchVersion = "2.11.0"
+val libtorchVersion = "2.14.0"
 val libtorchUrlMacAarch64 = "https://download.pytorch.org/libtorch/cpu/libtorch-macos-arm64-$libtorchVersion.zip"
 val libtorchUrlLinuxX86Cpu = "https://download.pytorch.org/libtorch/cpu/libtorch-shared-with-deps-$libtorchVersion%2Bcpu.zip"
-val libtorchUrlLinuxX86Cuda = "https://download.pytorch.org/libtorch/cu124/libtorch-shared-with-deps-$libtorchVersion%2Bcu124.zip"
+val libtorchUrlLinuxX86Cuda = "https://download.pytorch.org/libtorch/cu126/libtorch-shared-with-deps-$libtorchVersion%2Bcu126.zip"
 
 val libtorchUrlLinuxX86 = if (libtorchVariant == "cuda") libtorchUrlLinuxX86Cuda else libtorchUrlLinuxX86Cpu
 
@@ -49,7 +49,10 @@ abstract class DownloadLibtorchTask : DefaultTask() {
   fun download() {
     val outDir = outputDir.get().asFile
     val markerFile = File(outDir, ".downloaded")
-    if (markerFile.exists()) return
+    // the marker records which url it holds, so a version bump re-downloads
+    if (markerFile.takeIf { it.exists() }?.readText()?.trim() == url.get()) return
+    // `unzip -o` merges, so a leftover tree from another version would survive alongside
+    outDir.deleteRecursively()
     outDir.mkdirs()
     val zipFile = File(outDir, "libtorch.zip")
     logger.lifecycle("Downloading libtorch...")
@@ -61,7 +64,7 @@ abstract class DownloadLibtorchTask : DefaultTask() {
       commandLine("unzip", "-q", "-o", zipFile.absolutePath, "-d", outDir.absolutePath)
     }
     zipFile.delete()
-    markerFile.writeText("ok")
+    markerFile.writeText(url.get())
   }
 }
 
@@ -134,9 +137,20 @@ abstract class CopyAndPatchLibtorchTask : DefaultTask() {
     // Skip libtorch_python plus the test fixtures / optional backends (NNAPI, AOTInductor,
     // shm) the agent never loads — it runs TorchScript through torch/torch_cpu/c10 only.
     val skip = Regex("python|_test\\.|backend_with_compiler|nnapi_backend|aoti_custom_ops|libshm")
-    srcDir.listFiles()
+    val srcLibs = srcDir.listFiles()
       ?.filter { it.name.matches(libPattern) && !skip.containsMatchIn(it.name) }
-      ?.forEach { src ->
+      .orEmpty()
+
+    // A copy alone merges, so a lib this libtorch no longer ships would survive from the last
+    // one. cmakeBuild writes the bridge into the same dir, so only libtorch's own libs go.
+    val fromLibtorch = srcLibs.map { it.name }.toSet()
+    outDir.listFiles()
+      ?.filter { it.name.matches(libPattern) && it.name !in fromLibtorch }
+      ?.filterNot { it.name.startsWith("libpytorch_agent_bridge") }
+      ?.forEach { it.delete() }
+
+    srcLibs
+      .forEach { src ->
         val dest = File(outDir, src.name)
         src.copyTo(dest, overwrite = true)
         if (isMac) {
@@ -144,7 +158,7 @@ abstract class CopyAndPatchLibtorchTask : DefaultTask() {
             commandLine("install_name_tool", "-add_rpath", "@loader_path", dest.absolutePath)
             isIgnoreExitValue = true
           }
-          // libtorch 2.11.0+ hardcodes PyTorch's build path for libomp.
+          // libtorch 2.11-2.13 hardcoded PyTorch's build path for libomp; 2.14 does not.
           execOps.exec {
             commandLine(
               "install_name_tool", "-change",

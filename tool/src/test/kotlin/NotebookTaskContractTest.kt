@@ -41,7 +41,7 @@ class NotebookTaskContractTest {
   fun engineTypeAndRuntimeMapRoundTrip() {
     val engine = golden().computation.engine
     assertEquals(ExecutionEngineType.PYTORCH, engine.type)
-    assertEquals(mapOf("abi" to "2.0.0", "python" to "3.13", "torch" to "2.11"), engine.runtime)
+    assertEquals(mapOf("abi" to "2.0.0", "python" to "3.13", "torch" to "2.14"), engine.runtime)
   }
 
   @Test

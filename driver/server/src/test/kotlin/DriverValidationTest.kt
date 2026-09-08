@@ -55,7 +55,7 @@ class DriverValidationTest {
             if (engine == "pytorch") mapOf(
                 PytorchRuntime.ABI to "1.0.0",
                 PytorchRuntime.PYTHON to "3.13",
-                PytorchRuntime.TORCH to "2.11",
+                PytorchRuntime.TORCH to "2.14",
             ) else emptyMap()
     }
 

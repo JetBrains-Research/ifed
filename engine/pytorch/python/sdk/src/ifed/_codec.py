@@ -8,9 +8,8 @@ demand, which a pickled plan cannot.
 
 import hashlib
 
-import torch
-
 from ifed._codegen import define_module
+from ifed._torchscript import script as jit_script
 
 _TEMPLATE = '''import torch
 import torch.nn as nn
@@ -50,4 +49,4 @@ def wrapper_for(state_cls):
     source,
     f"<ifed codec {state_cls.__name__} {digest}>",
   )
-  return torch.jit.script(module._StateWrapper())
+  return jit_script(module._StateWrapper())

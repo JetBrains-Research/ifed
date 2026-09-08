@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.18)
 project(pytorch_agent_bridge CXX)
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
@@ -113,8 +113,8 @@ target_include_directories(pytorch_agent_bridge_play PRIVATE src/main/cpp ${toke
 target_link_libraries(pytorch_agent_bridge_play PRIVATE ${TORCH_LIBRARIES} nlohmann_json::nlohmann_json ${TOKENIZERS_LINK_LIBS})
 target_link_options(pytorch_agent_bridge_play PRIVATE ${TOKENIZERS_LINK_OPTIONS})
 
-set_property(TARGET pytorch_agent_bridge PROPERTY CXX_STANDARD 17)
-set_property(TARGET pytorch_agent_bridge_play PROPERTY CXX_STANDARD 17)
+set_property(TARGET pytorch_agent_bridge PROPERTY CXX_STANDARD 20)
+set_property(TARGET pytorch_agent_bridge_play PROPERTY CXX_STANDARD 20)
 
 if(APPLE)
     set_target_properties(pytorch_agent_bridge PROPERTIES

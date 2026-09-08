@@ -12,7 +12,7 @@ NATIVE_WHEEL_DOCKERFILE := Dockerfile.native-wheel
 PYPI_URL := https://packages.jetbrains.team/pypi/p/fed/python/legacy/
 export IFED_BRIDGE_PATH := $(REPO_ROOT)/engine/pytorch/agent/build/native-libs
 
-.PHONY: sync compile play test clean clean-dist build-native wheels-pure wheel-native-host wheels-native-linux wheels publish publish-dist
+.PHONY: sync compile play test clean clean-dist build-native wheels-pure wheel-agent-abi wheel-native-host wheels-native-linux wheels publish publish-dist
 
 sync:
 	uv sync --all-packages
@@ -53,10 +53,16 @@ wheels-pure: stamp-version
 	@for pkg in $(PURE_PACKAGES); do uv build $$pkg --out-dir $(DIST); done
 	@uv cache clean $(STAMPED) ifed-server-abi >/dev/null  # a rebuilt wheel keeps its version
 
-# ifed-agent-abi wheel for the host platform (the only way to produce a macOS wheel).
-wheel-native-host: stamp-version build-native
+# The wheel build alone. Gradle calls this directly: it already built the native libs, and
+# build-native would shell back into gradle and deadlock on the project lock.
+wheel-agent-abi:
 	@mkdir -p $(DIST)
 	uv build abi/agent --out-dir $(DIST)
+	@uv cache clean ifed-agent-abi >/dev/null  # a bridge rebuild keeps the abi version
+
+# ifed-agent-abi wheel for the host platform (the only way to produce a macOS wheel).
+wheel-native-host: stamp-version build-native
+	@$(MAKE) wheel-agent-abi
 
 # ifed-agent-abi wheels for linux x86_64 and aarch64. Docker layer caching keys on the
 # native layer only, so unchanged C++/native sources reuse the cached wheel.

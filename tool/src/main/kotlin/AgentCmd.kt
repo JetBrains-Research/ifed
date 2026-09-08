@@ -119,6 +119,10 @@ class AgentCmd : Subcommand("agent", "Start IFED agent") {
 
     val effectiveLogKey = shareLogKey ?: System.getenv("IFED_LOG_TOKEN")
     val effectiveAccessToken = accessToken ?: System.getenv("IFED_ACCESS_TOKEN")
+    // An unverified bridge dir, which also becomes sandbox-readable, so say so on start.
+    val localBridgeDir = envPath("IFED_BRIDGE_PATH")?.also {
+      System.err.println("\u001B[33mWarning: using an unverified local bridge from $it\u001B[0m")
+    }
     val logSharingEnabled = shareLog
     if (!logSharingEnabled && (shareLogKey != null || shareLogLevel != "INFO")) {
       System.err.println("\u001B[33mWarning: --share-log-key/--share-log-level set but --share-log is not enabled. Add --share-log to enable log sharing.\u001B[0m")
@@ -137,6 +141,7 @@ class AgentCmd : Subcommand("agent", "Start IFED agent") {
           shareLogToken = effectiveLogKey,
           allowPytorchCuda = withCuda,
           accessToken = effectiveAccessToken,
+          localBridgeDir = localBridgeDir,
         )
       )
     }
