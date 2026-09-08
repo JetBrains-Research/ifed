@@ -263,6 +263,19 @@ class DependencyResolverTest {
   }
 
   @Test
+  fun `resolveAll rejects a local bridge dir holding only the ctypes play lib`(@TempDir tmpDir: Path) = runTest {
+    val bridge = bridgeDir(tmpDir, "libpytorch_agent_bridge_play-osx-aarch64.dylib", "libtorch.dylib")
+    val resolver = DependencyResolver(
+      tmpDir.resolve("cache"), mockk<AssignerAgentApi>(), SystemCapabilities(os = "linux", arch = "x86_64"),
+      localBridgeDir = bridge,
+    )
+
+    assertFailsWith<IllegalArgumentException> { resolver.resolveAll() }
+
+    assertFalse(resolver.dependencyDir.resolve("pytorch-agent-bridge").exists())
+  }
+
+  @Test
   fun `resolveAll rejects an empty local bridge dir`(@TempDir tmpDir: Path) = runTest {
     val resolver = DependencyResolver(
       tmpDir.resolve("cache"), mockk<AssignerAgentApi>(), SystemCapabilities(os = "linux", arch = "x86_64"),

@@ -34,7 +34,7 @@ class DependencyResolver(
     private val SAFE_NAME = Regex("^[A-Za-z0-9._-]+$")
     private val VERSION_RESOURCES = mapOf("pytorch-agent-bridge" to "bridge-version.txt")
     private val LIB_NAME_PATTERN = Regex(".*\\.(so|dylib|dll)(\\.[0-9]+)*$")
-    private const val BRIDGE_LIB_PREFIX = "libpytorch_agent_bridge"
+    private const val BRIDGE_LIB_PREFIX = "libpytorch_agent_bridge-"
   }
 
   val dependencyDir: Path = cacheDir.resolve("deps").also { it.createDirectories() }

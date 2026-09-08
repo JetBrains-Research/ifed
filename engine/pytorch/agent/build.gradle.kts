@@ -137,9 +137,20 @@ abstract class CopyAndPatchLibtorchTask : DefaultTask() {
     // Skip libtorch_python plus the test fixtures / optional backends (NNAPI, AOTInductor,
     // shm) the agent never loads — it runs TorchScript through torch/torch_cpu/c10 only.
     val skip = Regex("python|_test\\.|backend_with_compiler|nnapi_backend|aoti_custom_ops|libshm")
-    srcDir.listFiles()
+    val srcLibs = srcDir.listFiles()
       ?.filter { it.name.matches(libPattern) && !skip.containsMatchIn(it.name) }
-      ?.forEach { src ->
+      .orEmpty()
+
+    // A copy alone merges, so a lib this libtorch no longer ships would survive from the last
+    // one. cmakeBuild writes the bridge into the same dir, so only libtorch's own libs go.
+    val fromLibtorch = srcLibs.map { it.name }.toSet()
+    outDir.listFiles()
+      ?.filter { it.name.matches(libPattern) && it.name !in fromLibtorch }
+      ?.filterNot { it.name.startsWith("libpytorch_agent_bridge") }
+      ?.forEach { it.delete() }
+
+    srcLibs
+      .forEach { src ->
         val dest = File(outDir, src.name)
         src.copyTo(dest, overwrite = true)
         if (isMac) {

@@ -10,10 +10,10 @@ tasks.register<SetupUvVenv>("setupPytorchVenv") {
   workspaceDir = layout.projectDirectory.dir("engine/pytorch/python")
   lockFile = layout.projectDirectory.file("engine/pytorch/python/uv.lock")
   allPackages.set(true)
-  // Native bridge libs ifed-agent-abi's build hook includes in its wheel: `uv sync` builds
-  // the workspace member as a real platform wheel, not an editable install.
+  // ifed-agent-abi syncs as an editable workspace member, which carries no payload and
+  // resolves the bridge from this path at import time instead.
   extraEnv.put("IFED_BRIDGE_PATH", pytorchNativeLibs.map { it.asFile.absolutePath })
-  // extraEnv tracks the path string, not the payload, so track the lib the hook includes.
+  // extraEnv tracks the path string, not the payload behind it.
   inputs.files(pytorchNativeLibs.map { it.asFileTree.matching { include("libpytorch_agent_bridge*") } })
   dependsOn(":engine:pytorch:agent:copyLibtorchDeps")
 }
@@ -22,8 +22,13 @@ tasks.register<SetupUvVenv>("setupPytorchVenv") {
 // build-native prerequisite shells back into gradle and would deadlock on this build's lock.
 val buildPytorchAgentAbiWheel = tasks.register<Exec>("buildPytorchAgentAbiWheel") {
   dependsOn(":engine:pytorch:agent:copyLibtorchDeps")
-  inputs.files(fileTree("engine/pytorch/python/abi/agent"))
-  inputs.dir(pytorchNativeLibs)
+  inputs.files(
+    fileTree("engine/pytorch/python/abi/agent") {
+      exclude("**/.venv/**", "**/build/**", "**/dist/**", "**/__pycache__/**", "**/*.egg-info/**")
+    },
+  )
+  // A file tree, not inputs.dir: the dir is absent where copyLibtorchDeps is the no-op stub.
+  inputs.files(pytorchNativeLibs.map { it.asFileTree.matching { include("libpytorch_agent_bridge*") } })
   // The wheel itself, so removing it from a shared dist/ re-runs the build.
   outputs.files(
     fileTree("engine/pytorch/python/dist") { include("ifed_agent_abi-*") },

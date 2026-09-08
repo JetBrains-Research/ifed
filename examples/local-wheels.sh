@@ -28,7 +28,6 @@ prepare_env() {
   if [[ -z "${IFED_BRIDGE_PATH:-}" && -d "$bridge" ]]; then
     export IFED_BRIDGE_PATH="$(cd "$bridge" && pwd)"
   fi
-  # `ifed agent` takes the bridge override only in dev mode.
 
   if ls "$dist"/ifed_sdk-*.whl >/dev/null 2>&1; then
     echo "Using ifed wheels from $dist"
