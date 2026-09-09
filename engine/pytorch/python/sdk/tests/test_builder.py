@@ -1510,8 +1510,12 @@ def test_fedavg_names_why_it_skipped_each_agent_of_a_round_with_none_left():
 
 
 def test_fedavg_weighted_averages_by_n_sum():
-  out = FedAvg().aggregate([_agent(_p(0.0), 1), _agent(_p(4.0), 3)])
+  light = {"w": torch.tensor([0.0]), "b": torch.tensor([10.0])}
+  heavy = {"w": torch.tensor([4.0]), "b": torch.tensor([20.0])}
+  out = FedAvg().aggregate([_agent(light, 1), _agent(heavy, 3)])
+  assert sorted(out.params) == ["b", "w"]
   assert float(out.params["w"]) == pytest.approx(3.0)
+  assert float(out.params["b"]) == pytest.approx(17.5)
 
 
 def test_fedavg_reads_the_row_count_through_the_bundle_not_a_literal_suffix():
@@ -1719,6 +1723,62 @@ def test_fedsgd_takes_max_skipped_too():
   agents = [_agent(_p(1.0), 10), _agent(_p(1.0), 10), _agent(None, 10), _agent(None, 10)]
   with pytest.raises(ValueError, match="max_skipped=0.25"):
     FedSgd(_p(0.0), max_skipped=0.25).aggregate(agents)
+
+
+# --- an empty params dict is an unusable result, not a schema the round can average ---
+
+def test_fedavg_all_empty_params_round_raises_instead_of_wiping_the_model():
+  agents = [_agent({}, 10), _agent({}, 10), _agent({}, 10)]
+  with pytest.raises(ValueError, match="empty params dict"):
+    FedAvg().aggregate(agents)
+
+
+@pytest.mark.parametrize("weighted", [True, False])
+def test_fedsgd_all_empty_round_raises_whether_or_not_it_weights(weighted):
+  agents = [_agent({}, 10), _agent({}, 10), _agent({}, 10)]
+  with pytest.raises(ValueError, match="empty params dict"):
+    FedSgd(_p(10.0), weighted=weighted).aggregate(agents)
+
+
+def test_fedavg_one_empty_agent_among_two_good_ones_still_completes_the_round():
+  strategy = FedAvg()
+  _, inter_state = strategy.prepare(strategy.init())
+  agents = [
+    _agent({"w": torch.tensor([0.0]), "b": torch.tensor([10.0])}, 10),
+    _agent({}, 10),
+    _agent({"w": torch.tensor([4.0]), "b": torch.tensor([20.0])}, 30),
+  ]
+  with pytest.warns(RuntimeWarning, match="empty params dict"):
+    final_state = strategy.finalize(strategy.aggregate(agents), inter_state)
+  assert sorted(final_state.params) == ["b", "w"]
+  assert float(final_state.params["w"]) == pytest.approx(3.0)
+  assert float(final_state.params["b"]) == pytest.approx(17.5)
+
+
+def test_fedavg_majority_empty_round_fails_on_max_skipped_not_on_the_one_good_agent_left():
+  agents = [_agent({}, 10), _agent({}, 10), _agent(_p(5.0), 10)]
+  with pytest.raises(ValueError, match="max_skipped=0.5"):
+    FedAvg(max_skipped=0.5).aggregate(agents)
+
+
+def test_fedavg_aggregate_result_does_not_depend_on_agent_submission_order():
+  a = _agent({"w": torch.tensor([0.0]), "b": torch.tensor([1.0])}, 10)
+  b = _agent({"w": torch.tensor([4.0]), "b": torch.tensor([2.0])}, 30)
+  c = _agent({"b": torch.tensor([3.0]), "w": torch.tensor([9.0])}, 5)  # reversed keys
+
+  forward = FedAvg().aggregate([a, b, c])
+  shuffled = FedAvg().aggregate([c, a, b])
+
+  assert list(forward.params) == list(shuffled.params)
+  for key in forward.params:
+    assert torch.allclose(forward.params[key], shuffled.params[key])
+
+
+def test_fedavg_skips_an_agent_whose_reported_rows_dwarf_the_round():
+  agents = [_agent(_p(1.0), 1e308), _agent(_p(1.0), 10), _agent(_p(4.0), 30)]
+  with pytest.warns(RuntimeWarning, match="far over the round's median"):
+    out = FedAvg().aggregate(agents)
+  assert float(out.params["w"]) == pytest.approx(3.25)
 
 
 def test_fedavg_finalize_counts_the_round():

@@ -141,7 +141,7 @@ def _contributors(agent_states: list, weighted: bool, strategy: str,
   reasons.update({live[i]: reason for i, reason in why.items()})
   live = [live[i] for i in kept]
 
-  kept, why = _usable_results([agent_states[i].params for i in live], weights)
+  kept, why, _ = _usable_results([agent_states[i].params for i in live], weights)
   reasons.update({live[i]: reason for i, reason in why.items()})
   live = [live[i] for i in kept]
 
@@ -157,11 +157,12 @@ class FedAvg:
   """Federated averaging as the four server phases ``build_train`` needs.
 
   An agent result the round cannot use is skipped with a warning rather than failing the
-  round: no params at all, a nan or inf, a parameter schema or a set of metric keys the
-  majority of the round disagrees with, or a row count it cannot weight by. Skipping is all
-  or nothing -- a skipped agent's metrics stay out of the round's bundle too, so the reported
-  ``n`` counts the rows that shaped the model. Past ``max_skipped`` of the round, and on a
-  round where nothing is usable, it fails instead.
+  round: no params at all or an empty params dict, a nan or inf, a parameter schema or a set
+  of metric keys the majority of the round disagrees with, a row count it cannot weight by,
+  or a row count a millionfold over the round's own median. Skipping is all or nothing -- a
+  skipped agent's metrics stay out of the round's bundle too, so the reported ``n`` counts
+  the rows that shaped the model. Past ``max_skipped`` of the round, and on a round where
+  nothing is usable, it fails instead.
 
   Args:
     weighted: Weight each agent by the row count its metrics reported as ``n``

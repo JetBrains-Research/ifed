@@ -955,6 +955,97 @@ def test_weighted_fedavg_rejects_a_round_whose_surviving_agents_all_weigh_zero()
       weighted_fedavg([_w(1.0), _w(float("nan"))], [0.0, 30.0])
 
 
+# --- an empty params dict is no schema, and the agreed schema decides the keys ---
+
+def test_weighted_fedavg_rejects_a_round_where_every_agent_sent_an_empty_dict():
+  with pytest.raises(ValueError, match="sent an empty params dict"):
+    weighted_fedavg([{}, {}, {}], [1.0, 1.0, 1.0])
+
+
+def test_weighted_fedavg_keeps_the_good_agent_when_the_other_sent_an_empty_dict():
+  with pytest.warns(RuntimeWarning, match="empty params dict"):
+    result = weighted_fedavg([_w(4.0), {}], [1.0, 3.0])
+  assert torch.allclose(result["w"], torch.tensor([4.0]))
+
+
+def test_weighted_fedavg_skips_the_one_agent_that_sent_an_empty_dict_among_two_good_ones():
+  with pytest.warns(RuntimeWarning, match=r"\{2: 'sent an empty params dict"):
+    result = weighted_fedavg([_w(0.0), _w(10.0), {}], [1.0, 1.0, 98.0])
+  # the skipped agent's 98 left the divisor too, or the healthy pair would average to 0.1
+  assert torch.allclose(result["w"], torch.tensor([5.0]))
+
+
+def test_weighted_fedavg_tells_an_empty_dict_apart_from_no_params_at_all():
+  with pytest.warns(RuntimeWarning) as caught:
+    weighted_fedavg([_w(1.0), {}, None], [1.0, 1.0, 1.0])
+  message = str(caught[0].message)
+  assert "sent an empty params dict" in message
+  assert "sent no params" in message
+
+
+def test_weighted_fedavg_result_key_order_is_sorted_regardless_of_submission_order():
+  reversed_order = {"z": torch.tensor([1.0]), "a": torch.tensor([3.0])}
+  forward_order = {"a": torch.tensor([5.0]), "z": torch.tensor([7.0])}
+  result = weighted_fedavg([reversed_order, forward_order], [1.0, 1.0])
+  assert list(result) == ["a", "z"]
+  assert torch.allclose(result["a"], torch.tensor([4.0]))
+  assert torch.allclose(result["z"], torch.tensor([4.0]))
+
+
+def test_weighted_fedavg_averages_the_full_key_set_when_the_first_agent_is_off_majority():
+  off_majority = {"a": torch.tensor([100.0])}
+  majority_one = {"b": torch.tensor([2.0]), "a": torch.tensor([2.0])}
+  majority_two = {"a": torch.tensor([2.0]), "b": torch.tensor([6.0])}
+  with pytest.warns(RuntimeWarning, match="majority"):
+    result = weighted_fedavg([off_majority, majority_one, majority_two], [98.0, 1.0, 1.0])
+  assert list(result) == ["a", "b"]
+  assert torch.allclose(result["a"], torch.tensor([2.0]))
+  assert torch.allclose(result["b"], torch.tensor([4.0]))
+
+
+def test_weighted_fedavg_rejects_a_majority_empty_round_under_a_tight_skip_budget():
+  with pytest.raises(ValueError, match="max_skipped=0.5"):
+    weighted_fedavg([{}, {}, _w(5.0)], [1.0, 1.0, 1.0], max_skipped=0.5)
+
+
+# --- no agent may outweigh its whole round, and the divisor must not overflow ---
+
+def test_weighted_fedavg_skips_the_agent_whose_weight_dwarfs_the_round():
+  with pytest.warns(RuntimeWarning, match="far over the round's median"):
+    result = weighted_fedavg([_w(1.0), _w(2.0), _w(4.0)], [1e308, 1.0, 1.0])
+  # the outlier's weight left the divisor too, or its own 1.0 would be the whole answer
+  assert torch.allclose(result["w"], torch.tensor([3.0]))
+
+
+def test_weighted_fedavg_skips_an_outlier_it_cannot_be_outvoted_on():
+  with pytest.warns(RuntimeWarning, match="far over the round's median"):
+    result = weighted_fedavg([_w(1.0), _w(2.0)], [1e12, 1.0])
+  assert torch.allclose(result["w"], torch.tensor([2.0]))
+
+
+def test_weighted_fedavg_skips_every_outlier_of_a_round_with_more_than_one():
+  with pytest.warns(RuntimeWarning, match=r"2: .*far over.*3: .*far over"):
+    result = weighted_fedavg([_w(1.0), _w(2.0), _w(9.0), _w(9.0)], [1.0, 1.0, 1e308, 1e308])
+  assert torch.allclose(result["w"], torch.tensor([1.5]))
+
+
+def test_weighted_fedavg_keeps_a_round_whose_row_counts_are_honestly_skewed():
+  result = weighted_fedavg([_w(1.0), _w(3.0)], [10.0, 500_000.0])
+  assert torch.allclose(result["w"], torch.tensor([3.0]), atol=1e-3)
+
+
+def test_weighted_fedavg_rejects_a_round_whose_weights_overflow_when_summed():
+  with pytest.raises(ValueError, match="overflow a float"):
+    weighted_fedavg([_w(1.0), _w(2.0)], [1e308, 1e308])
+
+
+def test_weighted_fedavg_outlier_check_ignores_the_weights_it_already_skipped():
+  # the nan agent must not land in the median and drag the honest pair out with it
+  with pytest.warns(RuntimeWarning, match="not finite"):
+    result = weighted_fedavg([_w(1.0), _w(3.0), _w(5.0)], [1.0, 3.0, float("nan")])
+  assert torch.allclose(result["w"], torch.tensor([2.5]))
+
+
 def test_multiclass_update():
   m = MulticlassMetrics(num_classes=3)
   logits = torch.tensor([[10.0, 0.0, 0.0], [0.0, 10.0, 0.0], [0.0, 0.0, 10.0], [10.0, 0.0, 0.0]])
