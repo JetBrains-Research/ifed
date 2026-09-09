@@ -1100,8 +1100,8 @@ metrics += multiclass_metrics(metrics, 3)
 - `weights` — the per-agent row counts, in the same order as `param_dicts` (normalized internally to sum to 1).
 - **Returns** — the averaged parameter dict, ready to store on the new `ServerState`.
 - **`max_skipped`** — how much of the round may be skipped before the round fails, as a share of `param_dicts`. `1.0` here averages whatever is left; `FedAvg(max_skipped=)` and `FedSgd(max_skipped=)` pass their own, which defaults to half. Skipping keeps one bad agent from failing a round, and this keeps a round that is mostly bad from passing as an average of it.
-- **Raises** — `ValueError` only where no single agent is to blame: an empty `param_dicts`, no result surviving the skips below, more of them skipped than `max_skipped` allows, surviving weights that sum to zero, and a parameter schema split with no majority (two different nets in one round is a task bug, not one bad agent).
-- **Skips an unusable agent result** rather than fail the round, warning (`RuntimeWarning`) with the index and the reason: `params=None`, a nan or inf under any key (the whole result is dropped, not just that key), a weight that is negative, not finite or not a number, no weight at all (a `weights` shorter than `param_dicts`), or a parameter schema — names, shapes, dtypes — that the majority of the round disagrees with. The skipped agent's weight leaves the divisor too, so the survivors keep their relative shares, and a weight with no agent behind it is dropped the same way.
+- **Raises** — `ValueError` only where no single agent is to blame: an empty `param_dicts`, no result surviving the skips below, more of them skipped than `max_skipped` allows, surviving weights that sum to zero or overflow a float when summed, and a parameter schema split with no majority (two different nets in one round is a task bug, not one bad agent).
+- **Skips an unusable agent result** rather than fail the round, warning (`RuntimeWarning`) with the index and the reason: `params=None` or an empty params dict, a nan or inf under any key (the whole result is dropped, not just that key), a weight that is negative, not finite or not a number, no weight at all (a `weights` shorter than `param_dicts`), a weight a millionfold over the round's own median (an agent that outweighs its whole round *is* the average, not a share of it), or a parameter schema — names, shapes, dtypes — that the majority of the round disagrees with. The skipped agent's weight leaves the divisor too, so the survivors keep their relative shares, and a weight with no agent behind it is dropped the same way.
 
 ```python
 params = weighted_fedavg([s.params for s in agent_states], weights)
@@ -1154,7 +1154,7 @@ if __name__ == "__main__":
 **`play_agent(plan_dir_or_file: str, agent_state: AgentState, dataset: tuple[str, list]) -> AgentState`** — run just one agent's training loop once.
 
 - `plan_dir_or_file` — path to the plan file (`__file__`) or its directory.
-- `agent_state` — the incoming `AgentState` (use `AgentState(params={}, metrics=MetricsBundle(scalars={}, histograms={}))` to start fresh).
+- `agent_state` — the incoming `AgentState` (use `AgentState(params={}, metrics=MetricsBundle(scalars={}, histograms={}))` to start fresh). An empty `params` going *in* means "no weights to load"; an agent sending one *back* is an unusable result the round skips, as `weighted_fedavg` above describes.
 - `dataset` — `(name, [record_dict, ...])` for the single agent.
 - **Returns** — the `AgentState` the agent would upload (`dump()` output) after one local training pass.
 

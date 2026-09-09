@@ -1,5 +1,6 @@
 import math
 import re
+import statistics
 import warnings
 from typing import Dict, List, NamedTuple, Optional, Union
 
@@ -18,6 +19,9 @@ _STAGE_PREFIX_RE = re.compile(r"(before_train_|after_train_|after_epoch_(\d+_)?)
 _MAX_REPORTED_KEYS = 10
 _MAX_KEY_CHARS = 64
 _MAX_REPORTED_BUNDLES = 10
+
+# how far over the round's own median weight one agent may weigh before it is an outlier
+_WEIGHT_OUTLIER_FACTOR = 1e6
 
 
 class MetricsBundle(NamedTuple):
@@ -844,13 +848,28 @@ def _describe(schema: tuple) -> str:
   )
 
 
-def _usable_results(param_dicts: list, weights: list) -> tuple[list[int], dict[int, str]]:
+def _weight_cap(round_weights: list) -> float:
+  """No agent may outweigh the round it is in by orders of magnitude and so become the average."""
+  if not round_weights:
+    return math.inf
+  # the lower median, so no single agent can raise the bar it is measured against
+  anchor = statistics.median_low(round_weights)
+  # an anchor of zero would cap out every positive weight, so the round's own largest stands in
+  return _WEIGHT_OUTLIER_FACTOR * anchor if anchor > 0.0 else max(round_weights)
+
+
+def _usable_results(
+    param_dicts: list, weights: list,
+) -> tuple[list[int], dict[int, str], tuple[str, ...]]:
   """One broken agent must not fail the round, so its whole result is skipped and the rest go on."""
   skipped: dict[int, str] = {}
-  groups: dict[tuple, list[int]] = {}
+  candidates: list[int] = []
   for i, params in enumerate(param_dicts):
     if params is None:
       skipped[i] = "sent no params"
+    elif not params:
+      # an empty dict is no parameter schema, so it neither averages nor competes for the majority
+      skipped[i] = "sent an empty params dict (no trainable params)"
     elif i >= len(weights):
       # weights are positional, so a short list leaves the tail agents with no weight of their own
       skipped[i] = "has no weight"
@@ -865,7 +884,15 @@ def _usable_results(param_dicts: list, weights: list) -> tuple[list[int], dict[i
     elif any(not bool(torch.isfinite(value).all()) for value in params.values()):
       skipped[i] = "sent values that are not finite"
     else:
-      groups.setdefault(_schema(params), []).append(i)
+      candidates.append(i)
+
+  cap = _weight_cap([weights[i] for i in candidates])
+  groups: dict[tuple, list[int]] = {}
+  for i in candidates:
+    if weights[i] > cap:
+      skipped[i] = f"has a weight far over the round's median ({weights[i]} over {cap})"
+    else:
+      groups.setdefault(_schema(param_dicts[i]), []).append(i)
 
   ranked = sorted(groups.items(), key=lambda item: len(item[1]), reverse=True)
   if len(ranked) > 1 and len(ranked[0][1]) == len(ranked[1][1]):
@@ -881,7 +908,8 @@ def _usable_results(param_dicts: list, weights: list) -> tuple[list[int], dict[i
     for i in group:
       skipped[i] = "off the majority parameter schema"
 
-  return (ranked[0][1] if ranked else []), skipped
+  schema, kept = ranked[0] if ranked else ((), [])
+  return kept, skipped, tuple(key for key, _, _ in schema)
 
 
 def _report_skips(who: str, total: int, kept: list, skipped: dict,
@@ -913,9 +941,16 @@ def weighted_fedavg(
     max_skipped: float = 1.0,
 ) -> dict[str, torch.Tensor]:
   _check_weights(len(param_dicts), weights)
-  kept, skipped = _usable_results(param_dicts, weights)
+  kept, skipped, keys = _usable_results(param_dicts, weights)
   _report_skips("weighted_fedavg", len(param_dicts), kept, skipped, max_skipped, stacklevel=3)
   total = sum(weights[i] for i in kept)
+  if not math.isfinite(total):
+    raise ValueError(
+      f"weighted_fedavg got weights that overflow a float when summed over the {len(kept)} "
+      f"agent results it could average, so every share would be zero and every averaged "
+      f"parameter with it. Most of this round reported an 'n' that counts no rows anything "
+      f"could hold."
+    )
   if total == 0.0:
     raise ValueError(
       f"weighted_fedavg got weights that sum to zero across the {len(kept)} agent results it "
@@ -923,11 +958,5 @@ def weighted_fedavg(
       f"on anything, or the 'n' they reported counts something else."
     )
   shares = {i: weights[i] / total for i in kept}
-  first = param_dicts[kept[0]]
-  result: dict[str, torch.Tensor] = {}
-  for key in first:
-    acc = first[key] * shares[kept[0]]
-    for i in kept[1:]:
-      acc = acc + param_dicts[i][key] * shares[i]
-    result[key] = acc
-  return result
+  # the keys every kept agent agreed on, so submission order decides neither them nor their order
+  return {key: sum(param_dicts[i][key] * shares[i] for i in kept) for key in keys}

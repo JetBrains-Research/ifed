@@ -378,9 +378,10 @@ def weighted_fedavg(
 
   An agent result the average cannot use is skipped, with a
   ``RuntimeWarning`` naming which and why, so one broken agent cannot fail
-  the round: ``params=None``, a nan or inf under any key (the whole result
-  goes, not that key), a weight that is negative, not finite or not a
-  number, no weight at all (a ``weights`` shorter than ``param_dicts``), or
+  the round: ``params=None`` or an empty params dict, a nan or inf under
+  any key (the whole result goes, not that key), a weight that is negative,
+  not finite or not a number, no weight at all (a ``weights`` shorter than
+  ``param_dicts``), a weight a millionfold over the round's own median, or
   a parameter schema -- names, shapes, dtypes -- that the majority of the
   round disagrees with. A skipped weight leaves the divisor, so the agents
   that remain keep their shares of each other, and a weight with no agent
@@ -393,8 +394,9 @@ def weighted_fedavg(
 
   Raises ``ValueError`` only where no single agent is to blame: an empty
   ``param_dicts``, no result surviving the skips, more of them skipped than
-  ``max_skipped`` allows, surviving weights that sum to zero, and a
-  parameter schema split with no majority to believe over the rest.
+  ``max_skipped`` allows, surviving weights that sum to zero or overflow a
+  float when summed, and a parameter schema split with no majority to
+  believe over the rest.
 
   Example::
 
