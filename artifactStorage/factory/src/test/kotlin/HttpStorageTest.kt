@@ -9,6 +9,8 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicInteger
@@ -336,5 +338,17 @@ class HttpStorageTest {
 
     storage.write("/artifacts/task-456/output.bin", "output".toByteArray().inputStream())
     assertEquals("output", String(storedContent["/artifacts/task-456/output.bin"]!!))
+  }
+
+  // The matrix itself is pinned in StorageStatusTest; this only proves the delegation.
+  @ParameterizedTest(name = "status={0} -> transient={1}")
+  @CsvSource("404, false", "503, true")
+  fun `HttpStorageException transient follows the retriable status matrix`(status: Int, expected: Boolean) {
+    assertEquals(expected, HttpStorageException(status, "x").transient)
+  }
+
+  @Test
+  fun `HttpStorageException with a null status code is transient`() {
+    assertEquals(true, HttpStorageException(null, "x").transient)
   }
 }

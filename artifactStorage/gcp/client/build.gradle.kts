@@ -9,6 +9,7 @@ dependencies {
   implementation(platform(libs.gcloudBom))
   implementation(libs.gcloudStorage)
   implementation(project(":artifactStorage:factory"))
+  api(project(":common:std"))
 
   testImplementation(project(":artifactStorage:gcp:server"))
   testImplementation(platform(libs.junitBom))

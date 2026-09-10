@@ -10,12 +10,23 @@ import org.jetbrains.ifed.meter.api.temporal.MetricsActivity
 import java.time.Duration
 
 val HEARTBEAT_TIMEOUT: Duration = Duration.ofMinutes(10)
+
+// Nothing heartbeats, so HeartbeatTimeout caps each attempt at 10 min: the sequence is ~106 min.
+private const val EXECUTOR_MAX_ATTEMPTS = 10
 internal fun executor() = Workflow.newActivityStub(
   ExecutionActivity::class.java,
   ActivityOptions.newBuilder()
     .setHeartbeatTimeout(HEARTBEAT_TIMEOUT)
     .setStartToCloseTimeout(HEARTBEAT_TIMEOUT.multipliedBy(100))
     .setTaskQueue(EXECUTION_TASK_QUEUE)
+    .setRetryOptions(
+      RetryOptions.newBuilder()
+        .setInitialInterval(Duration.ofSeconds(2))
+        .setBackoffCoefficient(2.0)
+        .setMaximumInterval(Duration.ofMinutes(1))
+        .setMaximumAttempts(EXECUTOR_MAX_ATTEMPTS)
+        .build()
+    )
     .build()
 )
 

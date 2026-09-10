@@ -9,16 +9,25 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactPaths
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.api.StorageStatus
 import org.jetbrains.ifed.artifactStorage.factory.GOOGLE_CLOUD_STORAGE_URL
 import org.jetbrains.ifed.artifactStorage.factory.StorageProvider
 import org.jetbrains.ifed.artifactStorage.factory.StorageRegistry
+import org.jetbrains.ifed.common.std.RetryableFailure
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
+import java.io.IOException
 import java.io.InputStream
 import java.net.URI
 import java.nio.channels.Channels
 import java.time.Duration
 import java.util.concurrent.TimeUnit
+
+class GcsStorageException(val statusCode: Int?, message: String, cause: Throwable?)
+  : IOException(message, cause), RetryableFailure {
+  // no status means the call never reached GCS
+  override val transient get() = statusCode == null || statusCode in StorageStatus.RETRIABLE
+}
 
 object GcsStorageProvider : StorageProvider<ArtifactStorageSpec.Gcs> {
   override fun create(spec: ArtifactStorageSpec.Gcs) = GcsBucket(spec)
@@ -74,11 +83,15 @@ class GcsBucket(private val spec: ArtifactStorageSpec.Gcs) : ArtifactStorage {
         Channels.newInputStream(blob.reader())
       }
     } catch (e: StorageException) {
-      throw RuntimeException("GCS error (code=${e.code}, reason=${e.reason}): gs://${spec.bucketName}/$blobName", e)
+      throw GcsStorageException(
+        e.code,
+        "GCS error (code=${e.code}, reason=${e.reason}): gs://${spec.bucketName}/$blobName",
+        e
+      )
     } catch (e: NoSuchElementException) {
       throw e
     } catch (e: Exception) {
-      throw RuntimeException("Failed to read from GCS: gs://${spec.bucketName}/$blobName", e)
+      throw GcsStorageException(null, "Failed to read from GCS: gs://${spec.bucketName}/$blobName", e)
     }
   }
 
@@ -93,8 +106,17 @@ class GcsBucket(private val spec: ArtifactStorageSpec.Gcs) : ArtifactStorage {
       }
     }
     ArtifactReference(path = path, checksum = "")
+  } catch (e: IllegalArgumentException) {
+    // resolveAbsolute rejects unsafe paths from inside this try; that verdict is permanent
+    throw e
+  } catch (e: StorageException) {
+    throw GcsStorageException(
+      e.code,
+      "GCS error (code=${e.code}, reason=${e.reason}): gs://${spec.bucketName}/$path",
+      e
+    )
   } catch (e: Exception) {
-    throw RuntimeException("Failed to write artifact to GCS ($spec): $path", e)
+    throw GcsStorageException(null, "Failed to write artifact to GCS ($spec): $path", e)
   }
 
   override suspend fun readAccess(ref: ArtifactReference, duration: Duration) = ArtifactReference(

@@ -7,7 +7,6 @@ dependencies {
   implementation(libs.bundles.kotlinxEcosystem)
   implementation(libs.bundles.logging)
   api(project(":artifactStorage:api"))
-  implementation(project(":common:std"))
 
   testImplementation(platform(libs.junitBom))
   testImplementation(libs.junitJupiter)

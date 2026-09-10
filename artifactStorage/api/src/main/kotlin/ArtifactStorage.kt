@@ -3,13 +3,16 @@ package org.jetbrains.ifed.artifactStorage.api
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import org.jetbrains.ifed.common.std.RetryableFailure
+import org.jetbrains.ifed.common.std.isTransientFailure
 import java.io.FilterInputStream
-import java.io.IOException
 import java.io.InputStream
 import java.nio.file.Path
 import java.time.Duration
 
-class MaxDownloadSizeExceededException(message: String) : Exception(message)
+class MaxDownloadSizeExceededException(message: String) : Exception(message), RetryableFailure {
+  override val transient = false
+}
 
 interface ArtifactStorage : AutoCloseable {
   val accessStorage: ArtifactStorageSpec
@@ -36,10 +39,9 @@ interface ArtifactStorage : AutoCloseable {
         }
         return targetFile.toPath()
       } catch (e: Exception) {
-        // Transient store errors (truncated stream, checksum mismatch, network) are retried with
-        // backoff, re-fetching the whole object so the checksum re-verifies each attempt.
+        // Each attempt re-fetches from byte 0; the failure's own verdict decides if there is another.
         attempt++
-        if (attempt >= DOWNLOAD_MAX_ATTEMPTS || !isTransientDownloadError(e)) {
+        if (attempt >= DOWNLOAD_MAX_ATTEMPTS || !isTransientFailure(e)) {
           targetFile.delete()
           throw e
         }
@@ -47,13 +49,6 @@ interface ArtifactStorage : AutoCloseable {
       }
     }
   }
-
-  private fun isTransientDownloadError(e: Throwable): Boolean =
-    generateSequence(e) { it.cause }.take(8).any {
-      it is IOException ||
-        it::class.java.simpleName == "ChecksumMismatchException" ||
-        it::class.java.simpleName == "HttpStorageException"
-    }
 
   suspend fun upload(source: Path, target: String): ArtifactReference {
     val srcFile = source.toFile()

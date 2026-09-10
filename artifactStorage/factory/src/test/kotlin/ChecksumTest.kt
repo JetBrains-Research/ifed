@@ -5,6 +5,7 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import java.io.InputStream
@@ -57,6 +58,11 @@ class ChecksumTest {
       "Checksum mismatch for 'test.txt': expected wrong-checksum, got e0ac3601005dfa1864f5392aabaf7d898b1b5bab854f1acb4491bcd806b76b0c",
       exception.message
     )
+  }
+
+  @Test
+  fun testChecksumMismatchExceptionIsPermanent() {
+    assertFalse(ChecksumMismatchException("p", "expected", "actual").transient)
   }
 
   @Test
