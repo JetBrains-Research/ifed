@@ -5,6 +5,7 @@ import io.temporal.workflow.Async
 import io.temporal.workflow.Promise
 import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
+import org.jetbrains.ifed.artifactStorage.api.ArtifactPaths
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
@@ -164,10 +165,20 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   }
 
   override fun propose(proposal: AgentProposal) {
+    // The id becomes this agent's upload path, so anything but a plain segment is dropped here:
+    // a signal handler must not throw, or the whole iteration stalls.
+    if (!ArtifactPaths.isSafeSegment(proposal.agentId)) {
+      log.warn("Proposal dropped: agent id is not a safe path segment, iteration=${Workflow.getInfo().workflowId}")
+      return
+    }
     proposalQueue.put(proposal)
   }
 
   override fun submit(submission: AgentSubmission) {
+    if (!ArtifactPaths.isSafeSegment(submission.agentId)) {
+      log.warn("Submission dropped: agent id is not a safe path segment, iteration=${Workflow.getInfo().workflowId}")
+      return
+    }
     submissionQueue.put(submission)
   }
 
@@ -231,7 +242,10 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     storage = iteration.storage,
   )
 
-  private fun makeTargetPath(agentId: String) = Path.of(iteration.computation.workDir, "$agentId.state").toString()
+  private fun makeTargetPath(agentId: String): String {
+    ArtifactPaths.requireSafeSegment(agentId, "agent id")
+    return Path.of(iteration.computation.workDir, "$agentId.state").toString()
+  }
 
   private fun prepare(): PreparationResult {
     log.info("Prepare phase: task=${iteration.taskId}, iteration=$iterationId")

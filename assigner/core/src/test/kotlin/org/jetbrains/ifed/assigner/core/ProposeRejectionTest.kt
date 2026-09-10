@@ -11,6 +11,7 @@ import io.temporal.workflow.WorkflowInterface
 import io.temporal.workflow.WorkflowMethod
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.assigner.api.http.AgentProposal
+import org.jetbrains.ifed.assigner.api.http.AgentSubmission
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.Timeout
 import java.time.Duration
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 
 // --- minimal dummy workflow types ------------------------------------------
@@ -196,5 +198,31 @@ class ProposeRejectionTest {
 
         assertNull(decision.upload, "oversized proposal must produce soft decline — upload must be null")
         assertEquals("agent-4", decision.agentId)
+    }
+
+    /**
+     * The driver builds the upload path out of the agent id, so an id that is not a plain
+     * path segment is declined here, before the iteration is signalled at all.
+     */
+    @Test
+    fun `propose with a path-traversal agent id declines before any workflow lookup`() = runTest {
+        val decision = core.propose(
+            AgentProposal(agentId = "../../other-task/result", iterationId = "any-nonexistent-id", sizeMb = 1)
+        )
+
+        assertNull(decision.upload, "traversal agent id must produce soft decline — upload must be null")
+    }
+
+    @Test
+    fun `submit with a path-traversal agent id is refused before any workflow lookup`() = runTest {
+        assertFalse(
+            core.submit(
+                AgentSubmission(
+                    agentId = "../../other-task/result",
+                    iterationId = "any-nonexistent-id",
+                    checksum = "c1",
+                )
+            )
+        )
     }
 }

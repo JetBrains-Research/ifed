@@ -5,6 +5,7 @@ import com.google.cloud.NoCredentials
 import com.google.cloud.storage.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.jetbrains.ifed.artifactStorage.api.ArtifactPaths
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
@@ -115,6 +116,8 @@ class GcsBucket(private val spec: ArtifactStorageSpec.Gcs) : ArtifactStorage {
   }
 
   private fun resolveAbsolute(path: String): String {
+    // GCS takes ".." as a literal name component, so containment has to be checked here.
+    ArtifactPaths.requireSafePath(path)
     val prefix = spec.prefix
     return if (prefix.isEmpty()) path else "$prefix/$path"
   }

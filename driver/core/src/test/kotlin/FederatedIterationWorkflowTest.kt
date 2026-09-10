@@ -4,6 +4,7 @@ import io.mockk.slot
 import io.mockk.verify
 import io.temporal.api.enums.v1.IndexedValueType
 import io.temporal.client.WorkflowClient
+import io.temporal.client.WorkflowQueryException
 import io.temporal.client.WorkflowStub
 import io.temporal.testing.TestWorkflowEnvironment
 import io.temporal.testing.TestWorkflowExtension
@@ -153,6 +154,36 @@ class FederatedIterationWorkflowTest {
     assertEquals("work/agent_plan.pb", agentTask.plan.path)
     assertEquals(ExecutionEngineType.KOTLIN, agentTask.engine.type)
     assertThrows<ExecutionException> { resultFuture.get() }
+  }
+
+  @Test
+  fun testUnsafeAgentIdNeverBecomesAnUploadPath(
+    workflow: FederatedIterationWorkflow,
+    testEnv: TestWorkflowEnvironment
+  ) = runTest {
+    val worker = testEnv.newWorker(EXECUTION_TASK_QUEUE)
+    worker.registerActivitiesImplementations(executorMock)
+    testEnv.start()
+
+    val iteration = makeIteration(cardinality = 1, workDir = "work")
+    val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
+    waitUntilAssignable(workflow)
+
+    assertThrows<WorkflowQueryException> { workflow.getApproval("../../other-task/result") }
+
+    // dropped, so the iteration still waits for its one real proposal
+    workflow.propose(AgentProposal("../../other-task/result", "", 100))
+    workflow.submit(AgentSubmission("../../other-task/result", "", ""))
+    workflow.propose(AgentProposal("a1", "", 100))
+    workflow.submit(AgentSubmission("a1", "", ""))
+
+    resultFuture.get()
+    val captor = slot<AggregationArgs>()
+    verify(exactly = 1) { executorMock.aggregate(capture(captor)) }
+    captor.captured.let {
+      assertEquals(1, it.agentStates.refs.size)
+      assertEquals("a1.state", it.agentStates.refs[0].path)
+    }
   }
 
   fun makeIteration(
