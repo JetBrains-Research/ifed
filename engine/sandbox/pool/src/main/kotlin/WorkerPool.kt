@@ -8,6 +8,7 @@ import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.time.delay
+import org.jetbrains.ifed.common.std.SandboxError
 import org.jetbrains.ifed.engine.api.server.NoopTaskEnvironment
 import org.jetbrains.ifed.engine.api.server.TaskEnvironment
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntimeFactory
@@ -323,7 +324,7 @@ class WorkerPool(
 
   private fun checkResponse(response: ExecuteResponse): ByteArray {
     if (response.error.isNotEmpty()) {
-      throw RuntimeException("Worker execution failed: ${response.error}")
+      throw RuntimeException("${SandboxError.WORKER_EXEC_PREFIX}${response.error}")
     }
     return response.payload.toByteArray()
   }

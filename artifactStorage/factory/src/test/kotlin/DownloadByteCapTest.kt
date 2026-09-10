@@ -59,6 +59,11 @@ class DownloadByteCapTest {
   }
 
   @Test
+  fun maxDownloadSizeExceededExceptionIsNotTransient() {
+    assertFalse(MaxDownloadSizeExceededException("x").transient)
+  }
+
+  @Test
   fun overCapWithChecksumStorageThrows() = runTest {
     val root = Files.createDirectory(tmp.resolve("root"))
     val checksummed = ChecksumAwareStorage(FileStorage(ArtifactStorageSpec.Fs(rootDir = root)))

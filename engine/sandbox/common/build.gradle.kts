@@ -10,4 +10,8 @@ dependencies {
   implementation(variantOf(libs.nettyEpollLinuxX86) { classifier("linux-x86_64") })
   implementation(variantOf(libs.nettyEpollLinuxAarch64) { classifier("linux-aarch_64") })
   implementation(libs.bundles.logging)
+
+  testImplementation(platform(libs.junitBom))
+  testImplementation(libs.junitJupiter)
+  testRuntimeOnly(libs.junitPlatformLauncher)
 }

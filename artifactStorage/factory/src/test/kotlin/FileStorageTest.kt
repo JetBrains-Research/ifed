@@ -1,8 +1,10 @@
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.factory.FsStorageException
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import java.nio.file.Files
@@ -128,5 +130,57 @@ class FileStorageTest {
     } finally {
       tmpDir.toFile().deleteRecursively()
     }
+  }
+
+  @Test
+  fun testReadMissingArtifactThrowsNoSuchElement() = runTest {
+    val tmpDir = Files.createTempDirectory("test-storage")
+    try {
+      val rootDir = tmpDir.toFile().toPath()
+      val spec = ArtifactStorageSpec.Fs(rootDir = rootDir)
+      val store = createArtifactStorage(spec)
+      assertThrows<NoSuchElementException> {
+        store.read(ArtifactReference("missing.txt", ""))
+      }
+    } finally {
+      tmpDir.toFile().deleteRecursively()
+    }
+  }
+
+  // A directory will never become a readable file, so it must be a permanent verdict, not retried.
+  @Test
+  fun testReadOfDirectoryThrowsNoSuchElement() = runTest {
+    val tmpDir = Files.createTempDirectory("test-storage")
+    try {
+      val rootDir = tmpDir.toFile().toPath()
+      val spec = ArtifactStorageSpec.Fs(rootDir = rootDir)
+      val store = createArtifactStorage(spec)
+      Files.createDirectories(rootDir.resolve("some-dir"))
+      assertThrows<NoSuchElementException> {
+        store.read(ArtifactReference("some-dir", ""))
+      }
+    } finally {
+      tmpDir.toFile().deleteRecursively()
+    }
+  }
+
+  @Test
+  fun testReadPathTraversalThrowsIllegalArgument() = runTest {
+    val tmpDir = Files.createTempDirectory("test-storage")
+    try {
+      val rootDir = tmpDir.toFile().toPath()
+      val spec = ArtifactStorageSpec.Fs(rootDir = rootDir)
+      val store = createArtifactStorage(spec)
+      assertThrows<IllegalArgumentException> {
+        store.read(ArtifactReference("../../../etc/passwd", ""))
+      }
+    } finally {
+      tmpDir.toFile().deleteRecursively()
+    }
+  }
+
+  @Test
+  fun testFsStorageExceptionIsTransient() {
+    assertTrue(FsStorageException("x", null).transient)
   }
 }

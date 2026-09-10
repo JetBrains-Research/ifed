@@ -2,6 +2,7 @@ package org.jetbrains.ifed.artifactStorage.factory
 
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
+import org.jetbrains.ifed.common.std.RetryableFailure
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.DigestInputStream
@@ -13,7 +14,10 @@ class ChecksumMismatchException(
   path: String,
   expected: String,
   actual: String
-) : Exception("Checksum mismatch for '$path': expected $expected, got $actual")
+) : Exception("Checksum mismatch for '$path': expected $expected, got $actual"), RetryableFailure {
+  // stored bytes that disagree with the recorded checksum disagree on every attempt
+  override val transient = false
+}
 
 class ChecksumAwareStorage(private val storage: ArtifactStorage) : ArtifactStorage {
   override val accessStorage = storage.accessStorage

@@ -6,6 +6,9 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.api.StorageStatus
+import org.jetbrains.ifed.common.std.RetryableFailure
+import org.jetbrains.ifed.common.std.isTransientFailure
 import java.io.IOException
 import java.io.InputStream
 import java.net.URI
@@ -16,7 +19,10 @@ import java.nio.file.Files
 import java.time.Duration
 
 class HttpStorageException(val statusCode: Int? = null, message: String, cause: Throwable? = null)
-  : IOException(message, cause)
+  : IOException(message, cause), RetryableFailure {
+  // no status means the request got no HTTP answer at all
+  override val transient get() = statusCode == null || statusCode in StorageStatus.RETRIABLE
+}
 
 class HttpStorage(private val spec: ArtifactStorageSpec.Http) : ArtifactStorage {
   companion object {
@@ -34,7 +40,6 @@ class HttpStorage(private val spec: ArtifactStorageSpec.Http) : ArtifactStorage 
       .connectTimeout(CONNECT_TIMEOUT)
       .build()
 
-    private val RETRIABLE_STATUSES = setOf(408, 429, 500, 502, 503, 504)
     private const val MAX_ATTEMPTS = 5
     private const val BASE_BACKOFF_MS = 500L
     private const val MAX_BACKOFF_MS = 8_000L
@@ -59,12 +64,6 @@ class HttpStorage(private val spec: ArtifactStorageSpec.Http) : ArtifactStorage 
       return resolvedUri
     }
 
-    private fun isTransient(e: Throwable): Boolean = when (e) {
-      is HttpStorageException -> e.statusCode in RETRIABLE_STATUSES
-      is IOException -> true
-      else -> false
-    }
-
     // Strip the signed-URL query so failure messages can't leak signature tokens.
     private fun safeUri(uri: URI): String = uri.toString().substringBefore('?')
   }
@@ -77,7 +76,7 @@ class HttpStorage(private val spec: ArtifactStorageSpec.Http) : ArtifactStorage 
       try {
         return block()
       } catch (e: Exception) {
-        if (attempt >= MAX_ATTEMPTS || !isTransient(e)) throw e
+        if (attempt >= MAX_ATTEMPTS || !isTransientFailure(e)) throw e
         val backoff = (BASE_BACKOFF_MS shl (attempt - 1)).coerceAtMost(MAX_BACKOFF_MS)
         delay(backoff + (0..250).random())
       }

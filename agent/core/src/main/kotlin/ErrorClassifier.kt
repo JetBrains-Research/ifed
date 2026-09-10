@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.agent.core
 
 import org.jetbrains.ifed.assigner.api.http.ErrorCategory
+import org.jetbrains.ifed.common.std.SandboxError
 import java.io.IOException
 import java.util.concurrent.TimeoutException
 
@@ -14,7 +15,6 @@ import java.util.concurrent.TimeoutException
  */
 object ErrorClassifier {
 
-  private const val WORKER_EXEC_PREFIX = "Worker execution failed: "
   private const val MAX_CAUSE_DEPTH = 16 // cycle-safety cap; real wrapper chains are 2-4 deep
 
   /**
@@ -31,32 +31,11 @@ object ErrorClassifier {
     return e
   }
 
-  /**
-   * The sandbox WorkerPool wraps sandbox-side errors as
-   * `RuntimeException("Worker execution failed: <SimpleName>: <message> at <file>:<line>")`
-   * because the original Throwable can't cross the worker process boundary.
-   * Recover the inner SimpleName + message so classification rules can match.
-   */
-  private data class SandboxInner(val typeName: String, val message: String)
-
-  private fun unwrapSandbox(e: Throwable): SandboxInner? {
-    if (e::class.java != RuntimeException::class.java) return null
-    val msg = e.message ?: return null
-    if (!msg.startsWith(WORKER_EXEC_PREFIX)) return null
-    val rest = msg.removePrefix(WORKER_EXEC_PREFIX)
-    val sep = rest.indexOf(": ")
-    if (sep <= 0) return null
-    val typeName = rest.substring(0, sep)
-    // Strip " at <file>:<line>" location suffix added by ErrorExtractor.
-    val cleaned = rest.substring(sep + 2).replace(Regex(" at [^\\s]+:\\d+$"), "")
-    return SandboxInner(typeName, cleaned)
-  }
-
   fun classify(e: Throwable): ErrorCategory {
     val cause = unwrap(e)
 
     // 0. Sandbox-wrapped errors: parse the inner type+message before applying rules.
-    unwrapSandbox(cause)?.let { return classifyByName(it.typeName, it.message) }
+    SandboxError.parse(cause)?.let { return classifyByName(it.typeName, it.message) }
 
     // 1. OOM — unambiguous.
     if (cause is OutOfMemoryError) return ErrorCategory.OUT_OF_MEMORY
@@ -147,10 +126,7 @@ object ErrorClassifier {
 
   // Worker-pool startup/liveness failures (ProcessWorkerRuntime / WorkerPool) → SANDBOX_FAILURE.
   private fun isWorkerStartupFailureMessage(msg: String): Boolean =
-    msg.contains("All workers are dead") ||
-      msg.contains("Unsupported OS") ||
-      (msg.contains("Worker") &&
-        (msg.contains("not started") || msg.contains("failed to become ready") || msg.contains("before becoming ready")))
+    SandboxError.isWorkerLivenessMessage(msg) || msg.contains("Unsupported OS")
 
   private fun isDatasetUnavailable(e: Throwable): Boolean {
     if (e !is IllegalStateException) return false

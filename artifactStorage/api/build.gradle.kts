@@ -4,7 +4,7 @@ plugins {
 }
 
 dependencies {
-  implementation(project(":common:std"))
+  api(project(":common:std"))
   implementation(libs.bundles.kotlinxEcosystem)
   implementation(libs.bundles.logging)
   implementation(libs.bundles.jackson)
