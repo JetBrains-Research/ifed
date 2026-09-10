@@ -10,4 +10,9 @@ dependencies {
   implementation(libs.bundles.jackson)
   api(libs.jacksonBom)
   api(libs.jacksonAnnotations)
+
+  testImplementation(platform(libs.junitBom))
+  testImplementation(libs.junitJupiter)
+  testImplementation(kotlin("test"))
+  testRuntimeOnly(libs.junitPlatformLauncher)
 }

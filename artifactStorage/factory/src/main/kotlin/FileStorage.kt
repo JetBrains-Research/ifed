@@ -44,5 +44,9 @@ class FileStorage(val spec: ArtifactStorageSpec.Fs) : ArtifactStorage {
   }
 
   override suspend fun readAccess(ref: ArtifactReference, duration: Duration) = ref
-  override suspend fun writeAccess(path: String, duration: Duration) = path
+
+  override suspend fun writeAccess(path: String, duration: Duration): String {
+    resolveSecure(path) // reject here, not only when the upload runs
+    return path
+  }
 }

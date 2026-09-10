@@ -147,5 +147,8 @@ class HttpStorage(private val spec: ArtifactStorageSpec.Http) : ArtifactStorage 
 
   override suspend fun readAccess(ref: ArtifactReference, duration: Duration) = ref
 
-  override suspend fun writeAccess(path: String, duration: Duration) = path
+  override suspend fun writeAccess(path: String, duration: Duration): String {
+    validateAndResolvePath(spec.endpoint, path) // reject here, not only when the upload runs
+    return path
+  }
 }

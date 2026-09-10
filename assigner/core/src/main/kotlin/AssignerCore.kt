@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import net.logstash.logback.marker.Markers
+import org.jetbrains.ifed.artifactStorage.api.ArtifactPaths
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.artifactStorage.gcp.client.GcsStorageProvider
 import org.jetbrains.ifed.assigner.api.http.*
@@ -72,6 +73,11 @@ class AssignerCore(
   }
 
   override suspend fun propose(proposal: AgentProposal): AgentProposalDecision {
+    // The driver turns this id into the upload path it then signs, so reject it before signalling.
+    if (!ArtifactPaths.isSafeSegment(proposal.agentId)) {
+      log.debug("Rejection: agent id is not a safe path segment")
+      return AgentProposalDecision(proposal, null)
+    }
     if (proposal.sizeMb !in 0..ctx.contributionSizeLimitMb) {
       log.debug("Rejection: proposal size exceeds the limit (${ctx.contributionSizeLimitMb} MB): ${proposal.sizeMb} MB")
       return AgentProposalDecision(proposal, null)
@@ -117,6 +123,10 @@ class AssignerCore(
   }
 
   override suspend fun submit(result: AgentSubmission): Boolean {
+    if (!ArtifactPaths.isSafeSegment(result.agentId)) {
+      log.debug("Rejection: agent id is not a safe path segment")
+      return false
+    }
     log.debug("Submit result for iteration ${result.iterationId} by agent ${result.agentId}")
     val iteration = client.newWorkflowStub(FederatedIterationWorkflow::class.java, result.iterationId)
     try {
