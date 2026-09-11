@@ -59,6 +59,12 @@ A label no runner carries does not fail the job — it leaves it queued until th
 expires, so never guess one.
 `script/ci/workflow-gates.test.sh` pins the allowed set, so a typo fails the gate instead of CD.
 
+`:engine:sandbox:isolation:linux` compiles its seccomp shims for both x86_64 and aarch64 inside
+`alpine:3` containers, so every Linux job that builds the project (`build`, `test`, `test-huge`,
+`publish-libs`, `publish-tool-stgn`) sets up QEMU first. Without it the arm64 container exits with
+`exec format error`. `:engine:pytorch:agent` and `tool/deploy.sh stable` do not reach those tasks
+and need no emulation.
+
 ### CD stages
 
 ```
