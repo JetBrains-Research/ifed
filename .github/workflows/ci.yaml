@@ -165,6 +165,12 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947  # v4.4.3
 
+      - name: Set up uv
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: '**/uv.lock'
+
       - name: Build
         run: ./gradlew build -x test
 
@@ -179,19 +185,15 @@ jobs:
         include:
           - tier: tiny
             runner: ubuntu-latest-8-cores-x64
-            venv: false
             native: false
           - tier: small
             runner: ubuntu-latest-8-cores-x64
-            venv: true
             native: true
           - tier: medium
             runner: ubuntu-latest-8-cores-x64
-            venv: false
             native: true
           - tier: big
             runner: ubuntu-latest-8-cores-x64
-            venv: true
             native: true
     steps:
       - name: Checkout
@@ -212,7 +214,6 @@ jobs:
           cache-read-only: true
 
       - name: Set up uv
-        if: matrix.venv
         uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
         with:
           enable-cache: true

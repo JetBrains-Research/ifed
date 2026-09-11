@@ -70,6 +70,12 @@ Both workflows export `IFED_CMAKE_JOBS=4`. `:engine:pytorch:agent:cmakeBuild` ot
 runner's memory — the job dies with `The runner has received a shutdown signal`, not with a
 Gradle error. The bridge Dockerfiles pin the same variable to `1`.
 
+`:engine:sandbox:agent:service:processResources` compiles a diagnostic plan with the test venv, so
+`:setupPytorchVenv` — a `uv sync` of `engine/pytorch/python/uv.lock` — is reachable from both
+`./gradlew build` and `:tool:shadowJar`. Every job that runs either installs uv. The four jobs that
+run Gradle without it (`affected`, `bridge-macos`, `bridge-linux`, `deploy-stgn-hive`) only resolve
+the project graph or build the agent bridge, and neither reaches the venv.
+
 ### CD stages
 
 ```
