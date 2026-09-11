@@ -65,6 +65,8 @@ def _template_source1(self, d0: "_IFED_D0") -> Dict[str, torch.Tensor]:
         input_ids, attention_mask = strings.get(self.emb[index]).tokenize(self.tok)
         out[self.emb_ids[index]] = input_ids
         out[self.emb_mask[index]] = attention_mask
+  elif self.source_is_module:
+    out = self.source_module(d0)
   elif self.has_tok:
     out = _IFED_USER_SOURCE(d0, self.tok)
   else:
@@ -73,7 +75,9 @@ def _template_source1(self, d0: "_IFED_D0") -> Dict[str, torch.Tensor]:
 
 
 def _template_source2(self, d0: "_IFED_D0", d1: "_IFED_D1") -> Dict[str, torch.Tensor]:
-  if self.has_tok:
+  if self.source_is_module:
+    out = self.source_module(d0, d1)
+  elif self.has_tok:
     out = _IFED_USER_SOURCE(d0, d1, self.tok)
   else:
     out = _IFED_USER_SOURCE(d0, d1)
@@ -83,7 +87,9 @@ def _template_source2(self, d0: "_IFED_D0", d1: "_IFED_D1") -> Dict[str, torch.T
 def _template_source3(
   self, d0: "_IFED_D0", d1: "_IFED_D1", d2: "_IFED_D2",
 ) -> Dict[str, torch.Tensor]:
-  if self.has_tok:
+  if self.source_is_module:
+    out = self.source_module(d0, d1, d2)
+  elif self.has_tok:
     out = _IFED_USER_SOURCE(d0, d1, d2, self.tok)
   else:
     out = _IFED_USER_SOURCE(d0, d1, d2)
