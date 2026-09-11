@@ -70,6 +70,18 @@ Both workflows export `IFED_CMAKE_JOBS=4`. `:engine:pytorch:agent:cmakeBuild` ot
 runner's memory — the job dies with `The runner has received a shutdown signal`, not with a
 Gradle error. The bridge Dockerfiles pin the same variable to `1`.
 
+Every Linux test job clears `kernel.apparmor_restrict_unprivileged_userns` before running the
+suite. Ubuntu 24.04 sets it to `1`, which denies the `uid_map` write inside a new user namespace.
+The sandbox takes that path whenever it has no `CAP_SYS_ADMIN` — as on a runner — so without the
+sysctl every process-isolation test fails with
+`unshare: write failed /proc/self/uid_map: Operation not permitted`.
+
+`:setupPytorchVenv` pins `UV_PYTHON=3.13`. Simulation syncs the executor project, which requires
+exactly 3.13, into that same venv; when uv built it with another minor it deletes and rebuilds the
+venv under the running tests, which wipes the repo-built `ifed` packages and races the second test
+fork. It stays hidden on a machine whose default interpreter is newer than 3.13, where uv picks
+3.13 on its own.
+
 `:engine:sandbox:agent:service:processResources` compiles a diagnostic plan with the test venv, so
 `:setupPytorchVenv` — a `uv sync` of `engine/pytorch/python/uv.lock` — is reachable from both
 `./gradlew build` and `:tool:shadowJar`. Every job that runs either installs uv. The four jobs that

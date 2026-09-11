@@ -251,6 +251,10 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('engine/pytorch/agent/CMakeLists.txt') }}
           restore-keys: cargo-${{ runner.os }}-
 
+      - name: Allow unprivileged user namespaces
+        # Ubuntu 24.04 confines them, which breaks the sandbox's `unshare --user` fallback.
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Test
         run: ./test.sh --${{ matrix.tier }}
 
@@ -323,6 +327,10 @@ jobs:
           # Via the environment: interpolation would write the secret into the step script.
           printf 'machine packages.jetbrains.team\nlogin %s\npassword %s\n' \
             "$NETRC_USER" "$NETRC_PASS" > "$HOME/.netrc"
+
+      - name: Allow unprivileged user namespaces
+        # Ubuntu 24.04 confines them, which breaks the sandbox's `unshare --user` fallback.
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Test
         env:
