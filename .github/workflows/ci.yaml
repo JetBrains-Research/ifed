@@ -28,6 +28,8 @@ permissions:
 env:
   # unbounded `cmake --build -j` compiles 18 libtorch units at once and OOMs the runner.
   IFED_CMAKE_JOBS: '4'
+  # every task venv the CLI creates must match the executor project's `requires-python == 3.13.*`.
+  UV_PYTHON: '3.13'
 
 jobs:
   affected:

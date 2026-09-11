@@ -82,6 +82,11 @@ venv under the running tests, which wipes the repo-built `ifed` packages and rac
 fork. It stays hidden on a machine whose default interpreter is newer than 3.13, where uv picks
 3.13 on its own.
 
+Both workflows also export `UV_PYTHON=3.13` for the same reason one level up: `ifed task run`
+creates a task venv from the example's own `pyproject.toml`, every example allows `>=3.10,<3.14`,
+and the simulation refuses to run a task venv whose minor differs from its own with
+`the task venv reports python=3.12, simulation runs 3.13`.
+
 `:engine:sandbox:agent:service:processResources` compiles a diagnostic plan with the test venv, so
 `:setupPytorchVenv` — a `uv sync` of `engine/pytorch/python/uv.lock` — is reachable from both
 `./gradlew build` and `:tool:shadowJar`. Every job that runs either installs uv. The four jobs that

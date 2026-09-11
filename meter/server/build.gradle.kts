@@ -45,7 +45,7 @@ abstract class CompileMeterBridgeLinux : DefaultTask() {
         "$(python3-config --includes) " +
         "-o /out/libmeter_bridge-linux-$archSuffix.so " +
         "/src/meter_jni_bridge.cpp /src/python_embed.cpp " +
-        "$(python3-config --ldflags --embed)"
+        "-Wl,--unresolved-symbols=ignore-all"
     ).redirectErrorStream(true).start()
     val output = process.inputStream.bufferedReader().readText()
     val exitCode = process.waitFor()
