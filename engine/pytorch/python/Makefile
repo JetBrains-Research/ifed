@@ -41,7 +41,8 @@ stamp-version:
 	          $(REPO_ROOT)/examples/pytorch-*/*/pyproject.toml \
 	          */pyproject.toml \
 	          ; do \
-		sed -i '' -E 's/($(STAMPED))==[0-9.]+/\1=='"$(VERSION)"'/g' $$f; \
+		[ -f "$$f" ] || continue; \
+		sed -E 's/($(STAMPED))==[0-9.]+/\1=='"$(VERSION)"'/g' "$$f" > "$$f.tmp" && mv "$$f.tmp" "$$f"; \
 	done
 
 build-native:
@@ -93,4 +94,5 @@ endif
 ifndef UV_PUBLISH_PASSWORD
 	$(error UV_PUBLISH_PASSWORD is not set)
 endif
-	uv run twine upload --skip-existing $(DIST)/* --repository-url $(PYPI_URL) --username $(UV_PUBLISH_USERNAME) --password $(UV_PUBLISH_PASSWORD)
+	@TWINE_USERNAME="$(UV_PUBLISH_USERNAME)" TWINE_PASSWORD="$(UV_PUBLISH_PASSWORD)" \
+	  uv run twine upload --skip-existing $(DIST)/* --repository-url $(PYPI_URL)

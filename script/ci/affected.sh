@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+#
+# Resolve which deployables a change set touches. Design notes: docs/deploy/ci-cd.md.
+#
+set -euo pipefail
+
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+REPO_ROOT=$(cd "$SCRIPT_DIR/../.." && pwd)
+. "$SCRIPT_DIR/lib.sh"
+
+usage() {
+  cat <<'EOF'
+Usage: affected.sh <base-sha>
+
+Resolves the manifest from `./gradlew dumpDeployables` against the paths in
+`git diff --name-only --no-renames <base-sha>...HEAD`. Writes services, libs, tool,
+bridge, wheels and any to $GITHUB_OUTPUT when set, and the whole resolution to stdout.
+A changed path that no deployable ships and no list ignores is fatal.
+
+Environment:
+  IFED_DEPLOYABLES_JSON  manifest to resolve against, instead of running Gradle
+  IFED_CHANGED_FILES     newline-separated paths, instead of running git diff
+EOF
+}
+
+# Touching any of these invalidates the whole graph, so everything is affected.
+GLOBAL_PREFIXES='[
+  "gradlew", "gradlew.bat", "gradle", "gradle.properties", "settings.gradle.kts",
+  "build.gradle.kts", "buildSrc", "script/common", "script/ci", ".dockerignore",
+  ".github", ".gitmodules"
+]'
+
+# Allowed to change without deploying anything: no artifact carries them.
+IGNORED_PREFIXES='[
+  "docs", ".claude", "infra", ".devcontainer", ".run", "examples", "qodana.yaml",
+  ".editorconfig", ".gitignore", "test.sh", "docker-compose.yaml", ".env", ".tmp",
+  "engine/pytorch/python/playground", "engine/pytorch/python/pyproject.toml",
+  "engine/pytorch/python/uv.lock", "engine/pytorch/python/README.md",
+  "artifactStorage/gcp/server", "engine/factory/inproc/server", "temporal/certs"
+]'
+
+
+base=""
+for arg in "$@"; do
+  case "$arg" in
+    -h|--help) usage; exit 0 ;;
+    -*) die "unknown argument: $arg (usage: $0 <base-sha>)" ;;
+    *)
+      [[ -z "$base" ]] || die "too many arguments (usage: $0 <base-sha>)"
+      base="$arg"
+      ;;
+  esac
+done
+
+command -v jq > /dev/null || die "jq is required"
+
+manifest="${IFED_DEPLOYABLES_JSON:-}"
+if [[ -z "$manifest" ]]; then
+  manifest="$REPO_ROOT/build/ci/deployables.json"
+  (cd "$REPO_ROOT" && ./gradlew -q dumpDeployables --no-configuration-cache >&2)
+fi
+[[ -f "$manifest" ]] || die "manifest not found: $manifest"
+
+deleted=""
+if [[ -n "${IFED_CHANGED_FILES+x}" ]]; then
+  changed="$IFED_CHANGED_FILES"
+else
+  [[ -n "$base" ]] || die "missing <base-sha> (usage: $0 <base-sha>)"
+  # --no-renames: a move changes the deployable it left, and rename detection reports only where
+  # it landed. quotePath off: a C-quoted non-ASCII path matches no prefix.
+  git_changed() { (cd "$REPO_ROOT" && git -c core.quotePath=false diff --name-only --no-renames "$@" "$base...HEAD"); }
+  changed=$(git_changed)
+  deleted=$(git_changed --diff-filter=D)
+fi
+
+result=$(printf '%s\n' "$changed" | jq -c -R -s \
+  --argjson globals "$GLOBAL_PREFIXES" \
+  --argjson ignored "$IGNORED_PREFIXES" \
+  --arg deleted "$deleted" \
+  --slurpfile manifest "$manifest" \
+  -f "$SCRIPT_DIR/affected.jq")
+
+if [[ "$(jq -r '.shadowed | length' <<< "$result")" != "0" ]]; then
+  echo "$0: these changed paths are ignored here but ship inside a deployable:" >&2
+  jq -r '.shadowed[] | "  " + .' <<< "$result" >&2
+  die "drop the ignore entry: it overrules the dependency graph"
+fi
+
+if [[ "$(jq -r '.unowned | length' <<< "$result")" != "0" ]]; then
+  echo "$0: these changed paths belong to no deployable:" >&2
+  jq -r '.unowned[] | "  " + .' <<< "$result" >&2
+  die "claim them in a deployable's extraPaths (build.gradle.kts) or ignore them in $0"
+fi
+
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+  {
+    echo "services=$(jq -c '.services' <<< "$result")"
+    echo "libs=$(jq -c '.libs' <<< "$result")"
+    echo "tool=$(jq -r '.tool' <<< "$result")"
+    echo "bridge=$(jq -r '.bridge' <<< "$result")"
+    echo "wheels=$(jq -r '.wheels' <<< "$result")"
+    echo "any=$(jq -r '.any' <<< "$result")"
+  } >> "$GITHUB_OUTPUT"
+fi
+
+jq . <<< "$result"

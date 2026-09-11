@@ -11,6 +11,7 @@ IFED ships through three deployment surfaces: local Docker for development, Kube
 - [Kubernetes](kubernetes.md) — gcloud / kubectl prerequisites, environments, namespaces.
 - [Helm](helm.md) — per-service deploy/uninstall scripts, rollback.
 - [Prod promote](prod-promote.md) — promote-from-staging deploy model.
+- [CI/CD](ci-cd.md) — GitHub Actions pipeline, affected detection, version gate.
 - [Terraform](infra-terraform.md) — `infra/` layout, OAuth credentials, init/apply.
 - [Tool channel](tool-channel.md) — publishing the `ifed` CLI to a channel.
 - [Operations](operations.md) — cloud-sql-proxy and recurring tasks.

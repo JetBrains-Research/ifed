@@ -1,0 +1,351 @@
+# CI/CD
+
+[IFED](../../README.md) / [Docs](../README.md) / [Deploy](README.md) / CI/CD
+
+Two GitHub Actions workflows: [`ci.yaml`](../../.github/workflows/ci.yaml) gates pull requests,
+[`cd.yaml`](../../.github/workflows/cd.yaml) ships every merge to `main` through staging to
+production. Both decide what to touch from the same affected-set resolver.
+
+## What runs when
+
+| Trigger | Workflow | Outcome |
+|---------|----------|---------|
+| Pull request, merge queue | `ci.yaml` | build + all five test tiers + version gate |
+| Push to `main` | `cd.yaml` | publish libs and CLI, deploy stgn, verify, promote prod, verify |
+
+### CI jobs
+
+| Job | Runner | Does |
+|-----|--------|------|
+| `affected` | `ubuntu-24.04` | resolves the affected set, runs the resolver, example-gate and workflow-gate self-tests |
+| `versions` | `ubuntu-24.04` | `script/ci/check-versions.sh` — blocking version gate |
+| `build` | `ubuntu-latest-8-cores-x64` | `./gradlew build -x test` |
+| `test (tiny/small/medium/big)` | `ubuntu-latest-8-cores-x64` | `./test.sh --<tier>`, one job per tier |
+| `test (huge)` | `ubuntu-latest-8-cores-x64` | `./test.sh --huge` — Docker, Python SDK, examples |
+| `ci-ok` | `ubuntu-24.04` | the single required status check; its context is its display name, `CI OK` |
+
+`ci-ok` is the single required check, and the workflow file it runs comes from the PR head — so a
+PR can write `if: false` on any job. Its verdict (`script/ci/ci-verdict.jq`) therefore demands
+`success` from every job, with one exception: `test-huge`, which may be `skipped` on a fork,
+because a fork PR has no index credentials. `ci-ok` says "fork — reduced suite" in its summary
+when that applies.
+
+**The merge queue is load-bearing.** A `pull_request` run grades a PR against its own branch
+point, so two PRs opened from the same commit can each bump `ifed-sdk` 1.0.0 → 1.0.1 and both
+pass. Only the `merge_group` run re-grades the second against a `main` that already carries
+1.0.1. Without a merge queue on `main`, the second merge lands, CD sees a bump against the last
+deployed sha, and `publish-dist` silently drops the duplicate wheel while the Maven publish
+overwrites — exactly what the gate exists to stop. Enable the merge queue and require `ci-ok`.
+
+### Gradle cache
+
+Actions caches are branch-scoped and a pull-request cache is unreadable from `main`, so nothing CI
+writes ever reaches CD. CI's own writer is `build`; every other Gradle job in either workflow sets
+`cache-read-only: true`, which keeps one authoritative entry per run instead of a race between
+eight.
+
+`versions` is CD's only writer, and it is a **partial** one: it runs a single Gradle task
+(`checkBridgeAbiLock`), so the entry it saves never resolved the configurations the heavy readers
+need (`:tool:shadowJar`, the deploy and promote jobs). CD is warmer than cold, not warm. `versions`
+is also gated on `.any`, so a docs-only push refreshes nothing. Adding `cache-read-only: true`
+there for consistency would silently make CD cold again.
+
+### Runners
+
+Every job runs on a runner the `jetbrains` org provides, not on a public GitHub label.
+`ubuntu-latest-8-cores-x64` comes from the enterprise; `federated-compute-macos-arm64` is an
+org-hosted macOS arm64 runner in the `federated-compute` group, and its name *is* its label.
+A label no runner carries does not fail the job — it leaves it queued until the timeout
+expires, so never guess one.
+`script/ci/workflow-gates.test.sh` pins the allowed set, so a typo fails the gate instead of CD.
+
+### CD stages
+
+```
+affected -> versions -> bridge-macos / bridge-linux / wheels-macos / wheels-linux
+                          -> publish-libs -> publish-tool-stgn
+                               -> deploy-stgn  (base -> core -> auth -> gate -> hive)
+                                    -> verify-stgn   ./examples/test.sh stgn   <- the gate (services + CLI)
+                                         -> promote-prod-tool (CLI + deps buckets)
+                                              -> promote-prod (same tier order, same tag)
+                                                   -> verify-prod  ./examples/test.sh prod
+```
+
+`verify-stgn` gates the **services and the CLI**, not everything above it. The Python wheels, the
+agent SDK Maven artifact and the bridge tarball each publish to one consumer-facing location in
+`publish-libs` / `bridge-*`, upstream of the gate — a consumer resolving `latest` picks them up
+whether or not stgn later passes. Staging them separately needs a second index per artifact kind,
+which this pipeline does not set up.
+
+One image tag per run: `main-<short-sha>`, computed in `affected` and passed explicitly to every
+`upgrade.sh`, so prod promotes exactly the tag staging graded. Deploy tiers follow the order in
+[helm](helm.md); a tier with no affected service is a skipped job, not a failure. macOS runners have
+no Docker daemon, so the macOS jobs build only the macOS bridge and the macOS `ifed-agent-abi` wheel.
+
+The bridge and wheel jobs gate themselves: `bridge-*` on `.bridge`, `wheels-*` on `.wheels` (a
+py-lib a named path reached). Neither can drop an artifact the index would have taken:
+`engine/pytorch/agent/deploy.sh` re-publishes only when the bridge hash moved, and `publish-dist`
+uploads with `--skip-existing`, so an unbumped version publishes nothing either way. `publish-libs`
+therefore carries `!cancelled()` — without it, one self-gated build job skipping would skip the
+whole publish and deploy chain, and `cd-ok` would read that as green.
+
+The diff base is the head of the **last successful CD run**, not the previous push. CD serializes
+on `concurrency: cd-main`, and GitHub drops a queued run when a newer one arrives: with a per-push
+base the dropped run's commits would appear in no run's diff and their services would never deploy.
+Reading the last green run makes the diff cumulative, so a displaced push is picked up by the next
+one, and a failed run's commits stay in scope until a run actually ships them. It falls back to
+`github.event.before`, then to `HEAD~1`, on the first run or after a force-push.
+
+A skipped job is not a passed job. Since a tier is legitimately skipped when it holds nothing
+affected, the gates cannot read `needs.*.result != 'failure'` and stop there: every job that
+publishes or deploys demands `needs.versions.result == 'success'`, and every prod job demands
+`needs.verify-stgn.result == 'success'`, so a blocked gate cannot be mistaken for a clean run.
+`cd-ok` runs with `if: always()` and prints every job's result — the failure that skipped the rest
+of the graph is always in that list.
+
+The same rule applies inside the two verify jobs: they tee the suite to a log and hand it to
+`script/ci/check-examples.sh` (see [Verify gate](#verify-gate)), because a suite that verified
+nothing must not promote to prod, nor report prod as verified.
+
+`promote-prod-tool` promotes the CLI **and** rsyncs the deps buckets, and it only acts when this
+run published a tool version of its own. That is safe because every bridge path lives under
+`engine/pytorch/agent/`, which is in `:tool`'s Gradle closure: `bridge` affected implies `tool`
+affected, so there is no run that publishes new deps and skips their promotion. Moving a bridge
+path out from under that module would break the implication.
+
+There is no automatic prod rollback: `helm_deploy` is already `--atomic --wait`, and rolling back one
+service out of a promoted set can leave a worse mix than the forward state. Use
+`helm rollback` as described in [helm](helm.md).
+
+## Affected detection
+
+`script/ci/affected.sh <base-sha>` answers "what does this change ship?".
+
+Deployables are declared once in the root `build.gradle.kts`; `./gradlew dumpDeployables` writes
+`build/ci/deployables.json` with every deployable, the transitive closure of its Gradle project
+dependencies and its `extraPaths`. The closure is taken over **every configuration a module
+declares** except test-scoped ones, so custom configurations count too — `workerJar` reaches the
+sandbox worker's engines, `bridgeVersion` and `agentAbiVersion` reach the C++ bridge — while
+`testImplementation` never widens the deploy set. The resolver then:
+
+1. marks **everything** if a global path changed: `gradlew`, `gradle/`, `gradle.properties`,
+   `settings.gradle.kts`, `build.gradle.kts`, `buildSrc/`, `script/common/`, `script/ci/`,
+   `.dockerignore`, `.github/` (workflows included), `.gitmodules`;
+2. otherwise owns each changed file by **longest-prefix match** over the project dirs and marks every
+   deployable whose module closure contains that dir;
+3. also marks a deployable when a changed path starts with one of its `extraPaths` prefixes or is its
+   `versionFile` (Dockerfile, `helm/`, `stgn/`, `prod/`, `VERSION` — the JVM graph cannot see those);
+4. ignores `docs/`, `.claude/`, `infra/`, `.devcontainer/`, `.run/`, `examples/`, `qodana.yaml`,
+   `.editorconfig`, `.gitignore`, `test.sh`, `docker-compose.yaml`, `.env`, `.tmp/`, the uv
+   workspace root (`engine/pytorch/python/{pyproject.toml,uv.lock,playground,README.md}`), the two
+   test-only modules (`artifactStorage/gcp/server`, `engine/factory/inproc/server`),
+   `temporal/certs/` (local TLS material, excluded from every image context by `.dockerignore`),
+   and **root-level** `*.md`.
+
+The ignore list is applied before ownership, so an ignored path really does mark nothing — which
+means an entry that covers a shipping module would overrule the dependency graph in silence. The
+resolver therefore fails when an ignored path is owned by a module some deployable ships: the two
+test-only modules above are ignored only while nothing depends on them outside tests. It is
+deliberately not a global `*.md` rule: `tool/src/main/resources/templates/{kotlin,pytorch}/README.md`
+ships inside the CLI jar, and a change there must deploy the tool.
+
+A changed path that is neither ignored nor owned **by a deployable** fails the resolver, printing the
+paths. Owning is not the same as having an owner: Gradle auto-creates a container project for every
+intermediate `include()` segment (`engine`, `driver/api`, `temporal`, …), and no deployable depends
+on one, so a file directly under a container dir ships nowhere and is reported unowned. An
+unplaceable path means the manifest has a gap, and deploying nothing for it is the worse answer.
+Claim it in a deployable's `extraPaths` or add it to the ignore list in `script/ci/affected.sh`.
+A new deployable is a new row in the manifest, plus a tier in `cd.yaml` — the CD `affected` job
+fails loudly when an affected service belongs to no tier.
+
+`script/ci/affected.test.sh` covers the resolver against a fixture manifest. Run it after editing
+either the script or the manifest shape.
+
+## Version gate
+
+`script/ci/check-versions.sh <base-sha>` fails the PR when:
+
+- a deployable with a `versionFile` (`agent/VERSION`, `engine/pytorch/python/VERSION`, both
+  `abi/*/pyproject.toml`) that a named path reached is not **strictly greater** than at the base
+  commit;
+- `:engine:pytorch:agent:checkBridgeAbiLock` is stale (bridge sources changed under an unchanged
+  `ifed-agent-abi` version). It asks for a bump but does not force one: `updateBridgeAbiLock`
+  rewrites the lock with the new hash and the old version, and `bridge-abi.lock` belongs to
+  `pytorch-agent-bridge`, not to the wheel — so the wheel jobs skip and the index keeps the old
+  bundled bridge under the same version. Bump `abi/agent/pyproject.toml` unless the change really
+  is contract-invisible;
+- `make -C engine/pytorch/python stamp-version` changes tracked files (unstamped `==` pins);
+- a committed `uv.lock` no longer resolves.
+
+The index permits overwrite, so republishing an unchanged version re-hashes the wheels and every
+committed lock that pins it starts failing. That is what the gate prevents.
+
+**Affected is not the same as owing a bump.** `affected.sh` keeps the two sets apart. The
+difference is the **global blanket**, not the dependency graph: both sets follow Gradle
+dependents, so a `common/std` edit puts `agent-sdk` in `.bumps` — its jar really does change.
+What `.bumps` drops is the fan-out a global path triggers.
+
+| Field | Means | Used by |
+|-------|-------|---------|
+| `.affected` | everything the change reaches, global fan-out and Gradle dependents included | the deploy jobs |
+| `.bumps` | deployables a **named path** reached: a module in their Gradle closure, an `extraPath`, or their `versionFile` | the bump gate |
+| `.libs` | the maven and py libraries in that same named-path set | `publish-libs` |
+| `.wheels` | true when that set holds a py-lib | `wheels-macos`, `wheels-linux` |
+
+A global path (say `gradle.properties`) affects all 17 deployables, but it changes no library's own
+sources, so it obliges no library to raise its version. The gate reads `.bumps` for that reason.
+
+`.libs` is deliberately **not** fanned out by a global path — it is keyed on the same set as
+`.bumps`. A Maven publish overwrites whatever version `agent/VERSION` names, so a fanned-out `.libs`
+would let a `gradle.properties` edit republish a different `agent-sdk` jar under an unchanged
+version while the bump gate, reading `.bumps`, correctly stays silent. `.services` and `.tool` keep
+the fan-out because they redeploy at an image tag computed from the commit, so repeating them is
+harmless. `.bridge` keeps it for a different reason: `engine/pytorch/agent/deploy.sh` republishes
+only when the content hash moved, so a fan-out costs a build and uploads nothing.
+
+`IFED_SKIP_INDEX_CHECKS=1` drops the lock check for runs without index credentials (fork PRs).
+
+## Verify gate
+
+`examples/test.sh` exits 0 whenever nothing failed, and it records a failed `setup.sh`, an
+unreachable server or a not-applicable mode as `SKIP`. A run that verified nothing is therefore
+a green run, and prod would promote on it. `script/ci/check-examples.sh <log> <env>` reads the
+suite's own summary line and fails when it is missing, appears more than once, reports zero
+passes, or reports more skips than the one example that legitimately never runs against a remote
+(`pytorch-gpu`). Both `verify-stgn` and `verify-prod` pipe the suite through `tee` and then run
+it. Adding a remote-skipping example means raising `MAX_SKIPS` in that script.
+
+## The first run
+
+The affected set is a diff against the last deployed commit, and the merge that lands this
+pipeline touches the workflows, the resolver and the deployable manifest. So the first CD run
+resolves **every** deployable — a full stgn deploy of all 17, the whole example suite, then a full
+automatic prod promotion — on a pipeline that has never executed end to end. Before merging:
+
+Ruleset `main` is active (merge queue, squash, required check `CI OK`), all five secrets are set,
+and the CD service account holds its twelve IAM bindings. Both runner labels resolve:
+`ubuntu-latest-8-cores-x64` from the enterprise, `federated-compute-macos-arm64` from the
+`federated-compute` group. Nothing is left to provision.
+
+Then watch the run. `promote-prod-*` needs no approval, so a stgn deploy that lands but verifies
+green on a broken service goes to prod on its own.
+
+## Re-running a stage
+
+- **Whole run:** re-run the workflow from the Actions tab. Every stage is idempotent — images and
+  bridge artifacts are content-addressed and skip when already published, `publish-dist` uses
+  `--skip-existing`, and `helm upgrade --install` converges.
+- **One stage:** "Re-run failed jobs" replays the failed job and everything after it. The image tag is
+  recomputed from the same commit, so it stays identical.
+- **Prod only:** re-running `promote-prod-*` promotes the same `main-<sha>` tag again.
+
+## Deploying by hand
+
+When CD is down, the local path is the same one CD drives:
+
+```bash
+TAG="main-$(git rev-parse --short HEAD)"
+./temporal/stgn/upgrade.sh "$TAG"
+./driver/stgn/upgrade.sh "$TAG"      # and assigner, executor, meter
+./auth/apikey/stgn/upgrade.sh "$TAG" # and auth/forward, auth/bearer
+./api-gate/stgn/upgrade.sh "$TAG"
+./agent/hive/stgn/upgrade.sh "$TAG"
+./examples/test.sh stgn
+# Promote the CLI and the deps buckets. `stable` names the version, so it ships what stgn was
+# verified with rather than whatever stgn points at by then.
+./tool/deploy.sh stable --version "$(curl -fsSL \
+  https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool/stgn/latest.txt)"
+./driver/prod/upgrade.sh "$TAG"      # same order as above
+./examples/test.sh prod
+```
+
+`./script/ci/affected.sh <base-sha>` prints which of those are actually needed.
+
+## Secrets, vars and IAM
+
+Repository **variables** (shared with `build-devcontainer.yaml`):
+
+| Name | Use |
+|------|-----|
+| `GCP_WORKLOAD_IDENTITY_PROVIDER` | Workload Identity Federation provider |
+| `GCP_SERVICE_ACCOUNT_EMAIL` | CD service account; also exported as `CLOUDSDK_CORE_ACCOUNT` |
+
+Repository **secrets**:
+
+| Name | Use |
+|------|-----|
+| `FEDOR_PUBLISH_TOKEN` | CLI channel and bridge uploads to the file repository |
+| `UV_PUBLISH_USERNAME` / `UV_PUBLISH_PASSWORD` | Python index. Also written to `~/.netrc`, but only in the jobs that read the index: `versions` (lock resolution), `deploy-stgn-core` and `deploy-stgn-hive` (the two image builds that mount it), and `verify-*` (the example suite) |
+| `SPACE_MAVEN_USERNAME` / `SPACE_MAVEN_PASSWORD` | agent SDK Maven publish |
+
+`ensure_gcloud_account` demands an `@jetbrains.com` login, which a federated identity is not; CD sets
+`CLOUDSDK_CORE_ACCOUNT` at workflow level, and the function early-returns.
+
+`id-token: write` is granted **per job**, not workflow-wide: only the thirteen jobs that call
+`google-github-actions/auth` can mint a token for the CD service account. `verify-stgn`,
+`verify-prod` and the wheel builds run downloaded and third-party code and hold none.
+`workflow-gates.test.sh` fails if that drifts either way.
+
+Credentials reach a step through `env:`, never through `${{ }}` inside the `run:` body — expression
+interpolation writes the plaintext into the step script on disk, where anything else in the job can
+read it.
+
+The CD service account is `gha-registry-push@gke-dev-dws-jbr.iam.gserviceaccount.com`. Every
+resource it touches lives in `jetbrains-fed-compute`, a different project, so all four grants are
+cross-project. Its Workload Identity access predates CD but covers only
+`europe-west4-docker.pkg.dev/gke-dev-dws-jbr/ml`, the devcontainer image in its own project — none
+of the grants below came with it. They are applied; the commands are kept for re-provisioning.
+
+| Grant | Scope |
+|-------|-------|
+| `roles/artifactregistry.writer` | repository `ifed` in `europe-west4` |
+| `roles/container.developer` | project-wide; GKE has no per-cluster IAM |
+| `roles/storage.objectAdmin` | buckets `ifed-stgn-deps`, `ifed-prod-deps` |
+| `roles/secretmanager.secretAccessor` | the eight secrets below, one binding each |
+
+The secret names do not share one prefix — `temporal/` and `monitoring/` predate the `ifed-` one
+(issue #269). All eight exist:
+
+```
+stgn-temporal-postgres-password   prod-temporal-postgres-password
+ifed-stgn-session-signing-key     ifed-prod-session-signing-key
+ifed-stgn-oauth-credentials       ifed-prod-oauth-credentials
+stgn-grafana-admin                prod-grafana-admin
+```
+
+```bash
+SA=serviceAccount:gha-registry-push@gke-dev-dws-jbr.iam.gserviceaccount.com
+P=jetbrains-fed-compute
+
+gcloud artifacts repositories add-iam-policy-binding ifed --project "$P" \
+  --location europe-west4 --member "$SA" --role roles/artifactregistry.writer
+
+gcloud projects add-iam-policy-binding "$P" --member "$SA" --role roles/container.developer
+
+for b in ifed-stgn-deps ifed-prod-deps; do
+  gcloud storage buckets add-iam-policy-binding "gs://$b" \
+    --member "$SA" --role roles/storage.objectAdmin
+done
+
+for s in stgn-temporal-postgres-password prod-temporal-postgres-password \
+         ifed-stgn-session-signing-key ifed-prod-session-signing-key \
+         ifed-stgn-oauth-credentials ifed-prod-oauth-credentials \
+         stgn-grafana-admin prod-grafana-admin; do
+  gcloud secrets add-iam-policy-binding "$s" --project "$P" \
+    --member "$SA" --role roles/secretmanager.secretAccessor
+done
+```
+
+`container.developer` cannot be scoped to one cluster, so it reaches every cluster in the project —
+`ifed-stgn` and `ifed-prod` today. Narrowing that is issue #265 (one service account for
+everything).
+
+The Workload Identity provider needs no change: `build-devcontainer.yaml` already authenticates
+this repo through `jbr-github/ml-res` on both `push: main` and `pull_request`, and CD runs only on
+`refs/heads/main`.
+
+## See also
+
+- [Helm](helm.md) — per-service deploy scripts and deployment order.
+- [Prod promote](prod-promote.md) — the promote-from-staging model CD automates.
+- [Tool channel](tool-channel.md) — CLI channel layout.

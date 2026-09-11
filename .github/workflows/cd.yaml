@@ -1,0 +1,1279 @@
+# Copyright 2025 JetBrains S.r.o.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+name: CD
+
+on:
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: cd-main
+  cancel-in-progress: false
+
+# id-token is granted per job: only the jobs that authenticate to GCP may mint a CD token.
+permissions:
+  contents: read
+
+env:
+  # ensure_gcloud_account demands an @jetbrains.com login unless this is already set.
+  CLOUDSDK_CORE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT_EMAIL }}
+  USE_GKE_GCLOUD_AUTH_PLUGIN: 'True'
+
+jobs:
+  affected:
+    name: Affected
+    permissions:
+      contents: read
+      actions: read  # read the last successful run's sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      tag: ${{ steps.context.outputs.tag }}
+      any: ${{ steps.resolve.outputs.any }}
+      libs: ${{ steps.resolve.outputs.libs }}
+      tool: ${{ steps.resolve.outputs.tool }}
+      wheels: ${{ steps.resolve.outputs.wheels }}
+      base: ${{ steps.context.outputs.base }}
+      tier_base: ${{ steps.tiers.outputs.base }}
+      tier_core: ${{ steps.tiers.outputs.core }}
+      tier_auth: ${{ steps.tiers.outputs.auth }}
+      tier_gate: ${{ steps.tiers.outputs.gate }}
+      tier_hive: ${{ steps.tiers.outputs.hive }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Resolve context
+        id: context
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUSHED_BASE: ${{ github.event.before }}
+        run: |
+          usable() { [ -n "$1" ] && git cat-file -e "${1}^{commit}" 2> /dev/null; }
+          # The last deployed commit, not the last push: a displaced run must not lose its diff.
+          deployed=$(gh run list --workflow cd.yaml --branch main --status success \
+            --limit 1 --json headSha --jq '.[0].headSha // empty') || deployed=""
+          if usable "$deployed"; then
+            base=$deployed
+          elif usable "$PUSHED_BASE"; then
+            base=$PUSHED_BASE
+          else
+            base=$(git rev-parse HEAD~1)
+          fi
+          # One tag for the whole run: prod must promote exactly the tag stgn tested.
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "tag=main-$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3  # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947  # v4.4.3
+        with:
+          cache-read-only: true
+
+      - name: Resolve affected deployables
+        id: resolve
+        shell: bash  # the default shell has no pipefail, so tee would mask a resolver failure
+        run: |
+          ./script/ci/affected.sh "${{ steps.context.outputs.base }}" | tee affected.json
+          {
+            echo "### Affected deployables (tag ${{ steps.context.outputs.tag }})"
+            echo '```json'
+            cat affected.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Split services into deploy tiers
+        id: tiers
+        run: |
+          # shellcheck disable=SC2016  # jq argument names are not shell variables
+          tier() { jq -r --arg t "$1" \
+            '"\($t)=" + ([.deployables | to_entries[] | select(.value.tier == $t) | .key]
+                          | map(select(. as $s | ($affected | index($s)) != null)) | tojson)' \
+            --argjson affected "$(jq -c '.services' affected.json)" build/ci/deployables.json; }
+          {
+            for t in $(jq -r '.tiers[]' build/ci/deployables.json); do tier "$t"; done
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload deployable manifest
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: deployables
+          path: build/ci/deployables.json
+          if-no-files-found: error  # the deploy jobs read it, and a warning would surface there
+
+  versions:
+    name: Versions
+    needs: affected
+    if: needs.affected.outputs.any == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3  # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947  # v4.4.3
+        # The one writer of the main-scoped Gradle cache: a PR's cache is unreadable from main.
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: '**/uv.lock'
+
+      - name: Write index credentials
+        env:
+          NETRC_USER: ${{ secrets.UV_PUBLISH_USERNAME }}
+          NETRC_PASS: ${{ secrets.UV_PUBLISH_PASSWORD }}
+        run: |
+          umask 077
+          # Via the environment: interpolation would write the secret into the step script.
+          printf 'machine packages.jetbrains.team\nlogin %s\npassword %s\n' \
+            "$NETRC_USER" "$NETRC_PASS" > "$HOME/.netrc"
+
+      - name: Download deployable manifest
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: deployables
+          path: build/ci
+
+      - name: Check versions
+        env:
+          IFED_DEPLOYABLES_JSON: build/ci/deployables.json  # already dumped by `affected`
+        run: ./script/ci/check-versions.sh "${{ needs.affected.outputs.base }}"
+
+  bridge-macos:
+    name: Bridge (macOS)
+    # No status function: the default "every need succeeded" is the gate we want here.
+    needs: [affected, versions]
+    if: needs.affected.outputs.bridge == 'true'
+    permissions:
+      contents: read
+      id-token: write  # Workload Identity Federation
+    runs-on: federated-compute-macos-arm64
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Set up JDK
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3  # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947  # v4.4.3
+        with:
+          cache-read-only: true
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # stable @ 2026-09-03
+
+      - name: Resolve libtorch version
+        id: libtorch
+        run: |
+          version=$(sed -n -E 's/^val libtorchVersion = "([^"]+)".*/\1/p' engine/pytorch/agent/build.gradle.kts)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Cache libtorch
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
+        with:
+          path: ~/.gradle/ifed-libtorch
+          key: libtorch-${{ runner.os }}-${{ runner.arch }}-${{ steps.libtorch.outputs.version }}
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@71f986410dfbc7added4569d411d040a91dc6935  # v2.1.8
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT_EMAIL }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f  # v2.2.1
+
+      - name: Deploy bridge
+        env:
+          FEDOR_PUBLISH_TOKEN: ${{ secrets.FEDOR_PUBLISH_TOKEN }}
+          IFED_DEPS_GCS_BUCKET: ifed-stgn-deps
+        run: ./engine/pytorch/agent/deploy.sh macos
+
+  bridge-linux:
+    name: Bridge (Linux x86_64)
+    needs: [affected, versions]
+    if: needs.affected.outputs.bridge == 'true'
+    permissions:
+      contents: read
+      id-token: write  # Workload Identity Federation
+    runs-on: ubuntu-latest-8-cores-x64
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Set up JDK
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3  # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947  # v4.4.3
+        with:
+          cache-read-only: true
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@71f986410dfbc7added4569d411d040a91dc6935  # v2.1.8
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT_EMAIL }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f  # v2.2.1
+
+      - name: Deploy bridge
+        env:
+          FEDOR_PUBLISH_TOKEN: ${{ secrets.FEDOR_PUBLISH_TOKEN }}
+          IFED_DEPS_GCS_BUCKET: ifed-stgn-deps
+        run: ./engine/pytorch/agent/deploy.sh linux-x86_64
+
+  wheels-macos:
+    name: Wheels (macOS)
+    needs: [affected, versions]
+    # publish-dist skips a version the index already has, so a fan-out build ships nothing.
+    if: needs.affected.outputs.wheels == 'true'
+    runs-on: federated-compute-macos-arm64
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Set up JDK
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3  # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947  # v4.4.3
+        with:
+          cache-read-only: true
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: '**/uv.lock'
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # stable @ 2026-09-03
+
+      - name: Resolve libtorch version
+        id: libtorch
+        run: |
+          version=$(sed -n -E 's/^val libtorchVersion = "([^"]+)".*/\1/p' engine/pytorch/agent/build.gradle.kts)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Cache libtorch
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
+        with:
+          path: ~/.gradle/ifed-libtorch
+          key: libtorch-${{ runner.os }}-${{ runner.arch }}-${{ steps.libtorch.outputs.version }}
+
+      - name: Build the macOS ifed-agent-abi wheel
+        run: make -C engine/pytorch/python wheel-native-host
+
+      - name: Upload wheels
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: wheels-macos
+          path: engine/pytorch/python/dist/*.whl
+
+  wheels-linux:
+    name: Wheels (Linux)
+    needs: [affected, versions]
+    # publish-dist skips a version the index already has, so a fan-out build ships nothing.
+    if: needs.affected.outputs.wheels == 'true'
+    runs-on: ubuntu-latest-8-cores-x64
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: '**/uv.lock'
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130  # v3.7.0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f  # v3.12.0
+
+      - name: Build the pure and linux wheels
+        run: make -C engine/pytorch/python wheels-pure wheels-native-linux
+
+      - name: Upload wheels
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: wheels-linux
+          path: engine/pytorch/python/dist/*.whl
+
+  publish-libs:
+    name: Publish libraries
+    # `versions` is a need, not a hope: publishing the version the gate rejected is unrecoverable.
+    needs: [affected, versions, bridge-macos, bridge-linux, wheels-macos, wheels-linux]
+    # Skip-tolerant: the bridge and wheel jobs gate themselves, and failure must still stop here.
+    if: >-
+      !cancelled()
+      && needs.versions.result == 'success'
+      && !contains(needs.*.result, 'failure')
+      && !contains(needs.*.result, 'cancelled')
+      && needs.affected.outputs.any == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Set up JDK
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3  # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947  # v4.4.3
+        with:
+          cache-read-only: true
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: '**/uv.lock'
+
+      - name: Download wheels
+        if: needs.affected.outputs.wheels == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          pattern: wheels-*
+          merge-multiple: true
+          path: engine/pytorch/python/dist
+
+      - name: Publish wheels
+        if: needs.affected.outputs.wheels == 'true'
+        env:
+          UV_PUBLISH_USERNAME: ${{ secrets.UV_PUBLISH_USERNAME }}
+          UV_PUBLISH_PASSWORD: ${{ secrets.UV_PUBLISH_PASSWORD }}
+        run: make -C engine/pytorch/python publish-dist
+
+      - name: Publish the agent SDK
+        if: contains(fromJSON(needs.affected.outputs.libs), 'agent-sdk')
+        env:
+          SPACE_MAVEN_USERNAME: ${{ secrets.SPACE_MAVEN_USERNAME }}
+          SPACE_MAVEN_PASSWORD: ${{ secrets.SPACE_MAVEN_PASSWORD }}
+        run: ./agent/deploy.sh
+
+  publish-tool-stgn:
+    name: Publish tool (stgn)
+    needs: [affected, versions, publish-libs]
+    if: needs.affected.outputs.tool == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.publish.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Set up JDK
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3  # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947  # v4.4.3
+        with:
+          cache-read-only: true
+
+      - name: Publish
+        id: publish
+        env:
+          FEDOR_PUBLISH_TOKEN: ${{ secrets.FEDOR_PUBLISH_TOKEN }}
+        run: ./tool/deploy.sh stgn --no-deps
+
+  deploy-stgn-base:
+    name: Deploy stgn (${{ matrix.service }})
+    needs: [affected, versions, publish-libs, publish-tool-stgn]
+    # publish-tool-stgn is skipped when the tool is untouched, so name every required upstream.
+    if: >-
+      !cancelled()
+      && needs.versions.result == 'success'
+      && needs.publish-libs.result == 'success'
+      && !contains(needs.*.result, 'failure')
+      && !contains(needs.*.result, 'cancelled')
+      && needs.affected.outputs.tier_base != '[]'
+    permissions:
+      contents: read
+      id-token: write  # Workload Identity Federation
+    runs-on: ubuntu-latest-8-cores-x64
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.affected.outputs.tier_base) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Download deployable manifest
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: deployables
+          path: build/ci
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@71f986410dfbc7added4569d411d040a91dc6935  # v2.1.8
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT_EMAIL }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f  # v2.2.1
+        with:
+          install_components: gke-gcloud-auth-plugin
+
+      - name: Set up Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4  # v4.3.1
+
+      - name: Deploy
+        env:
+          SERVICE: ${{ matrix.service }}
+          IMAGE_TAG: ${{ needs.affected.outputs.tag }}
+        run: |
+          script=$(jq -r --arg n "$SERVICE" '.deployables[$n].stgn' build/ci/deployables.json)
+          [ "$script" != "null" ] || { echo "no stgn deploy script for $SERVICE" >&2; exit 1; }
+          "./$script" "$IMAGE_TAG"
+
+  deploy-stgn-core:
+    name: Deploy stgn (${{ matrix.service }})
+    needs: [affected, versions, publish-libs, publish-tool-stgn, deploy-stgn-base]
+    if: >-
+      !cancelled()
+      && needs.versions.result == 'success'
+      && needs.publish-libs.result == 'success'
+      && !contains(needs.*.result, 'failure')
+      && !contains(needs.*.result, 'cancelled')
+      && needs.affected.outputs.tier_core != '[]'
+    permissions:
+      contents: read
+      id-token: write  # Workload Identity Federation
+    runs-on: ubuntu-latest-8-cores-x64
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.affected.outputs.tier_core) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Download deployable manifest
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: deployables
+          path: build/ci
+
+      - name: Authenticate to Google Cloud
+        id: auth
+        uses: google-github-actions/auth@71f986410dfbc7added4569d411d040a91dc6935  # v2.1.8
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT_EMAIL }}
+          token_format: 'access_token'
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f  # v2.2.1
+        with:
+          install_components: gke-gcloud-auth-plugin
+
+      - name: Login to GCP Artifact Registry
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9  # v3.7.0
+        with:
+          registry: europe-west4-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{ steps.auth.outputs.access_token }}
+
+      - name: Set up Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4  # v4.3.1
+
+      - name: Write index credentials
+        env:
+          NETRC_USER: ${{ secrets.UV_PUBLISH_USERNAME }}
+          NETRC_PASS: ${{ secrets.UV_PUBLISH_PASSWORD }}
+        run: |
+          umask 077
+          # Via the environment: interpolation would write the secret into the step script.
+          printf 'machine packages.jetbrains.team\nlogin %s\npassword %s\n' \
+            "$NETRC_USER" "$NETRC_PASS" > "$HOME/.netrc"
+
+      - name: Deploy
+        env:
+          SERVICE: ${{ matrix.service }}
+          IMAGE_TAG: ${{ needs.affected.outputs.tag }}
+        run: |
+          script=$(jq -r --arg n "$SERVICE" '.deployables[$n].stgn' build/ci/deployables.json)
+          [ "$script" != "null" ] || { echo "no stgn deploy script for $SERVICE" >&2; exit 1; }
+          "./$script" "$IMAGE_TAG"
+
+  deploy-stgn-auth:
+    name: Deploy stgn (${{ matrix.service }})
+    needs: [affected, versions, publish-libs, publish-tool-stgn, deploy-stgn-base, deploy-stgn-core]
+    if: >-
+      !cancelled()
+      && needs.versions.result == 'success'
+      && needs.publish-libs.result == 'success'
+      && !contains(needs.*.result, 'failure')
+      && !contains(needs.*.result, 'cancelled')
+      && needs.affected.outputs.tier_auth != '[]'
+    permissions:
+      contents: read
+      id-token: write  # Workload Identity Federation
+    runs-on: ubuntu-latest-8-cores-x64
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.affected.outputs.tier_auth) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Download deployable manifest
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: deployables
+          path: build/ci
+
+      - name: Authenticate to Google Cloud
+        id: auth
+        uses: google-github-actions/auth@71f986410dfbc7added4569d411d040a91dc6935  # v2.1.8
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT_EMAIL }}
+          token_format: 'access_token'
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f  # v2.2.1
+        with:
+          install_components: gke-gcloud-auth-plugin
+
+      - name: Login to GCP Artifact Registry
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9  # v3.7.0
+        with:
+          registry: europe-west4-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{ steps.auth.outputs.access_token }}
+
+      - name: Set up Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4  # v4.3.1
+
+      - name: Deploy
+        env:
+          SERVICE: ${{ matrix.service }}
+          IMAGE_TAG: ${{ needs.affected.outputs.tag }}
+        run: |
+          script=$(jq -r --arg n "$SERVICE" '.deployables[$n].stgn' build/ci/deployables.json)
+          [ "$script" != "null" ] || { echo "no stgn deploy script for $SERVICE" >&2; exit 1; }
+          "./$script" "$IMAGE_TAG"
+
+  deploy-stgn-gate:
+    name: Deploy stgn (${{ matrix.service }})
+    needs:
+      - affected
+      - versions
+      - publish-libs
+      - publish-tool-stgn
+      - deploy-stgn-base
+      - deploy-stgn-core
+      - deploy-stgn-auth
+    if: >-
+      !cancelled()
+      && needs.versions.result == 'success'
+      && needs.publish-libs.result == 'success'
+      && !contains(needs.*.result, 'failure')
+      && !contains(needs.*.result, 'cancelled')
+      && needs.affected.outputs.tier_gate != '[]'
+    permissions:
+      contents: read
+      id-token: write  # Workload Identity Federation
+    runs-on: ubuntu-latest-8-cores-x64
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.affected.outputs.tier_gate) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Download deployable manifest
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: deployables
+          path: build/ci
+
+      - name: Authenticate to Google Cloud
+        id: auth
+        uses: google-github-actions/auth@71f986410dfbc7added4569d411d040a91dc6935  # v2.1.8
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT_EMAIL }}
+          token_format: 'access_token'
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f  # v2.2.1
+        with:
+          install_components: gke-gcloud-auth-plugin
+
+      - name: Login to GCP Artifact Registry
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9  # v3.7.0
+        with:
+          registry: europe-west4-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{ steps.auth.outputs.access_token }}
+
+      - name: Set up Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4  # v4.3.1
+
+      - name: Deploy
+        env:
+          SERVICE: ${{ matrix.service }}
+          IMAGE_TAG: ${{ needs.affected.outputs.tag }}
+        run: |
+          script=$(jq -r --arg n "$SERVICE" '.deployables[$n].stgn' build/ci/deployables.json)
+          [ "$script" != "null" ] || { echo "no stgn deploy script for $SERVICE" >&2; exit 1; }
+          "./$script" "$IMAGE_TAG"
+
+  deploy-stgn-hive:
+    name: Deploy stgn (${{ matrix.service }})
+    needs:
+      - affected
+      - versions
+      - publish-libs
+      - publish-tool-stgn
+      - deploy-stgn-base
+      - deploy-stgn-core
+      - deploy-stgn-auth
+      - deploy-stgn-gate
+    if: >-
+      !cancelled()
+      && needs.versions.result == 'success'
+      && needs.publish-libs.result == 'success'
+      && !contains(needs.*.result, 'failure')
+      && !contains(needs.*.result, 'cancelled')
+      && needs.affected.outputs.tier_hive != '[]'
+    permissions:
+      contents: read
+      id-token: write  # Workload Identity Federation
+    runs-on: ubuntu-latest-8-cores-x64
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.affected.outputs.tier_hive) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Download deployable manifest
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: deployables
+          path: build/ci
+
+      # The hive upgrade re-deploys the agent bridge through Gradle before it builds the image.
+      - name: Set up JDK
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3  # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947  # v4.4.3
+        with:
+          cache-read-only: true
+
+      - name: Authenticate to Google Cloud
+        id: auth
+        uses: google-github-actions/auth@71f986410dfbc7added4569d411d040a91dc6935  # v2.1.8
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT_EMAIL }}
+          token_format: 'access_token'
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f  # v2.2.1
+        with:
+          install_components: gke-gcloud-auth-plugin
+
+      - name: Login to GCP Artifact Registry
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9  # v3.7.0
+        with:
+          registry: europe-west4-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{ steps.auth.outputs.access_token }}
+
+      - name: Set up Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4  # v4.3.1
+
+      - name: Write index credentials
+        env:
+          NETRC_USER: ${{ secrets.UV_PUBLISH_USERNAME }}
+          NETRC_PASS: ${{ secrets.UV_PUBLISH_PASSWORD }}
+        run: |
+          umask 077
+          # Via the environment: interpolation would write the secret into the step script.
+          printf 'machine packages.jetbrains.team\nlogin %s\npassword %s\n' \
+            "$NETRC_USER" "$NETRC_PASS" > "$HOME/.netrc"
+
+      - name: Deploy
+        env:
+          SERVICE: ${{ matrix.service }}
+          IMAGE_TAG: ${{ needs.affected.outputs.tag }}
+          FEDOR_PUBLISH_TOKEN: ${{ secrets.FEDOR_PUBLISH_TOKEN }}
+        run: |
+          script=$(jq -r --arg n "$SERVICE" '.deployables[$n].stgn' build/ci/deployables.json)
+          [ "$script" != "null" ] || { echo "no stgn deploy script for $SERVICE" >&2; exit 1; }
+          "./$script" "$IMAGE_TAG"
+
+  verify-stgn:
+    name: Verify stgn
+    # The choke point: every prod job hangs off this one, so it lists every stgn job.
+    needs:
+      - affected
+      - versions
+      - publish-libs
+      - publish-tool-stgn
+      - deploy-stgn-base
+      - deploy-stgn-core
+      - deploy-stgn-auth
+      - deploy-stgn-gate
+      - deploy-stgn-hive
+    if: >-
+      !cancelled()
+      && needs.versions.result == 'success'
+      && needs.publish-libs.result == 'success'
+      && !contains(needs.*.result, 'failure')
+      && !contains(needs.*.result, 'cancelled')
+      && needs.affected.outputs.any == 'true'
+    runs-on: ubuntu-latest-8-cores-x64
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Set up JDK
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3  # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: '**/uv.lock'
+
+      - name: Write index credentials
+        env:
+          NETRC_USER: ${{ secrets.UV_PUBLISH_USERNAME }}
+          NETRC_PASS: ${{ secrets.UV_PUBLISH_PASSWORD }}
+        run: |
+          umask 077
+          # Via the environment: interpolation would write the secret into the step script.
+          printf 'machine packages.jetbrains.team\nlogin %s\npassword %s\n' \
+            "$NETRC_USER" "$NETRC_PASS" > "$HOME/.netrc"
+
+      - name: Run the example suite against stgn
+        shell: bash  # the default shell has no pipefail, so tee would mask a suite failure
+        env:
+          TMPDIR: ${{ runner.temp }}  # examples/test.sh writes its logs under $TMPDIR
+        run: |
+          ./examples/test.sh stgn 2>&1 | tee "$RUNNER_TEMP/examples-stgn.log"
+          ./script/ci/check-examples.sh "$RUNNER_TEMP/examples-stgn.log" stgn
+
+      - name: Drop index credentials
+        if: always()
+        run: rm -f "$HOME/.netrc"
+
+      - name: Upload example logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: examples-stgn
+          path: |
+            ${{ runner.temp }}/ifed-example-*.log
+            ${{ runner.temp }}/examples-stgn.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  promote-prod-tool:
+    name: Promote tool and deps (prod)
+    # Nothing reaches prod unless verify-stgn actually passed — skipped is not passed.
+    needs: [affected, versions, verify-stgn, publish-tool-stgn]
+    if: >-
+      !cancelled()
+      && needs.verify-stgn.result == 'success'
+      && needs.affected.outputs.any == 'true'
+    permissions:
+      contents: read
+      id-token: write  # Workload Identity Federation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@71f986410dfbc7added4569d411d040a91dc6935  # v2.1.8
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT_EMAIL }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f  # v2.2.1
+
+      # Only the version this run verified: prod never promotes whatever stgn points at now.
+      - name: Promote
+        if: needs.publish-tool-stgn.outputs.version != ''
+        env:
+          FEDOR_PUBLISH_TOKEN: ${{ secrets.FEDOR_PUBLISH_TOKEN }}
+        run: >-
+          ./tool/deploy.sh stable --no-deps
+          --version "${{ needs.publish-tool-stgn.outputs.version }}"
+
+  promote-prod-base:
+    name: Promote prod (${{ matrix.service }})
+    needs: [affected, versions, verify-stgn, promote-prod-tool]
+    if: >-
+      needs.verify-stgn.result == 'success'
+      && needs.affected.outputs.tier_base != '[]'
+    permissions:
+      contents: read
+      id-token: write  # Workload Identity Federation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.affected.outputs.tier_base) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Download deployable manifest
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: deployables
+          path: build/ci
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@71f986410dfbc7added4569d411d040a91dc6935  # v2.1.8
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT_EMAIL }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f  # v2.2.1
+        with:
+          install_components: gke-gcloud-auth-plugin
+
+      - name: Set up Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4  # v4.3.1
+
+      - name: Promote
+        env:
+          SERVICE: ${{ matrix.service }}
+          IMAGE_TAG: ${{ needs.affected.outputs.tag }}
+        run: |
+          script=$(jq -r --arg n "$SERVICE" '.deployables[$n].prod' build/ci/deployables.json)
+          [ "$script" != "null" ] || { echo "no prod deploy script for $SERVICE" >&2; exit 1; }
+          "./$script" "$IMAGE_TAG"
+
+  promote-prod-core:
+    name: Promote prod (${{ matrix.service }})
+    needs: [affected, versions, verify-stgn, promote-prod-tool, promote-prod-base]
+    # An earlier tier is skipped when it holds no affected service, hence !cancelled().
+    if: >-
+      !cancelled()
+      && needs.versions.result == 'success'
+      && needs.verify-stgn.result == 'success'
+      && !contains(needs.*.result, 'failure')
+      && !contains(needs.*.result, 'cancelled')
+      && needs.affected.outputs.tier_core != '[]'
+    permissions:
+      contents: read
+      id-token: write  # Workload Identity Federation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.affected.outputs.tier_core) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Download deployable manifest
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: deployables
+          path: build/ci
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@71f986410dfbc7added4569d411d040a91dc6935  # v2.1.8
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT_EMAIL }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f  # v2.2.1
+        with:
+          install_components: gke-gcloud-auth-plugin
+
+      - name: Set up Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4  # v4.3.1
+
+      - name: Promote
+        env:
+          SERVICE: ${{ matrix.service }}
+          IMAGE_TAG: ${{ needs.affected.outputs.tag }}
+        run: |
+          script=$(jq -r --arg n "$SERVICE" '.deployables[$n].prod' build/ci/deployables.json)
+          [ "$script" != "null" ] || { echo "no prod deploy script for $SERVICE" >&2; exit 1; }
+          "./$script" "$IMAGE_TAG"
+
+  promote-prod-auth:
+    name: Promote prod (${{ matrix.service }})
+    needs:
+      - affected
+      - versions
+      - verify-stgn
+      - promote-prod-tool
+      - promote-prod-base
+      - promote-prod-core
+    if: >-
+      !cancelled()
+      && needs.versions.result == 'success'
+      && needs.verify-stgn.result == 'success'
+      && !contains(needs.*.result, 'failure')
+      && !contains(needs.*.result, 'cancelled')
+      && needs.affected.outputs.tier_auth != '[]'
+    permissions:
+      contents: read
+      id-token: write  # Workload Identity Federation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.affected.outputs.tier_auth) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Download deployable manifest
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: deployables
+          path: build/ci
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@71f986410dfbc7added4569d411d040a91dc6935  # v2.1.8
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT_EMAIL }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f  # v2.2.1
+        with:
+          install_components: gke-gcloud-auth-plugin
+
+      - name: Set up Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4  # v4.3.1
+
+      - name: Promote
+        env:
+          SERVICE: ${{ matrix.service }}
+          IMAGE_TAG: ${{ needs.affected.outputs.tag }}
+        run: |
+          script=$(jq -r --arg n "$SERVICE" '.deployables[$n].prod' build/ci/deployables.json)
+          [ "$script" != "null" ] || { echo "no prod deploy script for $SERVICE" >&2; exit 1; }
+          "./$script" "$IMAGE_TAG"
+
+  promote-prod-gate:
+    name: Promote prod (${{ matrix.service }})
+    needs:
+      - affected
+      - versions
+      - verify-stgn
+      - promote-prod-tool
+      - promote-prod-base
+      - promote-prod-core
+      - promote-prod-auth
+    if: >-
+      !cancelled()
+      && needs.versions.result == 'success'
+      && needs.verify-stgn.result == 'success'
+      && !contains(needs.*.result, 'failure')
+      && !contains(needs.*.result, 'cancelled')
+      && needs.affected.outputs.tier_gate != '[]'
+    permissions:
+      contents: read
+      id-token: write  # Workload Identity Federation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.affected.outputs.tier_gate) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Download deployable manifest
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: deployables
+          path: build/ci
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@71f986410dfbc7added4569d411d040a91dc6935  # v2.1.8
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT_EMAIL }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f  # v2.2.1
+        with:
+          install_components: gke-gcloud-auth-plugin
+
+      - name: Set up Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4  # v4.3.1
+
+      - name: Promote
+        env:
+          SERVICE: ${{ matrix.service }}
+          IMAGE_TAG: ${{ needs.affected.outputs.tag }}
+        run: |
+          script=$(jq -r --arg n "$SERVICE" '.deployables[$n].prod' build/ci/deployables.json)
+          [ "$script" != "null" ] || { echo "no prod deploy script for $SERVICE" >&2; exit 1; }
+          "./$script" "$IMAGE_TAG"
+
+  promote-prod-hive:
+    name: Promote prod (${{ matrix.service }})
+    needs:
+      - affected
+      - versions
+      - verify-stgn
+      - promote-prod-tool
+      - promote-prod-base
+      - promote-prod-core
+      - promote-prod-auth
+      - promote-prod-gate
+    if: >-
+      !cancelled()
+      && needs.versions.result == 'success'
+      && needs.verify-stgn.result == 'success'
+      && !contains(needs.*.result, 'failure')
+      && !contains(needs.*.result, 'cancelled')
+      && needs.affected.outputs.tier_hive != '[]'
+    permissions:
+      contents: read
+      id-token: write  # Workload Identity Federation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.affected.outputs.tier_hive) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Download deployable manifest
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: deployables
+          path: build/ci
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@71f986410dfbc7added4569d411d040a91dc6935  # v2.1.8
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT_EMAIL }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f  # v2.2.1
+        with:
+          install_components: gke-gcloud-auth-plugin
+
+      - name: Set up Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4  # v4.3.1
+
+      - name: Promote
+        env:
+          SERVICE: ${{ matrix.service }}
+          IMAGE_TAG: ${{ needs.affected.outputs.tag }}
+        run: |
+          script=$(jq -r --arg n "$SERVICE" '.deployables[$n].prod' build/ci/deployables.json)
+          [ "$script" != "null" ] || { echo "no prod deploy script for $SERVICE" >&2; exit 1; }
+          "./$script" "$IMAGE_TAG"
+
+  verify-prod:
+    name: Verify prod
+    needs:
+      - affected
+      - verify-stgn
+      - promote-prod-tool
+      - promote-prod-base
+      - promote-prod-core
+      - promote-prod-auth
+      - promote-prod-gate
+      - promote-prod-hive
+    if: >-
+      !cancelled()
+      && needs.verify-stgn.result == 'success'
+      && needs.promote-prod-tool.result == 'success'
+      && !contains(needs.*.result, 'failure')
+      && !contains(needs.*.result, 'cancelled')
+      && needs.affected.outputs.any == 'true'
+    runs-on: ubuntu-latest-8-cores-x64
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Set up JDK
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3  # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: '**/uv.lock'
+
+      - name: Write index credentials
+        env:
+          NETRC_USER: ${{ secrets.UV_PUBLISH_USERNAME }}
+          NETRC_PASS: ${{ secrets.UV_PUBLISH_PASSWORD }}
+        run: |
+          umask 077
+          # Via the environment: interpolation would write the secret into the step script.
+          printf 'machine packages.jetbrains.team\nlogin %s\npassword %s\n' \
+            "$NETRC_USER" "$NETRC_PASS" > "$HOME/.netrc"
+
+      - name: Run the example suite against prod
+        shell: bash  # the default shell has no pipefail, so tee would mask a suite failure
+        env:
+          TMPDIR: ${{ runner.temp }}  # examples/test.sh writes its logs under $TMPDIR
+        run: |
+          ./examples/test.sh prod 2>&1 | tee "$RUNNER_TEMP/examples-prod.log"
+          ./script/ci/check-examples.sh "$RUNNER_TEMP/examples-prod.log" prod
+
+      - name: Drop index credentials
+        if: always()
+        run: rm -f "$HOME/.netrc"
+
+      - name: Upload example logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: examples-prod
+          path: |
+            ${{ runner.temp }}/ifed-example-*.log
+            ${{ runner.temp }}/examples-prod.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  cd-ok:
+    name: CD OK
+    needs:
+      - affected
+      - versions
+      - bridge-macos
+      - bridge-linux
+      - wheels-macos
+      - wheels-linux
+      - publish-libs
+      - publish-tool-stgn
+      - deploy-stgn-base
+      - deploy-stgn-core
+      - deploy-stgn-auth
+      - deploy-stgn-gate
+      - deploy-stgn-hive
+      - verify-stgn
+      - promote-prod-tool
+      - promote-prod-base
+      - promote-prod-core
+      - promote-prod-auth
+      - promote-prod-gate
+      - promote-prod-hive
+      - verify-prod
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check results
+        shell: bash
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"' | tee results.txt
+          # A gate blocking on a failure skips its job, so read the failure, not the skip.
+          bad=$(jq -r 'to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | .key' <<< "$NEEDS")
+          {
+            echo '### CD result'
+            echo '```'
+            cat results.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$bad" ]; then
+            echo "failed or cancelled: $bad" >&2
+            exit 1
+          fi
