@@ -19,6 +19,8 @@ RUN --mount=type=cache,target=/root/.cache/pip,id=pip-cache \
 RUN --mount=type=cache,id=gradle-bridge,target=/home/gradle/.gradle,sharing=locked \
     ./gradlew :engine:pytorch:agent:computeBridgeVersion --no-daemon --no-configuration-cache
 
+# Capped: 21 libtorch translation units at once exhaust an 8-core builder's memory.
+ARG IFED_CMAKE_JOBS=4
 RUN --mount=type=cache,target=/root/.cargo/registry,id=cargo-registry \
     --mount=type=cache,target=/root/.cargo/git,id=cargo-git \
     cmake -B /tmp/bridge-build -S engine/pytorch/agent \
@@ -26,7 +28,7 @@ RUN --mount=type=cache,target=/root/.cargo/registry,id=cargo-registry \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_LIBRARY_OUTPUT_DIRECTORY=/opt/bridge \
     -DCMAKE_RUNTIME_OUTPUT_DIRECTORY=/opt/bridge && \
-    cmake --build /tmp/bridge-build --config Release -j && \
+    cmake --build /tmp/bridge-build --config Release -j "$IFED_CMAKE_JOBS" && \
     rm -rf /tmp/bridge-build
 
 RUN TORCH_LIB="$(python3 -c 'import torch, os; print(os.path.join(os.path.dirname(torch.__file__), "lib"))')" && \

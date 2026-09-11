@@ -68,7 +68,9 @@ and need no emulation.
 Both workflows export `IFED_CMAKE_JOBS=4`. `:engine:pytorch:agent:cmakeBuild` otherwise runs
 `cmake --build -j` with no limit, and 18 parallel libtorch translation units exhaust the
 runner's memory — the job dies with `The runner has received a shutdown signal`, not with a
-Gradle error. The bridge Dockerfiles pin the same variable to `1`.
+Gradle error. The emulated bridge Dockerfiles pin the same variable to `1`. `Dockerfile.bridge`
+calls `cmake` directly rather than through Gradle, so it carries its own `ARG IFED_CMAKE_JOBS=4`;
+without it the docker-mode example suite killed the runner the same way.
 
 Every Linux test job clears `kernel.apparmor_restrict_unprivileged_userns` before running the
 suite. Ubuntu 24.04 sets it to `1`, which denies the `uid_map` write inside a new user namespace.
