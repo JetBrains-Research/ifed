@@ -65,6 +65,11 @@ expires, so never guess one.
 `exec format error`. `:engine:pytorch:agent` and `tool/deploy.sh stable` do not reach those tasks
 and need no emulation.
 
+Both workflows export `IFED_CMAKE_JOBS=4`. `:engine:pytorch:agent:cmakeBuild` otherwise runs
+`cmake --build -j` with no limit, and 18 parallel libtorch translation units exhaust the
+runner's memory — the job dies with `The runner has received a shutdown signal`, not with a
+Gradle error. The bridge Dockerfiles pin the same variable to `1`.
+
 ### CD stages
 
 ```

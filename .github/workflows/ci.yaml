@@ -25,6 +25,10 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # unbounded `cmake --build -j` compiles 18 libtorch units at once and OOMs the runner.
+  IFED_CMAKE_JOBS: '4'
+
 jobs:
   affected:
     name: Affected

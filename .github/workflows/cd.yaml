@@ -31,6 +31,8 @@ env:
   # ensure_gcloud_account demands an @jetbrains.com login unless this is already set.
   CLOUDSDK_CORE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT_EMAIL }}
   USE_GKE_GCLOUD_AUTH_PLUGIN: 'True'
+  # unbounded `cmake --build -j` compiles 18 libtorch units at once and OOMs the runner.
+  IFED_CMAKE_JOBS: '4'
 
 jobs:
   affected:
