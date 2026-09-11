@@ -224,10 +224,18 @@ cleanup_example() {
   rm -rf "$SCRIPT_DIR/$name/runs" "$SCRIPT_DIR/$name"/*/runs
 }
 
+# A `gpu: true` task fails on an agent without one: MPS ships with macOS arm64, CUDA needs
+# both the opt-in and a real device.
+gpu_available() {
+  [[ "$(uname -s)" == "Darwin" && "$(uname -m)" == "arm64" ]] && return 0
+  [[ "${IFED_ALLOW_PYTORCH_CUDA:-}" == "true" ]] && nvidia-smi -L >/dev/null 2>&1
+}
+
 should_skip() {
   local name="$1" mode="$2"
-  [[ "$name" == "pytorch-gpu" && ( "$mode" == "stgn" || "$mode" == "prod" || "$mode" == "docker" ) ]] && return 0
-  return 1
+  [[ "$name" != "pytorch-gpu" ]] && return 1
+  [[ "$mode" == "stgn" || "$mode" == "prod" || "$mode" == "docker" ]] && return 0
+  [[ "$mode" == "simulation" ]] && ! gpu_available
 }
 
 declare -a FAILURE_LOGS=()

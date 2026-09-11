@@ -87,6 +87,10 @@ creates a task venv from the example's own `pyproject.toml`, every example allow
 and the simulation refuses to run a task venv whose minor differs from its own with
 `the task venv reports python=3.12, simulation runs 3.13`.
 
+The `huge` tier's example suite skips `pytorch-gpu` in simulation. The task sets `gpu: true`, and
+`examples/test.sh` counts a GPU as present only on macOS arm64 (MPS) or on Linux with
+`IFED_ALLOW_PYTORCH_CUDA=true` and a working `nvidia-smi -L` — neither holds on a runner.
+
 `:engine:sandbox:agent:service:processResources` compiles a diagnostic plan with the test venv, so
 `:setupPytorchVenv` — a `uv sync` of `engine/pytorch/python/uv.lock` — is reachable from both
 `./gradlew build` and `:tool:shadowJar`. Every job that runs either installs uv. The four jobs that
