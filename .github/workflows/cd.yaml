@@ -49,6 +49,7 @@ jobs:
       any: ${{ steps.resolve.outputs.any }}
       libs: ${{ steps.resolve.outputs.libs }}
       tool: ${{ steps.resolve.outputs.tool }}
+      bridge: ${{ steps.resolve.outputs.bridge }}
       wheels: ${{ steps.resolve.outputs.wheels }}
       base: ${{ steps.context.outputs.base }}
       tier_base: ${{ steps.tiers.outputs.base }}

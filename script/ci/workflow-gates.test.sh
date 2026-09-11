@@ -345,6 +345,25 @@ assert_needs_refs_resolve() { q "$1" "$TMP_DIR/needs-refs.jq"; }
 assert_self_gated_skips_alone() { q "$1" "$TMP_DIR/self-gated.jq"; }
 assert_huge_runs_only_in_queue() { jq -r -f "$TMP_DIR/huge-queue.jq" "$1"; }
 
+# An unexported output reads as the empty string, so a job gated on one just skips - no error,
+# no red check. This is how `bridge` never deployed.
+cat > "$TMP_DIR/output-refs.jq" << 'JQ'
+def outrefs($n):
+  [ $J[$n] | tostring
+    | match("needs\\.([A-Za-z0-9_-]+)\\.outputs\\.([A-Za-z0-9_-]+)"; "g")
+    | {job: .captures[0].string, out: .captures[1].string} ] | unique;
+[ jobnames[] as $n | outrefs($n)[] | {n: $n} + . ] as $all
+| if ($all | length) == 0 then
+    "no job reads needs.<job>.outputs.<name> - this check would be vacuous"
+  else
+    $all[] as $r
+    | select((($J[$r.job].outputs // {}) | has($r.out)) | not)
+    | $r.n + ": reads needs." + $r.job + ".outputs." + $r.out
+      + ", which " + $r.job + " does not export"
+  end
+JQ
+assert_output_refs_resolve() { q "$1" "$TMP_DIR/output-refs.jq"; }
+
 # ---------------------------------------------------------------------------
 # The required check's verdict
 # ---------------------------------------------------------------------------
@@ -477,6 +496,10 @@ check "ci: no job holds id-token" assert_id_token_scope "$CI_JSON"
 check "ci: ci-ok still carries the name main's ruleset requires" \
   assert_required_check_name "$CI_JSON"
 check "cd: every runner label is one we declared" assert_runner_labels "$CD_JSON"
+check "cd: every needs.<job>.outputs.<name> a job reads is exported" \
+  assert_output_refs_resolve "$CD_JSON"
+check "ci: every needs.<job>.outputs.<name> a job reads is exported" \
+  assert_output_refs_resolve "$CI_JSON"
 check "ci: every runner label is one we declared" assert_runner_labels "$CI_JSON"
 check "cd: every needs reference in a condition is declared" assert_needs_refs_resolve "$CD_JSON"
 check "ci: every needs reference in a condition is declared" assert_needs_refs_resolve "$CI_JSON"
@@ -581,6 +604,10 @@ check_detects "regression: a job missing from the aggregate" assert_aggregate_li
 
 BAD_RUNNER=$(mutate bad-runner '.jobs["publish-libs"]["runs-on"] = "ubuntu-24.04-16core"')
 check_detects "regression: a runner label we never declared" assert_runner_labels "$BAD_RUNNER"
+
+DROPPED_OUT=$(mutate dropped-output 'del(.jobs.affected.outputs.bridge)')
+check_detects "regression: an output the bridge jobs gate on is no longer exported" \
+  assert_output_refs_resolve "$DROPPED_OUT"
 
 export STRICT_LIBS="needs.affected.outputs.any == 'true'"
 SKIP_CHAIN=$(mutate skip-chain '.jobs["publish-libs"]["if"] = strenv(STRICT_LIBS)')
