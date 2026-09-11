@@ -4,26 +4,41 @@
 
 The `ifed` CLI publishes to JetBrains Space packages under [`fed/fedor/ifed/tool/{channel}/{version}/`](https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool/).
 
-## Prerequisites
-
-The repository must have **no uncommitted changes**. The deploy script aborts otherwise.
-
 ## Deploy
 
 ```bash
-# Stable channel (default)
+# Staging channel (default)
 ./tool/deploy.sh
 
 # Custom channel (e.g., beta)
 ./tool/deploy.sh beta
+
+# Production: promote the build stgn already verified
+./tool/deploy.sh stable --version 260320.a1b2c3d4
 ```
 
-The script:
+`usage: ./tool/deploy.sh [channel] [--no-deps] [--version <v>]`
 
-1. Downloads the Gradle wrapper jar if missing.
-2. Builds the tool package (`./gradlew :tool:shadowJar`).
-3. Uploads the JAR + `install.sh` to `https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool/{channel}/{version}/`.
-4. Updates `latest.txt` in the channel to point to the new version.
+For every channel but `stable` the script:
+
+1. Deploys the native deps for both platforms, so `bridge-version.txt` is current.
+2. Downloads the Gradle wrapper jar if missing.
+3. Builds the tool package (`./gradlew :tool:shadowJar`) and derives the version from the JAR hash.
+4. Uploads the tarball + `install.sh` to `.../tool/{channel}/{version}/`.
+5. Updates `latest.txt` in the channel to point to the new version.
+
+`stable` promotes instead of building: it runs `script/common/promote-deps.sh`, downloads
+`stgn/<version>/ifed.tar.gz`, checks the JAR hashes to the version it is named after, and
+republishes that exact tarball. Shadow JARs are not byte-reproducible, so rebuilding for prod
+would ship something stgn never verified — hence `--version` is required, and it is read by name
+rather than through the mutable `latest.txt`. To find the version stgn carries:
+
+```bash
+curl -fsSL https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool/stgn/latest.txt
+```
+
+`--no-deps` (or `IFED_SKIP_DEPS=1`) skips step 1. CD sets it because the bridge is published by
+dedicated per-platform jobs — a Linux runner cannot build the macOS one.
 
 ## Versioning
 
@@ -36,7 +51,8 @@ Versions use `YYMMDD.hash` format (e.g., `260320.a1b2c3d4`):
 
 | Channel  | Convention                                          |
 |----------|-----------------------------------------------------|
-| `stable` | The default channel users get with the install one-liner. |
+| `stgn`   | The deploy default; what `verify-stgn` runs against.  |
+| `stable` | Production. The channel users get with the install one-liner. |
 | `beta`   | Pre-release builds; opt-in via `IFED_CHANNEL=beta`. |
 | custom   | Anything you pick — useful for personal builds.     |
 

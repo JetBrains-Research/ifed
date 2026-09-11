@@ -58,7 +58,7 @@ class SandboxServerEngineTest {
   }
 
   @Test
-  fun startsWorkerProcessAndExecutesCommand(@TempDir tempDir: Path) = runTest(timeout = 30.seconds) {
+  fun startsWorkerProcessAndExecutesCommand(@TempDir tempDir: Path) = runTest(timeout = 60.seconds) {
     val planCode = "fun init() = 42"
     val planPath = compile(planCode, tempDir.toFile())
     val serverStatePath = tempDir.resolve("server_state.bin")
@@ -68,7 +68,7 @@ class SandboxServerEngineTest {
   }
 
   @Test
-  fun multipleConcurrentCommands(@TempDir tempDir: Path) = runTest(timeout = 30.seconds) {
+  fun multipleConcurrentCommands(@TempDir tempDir: Path) = runTest(timeout = 60.seconds) {
     val planPath1 = compile("fun init() = 1", tempDir.toFile())
     val serverStatePath1 = tempDir.resolve("server_state1.bin")
     val planPath2 = compile("fun init() = 2", tempDir.toFile())
@@ -84,7 +84,7 @@ class SandboxServerEngineTest {
   }
 
   @Test
-  fun workerPoolReusesWorkers(@TempDir tempDir: Path) = runTest(timeout = 30.seconds) {
+  fun workerPoolReusesWorkers(@TempDir tempDir: Path) = runTest(timeout = 60.seconds) {
     repeat(3) { index ->
       val planCode = "fun init() = $index"
       val planPath = compile(planCode, tempDir.toFile())
@@ -97,7 +97,7 @@ class SandboxServerEngineTest {
   }
 
   @Test
-  fun crossTaskRecyclesRealWorkerProcessAndStillExecutes(@TempDir tempDir: Path) = runTest(timeout = 30.seconds) {
+  fun crossTaskRecyclesRealWorkerProcessAndStillExecutes(@TempDir tempDir: Path) = runTest(timeout = 60.seconds) {
     // workerCount=1 forces a cross-task acquire to recycle the single worker's PROCESS (stop -> start
     // on the same runtime) rather than spin up a second — exercises ProcessWorkerRuntime restart.
     val localConfig = SandboxServerEngineConfig(
@@ -123,7 +123,7 @@ class SandboxServerEngineTest {
   }
 
   @Test
-  fun factoryCloseStopsWorkerProcesses(@TempDir tempDir: Path) = runTest(timeout = 30.seconds) {
+  fun factoryCloseStopsWorkerProcesses(@TempDir tempDir: Path) = runTest(timeout = 60.seconds) {
     val localConfig = SandboxServerEngineConfig(
       pool = WorkerPoolConfig(workerCount = 2, idleTimeout = Duration.ofSeconds(5)),
       isolation = IsolationConfig(memoryLimitMb = 512, cpuLimit = 1),

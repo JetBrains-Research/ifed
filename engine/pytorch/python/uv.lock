@@ -217,7 +217,7 @@ wheels = [
 
 [[package]]
 name = "ifed-agent-abi"
-version = "3.0.0"
+version = "3.0.1"
 source = { editable = "abi/agent" }
 dependencies = [
     { name = "torch", version = "2.14.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform == 'darwin'" },
@@ -283,7 +283,7 @@ provides-extras = ["test"]
 
 [[package]]
 name = "ifed-server-abi"
-version = "2.0.0"
+version = "2.0.1"
 source = { editable = "abi/server" }
 dependencies = [
     { name = "cloudpickle" },

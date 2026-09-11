@@ -31,20 +31,21 @@ abstract class CompileMeterBridgeLinux : DefaultTask() {
     val outDir = outputDir.get().asFile
     outDir.mkdirs()
     val archSuffix = arch.get()
+    val debArch = platform.get().substringAfterLast("/")
     val process = ProcessBuilder(
       "docker", "run", "--rm", "--platform", platform.get(),
       "-v", "${sourceDir.get().asFile.absolutePath}:/src:ro",
       "-v", "${outDir.absolutePath}:/out",
-      "python:3.11-slim",
+      "python:3.11-slim-bookworm",
       "sh", "-c",
-      "apt-get update -qq && apt-get install -y -qq g++ python3-dev openjdk-17-jdk-headless > /dev/null 2>&1 && " +
+      "apt-get update -qq && apt-get install -y -qq g++ python3-dev openjdk-17-jdk-headless > /dev/null && " +
         "g++ -O2 -shared -fPIC -std=c++17 " +
-        "-I/usr/lib/jvm/java-17-openjdk-*/include " +
-        "-I/usr/lib/jvm/java-17-openjdk-*/include/linux " +
+        "-I/usr/lib/jvm/java-17-openjdk-$debArch/include " +
+        "-I/usr/lib/jvm/java-17-openjdk-$debArch/include/linux " +
         "$(python3-config --includes) " +
         "-o /out/libmeter_bridge-linux-$archSuffix.so " +
         "/src/meter_jni_bridge.cpp /src/python_embed.cpp " +
-        "-Wl,--unresolved-symbols=ignore-in-shared-libs"
+        "-Wl,--unresolved-symbols=ignore-all"
     ).redirectErrorStream(true).start()
     val output = process.inputStream.bufferedReader().readText()
     val exitCode = process.waitFor()

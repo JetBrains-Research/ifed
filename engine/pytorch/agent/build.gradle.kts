@@ -7,7 +7,6 @@ plugins {
 
 val cppSrc = layout.projectDirectory.dir("src/main/cpp")
 val nativeOutDir = layout.buildDirectory.dir("native-libs")
-val libtorchDir = layout.buildDirectory.dir("libtorch")
 
 val os: OperatingSystem = OperatingSystem.current()
 val arch: String = System.getProperty("os.arch")
@@ -19,6 +18,12 @@ val libtorchVariant: String = (findProperty("libtorchVariant") as? String)
   ?: "cpu"
 
 val libtorchVersion = "2.14.0"
+
+// Outside build/, so `clean` keeps it and CI can cache it; version-scoped so a bump re-downloads.
+val libtorchHome: String = System.getenv("IFED_LIBTORCH_DIR")?.takeIf { it.isNotBlank() }
+  ?: File(gradle.gradleUserHomeDir, "ifed-libtorch/$libtorchVersion-$libtorchVariant").absolutePath
+val libtorchDir: Provider<Directory> = layout.dir(provider { File(libtorchHome) })
+
 val libtorchUrlMacAarch64 = "https://download.pytorch.org/libtorch/cpu/libtorch-macos-arm64-$libtorchVersion.zip"
 val libtorchUrlLinuxX86Cpu = "https://download.pytorch.org/libtorch/cpu/libtorch-shared-with-deps-$libtorchVersion%2Bcpu.zip"
 val libtorchUrlLinuxX86Cuda = "https://download.pytorch.org/libtorch/cu126/libtorch-shared-with-deps-$libtorchVersion%2Bcu126.zip"

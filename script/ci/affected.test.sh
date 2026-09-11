@@ -1,0 +1,343 @@
+#!/usr/bin/env bash
+#
+# Unit tests for affected.sh, run against a fixture manifest: the live one moves with the modules.
+#
+# Usage:
+#   affected.test.sh
+#
+set -euo pipefail
+
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$SCRIPT_DIR/../.." && pwd)
+AFFECTED="$SCRIPT_DIR/affected.sh"
+
+TMP_DIR=$(mktemp -d)
+trap 'rm -rf "$TMP_DIR"' EXIT
+FIXTURE="$TMP_DIR/deployables.json"
+
+cat > "$FIXTURE" << 'JSON'
+{
+  "projects": {
+    "common/std": ":common:std",
+    "driver/core": ":driver:core",
+    "driver/server": ":driver:server",
+    "engine": ":engine",
+    "engine/pytorch/agent": ":engine:pytorch:agent",
+    "meter/server": ":meter:server",
+    "tool": ":tool"
+  },
+  "deployables": {
+    "driver": {
+      "kind": "service",
+      "modules": ["common/std", "driver/core", "driver/server"],
+      "extraPaths": ["driver/helm"],
+      "stgn": "driver/stgn/upgrade.sh",
+      "prod": "driver/prod/upgrade.sh",
+      "versionFile": null,
+      "versionFormat": null
+    },
+    "meter": {
+      "kind": "service",
+      "modules": ["common/std", "meter/server"],
+      "extraPaths": ["meter/helm"],
+      "stgn": "meter/stgn/upgrade.sh",
+      "prod": "meter/prod/upgrade.sh",
+      "versionFile": null,
+      "versionFormat": null
+    },
+    "agent-hive": {
+      "kind": "service",
+      "modules": ["common/std"],
+      "extraPaths": ["agent/hive/helm"],
+      "stgn": "agent/hive/stgn/upgrade.sh",
+      "prod": "agent/hive/prod/upgrade.sh",
+      "versionFile": null,
+      "versionFormat": null
+    },
+    "api-gate": {
+      "kind": "service",
+      "modules": [],
+      "extraPaths": ["api-gate"],
+      "stgn": "api-gate/stgn/upgrade.sh",
+      "prod": "api-gate/prod/upgrade.sh",
+      "versionFile": null,
+      "versionFormat": null
+    },
+    "tool": {
+      "kind": "cli",
+      "modules": ["common/std", "engine/pytorch/agent", "tool"],
+      "extraPaths": [],
+      "stgn": null,
+      "prod": null,
+      "versionFile": null,
+      "versionFormat": null
+    },
+    "ifed-sdk": {
+      "kind": "py-lib",
+      "modules": [],
+      "extraPaths": ["engine/pytorch/python/sdk"],
+      "stgn": null,
+      "prod": null,
+      "versionFile": "engine/pytorch/python/VERSION",
+      "versionFormat": "plain"
+    },
+    "pytorch-agent-bridge": {
+      "kind": "native-dep",
+      "modules": [],
+      "extraPaths": ["engine/pytorch/agent/src/main/cpp"],
+      "stgn": null,
+      "prod": null,
+      "versionFile": null,
+      "versionFormat": null
+    }
+  }
+}
+JSON
+
+# Reports a resolver that exited non-zero where the test expected a result. Exits the suite.
+died() {
+  local name=$1 status=$2 out=$3
+  [[ $status -ne 0 ]] || return 0
+  echo "FAIL  $name"
+  echo "  resolver exited $status:"
+  echo "$out" | sed 's/^/    /'
+  exit 1
+}
+
+# name, newline-separated changed files, jq filter over the result, expected compact JSON
+check() {
+  local name=$1 files=$2 filter=$3 expected=$4
+  local actual out status=0
+  out=$(
+    IFED_DEPLOYABLES_JSON="$FIXTURE" IFED_CHANGED_FILES="$files" GITHUB_OUTPUT='' \
+      "$AFFECTED" 2>&1
+  ) || status=$?
+  died "$name" "$status" "$out"
+  actual=$(jq -c "$filter" <<< "$out")
+  if [[ "$actual" == "$expected" ]]; then
+    echo "PASS  $name"
+  else
+    echo "FAIL  $name"
+    echo "  expected: $expected"
+    echo "  actual:   $actual"
+    exit 1
+  fi
+}
+
+# name, newline-separated changed files, substring the failure must mention, manifest
+# Every expected fragment must appear: the changed path alone is echoed by unrelated errors too.
+check_fails() {
+  local name=$1 files=$2 manifest=$3
+  shift 3
+  local actual status=0 want missing=()
+  actual=$(
+    IFED_DEPLOYABLES_JSON="$manifest" IFED_CHANGED_FILES="$files" GITHUB_OUTPUT='' \
+      "$AFFECTED" 2>&1
+  ) || status=$?
+  for want in "$@"; do
+    [[ "$actual" == *"$want"* ]] || missing+=("$want")
+  done
+  if [[ $status -ne 0 && ${#missing[@]} -eq 0 ]]; then
+    echo "PASS  $name"
+  else
+    echo "FAIL  $name"
+    echo "  expected: non-zero exit mentioning $(printf "'%s' " "$@")(exit was $status)"
+    [[ ${#missing[@]} -eq 0 ]] || echo "  missing:  $(printf "'%s' " "${missing[@]}")"
+    echo "  actual:   $actual"
+    exit 1
+  fi
+}
+
+# The two test-only ignore entries are correct only while nothing ships them.
+SHADOW_FIXTURE="$TMP_DIR/shadowed.json"
+jq '.projects["artifactStorage/gcp/server"] = ":artifactStorage:gcp:server"
+    | .deployables.driver.modules += ["artifactStorage/gcp/server"]' \
+  "$FIXTURE" > "$SHADOW_FIXTURE"
+
+check "leaf module hits only its dependents" \
+  'driver/server/src/main/kotlin/Main.kt' \
+  '.affected' \
+  '["driver"]'
+
+check "shared module hits every dependent" \
+  'common/std/src/main/kotlin/Std.kt' \
+  '.affected' \
+  '["agent-hive","driver","meter","tool"]'
+
+check "longest prefix wins over shorter" \
+  'engine/pytorch/agent/src/main/kotlin/Bridge.kt' \
+  '.affected' \
+  '["tool"]'
+
+check "extraPaths prefix match" \
+  $'api-gate/nginx.conf\nmeter/helm/values.yaml' \
+  '.affected' \
+  '["api-gate","meter"]'
+
+check "global path marks everything" \
+  'gradle.properties' \
+  '[.global, .affected]' \
+  '[true,["agent-hive","api-gate","driver","ifed-sdk","meter","pytorch-agent-bridge","tool"]]'
+
+check_fails "an ignored path that ships inside a deployable is fatal" \
+  'artifactStorage/gcp/server/src/main/kotlin/Main.kt' \
+  "$SHADOW_FIXTURE" \
+  'overrules the dependency graph' \
+  'artifactStorage/gcp/server'
+
+check "the same path is ignored while nothing ships it" \
+  'artifactStorage/gcp/server/src/main/kotlin/Main.kt' \
+  '[.affected, .shadowed]' \
+  '[[],[]]'
+
+check "a .github file outside workflows marks everything instead of going unowned" \
+  '.github/CODEOWNERS' \
+  '[.global, .unowned]' \
+  '[true,[]]'
+
+check "a submodule change marks everything instead of going unowned" \
+  '.gitmodules' \
+  '[.global, .unowned]' \
+  '[true,[]]'
+
+check "docs-only marks nothing" \
+  $'docs/deploy/README.md\n.claude/plans/ci-cd.md' \
+  '[.affected, .any, .unowned]' \
+  '[[],false,[]]'
+
+check "output shape is stable" \
+  $'engine/pytorch/python/sdk/ifed/__init__.py\nengine/pytorch/agent/src/main/cpp/training_loop.cpp' \
+  '[(keys_unsorted | sort), .services, .libs, .tool, .bridge, .wheels, .bumps]' \
+  '[["affected","any","bridge","bumps","changed","global","libs","services","shadowed","tool","unowned","wheels"],[],["ifed-sdk"],true,true,true,[{"name":"ifed-sdk","file":"engine/pytorch/python/VERSION","format":"plain"}]]'
+
+check "global path marks services but obliges no library" \
+  'gradle.properties' \
+  '[.services, .libs]' \
+  '[["agent-hive","api-gate","driver","meter"],[]]'
+
+check "a global path fans out to the wheels but builds none: publishing would skip the version" \
+  'gradle.properties' \
+  '[(.affected | index("ifed-sdk")) != null, .wheels]' \
+  '[true,false]'
+
+check "ignored paths mark nothing and are not unowned" \
+  $'README.md\ndocs/deploy/ci-cd.md\nengine/pytorch/python/uv.lock\ntemporal/certs/ca.cert' \
+  '[.affected, .any, .unowned]' \
+  '[[],false,[]]'
+
+check "a README inside a module still marks it" \
+  'tool/src/main/resources/templates/pytorch/README.md' \
+  '[.affected, .unowned]' \
+  '[["tool"],[]]'
+
+# :engine is a Gradle container project: it owns the path but ships in no deployable.
+check_fails "a path under a container project is unowned" \
+  'engine/notes.txt' \
+  "$FIXTURE" \
+  'belong to no deployable' \
+  'claim them in a deployable'"'"'s extraPaths' \
+  'engine/notes.txt'
+
+# The git path needs a real repo: renames, deletions and path quoting exist only in git's output.
+# affected.sh derives its root from its own location, so the fixture gets its own copy.
+REPO="$TMP_DIR/repo"
+git_fix() {
+  git -C "$REPO" \
+    -c user.name=ifed-test -c user.email=ifed-test@example.invalid \
+    -c commit.gpgsign=false -c core.excludesFile=/dev/null -c core.hooksPath=/dev/null "$@"
+}
+
+git_fixture() {
+  rm -rf "$REPO"
+  mkdir -p "$REPO/script/ci" "$REPO/driver/server/src/main/kotlin" "$REPO/engine" "$REPO/docs"
+  cp "$AFFECTED" "$SCRIPT_DIR/affected.jq" "$SCRIPT_DIR/lib.sh" "$REPO/script/ci/"
+  echo 'fun main() {}' > "$REPO/driver/server/src/main/kotlin/Main.kt"
+  echo 'notes' > "$REPO/engine/notes.txt"
+  git_fix -c init.defaultBranch=main init -q
+  # Pin the hostile default: a developer's global quotePath=false would make this suite lie.
+  git_fix config core.quotePath true
+  git_fix add -A
+  git_fix commit -qm base
+  git_fix rev-parse HEAD
+}
+
+# name, mutation to commit on top of the fixture, jq filter over the result, expected compact JSON
+check_git() {
+  local name=$1 mutate=$2 filter=$3 expected=$4
+  local base actual out status=0
+  base=$(git_fixture)
+  ( cd "$REPO" && eval "$mutate" ) && git_fix add -A && git_fix commit -qm change > /dev/null
+  out=$(
+    IFED_DEPLOYABLES_JSON="$FIXTURE" GITHUB_OUTPUT='' \
+      "$REPO/script/ci/affected.sh" "$base" 2>&1
+  ) || status=$?
+  died "$name" "$status" "$out"
+  actual=$(jq -c "$filter" <<< "$out")
+  if [[ "$actual" == "$expected" ]]; then
+    echo "PASS  $name"
+  else
+    echo "FAIL  $name"
+    echo "  expected: $expected"
+    echo "  actual:   $actual"
+    exit 1
+  fi
+}
+
+# Rename detection reports only where the file landed, so the deployable it left looks untouched.
+check_git "a move out of a module still marks that module" \
+  'git mv driver/server/src/main/kotlin/Main.kt docs/Main.kt' \
+  '[.affected, .unowned]' \
+  '[["driver"],[]]'
+
+check_git "a deletion marks its owner" \
+  'rm driver/server/src/main/kotlin/Main.kt' \
+  '[.affected, .unowned]' \
+  '[["driver"],[]]'
+
+# Same path, alive, is unowned (see the container-project case above) - but deleted it owns nothing.
+check_git "a deleted path cannot be unowned" \
+  'rm engine/notes.txt' \
+  '[.affected, .unowned]' \
+  '[[],[]]'
+
+check_git "a non-ASCII path is not C-quoted" \
+  'touch "driver/server/src/main/kotlin/Münze.kt"' \
+  '[.affected, .unowned]' \
+  '[["driver"],[]]'
+
+# ---------------------------------------------------------------------------
+# the live manifest
+# ---------------------------------------------------------------------------
+
+# CD gates promote-prod-tool on `tool`, and tool/deploy.sh stable is the only caller of
+# promote-deps.sh, so a native-dep path outside the tool's closure mirrors no deps to prod.
+assert_bridge_implies_tool() {
+  local manifest paths p probe out
+  manifest="$ROOT/build/ci/deployables.json"
+  [ -f "$manifest" ] ||
+    (cd "$ROOT" && ./gradlew -q dumpDeployables --no-configuration-cache >&2)
+  paths=$(jq -r '.deployables[] | select(.kind == "native-dep") | .extraPaths[]?' "$manifest")
+  if [ -z "$paths" ]; then
+    echo "no native-dep declares an extraPath - this check would be vacuous"
+    return 0
+  fi
+  while IFS= read -r p; do
+    probe="$p"
+    [ -d "$ROOT/$p" ] && probe="$p/probe.txt"
+    out=$(IFED_DEPLOYABLES_JSON="$manifest" IFED_CHANGED_FILES="$probe" GITHUB_OUTPUT='' \
+      "$AFFECTED" 2>&1) || { echo "$p: the resolver rejected it: $out"; continue; }
+    [ "$(jq -r '.bridge and (.tool | not)' <<< "$out")" = "false" ] ||
+      echo "$p sets bridge without tool, so promote-prod-tool skips and no deps reach prod"
+  done <<< "$paths"
+}
+
+out=$(assert_bridge_implies_tool)
+if [ -z "$out" ]; then
+  echo "PASS  the bridge cannot ship without the tool"
+else
+  echo "FAIL  the bridge cannot ship without the tool"
+  printf '%s\n' "$out" | sed 's/^/  /'
+  exit 1
+fi
+
+echo "all affected.sh tests passed"

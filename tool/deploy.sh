@@ -89,11 +89,7 @@ compute_jar_version() {
 }
 
 build_package() {
-  if [[ "$channel" == "stable" ]]; then
-    echo "Promoting..."
-  else
-    echo "Building..."
-  fi
+  echo "Building..."
   cd "$REPO_ROOT"
   ensure_gradle_wrapper
   ./gradlew :tool:shadowJar --no-configuration-cache > /dev/null
@@ -120,16 +116,55 @@ EOF
   cd "$DIST_DIR"; tar -czf ifed.tar.gz ifed/; cd - > /dev/null
 }
 
+# Shadow jars are not byte-reproducible, so promotion re-publishes the stgn tarball verbatim.
+promote_package() {
+  echo "Promoting..."
+  local stgn_url="$base_url/stgn"
+  echo "Downloading stgn/$expect_version ..."
+  rm -rf "$DIST_DIR"
+  mkdir -p "$DIST_DIR"
+  curl -fsSL -o "$DIST_DIR/ifed.tar.gz" "$stgn_url/$expect_version/ifed.tar.gz" \
+    || die "cannot download $stgn_url/$expect_version/ifed.tar.gz"
+  # A version's hash half is the jar's own sha256 prefix, so the tarball proves its identity.
+  local want="${expect_version##*.}" got
+  got=$(tar -xzOf "$DIST_DIR/ifed.tar.gz" ifed/ifed.jar | shasum -a 256 | cut -c1-8) ||
+    die "cannot read ifed/ifed.jar out of stgn/$expect_version"
+  [[ "$got" == "$want" ]] ||
+    die "stgn/$expect_version does not hold the jar it is named after: that jar hashes to $got"
+}
+
+usage="usage: $0 [channel] [--no-deps] [--version <v>]"
+channel=""
+expect_version=""
+skip_deps="${IFED_SKIP_DEPS:-0}"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --no-deps) skip_deps=1 ;;
+    --version)
+      shift
+      [[ $# -gt 0 ]] || die "--version needs a value ($usage)"
+      expect_version="$1"
+      ;;
+    -*) die "unknown argument: $1 ($usage)" ;;
+    *)
+      [[ -z "$channel" ]] || die "too many arguments ($usage)"
+      channel="$1"
+      ;;
+  esac
+  shift
+done
 # ifed upgrade uses 'stable' channel by default
-channel="${1:-stgn}"
-if [[ "$channel" == -* ]]; then
-  die "unknown argument: $channel (usage: $0 [channel])"
-fi
-if [[ $# -gt 1 ]]; then
-  die "too many arguments (usage: $0 [channel])"
-fi
+channel="${channel:-stgn}"
 base_url="https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool"
 channel_url="$base_url/$channel"
+
+# Before promote-deps.sh writes to the prod bucket: a promotion names its version, never reads
+# latest.txt, because that pointer moves and prod must ship what stgn verified.
+if [[ "$channel" == "stable" && -z "$expect_version" ]]; then
+  die "promoting to stable needs --version <v>.
+Read the version stgn currently carries with:
+  curl -fsSL $base_url/stgn/latest.txt"
+fi
 
 # Deps get mirrored to the GCS bucket tied to this channel's env.
 # Caller can override via IFED_DEPS_GCS_BUCKET.
@@ -170,15 +205,29 @@ if [[ "$channel" == "stable" ]]; then
   "$REPO_ROOT/script/common/promote-deps.sh"
 fi
 
-echo "Deploying deps..."
-deploy_deps macos
-deploy_deps linux-x86_64
+# CD publishes the bridge from dedicated per-platform jobs, and a Linux runner cannot build the macOS one.
+if [[ "$skip_deps" == "1" || "$skip_deps" == "true" ]]; then
+  echo "Skipping deps deploy (--no-deps / IFED_SKIP_DEPS=1)."
+else
+  echo "Deploying deps..."
+  deploy_deps macos
+  deploy_deps linux-x86_64
+fi
 
-build_package
-jar_file=$(find_shadow_jar)
-jar_version=$(compute_jar_version "$jar_file")
+if [[ "$channel" == "stable" ]]; then
+  promote_package
+  jar_version="$expect_version"
+else
+  build_package
+  jar_file=$(find_shadow_jar)
+  jar_version=$(compute_jar_version "$jar_file")
+fi
 remote_url="$channel_url/$jar_version"
 publish_package "$remote_url" "$jar_version" "$channel_url"
+
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+  echo "version=$jar_version" >> "$GITHUB_OUTPUT"
+fi
 
 echo ""
 echo "Channel: $channel"

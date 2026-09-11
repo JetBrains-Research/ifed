@@ -1,0 +1,64 @@
+# What a change set ships. Input: the changed paths, one per line (see affected.sh).
+# --slurpfile manifest: build/ci/deployables.json. --argjson globals/ignored: the prefix lists.
+# --arg deleted: the changed paths that are deletions, newline-separated.
+def under($prefix): . == $prefix or startswith($prefix + "/");
+def hits($file; $prefixes): any($prefixes[]; . as $prefix | $file | under($prefix));
+def owner($file; $dirs): [ $dirs[] | . as $dir | select($file | under($dir)) ]
+  | sort_by(length) | last;
+# Root-level prose ships nowhere; prose inside a module does (the CLI's task templates).
+def skipped($file): hits($file; $ignored)
+  or (($file | contains("/") | not) and ($file | endswith(".md")));
+# Paths a deployable claims by itself, the version file included: bumping it is a change to it.
+def claimed($dep): ($dep.extraPaths // []) + ([$dep.versionFile] | map(select(. != null)));
+def shipped($file; $dirs; $modules): owner($file; $dirs) as $dir
+  | $dir != null and ($modules | index($dir)) != null;
+
+split("\n") | map(select(length > 0)) as $changed
+| ($deleted | split("\n") | map(select(length > 0))) as $gone
+| $manifest[0] as $m
+| ($m.projects // {}) as $projects
+| ($m.deployables // {}) as $deployables
+| ($projects | keys) as $dirs
+| ([ $deployables[] | (.modules // [])[] ] | unique) as $modules
+| ([ $changed[] | select(skipped(.) | not) ]) as $files
+| any($files[]; . as $f | hits($f; $globals)) as $global
+| ([ $files[] | owner(.; $dirs) | select(. != null) ] | unique) as $owned
+| [ $deployables
+    | to_entries[]
+    | . as $e
+    | select(
+        any(($e.value.modules // [])[]; . as $mod | ($owned | index($mod)) != null)
+        or any($files[]; . as $f | hits($f; claimed($e.value)))
+      )
+    | .key
+  ] as $direct
+| (if $global then ($deployables | keys) else $direct end) as $names
+| def kinds($of; $ks): [ $of[] | . as $n | select($deployables[$n].kind | IN($ks[])) ] | sort;
+  def rows($of): [ $deployables
+                   | to_entries[]
+                   | . as $e
+                   | select((($of | index($e.key)) != null) and $e.value.versionFile != null)
+                   | { name: $e.key, file: $e.value.versionFile, format: $e.value.versionFormat } ];
+{
+  global: $global,
+  affected: ($names | sort),
+  services: kinds($names; ["service"]),
+  libs: kinds($direct; ["maven-lib", "py-lib"]),
+  tool: (kinds($names; ["cli"]) | length > 0),
+  bridge: (kinds($names; ["native-dep"]) | length > 0),
+  wheels: (kinds($direct; ["py-lib"]) | length > 0),
+  bumps: rows($direct),
+  # An ignore entry wins over the Gradle graph, so one covering a shipping module is a bug.
+  shadowed: [ $changed[] | . as $f | select(hits($f; $ignored) and shipped($f; $dirs; $modules)) ],
+  unowned: [ $files[]
+             | . as $f
+             | select(
+                 (shipped($f; $dirs; $modules) | not)
+                 and (hits($f; $globals) | not)
+                 and (any($deployables[]; . as $dep | hits($f; claimed($dep))) | not)
+                 # The manifest is dumped at HEAD, where a deleted path owns nothing.
+                 and (($gone | index($f)) == null)
+               ) ],
+  changed: $changed
+}
+| . + { any: ((.affected | length) > 0) }

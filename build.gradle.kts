@@ -13,6 +13,9 @@ tasks.register<SetupUvVenv>("setupPytorchVenv") {
   // ifed-agent-abi syncs as an editable workspace member, which carries no payload and
   // resolves the bridge from this path at import time instead.
   extraEnv.put("IFED_BRIDGE_PATH", pytorchNativeLibs.map { it.asFile.absolutePath })
+  // Simulation syncs the executor project (`requires-python == 3.13.*`) into this venv; any other
+  // minor makes uv delete and rebuild it under the running tests.
+  extraEnv.put("UV_PYTHON", "3.13")
   // extraEnv tracks the path string, not the payload behind it.
   inputs.files(pytorchNativeLibs.map { it.asFileTree.matching { include("libpytorch_agent_bridge*") } })
   dependsOn(":engine:pytorch:agent:copyLibtorchDeps")
@@ -50,4 +53,313 @@ tasks.register<SetupUvVenv>("setupMeterVenv") {
   venvDir = layout.buildDirectory.dir("meter-test-venv")
   workspaceDir = layout.projectDirectory.dir("meter/python")
   lockFile = layout.projectDirectory.file("meter/python/uv.lock")
+}
+
+// CI deployable manifest — see docs/deploy/ci-cd.md and script/ci/affected.sh.
+// extraPaths are repo-relative path PREFIXES the JVM dependency graph cannot see.
+data class Deployable(
+  val name: String,
+  val kind: String,
+  val tier: String? = null,
+  val entry: List<String> = emptyList(),
+  val extraPaths: List<String> = emptyList(),
+  val stgn: String? = null,
+  val prod: String? = null,
+  val versionFile: String? = null,
+  val versionFormat: String? = null,
+) : java.io.Serializable {
+  companion object {
+    // Consumed by affected.sh; an unknown value would drop the deployable from every output.
+    val KINDS = setOf("service", "cli", "maven-lib", "py-lib", "native-dep")
+    // Deploy order, innermost first; cd.yaml derives one job per entry.
+    val TIERS = listOf("base", "core", "auth", "gate", "hive")
+    val FORMATS = setOf("plain", "pyproject")
+  }
+
+  init {
+    require(kind in KINDS) { "$name: unknown kind '$kind', expected one of $KINDS" }
+    require((versionFile == null) == (versionFormat == null)) {
+      "$name: versionFile and versionFormat must be set together"
+    }
+    require(versionFormat == null || versionFormat in FORMATS) {
+      "$name: unknown versionFormat '$versionFormat', expected one of $FORMATS"
+    }
+    require((kind == "service") == (stgn != null && prod != null)) {
+      "$name: a service needs both stgn and prod upgrade scripts, and nothing else may declare them"
+    }
+    require((kind == "service") == (tier != null)) {
+      "$name: a service needs a deploy tier, and nothing else may declare one"
+    }
+    require(tier == null || tier in TIERS) {
+      "$name: unknown tier '$tier', expected one of $TIERS"
+    }
+  }
+}
+
+// The shared recipe every ifed wheel is built and published by.
+val pyBuildPaths = listOf("engine/pytorch/python/Makefile", "engine/pytorch/python/deploy.sh")
+
+val deployables = listOf(
+  Deployable(
+    name = "driver",
+    kind = "service",
+    tier = "core",
+    entry = listOf(":driver:server"),
+    extraPaths = listOf("driver/server/Dockerfile", "driver/helm", "driver/stgn", "driver/prod"),
+    stgn = "driver/stgn/upgrade.sh",
+    prod = "driver/prod/upgrade.sh",
+  ),
+  Deployable(
+    name = "assigner",
+    kind = "service",
+    tier = "core",
+    entry = listOf(":assigner:server"),
+    extraPaths = listOf("assigner/server/Dockerfile", "assigner/helm", "assigner/stgn", "assigner/prod"),
+    stgn = "assigner/stgn/upgrade.sh",
+    prod = "assigner/prod/upgrade.sh",
+  ),
+  Deployable(
+    name = "executor",
+    kind = "service",
+    tier = "core",
+    entry = listOf(":executor:server"),
+    extraPaths = listOf(
+      "executor/server/Dockerfile",
+      "executor/server/entrypoint.sh",
+      "executor/helm",
+      "executor/stgn",
+      "executor/prod",
+    ),
+    stgn = "executor/stgn/upgrade.sh",
+    prod = "executor/prod/upgrade.sh",
+  ),
+  Deployable(
+    name = "meter",
+    kind = "service",
+    tier = "core",
+    entry = listOf(":meter:server"),
+    extraPaths = listOf("meter/server/Dockerfile", "meter/helm", "meter/stgn", "meter/prod", "meter/python"),
+    stgn = "meter/stgn/upgrade.sh",
+    prod = "meter/prod/upgrade.sh",
+  ),
+  Deployable(
+    name = "agent-hive",
+    kind = "service",
+    tier = "hive",
+    entry = listOf(":agent:hive"),
+    extraPaths = listOf(
+      "agent/hive/Dockerfile",
+      "agent/hive/helm",
+      "agent/hive/stgn",
+      "agent/hive/prod",
+      "engine/pytorch/python/diag-task",
+    ),
+    stgn = "agent/hive/stgn/upgrade.sh",
+    prod = "agent/hive/prod/upgrade.sh",
+  ),
+  Deployable(
+    name = "oauth-apikey",
+    kind = "service",
+    tier = "auth",
+    entry = listOf(":auth:apikey"),
+    extraPaths = listOf("auth/apikey/Dockerfile", "auth/apikey/helm", "auth/apikey/stgn", "auth/apikey/prod"),
+    stgn = "auth/apikey/stgn/upgrade.sh",
+    prod = "auth/apikey/prod/upgrade.sh",
+  ),
+  Deployable(
+    name = "api-gate",
+    kind = "service",
+    tier = "gate",
+    extraPaths = listOf("api-gate"),
+    stgn = "api-gate/stgn/upgrade.sh",
+    prod = "api-gate/prod/upgrade.sh",
+  ),
+  Deployable(
+    name = "oauth-forward",
+    kind = "service",
+    tier = "auth",
+    extraPaths = listOf("auth/forward"),
+    stgn = "auth/forward/stgn/upgrade.sh",
+    prod = "auth/forward/prod/upgrade.sh",
+  ),
+  Deployable(
+    name = "oauth-bearer",
+    kind = "service",
+    tier = "auth",
+    extraPaths = listOf("auth/bearer"),
+    stgn = "auth/bearer/stgn/upgrade.sh",
+    prod = "auth/bearer/prod/upgrade.sh",
+  ),
+  Deployable(
+    name = "temporal",
+    kind = "service",
+    tier = "base",
+    entry = listOf(":temporal:server", ":temporal:database"),
+    extraPaths = listOf(
+      "temporal/server/Dockerfile",
+      "temporal/database/Dockerfile",
+      "temporal/stgn",
+      "temporal/prod",
+      "temporal/client-cert.conf",
+      "temporal/cluster-cert.conf",
+    ),
+    stgn = "temporal/stgn/upgrade.sh",
+    prod = "temporal/prod/upgrade.sh",
+  ),
+  Deployable(
+    name = "monitoring",
+    kind = "service",
+    tier = "base",
+    extraPaths = listOf("monitoring", "grafana"),
+    stgn = "monitoring/stgn/upgrade.sh",
+    prod = "monitoring/prod/upgrade.sh",
+  ),
+  // scaffold-task is synced into the CLI's resources by :tool:syncPytorchTemplates.
+  Deployable(
+    name = "tool",
+    kind = "cli",
+    entry = listOf(":tool"),
+    extraPaths = listOf("engine/pytorch/python/scaffold-task", "engine/pytorch/python/diag-task"),
+  ),
+  Deployable(
+    name = "agent-sdk",
+    kind = "maven-lib",
+    entry = listOf(":agent:factory"),
+    extraPaths = listOf("agent/deploy.sh", "engine/pytorch/python/diag-task"),
+    versionFile = "agent/VERSION",
+    versionFormat = "plain",
+  ),
+  Deployable(
+    name = "ifed-sdk",
+    kind = "py-lib",
+    extraPaths = pyBuildPaths + listOf("engine/pytorch/python/sdk"),
+    versionFile = "engine/pytorch/python/VERSION",
+    versionFormat = "plain",
+  ),
+  Deployable(
+    name = "ifed-server-abi",
+    kind = "py-lib",
+    extraPaths = pyBuildPaths + listOf("engine/pytorch/python/abi/server"),
+    versionFile = "engine/pytorch/python/abi/server/pyproject.toml",
+    versionFormat = "pyproject",
+  ),
+  Deployable(
+    name = "ifed-agent-abi",
+    kind = "py-lib",
+    extraPaths = pyBuildPaths + listOf(
+      "engine/pytorch/python/abi/agent",
+      "engine/pytorch/python/Dockerfile.native-wheel",
+    ),
+    versionFile = "engine/pytorch/python/abi/agent/pyproject.toml",
+    versionFormat = "pyproject",
+  ),
+  Deployable(
+    name = "pytorch-agent-bridge",
+    kind = "native-dep",
+    extraPaths = listOf(
+      "engine/pytorch/agent/src/main/cpp",
+      "engine/pytorch/agent/CMakeLists.txt",
+      "engine/pytorch/agent/build.gradle.kts",
+      "engine/pytorch/agent/bridge-abi.lock",
+      "engine/pytorch/agent/deploy.sh",
+      "engine/pytorch/agent/seed-bridge.sh",
+      "engine/pytorch/agent/Dockerfile.bridge",
+      "engine/pytorch/agent/Dockerfile.linux-build",
+      "engine/pytorch/agent/Dockerfile.linux-cuda-build",
+    ),
+  ),
+)
+
+abstract class DumpDeployablesTask : DefaultTask() {
+  @get:Input
+  abstract val manifest: ListProperty<Deployable>
+
+  @get:Input
+  abstract val projectDirs: MapProperty<String, String>
+
+  @get:Input
+  abstract val projectDeps: MapProperty<String, List<String>>
+
+  @get:OutputFile
+  abstract val outputFile: RegularFileProperty
+
+  @TaskAction
+  fun dump() {
+    val dirs = projectDirs.get()
+    val deps = projectDeps.get()
+    // The graph is wired only for an exact task name, so an abbreviated one must not write junk.
+    require(dirs.isNotEmpty()) { "no project graph: invoke the task as dumpDeployables, in full" }
+
+    val names = manifest.get().map { it.name }
+    require(names.toSet().size == names.size) {
+      "duplicate deployable names: " + names.groupBy { it }.filterValues { it.size > 1 }.keys
+    }
+    // A path Gradle does not know resolves to an empty module list, which deploys nothing.
+    manifest.get().forEach { d ->
+      d.entry.forEach { require(dirs.containsKey(it)) { "${d.name}: unknown project path $it" } }
+    }
+
+    fun modulesOf(entry: List<String>): List<String> {
+      val seen = LinkedHashSet<String>()
+      val queue = ArrayDeque(entry)
+      while (queue.isNotEmpty()) {
+        val path = queue.removeFirst()
+        if (!seen.add(path)) continue
+        deps[path]?.forEach { if (it !in seen) queue.addLast(it) }
+      }
+      return seen.mapNotNull { dirs[it] }.sorted()
+    }
+
+    val json = mapOf(
+      "projects" to dirs.entries.sortedBy { it.value }.associate { it.value to it.key },
+      "tiers" to Deployable.TIERS,
+      "deployables" to manifest.get().associate { d ->
+        d.name to mapOf(
+          "kind" to d.kind,
+          "tier" to d.tier,
+          "modules" to modulesOf(d.entry),
+          "extraPaths" to d.extraPaths,
+          "stgn" to d.stgn,
+          "prod" to d.prod,
+          "versionFile" to d.versionFile,
+          "versionFormat" to d.versionFormat,
+        )
+      },
+    )
+
+    val out = outputFile.get().asFile
+    out.parentFile.mkdirs()
+    out.writeText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(json)) + "\n")
+    logger.lifecycle("Wrote $out")
+  }
+}
+
+val dumpDeployables = tasks.register<DumpDeployablesTask>("dumpDeployables") {
+  group = "ci"
+  description = "Writes build/ci/deployables.json: the deployable manifest plus the resolved project graph."
+  manifest = deployables
+  outputFile = layout.buildDirectory.file("ci/deployables.json")
+}
+
+// Realizing every configuration of every subproject is too expensive to do for other builds.
+if (gradle.startParameter.taskNames.any { it.substringAfterLast(":") == "dumpDeployables" }) {
+  gradle.projectsEvaluated {
+    val root = rootDir
+    val projects = gradle.rootProject.subprojects
+    dumpDeployables.configure {
+      projectDirs.set(
+        projects.associate { it.path to it.projectDir.relativeTo(root).invariantSeparatorsPath },
+      )
+      projectDeps.set(
+        projects.associate { p ->
+          // Every configuration a module declares, custom ones (workerJar, bridgeVersion) included.
+          p.path to p.configurations
+            .filterNot { it.name.contains("test", ignoreCase = true) }
+            .flatMap { c -> c.dependencies.withType(ProjectDependency::class.java).map { it.path } }
+            .distinct()
+            .sorted()
+        },
+      )
+    }
+  }
 }
