@@ -80,7 +80,8 @@ val setupPytorchTestHome by tasks.registering {
   val testVenv = rootProject.layout.buildDirectory.dir("pytorch-test-venv")
   val testHome = layout.buildDirectory.dir("pytorch-test-home")
   val pythonPackagesDir = rootProject.file("engine/pytorch/python")
-  inputs.dir(testVenv)
+  // Bytecode caches are excluded: tests running in parallel write them under this snapshot.
+  inputs.files(rootProject.fileTree(testVenv.get().asFile) { exclude("**/__pycache__/**", "**/*.pyc") })
   // Only the three packages installed below, sources only: dist/ is another task's output.
   inputs.files(
     fileTree(pythonPackagesDir) {
@@ -88,7 +89,7 @@ val setupPytorchTestHome by tasks.registering {
       exclude("**/.venv/**", "**/build/**", "**/dist/**", "**/__pycache__/**", "**/*.egg-info/**")
     }
   )
-  outputs.dir(testHome)
+  // The symlinked interpreter, not the home directory: an output dir would walk the venv behind it.
   outputs.file(testHome.map { it.file("env/sim/executor/venv/bin/python") })
   doLast {
     val homeDir = testHome.get().asFile
