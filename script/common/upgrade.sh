@@ -1,5 +1,4 @@
 : "${NAMESPACE:=default}"
-: "${GCP_PROJECT:=jetbrains-fed-compute}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[1]}")" && pwd)"
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 HELM_DIR="${SCRIPT_DIR}/../helm"
@@ -294,13 +293,13 @@ _fetch_gcp_secret() {
   echo "  GCP secret: $GCP_SECRET_NAME"
   echo "  K8s secret: $K8S_SECRET_NAME"
 
-  if ! gcloud secrets versions access latest --secret="$GCP_SECRET_NAME" --project="$GCP_PROJECT" > /dev/null 2>&1; then
-    echo "Error: Could not fetch secret '$GCP_SECRET_NAME' from GCP Secret Manager."
-    echo "Make sure the secret exists and you have access."
+  if ! gcloud secrets versions access latest --secret="$GCP_SECRET_NAME" --project="$IFED_GCP_PROJECT" > /dev/null 2>&1; then
+    echo "Error: Could not fetch secret '$GCP_SECRET_NAME' from project '$IFED_GCP_PROJECT'."
+    echo "Make sure the secret exists there and you have access."
     exit 1
   fi
 
-  _GCP_SECRET_DATA=$(gcloud secrets versions access latest --secret="$GCP_SECRET_NAME" --project="$GCP_PROJECT")
+  _GCP_SECRET_DATA=$(gcloud secrets versions access latest --secret="$GCP_SECRET_NAME" --project="$IFED_GCP_PROJECT")
 }
 
 _apply_k8s_secret() {

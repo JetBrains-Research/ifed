@@ -4,7 +4,7 @@
 # CLOUDSDK_CORE_ACCOUNT, the same isolation ensure_kube_context uses for KUBECONFIG: the
 # caller's `gcloud config` is left as they set it.
 
-: "${GCP_PROJECT:=jetbrains-fed-compute}"
+: "${IFED_GCP_PROJECT:=jetbrains-fed-compute}"
 
 ensure_gcloud_account() {
   [ -n "${CLOUDSDK_CORE_ACCOUNT:-}" ] && return 0
@@ -13,7 +13,7 @@ ensure_gcloud_account() {
     account=$(gcloud auth list --format="value(account)" 2>/dev/null | grep -m1 '@jetbrains\.com$' || true)
   fi
   if [ -z "$account" ]; then
-    echo "Error: no @jetbrains.com account is credentialed, so pushes to $GCP_PROJECT will be" >&2
+    echo "Error: no @jetbrains.com account is credentialed, so pushes to $IFED_GCP_PROJECT will be" >&2
     echo "denied. Run 'gcloud auth login <you>@jetbrains.com', or set IFED_GCP_ACCOUNT." >&2
     exit 1
   fi
