@@ -14,7 +14,7 @@ POD_SELECTOR="app=oauth-apikey"
 GCP_SECRET_NAME="ifed-prod-session-signing-key"
 K8S_SECRET_NAME="oauth-apikey-session"
 K8S_SECRET_KEY="IFED_SESSION_SIGNING_KEY"
-if gcloud secrets describe "$GCP_SECRET_NAME" --project="$GCP_PROJECT" >/dev/null 2>&1; then
+if gcloud secrets describe "$GCP_SECRET_NAME" --project="$IFED_GCP_PROJECT" >/dev/null 2>&1; then
   sync_gcp_secret
 else
   echo "WARNING: GCP secret '$GCP_SECRET_NAME' not found; session exchange will be DISABLED until it is created and this service is redeployed."

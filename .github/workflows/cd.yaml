@@ -415,7 +415,14 @@ jobs:
   publish-tool-stgn:
     name: Publish tool (stgn)
     needs: [affected, versions, publish-libs]
-    if: needs.affected.outputs.tool == 'true'
+    # Skipped wheels/bridge upstream of publish-libs propagate, hence !cancelled().
+    if: >-
+      !cancelled()
+      && needs.versions.result == 'success'
+      && needs.publish-libs.result == 'success'
+      && !contains(needs.*.result, 'failure')
+      && !contains(needs.*.result, 'cancelled')
+      && needs.affected.outputs.tool == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     outputs:
@@ -904,8 +911,13 @@ jobs:
   promote-prod-base:
     name: Promote prod (${{ matrix.service }})
     needs: [affected, versions, verify-stgn, promote-prod-tool]
+    # promote-prod-tool is skipped when the tool is untouched, so name every required upstream.
     if: >-
-      needs.verify-stgn.result == 'success'
+      !cancelled()
+      && needs.versions.result == 'success'
+      && needs.verify-stgn.result == 'success'
+      && !contains(needs.*.result, 'failure')
+      && !contains(needs.*.result, 'cancelled')
       && needs.affected.outputs.tier_base != '[]'
     permissions:
       contents: read

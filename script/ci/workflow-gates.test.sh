@@ -49,6 +49,7 @@ def norm: (. // "") | tostring | gsub("[ \t\r\n]"; "") | gsub("\""; "'");
 def as_list: if type == "array" then . elif type == "string" then [.] else [] end;
 def jobnames: $J | keys_unsorted;
 def needs_of($n): $J[$n].needs | as_list;
+def ancestors($n): [ needs_of($n)[] as $m | $m, ancestors($m)[] ] | unique;
 def cond($n): $J[$n]["if"] | norm;
 def relaxed($n):
   cond($n) as $c
@@ -215,8 +216,8 @@ cat > "$TMP_DIR/runners.jq" << 'JQ'
   end
 JQ
 
-# A job gated on a narrow affected output skips alone; a dependent with no status function skips
-# with it, and cd-ok reads an all-skipped run as green.
+# A job gated on a narrow affected output skips alone; `skipped` then propagates through every
+# transitive dependent with no status function, and cd-ok reads an all-skipped run as green.
 cat > "$TMP_DIR/self-gated.jq" << 'JQ'
 def narrow($n):
   [ cond($n) | match("needs\\.affected\\.outputs\\.([A-Za-z0-9_-]+)"; "g") | .captures[0].string ]
@@ -225,12 +226,12 @@ def narrow($n):
 | if ($self | length) == 0 then
     "no job gates itself on a narrow affected output - this check would be vacuous"
   else
-    jobnames[] as $n
-    | select($n | endswith("-ok") | not)
-    | needs_of($n)[] as $m
-    | select((($self | index($m)) != null) and (relaxed($n) | not))
-    | $n + " skips whenever " + $m + " skips, so the rest of the pipeline is skipped green: "
-      + "gate " + $n + " with !cancelled() instead"
+    [ jobnames[] as $n
+      | select(($n | endswith("-ok") | not) and (relaxed($n) | not))
+      | ancestors($n)[] as $m
+      | select(($self | index($m)) != null)
+      | $n + " skips whenever " + $m + " skips, so the rest of the pipeline is skipped green: "
+        + "gate " + $n + " with !cancelled() instead" ] | unique | .[]
   end
 JQ
 
@@ -613,6 +614,11 @@ export STRICT_LIBS="needs.affected.outputs.any == 'true'"
 SKIP_CHAIN=$(mutate skip-chain '.jobs["publish-libs"]["if"] = strenv(STRICT_LIBS)')
 check_detects "regression: a self-gated build job skipping the whole publish chain" \
   assert_self_gated_skips_alone "$SKIP_CHAIN"
+
+export BARE_TOOL="needs.affected.outputs.tool == 'true'"
+SKIP_HOP=$(mutate skip-hop '.jobs["publish-tool-stgn"]["if"] = strenv(BARE_TOOL)')
+check_detects "regression: a bare gate two hops below a skippable job" \
+  assert_self_gated_skips_alone "$SKIP_HOP"
 
 export STALE_TIER='${{ fromJSON(needs.affected.outputs.tier_core) }}'
 UNTIERED=$(mutate untiered \

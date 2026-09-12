@@ -345,6 +345,10 @@ cross-project. Its Workload Identity access predates CD but covers only
 `europe-west4-docker.pkg.dev/gke-dev-dws-jbr/ml`, the devcontainer image in its own project — none
 of the grants below came with it. They are applied; the commands are kept for re-provisioning.
 
+The deploy scripts name that project in `IFED_GCP_PROJECT` (`script/common/gcloud-account.sh`). The
+prefix is load-bearing: `google-github-actions/auth` exports `GCP_PROJECT` into the job environment,
+pointing at the service account's own project, and the scripts used to read that name.
+
 | Grant | Scope |
 |-------|-------|
 | `roles/artifactregistry.writer` | repository `ifed` in `europe-west4` |
