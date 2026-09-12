@@ -10,7 +10,8 @@ production. Both decide what to touch from the same affected-set resolver.
 
 | Trigger | Workflow | Outcome |
 |---------|----------|---------|
-| Pull request, merge queue | `ci.yaml` | build + all five test tiers + version gate |
+| Pull request | `ci.yaml` | build + the four fast test tiers + version gate |
+| Merge queue | `ci.yaml` | the same, plus the huge tier |
 | Push to `main` | `cd.yaml` | publish libs and CLI, deploy stgn, verify, promote prod, verify |
 
 ### CI jobs
@@ -21,14 +22,16 @@ production. Both decide what to touch from the same affected-set resolver.
 | `versions` | `ubuntu-24.04` | `script/ci/check-versions.sh` — blocking version gate |
 | `build` | `ubuntu-latest-8-cores-x64` | `./gradlew build -x test` |
 | `test (tiny/small/medium/big)` | `ubuntu-latest-8-cores-x64` | `./test.sh --<tier>`, one job per tier |
-| `test (huge)` | `ubuntu-latest-8-cores-x64` | `./test.sh --huge` — Docker, Python SDK, examples |
+| `test (huge)` | `ubuntu-latest-8-cores-x64` | `./test.sh --huge` — Docker, Python SDK, examples; merge queue only |
 | `ci-ok` | `ubuntu-24.04` | the single required status check; its context is its display name, `CI OK` |
 
 `ci-ok` is the single required check, and the workflow file it runs comes from the PR head — so a
 PR can write `if: false` on any job. Its verdict (`script/ci/ci-verdict.jq`) therefore demands
-`success` from every job, with one exception: `test-huge`, which may be `skipped` on a fork,
-because a fork PR has no index credentials. `ci-ok` says "fork — reduced suite" in its summary
-when that applies.
+`success` from every job, with one exception: `test-huge` may be `skipped` on any event but
+`merge_group`, which is where its `if:` sends it. That one gate also keeps the tier off fork PRs,
+which cannot authenticate to the index the Docker image builds pull from. `ci-ok` names both
+cases in its summary. `script/ci/workflow-gates.test.sh` pins the gate and the `merge_group`
+trigger together: losing either would make the pardon permanent and the tier would never run.
 
 **The merge queue is load-bearing.** A `pull_request` run grades a PR against its own branch
 point, so two PRs opened from the same commit can each bump `ifed-sdk` 1.0.0 → 1.0.1 and both
@@ -36,6 +39,12 @@ pass. Only the `merge_group` run re-grades the second against a `main` that alre
 1.0.1. Without a merge queue on `main`, the second merge lands, CD sees a bump against the last
 deployed sha, and `publish-dist` silently drops the duplicate wheel while the Maven publish
 overwrites — exactly what the gate exists to stop. Enable the merge queue and require `ci-ok`.
+It is also the only place the `huge` tier runs.
+
+Keep the queue's `check_response_timeout_minutes` well above `build` plus `test-huge`. The first
+queued entry reported in 106 minutes against a 120-minute timeout, and the tier's own cap is 150.
+An entry whose checks have not reported in time is dropped from the queue, not failed, so a slow
+huge run reads as a queue hiccup rather than a red check.
 
 ### Gradle cache
 

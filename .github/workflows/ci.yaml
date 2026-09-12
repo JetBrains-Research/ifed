@@ -274,8 +274,9 @@ jobs:
   test-huge:
     name: Test (huge)
     needs: [affected, build]
-    # Docker image builds pull from the private index, which a fork PR cannot authenticate to.
-    if: needs.affected.outputs.fork != 'true'
+    # The tier costs over an hour, so it runs once per change, in the queue. That also keeps it
+    # off fork PRs, which cannot authenticate to the index the Docker image builds pull from.
+    if: github.event_name == 'merge_group'
     runs-on: ubuntu-latest-8-cores-x64
     timeout-minutes: 150
     steps:
@@ -374,13 +375,17 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
           FORK: ${{ needs.affected.outputs.fork }}
+          EVENT: ${{ github.event_name }}
         run: |
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"' | tee results.txt
-          bad=$(jq -r --arg fork "$FORK" -f script/ci/ci-verdict.jq <<< "$NEEDS")
+          bad=$(jq -r --arg event "$EVENT" -f script/ci/ci-verdict.jq <<< "$NEEDS")
           {
             echo '### CI result'
+            if [ "$EVENT" != "merge_group" ]; then
+              echo '`test-huge` runs in the merge queue, not on a PR push.'
+            fi
             if [ "$FORK" == "true" ]; then
-              echo 'Fork PR — reduced suite: `test-huge` and the index checks did not run.'
+              echo 'Fork PR — reduced suite: the index checks did not run.'
             fi
             echo '```'
             cat results.txt
