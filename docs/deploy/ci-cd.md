@@ -352,7 +352,7 @@ pointing at the service account's own project, and the scripts used to read that
 | Grant | Scope |
 |-------|-------|
 | `roles/artifactregistry.writer` | repository `ifed` in `europe-west4` |
-| `roles/container.developer` | project-wide; GKE has no per-cluster IAM |
+| `roles/container.admin` | project-wide; GKE has no per-cluster IAM |
 | `roles/storage.objectAdmin` | buckets `ifed-stgn-deps`, `ifed-prod-deps` |
 | `roles/secretmanager.secretAccessor` | the eight secrets below, one binding each |
 
@@ -373,7 +373,7 @@ P=jetbrains-fed-compute
 gcloud artifacts repositories add-iam-policy-binding ifed --project "$P" \
   --location europe-west4 --member "$SA" --role roles/artifactregistry.writer
 
-gcloud projects add-iam-policy-binding "$P" --member "$SA" --role roles/container.developer
+gcloud projects add-iam-policy-binding "$P" --member "$SA" --role roles/container.admin
 
 for b in ifed-stgn-deps ifed-prod-deps; do
   gcloud storage buckets add-iam-policy-binding "gs://$b" \
@@ -389,9 +389,16 @@ for s in stgn-temporal-postgres-password prod-temporal-postgres-password \
 done
 ```
 
-`container.developer` cannot be scoped to one cluster, so it reaches every cluster in the project —
+`container.admin` cannot be scoped to one cluster, so it reaches every cluster in the project —
 `ifed-stgn` and `ifed-prod` today. Narrowing that is issue #265 (one service account for
 everything).
+
+The role is `container.admin` rather than `container.developer` because the `monitoring` deploy
+upgrades `kube-prometheus-stack`, whose chart owns cluster-scoped RBAC: four ClusterRoles, four
+ClusterRoleBindings, two webhook configurations, and two more behind pre-upgrade hooks.
+`container.developer` grants only `get`/`list` on those, so the upgrade fails (issue #285). The cost
+is that `container.admin` also carries `container.clusterRoles.bind` and `.escalate`, so the CD
+service account can widen its own cluster rights on `ifed-stgn` and `ifed-prod`.
 
 The Workload Identity provider needs no change: `build-devcontainer.yaml` already authenticates
 this repo through `jbr-github/ml-res` on both `push: main` and `pull_request`, and CD runs only on
