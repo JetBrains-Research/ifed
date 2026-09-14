@@ -16,8 +16,8 @@ COPY . .
 RUN --mount=type=cache,target=/root/.cache/pip,id=pip-cache \
     pip install --break-system-packages --extra-index-url https://download.pytorch.org/whl/cpu torch==2.14.0
 
-RUN --mount=type=cache,id=gradle-bridge,target=/home/gradle/.gradle,sharing=locked \
-    ./gradlew :engine:pytorch:agent:computeBridgeVersion --no-daemon --no-configuration-cache
+RUN --mount=type=cache,id=gradle-bridge,target=/root/.gradle,sharing=locked \
+    gradle :engine:pytorch:agent:computeBridgeVersion --no-daemon --no-configuration-cache
 
 # Capped: 21 libtorch translation units at once exhaust an 8-core builder's memory.
 ARG IFED_CMAKE_JOBS=4

@@ -23,10 +23,43 @@ find_package(Torch REQUIRED)
 # JNI
 find_package(JNI REQUIRED)
 
-# nlohmann/json
+# nlohmann/json. FetchContent's own fetch has no retry, and one 504 from github.com fails the
+# whole build, so the archive is pulled here and the declare below reads the local copy.
+set(JSON_ARCHIVE ${CMAKE_CURRENT_BINARY_DIR}/json-3.11.3.tar.xz)
+set(JSON_SHA256 d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d)
+foreach(attempt RANGE 1 3)
+    if(NOT EXISTS ${JSON_ARCHIVE})
+        file(DOWNLOAD
+            https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+            ${JSON_ARCHIVE}
+            STATUS json_status
+        )
+        list(GET json_status 0 json_error)
+        list(GET json_status 1 json_message)
+        if(json_error)
+            file(REMOVE ${JSON_ARCHIVE})
+        endif()
+    endif()
+    if(EXISTS ${JSON_ARCHIVE})
+        file(SHA256 ${JSON_ARCHIVE} json_sha)
+        if(json_sha STREQUAL "${JSON_SHA256}")
+            break()
+        endif()
+        # A 5xx from github.com is a successful transfer of an error page, so only the hash tells.
+        set(json_message "checksum mismatch")
+        file(REMOVE ${JSON_ARCHIVE})
+    endif()
+    message(STATUS "nlohmann/json download attempt ${attempt} failed: ${json_message}")
+    execute_process(COMMAND ${CMAKE_COMMAND} -E sleep 5)
+endforeach()
+if(NOT EXISTS ${JSON_ARCHIVE})
+    message(FATAL_ERROR "nlohmann/json could not be downloaded after 3 attempts")
+endif()
+
 FetchContent_Declare(
     json
-    URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+    URL ${JSON_ARCHIVE}
+    URL_HASH SHA256=${JSON_SHA256}
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
 FetchContent_MakeAvailable(json)
