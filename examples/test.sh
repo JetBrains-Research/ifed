@@ -513,6 +513,31 @@ DOCKER_UP=false
 HEALTHY_MIN=6
 : "${DOCKER_BUILD_TIMEOUT:=2700}"
 
+# A cold buildkit cache rebuilds 13 images (Gradle runs inside each), so report progress rather
+# than going silent for a quarter of an hour. Returns 2 when the build ran out of time.
+compose_build() {
+  docker compose --progress plain up --build -d >/tmp/ifed_compose_up.log 2>&1 &
+  local build_pid=$! build_start=$SECONDS step="" last="" done_layers=0 el=0 last_print=-60
+  while kill -0 "$build_pid" 2>/dev/null; do
+    el=$((SECONDS - build_start))
+    if [[ "$el" -gt "$DOCKER_BUILD_TIMEOUT" ]]; then
+      kill "$build_pid" 2>/dev/null
+      printf "  ${RED}image build exceeded ${DOCKER_BUILD_TIMEOUT}s${NC}\n"
+      return 2
+    fi
+    step=$(grep -oE '^#[0-9]+ \[[^]]+\]' /tmp/ifed_compose_up.log 2>/dev/null \
+      | tail -1 | sed -E 's/^#[0-9]+ \[//; s/\]$//')
+    # A long step emits no new header, so keep a heartbeat going or it reads as a hang again.
+    if [[ -n "$step" ]] && [[ "$step" != "$last" || $((el - last_print)) -ge 60 ]]; then
+      done_layers=$(grep -cE '^#[0-9]+ (DONE|CACHED)' /tmp/ifed_compose_up.log 2>/dev/null || true)
+      printf "    [%02d:%02d] %s layers done · %s\n" $((el / 60)) $((el % 60)) "$done_layers" "$step"
+      last="$step"; last_print=$el
+    fi
+    sleep 5
+  done
+  wait "$build_pid"
+}
+
 docker_start() {
   printf "  Starting docker compose...\n"
   cd "$REPO_ROOT"
@@ -537,36 +562,22 @@ docker_start() {
   fi
   # Fail fast on a build failure — never fall through to the warmup loop, which would silently
   # start the last-built (stale) images and let a broken rebuild masquerade as a pass.
-  # A cold buildkit cache rebuilds 13 images (Gradle runs inside each), so report progress
-  # rather than going silent for a quarter of an hour.
   printf "  Building images (cold cache: ~15 min, warm: ~1 min)\n"
-  docker compose --progress plain up --build -d >/tmp/ifed_compose_up.log 2>&1 &
-  local build_pid=$! build_start=$SECONDS step="" last="" done_layers=0 el=0 last_print=-60
-  while kill -0 "$build_pid" 2>/dev/null; do
-    el=$((SECONDS - build_start))
-    if [[ "$el" -gt "$DOCKER_BUILD_TIMEOUT" ]]; then
-      kill "$build_pid" 2>/dev/null
-      printf "  ${RED}image build exceeded ${DOCKER_BUILD_TIMEOUT}s — giving up:${NC}\n"
+  local attempt rc
+  for attempt in 1 2; do
+    compose_build && break
+    rc=$?
+    # A timeout is the build being slow, not flaky; a second 45-minute wait proves nothing.
+    if [[ "$rc" -eq 2 || "$attempt" -eq 2 ]]; then
+      printf "  ${RED}docker compose up --build failed (not falling back to stale images):${NC}\n"
       tail -20 /tmp/ifed_compose_up.log | sed 's/^/    /'
       return 1
     fi
-    step=$(grep -oE '^#[0-9]+ \[[^]]+\]' /tmp/ifed_compose_up.log 2>/dev/null \
-      | tail -1 | sed -E 's/^#[0-9]+ \[//; s/\]$//')
-    # A long step emits no new header, so keep a heartbeat going or it reads as a hang again.
-    if [[ -n "$step" ]] && [[ "$step" != "$last" || $((el - last_print)) -ge 60 ]]; then
-      done_layers=$(grep -cE '^#[0-9]+ (DONE|CACHED)' /tmp/ifed_compose_up.log 2>/dev/null || true)
-      printf "    [%02d:%02d] %s layers done · %s\n" $((el / 60)) $((el % 60)) "$done_layers" "$step"
-      last="$step"; last_print=$el
-    fi
-    sleep 5
+    # Buildkit keeps the layers it finished, so the retry resumes at the step that failed.
+    printf "  ${YELLOW}build attempt %d failed, retrying:${NC}\n" "$attempt"
+    tail -5 /tmp/ifed_compose_up.log | sed 's/^/    /'
+    sleep 10
   done
-  wait "$build_pid"
-  local build_rc=$?
-  if [[ "$build_rc" -ne 0 ]]; then
-    printf "  ${RED}docker compose up --build failed (not falling back to stale images):${NC}\n"
-    tail -20 /tmp/ifed_compose_up.log | sed 's/^/    /'
-    return 1
-  fi
 
   printf "  Waiting for services..."
   # cold start of the full stack (build + JVM + temporal DB init) can exceed 3min under load
