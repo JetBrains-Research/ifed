@@ -353,7 +353,7 @@ Repository **secrets**:
 | `FEDOR_PUBLISH_TOKEN` | CLI channel and bridge uploads to the file repository |
 | `UV_PUBLISH_USERNAME` / `UV_PUBLISH_PASSWORD` | Python index. Also written to `~/.netrc`, but only in the jobs that read the index: `versions` (lock resolution), `deploy-stgn-core` and `deploy-stgn-hive` (the two image builds that mount it), and `verify-*` (the example suite) |
 | `SPACE_MAVEN_USERNAME` / `SPACE_MAVEN_PASSWORD` | agent SDK Maven publish |
-| `IFED_CI_CREDENTIALS` | The CLI's `~/.ifed/credentials.json` for a `@jetbrains.com` CI user, written by `verify-stgn` and `verify-prod` so the example suite can submit remote tasks. Refill it from a local `ifed` login when the refresh token stops working — while the OAuth client is in "Testing" Google expires refresh tokens after 7 days |
+| `IFED_CI_CREDENTIALS` | The CLI's `~/.ifed/credentials.json` for a `@jetbrains.com` CI user, written by `verify-stgn` and `verify-prod` so the example suite can submit remote tasks. Refill it from a local `ifed` login when the refresh token stops working; the OAuth client is Internal, so the token has no fixed expiry and is only lost to a revoke or a password change |
 
 `ensure_gcloud_account` demands an `@jetbrains.com` login, which a federated identity is not; CD sets
 `CLOUDSDK_CORE_ACCOUNT` at workflow level, and the function early-returns.
