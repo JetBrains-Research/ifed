@@ -37,7 +37,8 @@ interface TaskPlan {
     }
   }
 
-  suspend fun prepare()
+  /** Resolves the task's environment; `runtime()` and `compile()` both read what it provisions. */
+  suspend fun prepare(verbose: Boolean = true)
   /** What this plan is compiled against, keyed as the executor catalog reports it. */
   fun runtime(): Map<String, String>
   suspend fun compile(inputDir: Path? = null): PlanArtifacts

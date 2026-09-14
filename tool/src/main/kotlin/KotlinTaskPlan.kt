@@ -37,7 +37,7 @@ class KotlinTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Task
     return compile(sourceCode, tmpDir.toFile(), "Plan.kt")
   }
 
-  override suspend fun prepare() {}
+  override suspend fun prepare(verbose: Boolean) {}
   // The Kotlin plan format is unversioned, so there is nothing to declare.
   override fun runtime() = emptyMap<String, String>()
 
