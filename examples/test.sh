@@ -91,6 +91,16 @@ tests_working_tree() {
   case "$1" in stgn | prod) return 1 ;; *) return 0 ;; esac
 }
 
+# A venv this misses is built by the CLI instead, inside a timed run and against the published
+# wheels: a cold torch sync then reads as the example timing out.
+planned_from_working_tree() {
+  local name="$1" mode
+  for mode in "${MODES[@]}"; do
+    [[ -n "${PLANNED[$name:$mode]:-}" ]] && tests_working_tree "$mode" && return 0
+  done
+  return 1
+}
+
 # Examples pin published ifed versions, so they resolve the last release rather than this
 # checkout — and an unreleased version cannot resolve at all. Build the wheels and point uv
 # at them. Covers the task venvs and the local simulation executor venv, which uv also resolves.
@@ -125,12 +135,14 @@ prepare_working_tree() {
     rm -f "$SCRIPT_DIR"/*/uv.lock
     # A rebuilt wheel keeps its version, so uv leaves an already-installed ifed-sdk alone and the
     # examples keep testing the published SDK. Reinstall the three ifed packages in every venv
-    # that already exists; the CLI only creates and syncs one that is missing.
+    # that already exists, and create the ones the planned examples are still missing.
     for project in "$SCRIPT_DIR"/*/ "$SCRIPT_DIR"/*/*/; do
-      [[ -d "$project/.venv" && -f "$project/pyproject.toml" ]] || continue
+      [[ -f "$project/pyproject.toml" ]] || continue
+      [[ -d "$project/.venv" ]] || planned_from_working_tree "$(basename "$project")" || continue
       UV_FIND_LINKS="$LOCAL_FIND_LINKS" uv sync --project "$project" -q \
         --reinstall-package ifed-sdk --reinstall-package ifed-server-abi \
-        --reinstall-package ifed-agent-abi >>/tmp/ifed_wheels.log 2>&1 || true
+        --reinstall-package ifed-agent-abi >>/tmp/ifed_wheels.log 2>&1 ||
+        printf "${YELLOW}Warning:${NC} uv sync failed for %s. See /tmp/ifed_wheels.log\n" "$(basename "$project")"
     done
   else
     printf "${YELLOW}Warning:${NC} SDK wheel build failed, examples will resolve published versions. See /tmp/ifed_wheels.log\n"
