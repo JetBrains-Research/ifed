@@ -42,7 +42,7 @@ The root `./test.sh` wraps the tiers; pass one or more flags (they run in sequen
 ./test.sh --small                     # light I/O + PyTorch (uv venv + libtorch)
 ./test.sh --medium                    # sandbox / process isolation
 ./test.sh --big                       # slow full-CLI end-to-end
-./test.sh --huge                      # Docker tests + Python SDK suite + examples
+./test.sh --huge                      # Docker tests + Python SDK suite + the smoke examples
 ./test.sh --tiny --small --medium --big --huge   # the whole suite
 
 # Bare Gradle (everything but Docker + slow CLI)
@@ -52,6 +52,10 @@ The root `./test.sh` wraps the tiers; pass one or more flags (they run in sequen
 ./gradlew :engine:sandbox:pool:test -Pifed.tier=medium
 ./gradlew :driver:server:test --tests "DriverTest" -Pifed.tier=huge
 ```
+
+`--huge` ends with the example suite, run as `examples/test.sh test simulation docker --smoke`:
+the smoke set is `kotlin-counter` and `pytorch-inline-values`, one example per engine, which is
+also what `stgn` and `prod` run. A plain `./examples/test.sh` runs all of them.
 
 ## Local prerequisites
 
