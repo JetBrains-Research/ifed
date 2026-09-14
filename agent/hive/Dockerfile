@@ -83,9 +83,9 @@ COPY --from=seccomp-lock-arm /libseccomp_lock-aarch64.so engine/sandbox/isolatio
 COPY --from=bridge /bridge engine/pytorch/agent/build/native-libs
 # netrc secret authenticates uv to the private index when the diagnostic-plan
 # compile pulls the published ifed packages.
-RUN --mount=type=cache,id=gradle-agent-hive,target=/home/gradle/.gradle,sharing=locked \
+RUN --mount=type=cache,id=gradle-agent-hive,target=/root/.gradle,sharing=locked \
     --mount=type=secret,id=netrc,target=/root/.netrc \
-    ./gradlew :agent:hive:shadowJar --no-daemon -x compileSeccomp_x86_64 -x compileSeccomp_aarch64 -x compileSeccompLock_x86_64 -x compileSeccompLock_aarch64
+    gradle :agent:hive:shadowJar --no-daemon -x compileSeccomp_x86_64 -x compileSeccomp_aarch64 -x compileSeccompLock_x86_64 -x compileSeccompLock_aarch64
 
 FROM eclipse-temurin:21-jre-noble AS runtime
 WORKDIR /app

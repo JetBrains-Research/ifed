@@ -68,6 +68,12 @@ need (`:tool:shadowJar`, the deploy and promote jobs). CD is warmer than cold, n
 is also gated on `.any`, so a docs-only push refreshes nothing. Adding `cache-read-only: true`
 there for consistency would silently make CD cold again.
 
+None of that reaches the service images, which build their JARs inside `FROM gradle:<version>` and
+keep their own BuildKit cache mount at `/root/.gradle` — the image runs as root with no
+`GRADLE_USER_HOME`, so that is the path Gradle actually reads. They invoke the image's `gradle`
+rather than `./gradlew`, which would fetch its own distribution on every build, past any cache
+mount; `build.gradle.kts` fails the build if the `FROM` tag and the wrapper version drift apart.
+
 ### Runners
 
 Every job runs on a runner the `jetbrains` org provides, not on a public GitHub label.

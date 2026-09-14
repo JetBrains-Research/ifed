@@ -2,6 +2,16 @@ import buildsrc.convention.SetupUvVenv
 
 val pytorchNativeLibs = project(":engine:pytorch:agent").layout.buildDirectory.dir("native-libs")
 
+// Service images build with the base image's `gradle`, not the wrapper, so the versions must match.
+val wrapperGradleVersion =
+  Regex("""gradle-([\d.]+)-bin\.zip""")
+    .find(file("gradle/wrapper/gradle-wrapper.properties").readText())
+    ?.groupValues?.get(1)
+require(gradle.gradleVersion == wrapperGradleVersion) {
+  "Gradle ${gradle.gradleVersion} is running a build pinned to $wrapperGradleVersion " +
+    "(gradle/wrapper/gradle-wrapper.properties); the `FROM gradle:` tags must match it too"
+}
+
 // Shared PyTorch test venv setup task. Registered once at the root project so its
 // output directory has a single producer; modules with pytorch tests opt in via:
 //   tasks.test { dependsOn(rootProject.tasks.named("setupPytorchVenv")) }

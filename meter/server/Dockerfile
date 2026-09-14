@@ -38,8 +38,8 @@ WORKDIR /workspace
 COPY . .
 COPY --from=bridge-x86 /libmeter_bridge-linux-x86_64.so meter/server/build/generated-resources/libmeter_bridge-linux-x86_64.so
 COPY --from=bridge-arm /libmeter_bridge-linux-aarch64.so meter/server/build/generated-resources/libmeter_bridge-linux-aarch64.so
-RUN --mount=type=cache,id=gradle-meter,target=/home/gradle/.gradle,sharing=locked \
-    ./gradlew :meter:server:shadowJar --no-daemon -x compileMeterBridge_linux_x86_64 -x compileMeterBridge_linux_aarch64 -x compileMeterBridge_osx_aarch64
+RUN --mount=type=cache,id=gradle-meter,target=/root/.gradle,sharing=locked \
+    gradle :meter:server:shadowJar --no-daemon -x compileMeterBridge_linux_x86_64 -x compileMeterBridge_linux_aarch64 -x compileMeterBridge_osx_aarch64
 
 FROM eclipse-temurin:21-jre-noble AS runtime
 ENV PORT=8000

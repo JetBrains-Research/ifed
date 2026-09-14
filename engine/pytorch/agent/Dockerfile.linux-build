@@ -13,5 +13,5 @@ COPY . .
 # Serial: parallel jobs under emulation thrash swap and corrupt the in-process shell
 # binary (cargo takes its slots from this jobserver too), which shows up as "Error 127".
 ENV IFED_CMAKE_JOBS=1
-RUN --mount=type=cache,id=gradle-bridge-linux,target=/home/gradle/.gradle,sharing=locked \
-    ./gradlew :engine:pytorch:agent:copyLibtorchDeps --no-daemon --no-configuration-cache
+RUN --mount=type=cache,id=gradle-bridge-linux,target=/root/.gradle,sharing=locked \
+    gradle :engine:pytorch:agent:copyLibtorchDeps --no-daemon --no-configuration-cache

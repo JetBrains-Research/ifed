@@ -1,8 +1,8 @@
 FROM gradle:9.1.0-jdk17 AS build
 WORKDIR /workspace
 COPY . .
-RUN --mount=type=cache,id=gradle-assigner,target=/home/gradle/.gradle,sharing=locked \
-    ./gradlew :assigner:server:shadowJar --no-daemon
+RUN --mount=type=cache,id=gradle-assigner,target=/root/.gradle,sharing=locked \
+    gradle :assigner:server:shadowJar --no-daemon
 
 FROM eclipse-temurin:21-jre-noble AS runtime
 ENV PORT=8000

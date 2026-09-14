@@ -1,8 +1,8 @@
 FROM gradle:9.1.0-jdk17 AS build
 WORKDIR /workspace
 COPY . .
-RUN --mount=type=cache,id=gradle-auth-apikey,target=/home/gradle/.gradle,sharing=locked \
-    ./gradlew :auth:apikey:shadowJar --no-daemon
+RUN --mount=type=cache,id=gradle-auth-apikey,target=/root/.gradle,sharing=locked \
+    gradle :auth:apikey:shadowJar --no-daemon
 
 FROM eclipse-temurin:21-jre-noble AS runtime
 ENV PORT=4183
