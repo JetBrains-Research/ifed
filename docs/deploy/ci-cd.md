@@ -46,10 +46,13 @@ deployed sha, and `publish-dist` silently drops the duplicate wheel while the Ma
 overwrites — exactly what the gate exists to stop. Enable the merge queue and require `ci-ok`.
 It is also the only place the `huge` tier runs.
 
-Keep the queue's `check_response_timeout_minutes` well above `build` plus `test-huge`. The first
-queued entry reported in 106 minutes against a 120-minute timeout, and the tier's own cap is 150.
-An entry whose checks have not reported in time is dropped from the queue, not failed, so a slow
-huge run reads as a queue hiccup rather than a red check.
+The queue's `check_response_timeout_minutes` is **180**, deliberately above `test-huge`'s own
+`timeout-minutes: 150`: whichever of the two is smaller owns the deadline, and only the job's cap
+produces a readable failure. An entry whose checks have not reported in time is dropped from the
+queue rather than failed — nothing re-enqueues it (auto-merge is disabled on this repo), and the
+run's ninety minutes are lost. Five measured queue cycles took 90, 95, 102, 106 and 106 minutes,
+all of it `test-huge`; every other job is done twenty minutes in. Raising the timeout only buys
+patience, so the tier itself needs splitting (#291).
 
 ### Gradle cache
 
