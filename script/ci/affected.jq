@@ -1,5 +1,6 @@
 # What a change set ships. Input: the changed paths, one per line (see affected.sh).
-# --slurpfile manifest: build/ci/deployables.json. --argjson globals/ignored: the prefix lists.
+# --slurpfile manifest: build/ci/deployables.json. --argjson globals/ignored/testIrrelevant:
+# the prefix lists.
 # --arg deleted: the changed paths that are deletions, newline-separated.
 def under($prefix): . == $prefix or startswith($prefix + "/");
 def hits($file; $prefixes): any($prefixes[]; . as $prefix | $file | under($prefix));
@@ -47,6 +48,9 @@ split("\n") | map(select(length > 0)) as $changed
   tool: (kinds($names; ["cli"]) | length > 0),
   bridge: (kinds($names; ["native-dep"]) | length > 0),
   wheels: (kinds($direct; ["py-lib"]) | length > 0),
+  # An empty change set means the diff base is wrong, not that nothing needs testing.
+  tests_needed: (($changed | length) == 0
+                 or any($changed[]; hits(.; $testIrrelevant) | not)),
   bumps: rows($direct),
   # An ignore entry wins over the Gradle graph, so one covering a shipping module is a bug.
   shadowed: [ $changed[] | . as $f | select(hits($f; $ignored) and shipped($f; $dirs; $modules)) ],
