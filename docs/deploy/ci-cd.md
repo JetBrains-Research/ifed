@@ -50,10 +50,10 @@ The queue's `check_response_timeout_minutes` is **180**, deliberately above `tes
 `timeout-minutes: 150`: whichever of the two is smaller owns the deadline, and only the job's cap
 produces a readable failure. An entry whose checks have not reported in time is dropped from the
 queue rather than failed — nothing re-enqueues it (auto-merge is disabled on this repo), and the
-run's ninety minutes are lost. Five measured queue cycles took 90, 95, 102, 106 and 106 minutes,
-all of it `test-huge`; every other job is done twenty minutes in. Raising the timeout only buys
-patience. Cutting the example phase to the smoke set is the first real cut; splitting the tier
-itself is #291.
+run's ninety minutes are lost. Five cycles measured before the example phase was cut to the smoke
+set took 90, 95, 102, 106 and 106 minutes, all of it `test-huge`; every other job is done twenty
+minutes in. The smoke set brought a cycle to 62 minutes, 54 of them `test-huge`. Raising the
+timeout only buys patience; splitting the tier itself is #291.
 
 ### Gradle cache
 
@@ -130,11 +130,12 @@ the project graph or build the agent bridge, and neither reaches the venv.
 
 ```
 affected -> versions -> bridge-macos / bridge-linux / wheels-macos / wheels-linux
-                          -> publish-libs -> publish-tool-stgn
-                               -> deploy-stgn  (base -> core -> auth -> gate -> hive)
+                          -> publish-libs
+                               -> publish-tool-stgn   (beside the deploys, not above them)
+                               -> deploy-stgn  (base -> core -> gate -> hive; auth beside core)
                                     -> verify-stgn   ./examples/test.sh stgn   <- the gate (services + CLI)
                                          -> promote-prod-tool (CLI + deps buckets)
-                                              -> promote-prod (same tier order, same tag)
+                                              -> promote-prod (same tier shape, same tag)
                                                    -> verify-prod  ./examples/test.sh prod
 ```
 
@@ -146,8 +147,15 @@ which this pipeline does not set up.
 
 One image tag per run: `main-<short-sha>`, computed in `affected` and passed explicitly to every
 `upgrade.sh`, so prod promotes exactly the tag staging graded. Deploy tiers follow the order in
-[helm](helm.md); a tier with no affected service is a skipped job, not a failure. macOS runners have
-no Docker daemon, so the macOS jobs build only the macOS bridge and the macOS `ifed-agent-abi` wheel.
+[helm](helm.md), except that `auth` runs beside `core` — the oauth services back `api-gate` and
+reach nothing in core, and `gate` waits on both. A tier with no affected service is a skipped job,
+not a failure. macOS runners have no Docker daemon, so the macOS jobs build only the macOS bridge
+and the macOS `ifed-agent-abi` wheel.
+
+The tool is off the stgn deploy path: `publish-tool-stgn` builds a fat JAR for ~14 minutes and only
+`verify-stgn` consumes it, so it runs in parallel with the deploys and `cd-ok` still reads its
+failure. `promote-prod-tool` stays above the prod promotions — it moves a channel pointer in about a
+minute, so prod's tool and services keep landing together.
 
 The bridge and wheel jobs gate themselves: `bridge-*` on `.bridge`, `wheels-*` on `.wheels` (a
 py-lib a named path reached). Neither can drop an artifact the index would have taken:

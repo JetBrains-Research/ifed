@@ -459,8 +459,7 @@ jobs:
 
   deploy-stgn-base:
     name: Deploy stgn (${{ matrix.service }})
-    needs: [affected, versions, publish-libs, publish-tool-stgn]
-    # publish-tool-stgn is skipped when the tool is untouched, so name every required upstream.
+    needs: [affected, versions, publish-libs]
     if: >-
       !cancelled()
       && needs.versions.result == 'success'
@@ -512,7 +511,7 @@ jobs:
 
   deploy-stgn-core:
     name: Deploy stgn (${{ matrix.service }})
-    needs: [affected, versions, publish-libs, publish-tool-stgn, deploy-stgn-base]
+    needs: [affected, versions, publish-libs, deploy-stgn-base]
     if: >-
       !cancelled()
       && needs.versions.result == 'success'
@@ -583,7 +582,8 @@ jobs:
 
   deploy-stgn-auth:
     name: Deploy stgn (${{ matrix.service }})
-    needs: [affected, versions, publish-libs, publish-tool-stgn, deploy-stgn-base, deploy-stgn-core]
+    # The oauth services back api-gate and reach nothing in core.
+    needs: [affected, versions, publish-libs, deploy-stgn-base]
     if: >-
       !cancelled()
       && needs.versions.result == 'success'
@@ -648,7 +648,6 @@ jobs:
       - affected
       - versions
       - publish-libs
-      - publish-tool-stgn
       - deploy-stgn-base
       - deploy-stgn-core
       - deploy-stgn-auth
@@ -716,7 +715,6 @@ jobs:
       - affected
       - versions
       - publish-libs
-      - publish-tool-stgn
       - deploy-stgn-base
       - deploy-stgn-core
       - deploy-stgn-auth
@@ -1035,7 +1033,6 @@ jobs:
       - verify-stgn
       - promote-prod-tool
       - promote-prod-base
-      - promote-prod-core
     if: >-
       !cancelled()
       && needs.versions.result == 'success'
