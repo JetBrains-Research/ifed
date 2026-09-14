@@ -52,7 +52,8 @@ produces a readable failure. An entry whose checks have not reported in time is 
 queue rather than failed — nothing re-enqueues it (auto-merge is disabled on this repo), and the
 run's ninety minutes are lost. Five measured queue cycles took 90, 95, 102, 106 and 106 minutes,
 all of it `test-huge`; every other job is done twenty minutes in. Raising the timeout only buys
-patience, so the tier itself needs splitting (#291).
+patience. Cutting the example phase to the smoke set is the first real cut; splitting the tier
+itself is #291.
 
 ### Gradle cache
 
@@ -106,9 +107,12 @@ creates a task venv from the example's own `pyproject.toml`, every example allow
 and the simulation refuses to run a task venv whose minor differs from its own with
 `the task venv reports python=3.12, simulation runs 3.13`.
 
-The `huge` tier's example suite skips `pytorch-gpu` in simulation. The task sets `gpu: true`, and
-`examples/test.sh` counts a GPU as present only on macOS arm64 (MPS) or on Linux with
-`IFED_ALLOW_PYTORCH_CUDA=true` and a working `nvidia-smi -L` — neither holds on a runner.
+The `huge` tier runs the example suite with `--smoke`, so each of its three modes (`test`,
+`simulation`, `docker`) runs `kotlin-counter` and `pytorch-inline-values` and nothing else: one
+example per engine, both carrying their data inline, which is what a deployment check needs. The
+`stgn` and `prod` modes restrict themselves the same way with or without the flag, so `verify-stgn`
+and `verify-prod` submit two tasks instead of 34. A `--filter` names the examples itself and wins
+over the smoke set, and a plain local `./examples/test.sh` still runs the full matrix.
 
 `:engine:sandbox:agent:service:processResources` compiles a diagnostic plan with the test venv, so
 `:setupPytorchVenv` — a `uv sync` of `engine/pytorch/python/uv.lock` — is reachable from both
@@ -282,15 +286,17 @@ only when the content hash moved, so a fan-out costs a build and uploads nothing
 unreachable server or a not-applicable mode as `SKIP`. A run that verified nothing is therefore
 a green run, and prod would promote on it. `script/ci/check-examples.sh <log> <env>` reads the
 suite's own summary line and fails when it is missing, appears more than once, reports zero
-passes, or reports more skips than the one example that legitimately never runs against a remote
-(`pytorch-gpu`). Both `verify-stgn` and `verify-prod` pipe the suite through `tee` and then run
-it. Adding a remote-skipping example means raising `MAX_SKIPS` in that script.
+passes, or reports any skip at all. The smoke set holds nothing `should_skip` drops — `pytorch-gpu`,
+the one example that never runs against a remote, is not in it — so a skip there means a broken
+`setup.sh`. Both `verify-stgn` and `verify-prod` pipe the suite through `tee` and then run it.
+Putting a remote-skipping example in the smoke set means raising `MAX_SKIPS` in that script.
 
 The suite also has to fail inside the job's 90 minutes. Each submit gets `REMOTE_SUBMIT_TIMEOUT`
-(600s), and 34 examples against an unreachable server would spend 5h40m — the job would be killed
-mid-list, with no summary for `check-examples.sh` to read. After `REMOTE_MAX_STUCK_SUBMITS` (3)
-submits in a row that never return, `examples/test.sh` stops, records the rest as `ERROR` and
-prints the summary, so the stage fails in half an hour with the reason visible.
+(600s), so the two-example smoke set costs at most twenty minutes against an unreachable server;
+the full 34 would spend 5h40m and the job would be killed mid-list, with no summary for
+`check-examples.sh` to read. After `REMOTE_MAX_STUCK_SUBMITS` (3) submits in a row that never
+return, `examples/test.sh` stops, records the rest as `ERROR` and prints the summary, so the stage
+fails with the reason visible however long the list grows.
 
 ## The first run
 

@@ -56,9 +56,9 @@ SUMMARY='Total: 4 passed, 0 failed, 0 timeout, 0 error, 0 skipped (out of 4)'
 check_ok "a suite that passed everything is accepted" \
   "$SUMMARY"$'\n' 'stgn: 4 of 4 examples passed, 0 skipped'
 
-check_ok "the one example that never runs remotely may skip" \
+check_fails "nothing in the smoke set may skip" \
   $'Total: 3 passed, 0 failed, 0 timeout, 0 error, 1 skipped (out of 4)\n' \
-  'stgn: 3 of 4 examples passed, 1 skipped'
+  'skipped 1 of 4 examples against stgn'
 
 check_ok "the suite's own colour codes do not hide the summary" \
   $'\033[1mTotal: 4 passed, 0 failed, 0 timeout, 0 error, 0 skipped (out of 4)\033[0m\n' \
@@ -103,7 +103,7 @@ fmt=$(sed -n 's/^printf "\(\${BOLD}Total: .*\)" \\$/\1/p' "$REPO_ROOT/examples/t
 [[ -n "$fmt" ]] || die "cannot find the summary printf in examples/test.sh - the gate parses it"
 eval "fmt=\"$fmt\""  # the colour vars are text until a second pass expands them
 check_ok "the summary examples/test.sh prints today still parses" \
-  "$(printf "$fmt" 3 0 0 0 1 4)"$'\n' \
-  'stgn: 3 of 4 examples passed, 1 skipped'
+  "$(printf "$fmt" 4 0 0 0 0 4)"$'\n' \
+  'stgn: 4 of 4 examples passed, 0 skipped'
 
 echo "all check-examples.sh tests passed"

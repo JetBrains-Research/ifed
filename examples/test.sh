@@ -25,6 +25,8 @@ REMOTE_PER_TASK_TIMEOUT=120
 : "${REMOTE_SUBMIT_TIMEOUT:=600}"
 # Stuck submits in a row before giving up: a broken server costs the full budget per example.
 : "${REMOTE_MAX_STUCK_SUBMITS:=3}"
+# What --smoke, stgn and prod run: one example per engine, both free of external data.
+SMOKE_EXAMPLES=(kotlin-counter pytorch-inline-values)
 
 # Colors
 RED='\033[0;31m'
@@ -38,13 +40,15 @@ NC='\033[0m'
 MODES=()
 FILTER=""
 FRESH=false
+SMOKE=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     test|simulation|stgn|prod|docker) MODES+=("$1"); shift ;;
     --filter) FILTER="$2"; shift 2 ;;
     --fresh) FRESH=true; shift ;;
+    --smoke) SMOKE=true; shift ;;
     -h|--help)
-      echo "Usage: $0 [test] [simulation] [stgn] [prod] [docker] [--filter <pattern>] [--fresh]"
+      echo "Usage: $0 [test] [simulation] [stgn] [prod] [docker] [--filter <pattern>] [--fresh] [--smoke]"
       echo ""
       echo "Modes (default: test, simulation, stgn — 'prod' and 'docker' must be opted in):"
       echo "  test         Run ifed task play for each example"
@@ -56,6 +60,8 @@ while [[ $# -gt 0 ]]; do
       echo "Options:"
       echo "  --filter <pattern>  Only run examples matching pattern (e.g. 'kotlin' or 'pytorch-iris')"
       echo "  --fresh             Force a full docker teardown before rebuild (default: reuse a healthy stack)"
+      echo "  --smoke             Run only the smoke set (${SMOKE_EXAMPLES[*]}) in every mode;"
+      echo "                      stgn and prod always do, with or without the flag"
       echo ""
       echo "Env:"
       echo "  IFED_LOCAL_SDK      true: build this checkout for every mode; false: never build."
@@ -188,6 +194,24 @@ if [[ ${#EXAMPLES[@]} -eq 0 ]]; then
   echo "No examples found${FILTER:+ matching '$FILTER'}"
   exit 1
 fi
+
+# A renamed smoke example would otherwise leave a smoke mode with nothing to run, and green.
+for name in "${SMOKE_EXAMPLES[@]}"; do
+  [[ -d "$SCRIPT_DIR/$name" ]] || { echo "Smoke example not found: $name"; exit 1; }
+done
+
+# Which examples each mode runs. Checking a deployment takes one example per engine; the
+# full matrix belongs to the local modes, which are cheap and need no fleet.
+declare -A PLANNED=()
+for mode in "${MODES[@]}"; do
+  smoke=false
+  # --filter already names the examples to run, so it wins over the smoke set.
+  [[ -z "$FILTER" && ( "$SMOKE" == "true" || "$mode" == "stgn" || "$mode" == "prod" ) ]] && smoke=true
+  for name in "${EXAMPLES[@]}"; do
+    [[ "$smoke" == "true" && " ${SMOKE_EXAMPLES[*]} " != *" $name "* ]] && continue
+    PLANNED["$name:$mode"]=1
+  done
+done
 
 declare -A RESULTS
 
@@ -327,10 +351,12 @@ run_remote() {
   printf "  Submitting tasks...\n"
   local stuck=0
   for name in "${EXAMPLES[@]}"; do
+    [[ -n "${PLANNED[$name:$mode]:-}" ]] || continue
     if [[ "$stuck" -ge "$REMOTE_MAX_STUCK_SUBMITS" ]]; then
       printf "    ${RED}%d submits in a row did not return: %s is not answering, stopping${NC}\n" \
         "$stuck" "$server"
       for rest in "${EXAMPLES[@]}"; do
+        [[ -n "${PLANNED[$rest:$mode]:-}" ]] || continue
         [[ -n "${RESULTS[$rest:$mode]:-}" ]] || RESULTS["$rest:$mode"]="ERROR:0"
       done
       break
@@ -571,18 +597,21 @@ docker_stop() {
 echo ""
 printf "${BOLD}IFED Examples Test Suite${NC}\n"
 printf "Modes: %s\n" "${MODES[*]}"
-printf "Examples: %d\n" "${#EXAMPLES[@]}"
 printf "Timeouts: warmup=%ds, normal=%ds, remote=%ds/task\n\n" \
   "$WARMUP_TIMEOUT" "$NORMAL_TIMEOUT" "$REMOTE_PER_TASK_TIMEOUT"
 
 for mode in "${MODES[@]}"; do
-  printf "${BOLD}── %s ──${NC}\n" "$mode"
+  planned=0
+  for name in "${EXAMPLES[@]}"; do [[ -n "${PLANNED[$name:$mode]:-}" ]] && planned=$((planned + 1)); done
+  printf "${BOLD}── %s (%d examples) ──${NC}\n" "$mode" "$planned"
   activate_mode "$mode"
   if [[ "$mode" == "docker" ]]; then
     if [[ "$DOCKER_UP" != "true" ]] && ! docker_start; then
       # Stack didn't come up: record docker as an ERROR for every example so it
       # surfaces in the summary and fails the suite, rather than a silent skip.
-      for name in "${EXAMPLES[@]}"; do RESULTS["$name:docker"]="ERROR:0"; done
+      for name in "${EXAMPLES[@]}"; do
+        [[ -n "${PLANNED[$name:docker]:-}" ]] && RESULTS["$name:docker"]="ERROR:0"
+      done
       echo ""
       continue
     fi
@@ -595,6 +624,7 @@ for mode in "${MODES[@]}"; do
     run_remote prod "prod"
   else
     for name in "${EXAMPLES[@]}"; do
+      [[ -n "${PLANNED[$name:$mode]:-}" ]] || continue
       if should_skip "$name" "$mode"; then
         RESULTS["$name:$mode"]="SKIP:0"
         printf "  ${CYAN}SKIP${NC}  %-40s %s\n" "$name" "$mode"
@@ -641,8 +671,12 @@ fi
 
 pass=0 fail=0 timed=0 skip=0 errored=0
 for name in "${EXAMPLES[@]}"; do
+  row=false
+  for mode in "${MODES[@]}"; do [[ -n "${PLANNED[$name:$mode]:-}" ]] && row=true; done
+  [[ "$row" == "true" ]] || continue
   printf "%-40s" "$name"
   for mode in "${MODES[@]}"; do
+    if [[ -z "${PLANNED[$name:$mode]:-}" ]]; then printf "  %-6s        " "-"; continue; fi
     entry="${RESULTS[$name:$mode]:-SKIP:0}"
     status="${entry%%:*}"
     secs="${entry##*:}"

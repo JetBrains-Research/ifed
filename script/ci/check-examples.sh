@@ -9,8 +9,8 @@
 #
 set -euo pipefail
 
-# pytorch-gpu is the only example should_skip() drops on a remote env (examples/test.sh).
-MAX_SKIPS=1
+# The smoke set stgn and prod run holds nothing should_skip() drops, so a skip means a broken setup.
+MAX_SKIPS=0
 
 die() { echo "$0: $*" >&2; exit 1; }
 
