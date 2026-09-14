@@ -283,6 +283,12 @@ passes, or reports more skips than the one example that legitimately never runs 
 (`pytorch-gpu`). Both `verify-stgn` and `verify-prod` pipe the suite through `tee` and then run
 it. Adding a remote-skipping example means raising `MAX_SKIPS` in that script.
 
+The suite also has to fail inside the job's 90 minutes. Each submit gets `REMOTE_SUBMIT_TIMEOUT`
+(600s), and 34 examples against an unreachable server would spend 5h40m — the job would be killed
+mid-list, with no summary for `check-examples.sh` to read. After `REMOTE_MAX_STUCK_SUBMITS` (3)
+submits in a row that never return, `examples/test.sh` stops, records the rest as `ERROR` and
+prints the summary, so the stage fails in half an hour with the reason visible.
+
 ## The first run
 
 The affected set is a diff against the last deployed commit, and the merge that lands this

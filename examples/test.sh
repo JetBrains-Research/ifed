@@ -22,7 +22,9 @@ REMOTE_POLL_INTERVAL=5
 # Global poll cap (× example count); loop exits early when all finish, so a generous cap only aids slow-but-progressing pytorch tasks on 1-node staging.
 REMOTE_PER_TASK_TIMEOUT=120
 # Submission budget per example: an example that drives its own iterations runs them here.
-REMOTE_SUBMIT_TIMEOUT=600
+: "${REMOTE_SUBMIT_TIMEOUT:=600}"
+# Stuck submits in a row before giving up: a broken server costs the full budget per example.
+: "${REMOTE_MAX_STUCK_SUBMITS:=3}"
 
 # Colors
 RED='\033[0;31m'
@@ -323,7 +325,16 @@ run_remote() {
   local remote_examples=()
 
   printf "  Submitting tasks...\n"
+  local stuck=0
   for name in "${EXAMPLES[@]}"; do
+    if [[ "$stuck" -ge "$REMOTE_MAX_STUCK_SUBMITS" ]]; then
+      printf "    ${RED}%d submits in a row did not return: %s is not answering, stopping${NC}\n" \
+        "$stuck" "$server"
+      for rest in "${EXAMPLES[@]}"; do
+        [[ -n "${RESULTS[$rest:$mode]:-}" ]] || RESULTS["$rest:$mode"]="ERROR:0"
+      done
+      break
+    fi
     if should_skip "$name" "$mode"; then
       RESULTS["$name:$mode"]="SKIP:0"
       printf "    ${CYAN}SKIP${NC}  %s\n" "$name"
@@ -342,6 +353,7 @@ run_remote() {
     # under shell capture, which buries the task id in the panel title).
     example_argv remote "$server"
     output=$(timeout --foreground "$REMOTE_SUBMIT_TIMEOUT" "${EXAMPLE_ARGV[@]}" 2>&1) || rc=$?
+    if [[ "$rc" -eq 124 ]]; then stuck=$((stuck + 1)); else stuck=0; fi
     local tid
     tid=$(echo "$output" | grep -o 'Task created: [a-f0-9-]*' | head -1 | cut -d' ' -f3)
 
