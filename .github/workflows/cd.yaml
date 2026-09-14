@@ -850,6 +850,15 @@ jobs:
           printf 'machine packages.jetbrains.team\nlogin %s\npassword %s\n' \
             "$NETRC_USER" "$NETRC_PASS" > "$HOME/.netrc"
 
+      - name: Write CLI credentials
+        env:
+          IFED_CREDENTIALS: ${{ secrets.IFED_CI_CREDENTIALS }}
+        run: |
+          umask 077
+          mkdir -p "$HOME/.ifed"
+          # Via the environment: interpolation would write the secret into the step script.
+          printf '%s' "$IFED_CREDENTIALS" > "$HOME/.ifed/credentials.json"
+
       - name: Run the example suite against stgn
         shell: bash  # the default shell has no pipefail, so tee would mask a suite failure
         env:
@@ -861,6 +870,10 @@ jobs:
       - name: Drop index credentials
         if: always()
         run: rm -f "$HOME/.netrc"
+
+      - name: Drop CLI credentials
+        if: always()
+        run: rm -f "$HOME/.ifed/credentials.json"
 
       - name: Upload example logs
         if: always()
@@ -1237,6 +1250,15 @@ jobs:
           printf 'machine packages.jetbrains.team\nlogin %s\npassword %s\n' \
             "$NETRC_USER" "$NETRC_PASS" > "$HOME/.netrc"
 
+      - name: Write CLI credentials
+        env:
+          IFED_CREDENTIALS: ${{ secrets.IFED_CI_CREDENTIALS }}
+        run: |
+          umask 077
+          mkdir -p "$HOME/.ifed"
+          # Via the environment: interpolation would write the secret into the step script.
+          printf '%s' "$IFED_CREDENTIALS" > "$HOME/.ifed/credentials.json"
+
       - name: Run the example suite against prod
         shell: bash  # the default shell has no pipefail, so tee would mask a suite failure
         env:
@@ -1248,6 +1270,10 @@ jobs:
       - name: Drop index credentials
         if: always()
         run: rm -f "$HOME/.netrc"
+
+      - name: Drop CLI credentials
+        if: always()
+        run: rm -f "$HOME/.ifed/credentials.json"
 
       - name: Upload example logs
         if: always()

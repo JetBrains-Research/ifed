@@ -283,6 +283,14 @@ passes, or reports more skips than the one example that legitimately never runs 
 (`pytorch-gpu`). Both `verify-stgn` and `verify-prod` pipe the suite through `tee` and then run
 it. Adding a remote-skipping example means raising `MAX_SKIPS` in that script.
 
+The suite submits remote tasks, so the runner needs a CLI login. The CLI has one credential path —
+Google's device OAuth flow, cached in `~/.ifed/credentials.json` — and `auth/bearer` accepts only
+`@jetbrains.com` Google identities, so the CD service account's id token is rejected and a runner
+has no browser to answer a device code with. `verify-stgn` and `verify-prod` therefore write
+`IFED_CI_CREDENTIALS` to that file before the suite and delete it after; the CLI refreshes the
+token itself. Without the secret every submit blocks on a device code until `examples/test.sh`
+times it out.
+
 ## The first run
 
 The affected set is a diff against the last deployed commit, and the merge that lands this
@@ -290,7 +298,7 @@ pipeline touches the workflows, the resolver and the deployable manifest. So the
 resolves **every** deployable — a full stgn deploy of all 17, the whole example suite, then a full
 automatic prod promotion — on a pipeline that has never executed end to end. Before merging:
 
-Ruleset `main` is active (merge queue, squash, required check `CI OK`), all five secrets are set,
+Ruleset `main` is active (merge queue, squash, required check `CI OK`), all six secrets are set,
 and the CD service account holds its twelve IAM bindings. Both runner labels resolve:
 `ubuntu-latest-8-cores-x64` from the enterprise, `federated-compute-macos-arm64` from the
 `federated-compute` group. Nothing is left to provision.
@@ -345,6 +353,7 @@ Repository **secrets**:
 | `FEDOR_PUBLISH_TOKEN` | CLI channel and bridge uploads to the file repository |
 | `UV_PUBLISH_USERNAME` / `UV_PUBLISH_PASSWORD` | Python index. Also written to `~/.netrc`, but only in the jobs that read the index: `versions` (lock resolution), `deploy-stgn-core` and `deploy-stgn-hive` (the two image builds that mount it), and `verify-*` (the example suite) |
 | `SPACE_MAVEN_USERNAME` / `SPACE_MAVEN_PASSWORD` | agent SDK Maven publish |
+| `IFED_CI_CREDENTIALS` | The CLI's `~/.ifed/credentials.json` for a `@jetbrains.com` CI user, written by `verify-stgn` and `verify-prod` so the example suite can submit remote tasks. Refill it from a local `ifed` login when the refresh token stops working — while the OAuth client is in "Testing" Google expires refresh tokens after 7 days |
 
 `ensure_gcloud_account` demands an `@jetbrains.com` login, which a federated identity is not; CD sets
 `CLOUDSDK_CORE_ACCOUNT` at workflow level, and the function early-returns.
