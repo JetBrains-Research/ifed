@@ -165,9 +165,7 @@ if export is not None:
     }
   }
 
-  override suspend fun prepare() = prepare(verbose = true)
-
-  private suspend fun prepare(verbose: Boolean) {
+  override suspend fun prepare(verbose: Boolean) {
     if (prebuiltVenv != null) return  // already provisioned; nothing to resolve
     try {
       Shell.run(listOf("uv", "--version"))

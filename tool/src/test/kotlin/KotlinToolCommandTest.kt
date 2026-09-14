@@ -114,6 +114,21 @@ class KotlinToolCommandTest {
   }
 
   @Test
+  fun `task run prepares the task environment before it validates`() {
+    val taskDir = tmpDir.resolve("prepare-order-task")
+
+    ifed("task kotlin $taskDir")
+
+    val out = ifed("task run $taskDir --server simulation --plain").output()
+    val preparing = out.indexOf("Preparing")
+    val validating = out.indexOf("Validating")
+    assertTrue(
+      preparing in 0 until validating,
+      "validation compiles the plan and probes the task venv, so prepare must run first; output: $out"
+    )
+  }
+
+  @Test
   fun `kotlin server, new, data, agent, run`() {
     val taskDir = tmpDir.resolve("kotlin-task")
     val workDir = tmpDir.resolve("server-work")

@@ -221,6 +221,9 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
           val outDir = output ?: runDir.resolve("result").toString()
           waitForTask(resumeId, env.driver, outDir, storageOverride, screen, controller, plan)
         } else {
+          // Validation reads plan.datasetFields() and plan.runtime(), which both probe the venv.
+          screen.toolPhase("Preparing")
+          plan.prepare(verbose = false)
           screen.toolPhase("Validating")
           env.start()
           // Artifacts do not exist yet and are not validated, so validation sees the task
