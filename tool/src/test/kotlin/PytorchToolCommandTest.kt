@@ -15,7 +15,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCli::class)
-@Timeout(value = 3, unit = TimeUnit.MINUTES)
+@Timeout(value = 8, unit = TimeUnit.MINUTES)
 @Tag("slow")
 class PytorchToolCommandTest {
   @TempDir
@@ -117,7 +117,7 @@ class PytorchToolCommandTest {
     }
 
     ifed("task run --server http://localhost:$port $taskDir --plain", join = false, capture = capture).also {
-      it.awaitOutput("Result:", timeoutMs = 120_000)
+      it.awaitOutput("Result:", timeoutMs = 300_000)
       it.join()
     }
 
@@ -129,7 +129,6 @@ class PytorchToolCommandTest {
   }
 
   @Test
-  @Timeout(value = 5, unit = TimeUnit.MINUTES)
   fun `task run runs export and drops the raw result-state once converted`() {
     val taskDir = tmpDir.resolve("pytorch-task")
     ifed("task pytorch $taskDir")

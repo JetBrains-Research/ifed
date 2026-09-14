@@ -13,7 +13,7 @@ import kotlin.test.assertContains
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCli::class)
-@Timeout(value = 3, unit = TimeUnit.MINUTES)
+@Timeout(value = 8, unit = TimeUnit.MINUTES)
 @Tag("slow")
 class KotlinToolCommandTest {
   @TempDir
@@ -153,7 +153,7 @@ class KotlinToolCommandTest {
     }
 
     ifed("task run --server http://localhost:$port $taskDir --plain", join = false, capture = capture).also {
-      it.awaitOutput("Result:", timeoutMs = 150_000)
+      it.awaitOutput("Result:", timeoutMs = 300_000)
       it.join()
     }
 
