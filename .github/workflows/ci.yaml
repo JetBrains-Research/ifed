@@ -36,10 +36,11 @@ jobs:
     name: Affected
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # No affected-set output: every tier runs on every PR, so no job can be skipped into passing.
+    # tests_needed only: gating a tier on the affected set would let a job skip into passing.
     outputs:
       base: ${{ steps.context.outputs.base }}
       fork: ${{ steps.context.outputs.fork }}
+      tests_needed: ${{ steps.resolve.outputs.tests_needed }}
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
@@ -149,6 +150,8 @@ jobs:
 
   build:
     name: Build
+    needs: affected
+    if: needs.affected.outputs.tests_needed == 'true'
     runs-on: ubuntu-latest-8-cores-x64
     timeout-minutes: 45
     steps:
@@ -178,7 +181,12 @@ jobs:
 
   test:
     name: Test (${{ matrix.tier }})
-    needs: build
+    needs: [affected, build]
+    # build skips with the tier, so name every upstream: a bare gate would skip on its own.
+    if: >-
+      !cancelled()
+      && needs.build.result == 'success'
+      && needs.affected.outputs.tests_needed == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:
@@ -276,7 +284,11 @@ jobs:
     needs: [affected, build]
     # The tier costs over an hour, so it runs once per change, in the queue. That also keeps it
     # off fork PRs, which cannot authenticate to the index the Docker image builds pull from.
-    if: github.event_name == 'merge_group'
+    if: >-
+      !cancelled()
+      && github.event_name == 'merge_group'
+      && needs.build.result == 'success'
+      && needs.affected.outputs.tests_needed == 'true'
     runs-on: ubuntu-latest-8-cores-x64
     timeout-minutes: 150
     steps:

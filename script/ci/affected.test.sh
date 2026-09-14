@@ -208,7 +208,7 @@ check "docs-only marks nothing" \
 check "output shape is stable" \
   $'engine/pytorch/python/sdk/ifed/__init__.py\nengine/pytorch/agent/src/main/cpp/training_loop.cpp' \
   '[(keys_unsorted | sort), .services, .libs, .tool, .bridge, .wheels, .bumps]' \
-  '[["affected","any","bridge","bumps","changed","global","libs","services","shadowed","tool","unowned","wheels"],[],["ifed-sdk"],true,true,true,[{"name":"ifed-sdk","file":"engine/pytorch/python/VERSION","format":"plain"}]]'
+  '[["affected","any","bridge","bumps","changed","global","libs","services","shadowed","tests_needed","tool","unowned","wheels"],[],["ifed-sdk"],true,true,true,[{"name":"ifed-sdk","file":"engine/pytorch/python/VERSION","format":"plain"}]]'
 
 check "global path marks services but obliges no library" \
   'gradle.properties' \
@@ -224,6 +224,28 @@ check "ignored paths mark nothing and are not unowned" \
   $'README.md\ndocs/deploy/ci-cd.md\nengine/pytorch/python/uv.lock\ntemporal/certs/ca.cert' \
   '[.affected, .any, .unowned]' \
   '[[],false,[]]'
+
+check "a docs-only change needs no test tier" \
+  $'docs/deploy/README.md\n.claude/plans/ci-cd.md\nqodana.yaml\n.gitignore' \
+  '[.any, .tests_needed]' \
+  '[false,false]'
+
+# `examples` and `test.sh` deploy nothing, so the ignore list holds them - but the suite reads them.
+check "a change the deploy graph ignores can still need the tiers" \
+  $'examples/kotlin-sum/plan.kts\ntest.sh' \
+  '[.any, .tests_needed]' \
+  '[false,true]'
+
+check "one code path among docs needs the tiers" \
+  $'docs/deploy/README.md\ndriver/server/src/main/kotlin/Main.kt' \
+  '.tests_needed' \
+  'true'
+
+# An empty diff is a broken base, not a change set worth skipping every tier for.
+check "an empty change set still needs the tiers" \
+  '' \
+  '[.changed, .tests_needed]' \
+  '[[],true]'
 
 check "a README inside a module still marks it" \
   'tool/src/main/resources/templates/pytorch/README.md' \

@@ -14,7 +14,8 @@ Usage: affected.sh <base-sha>
 
 Resolves the manifest from `./gradlew dumpDeployables` against the paths in
 `git diff --name-only --no-renames <base-sha>...HEAD`. Writes services, libs, tool,
-bridge, wheels and any to $GITHUB_OUTPUT when set, and the whole resolution to stdout.
+bridge, wheels, any and tests_needed to $GITHUB_OUTPUT when set, and the whole
+resolution to stdout.
 A changed path that no deployable ships and no list ignores is fatal.
 
 Environment:
@@ -37,6 +38,12 @@ IGNORED_PREFIXES='[
   "engine/pytorch/python/playground", "engine/pytorch/python/pyproject.toml",
   "engine/pytorch/python/uv.lock", "engine/pytorch/python/README.md",
   "artifactStorage/gcp/server", "engine/factory/inproc/server", "temporal/certs"
+]'
+
+# No test reads these, so a change set made only of them needs no tier. Narrower than
+# IGNORED_PREFIXES: `examples` and `test.sh` deploy nothing but do decide test outcomes.
+TEST_IRRELEVANT_PREFIXES='[
+  "docs", ".claude", ".run", ".devcontainer", ".editorconfig", ".gitignore", "qodana.yaml"
 ]'
 
 
@@ -76,6 +83,7 @@ fi
 result=$(printf '%s\n' "$changed" | jq -c -R -s \
   --argjson globals "$GLOBAL_PREFIXES" \
   --argjson ignored "$IGNORED_PREFIXES" \
+  --argjson testIrrelevant "$TEST_IRRELEVANT_PREFIXES" \
   --arg deleted "$deleted" \
   --slurpfile manifest "$manifest" \
   -f "$SCRIPT_DIR/affected.jq")
@@ -100,6 +108,7 @@ if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
     echo "bridge=$(jq -r '.bridge' <<< "$result")"
     echo "wheels=$(jq -r '.wheels' <<< "$result")"
     echo "any=$(jq -r '.any' <<< "$result")"
+    echo "tests_needed=$(jq -r '.tests_needed' <<< "$result")"
   } >> "$GITHUB_OUTPUT"
 fi
 

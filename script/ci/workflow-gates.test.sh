@@ -372,11 +372,16 @@ assert_output_refs_resolve() { q "$1" "$TMP_DIR/output-refs.jq"; }
 VERDICT="$SCRIPT_DIR/ci-verdict.jq"
 
 # The green/red call for the whole PR, so run the very program ci-ok runs.
-# name, event, {job: result} object, expected verdict lines (empty = the run passes)
+# name, event, {job: result} object - or {job: {result, outputs}} where the verdict reads an
+# output - and the expected verdict lines (empty = the run passes)
 check_verdict() {
   local name=$1 event=$2 results=$3 expected=$4
   local needs actual status=0
-  needs=$(jq -c 'to_entries | map({key: .key, value: {result: .value}}) | from_entries' <<< "$results")
+  needs=$(jq -c 'to_entries
+                 | map({key: .key,
+                        value: (if (.value | type) == "object" then .value
+                                else {result: .value} end)})
+                 | from_entries' <<< "$results")
   actual=$(jq -r --arg event "$event" -f "$VERDICT" <<< "$needs" 2>&1) || status=$?
   if [ "$status" -eq 0 ] && [ "$actual" == "$expected" ]; then
     echo "PASS  $name"
@@ -505,6 +510,7 @@ check "ci: every runner label is one we declared" assert_runner_labels "$CI_JSON
 check "cd: every needs reference in a condition is declared" assert_needs_refs_resolve "$CD_JSON"
 check "ci: every needs reference in a condition is declared" assert_needs_refs_resolve "$CI_JSON"
 check "cd: a self-gated job never skips its dependents" assert_self_gated_skips_alone "$CD_JSON"
+check "ci: a self-gated job never skips its dependents" assert_self_gated_skips_alone "$CI_JSON"
 check "ci: the huge tier runs only in the merge queue" assert_huge_runs_only_in_queue "$CI_JSON"
 
 check "every deploy script exists and is executable" assert_deploy_scripts_runnable
@@ -538,6 +544,24 @@ check_verdict "a cancelled job does not pass" merge_group \
 
 check_verdict "a PR that failed test-huge does not pass" pull_request \
   "$(jq -c '.["test-huge"] = "failure"' <<< "$ALL_GREEN")" 'test-huge (failure)'
+
+# tests_needed=false: no changed path reaches a test, so the tiers skip and the run still passes.
+UNTESTED='{"affected":{"result":"success","outputs":{"tests_needed":"false"}},
+           "versions":"success","build":"skipped","test":"skipped","test-huge":"skipped"}'
+
+check_verdict "a docs-only run skipping every tier passes" merge_group "$UNTESTED" ''
+
+check_verdict "the pardon covers the tiers only, not the version check" merge_group \
+  "$(jq -c '.versions = "skipped"' <<< "$UNTESTED")" 'versions (skipped)'
+
+check_verdict "the pardon covers a skip only, not a failure" merge_group \
+  "$(jq -c '.build = "failure"' <<< "$UNTESTED")" 'build (failure)'
+
+check_verdict "a tier that skips while tests were needed does not pass" merge_group \
+  "$(jq -c '.affected.outputs.tests_needed = "true"' <<< "$UNTESTED")" \
+  'build (skipped)
+test (skipped)
+test-huge (skipped)'
 
 # ---------------------------------------------------------------------------
 # Negative controls: every assertion must reject the bug it exists for.
@@ -641,6 +665,11 @@ check_detects "regression: the huge tier running on every PR push" \
 NO_QUEUE=$(mutate no-queue 'del(.on.merge_group)' "$CI" "$CI_JSON")
 check_detects "regression: the merge queue trigger dropped, so the huge tier never runs" \
   assert_huge_runs_only_in_queue "$NO_QUEUE"
+
+export BARE_TIER="needs.affected.outputs.tests_needed == 'true'"
+BARE_TEST=$(mutate bare-test '.jobs["test"]["if"] = strenv(BARE_TIER)' "$CI" "$CI_JSON")
+check_detects "regression: a tier gated below a job that skips with the tiers" \
+  assert_self_gated_skips_alone "$BARE_TEST"
 
 RENAMED_CHECK=$(mutate renamed-check '.jobs["ci-ok"].name = "CI"' "$CI" "$CI_JSON")
 check_detects "regression: ci-ok renamed out from under main's ruleset" \

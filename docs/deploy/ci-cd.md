@@ -20,7 +20,7 @@ production. Both decide what to touch from the same affected-set resolver.
 |-----|--------|------|
 | `affected` | `ubuntu-24.04` | resolves the affected set, runs the resolver, example-gate and workflow-gate self-tests |
 | `versions` | `ubuntu-24.04` | `script/ci/check-versions.sh` — blocking version gate |
-| `build` | `ubuntu-latest-8-cores-x64` | `./gradlew build -x test` |
+| `build` | `ubuntu-latest-8-cores-x64` | `./gradlew build -x test`; skipped when `tests_needed` is false |
 | `test (tiny/small/medium/big)` | `ubuntu-latest-8-cores-x64` | `./test.sh --<tier>`, one job per tier |
 | `test (huge)` | `ubuntu-latest-8-cores-x64` | `./test.sh --huge` — Docker, Python SDK, examples; merge queue only |
 | `ci-ok` | `ubuntu-24.04` | the single required status check; its context is its display name, `CI OK` |
@@ -32,6 +32,11 @@ PR can write `if: false` on any job. Its verdict (`script/ci/ci-verdict.jq`) the
 which cannot authenticate to the index the Docker image builds pull from. `ci-ok` names both
 cases in its summary. `script/ci/workflow-gates.test.sh` pins the gate and the `merge_group`
 trigger together: losing either would make the pardon permanent and the tier would never run.
+
+The second pardon is `tests_needed`: `build` and the tiers may be `skipped` when the `affected`
+job reported that no changed path reaches a test (see [affected detection](#affected-detection)).
+The verdict reads the flag off `needs.affected.outputs`, so a `skipped` tier is pardoned only on
+a run whose resolver said so — a PR that writes `if: false` on a tier still fails.
 
 **The merge queue is load-bearing.** A `pull_request` run grades a PR against its own branch
 point, so two PRs opened from the same commit can each bump `ifed-sdk` 1.0.0 → 1.0.1 and both
@@ -206,6 +211,20 @@ unplaceable path means the manifest has a gap, and deploying nothing for it is t
 Claim it in a deployable's `extraPaths` or add it to the ignore list in `script/ci/affected.sh`.
 A new deployable is a new row in the manifest, plus a tier in `cd.yaml` — the CD `affected` job
 fails loudly when an affected service belongs to no tier.
+
+### Does this change need the tests?
+
+`.tests_needed` is a second, narrower verdict, and the only affected-set output CI reads. It is
+false when **every** changed path is one no test reads: `docs/`, `.claude/`, `.run/`,
+`.devcontainer/`, `.editorconfig`, `.gitignore`, `qodana.yaml`. `build` and the four tiers are
+gated on it, so a docs-only PR costs a minute instead of ninety, and `ci-verdict.jq` pardons
+those skips on exactly the runs that reported the flag.
+
+It is a separate list, not the ignore list above: `examples/` and `test.sh` ship in no deployable
+but decide test outcomes, so they stay ignored for deploys and still demand every tier. An empty
+change set also demands them — that means the diff base is wrong, not that there is nothing to
+test. Nothing else in CI reads the affected set: gating a tier on which deployable a change
+touches would let a job skip its way into a green required check.
 
 `script/ci/affected.test.sh` covers the resolver against a fixture manifest. Run it after editing
 either the script or the manifest shape.
