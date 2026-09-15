@@ -6,7 +6,8 @@ dependencies = [
     "ifed-sdk==5.4.2",
 ]
 
-# Standalone: a manual `uv run` here gets the published ifed packages. No build reads this file.
+# Standalone: a manual `uv run` here gets the published ifed packages. The diagnostic-plan
+# compile does not read it - it uses the repo's own test venv.
 [[tool.uv.index]]
 name = "jetbrains"
 url = "https://packages.jetbrains.team/pypi/p/fed/python/simple/"
