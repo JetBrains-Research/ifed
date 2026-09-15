@@ -83,25 +83,13 @@ def runners($n):
 JQ
 
 cat > "$TMP_DIR/prod-gate.jq" << 'JQ'
-[ jobnames[] | select(startswith("promote-prod-") or startswith("verify-prod")) ] as $prod
+[ jobnames[] | select(startswith("promote-prod") or startswith("verify-prod")) ] as $prod
 | if ($prod | length) == 0 then
     "no prod jobs found - this check would be vacuous"
   else
     $prod[] as $n
     | select(skipproof($n; "verify-stgn") | not)
     | $n + ": not gated on needs.verify-stgn.result == success, so a skipped verify-stgn promotes"
-  end
-JQ
-
-cat > "$TMP_DIR/promote-version.jq" << 'JQ'
-def runs($n): [ ($J[$n].steps // [])[] | (.run // "") | tostring | gsub("[ \t\r\n]+"; " ") ];
-[ jobnames[] as $n | runs($n)[] | select(contains("deploy.sh stable")) ] as $promotes
-| if ($promotes | length) == 0 then
-    "no stable promotion found - this check would be vacuous"
-  else
-    $promotes[]
-    | select(contains("--version") | not)
-    | "a stable promotion that names no version, so it promotes whatever stgn points at: " + .
   end
 JQ
 
@@ -147,7 +135,7 @@ JQ
 
 cat > "$TMP_DIR/verify-observes.jq" << 'JQ'
 [ jobnames[]
-  | select((startswith("promote-prod-") | not)
+  | select((startswith("promote-prod") | not)
            and (startswith("verify-") | not)
            and (endswith("-ok") | not)) ] as $stgn
 | if ($stgn | length) == 0 then
@@ -160,7 +148,7 @@ cat > "$TMP_DIR/verify-observes.jq" << 'JQ'
 JQ
 
 cat > "$TMP_DIR/verify-lists.jq" << 'JQ'
-[ jobnames[] | select(startswith("publish-") or startswith("deploy-stgn-")) ] as $pop
+[ jobnames[] | select(startswith("publish-") or startswith("deploy-stgn")) ] as $pop
 | needs_of("verify-stgn") as $listed
 | if ($pop | length) == 0 then
     "no publish or deploy-stgn jobs found - this check would be vacuous"
@@ -333,7 +321,54 @@ assert_required_check_name() {
 }
 
 assert_prod_gate() { q "$1" "$TMP_DIR/prod-gate.jq"; }
-assert_promote_names_version() { q "$1" "$TMP_DIR/promote-version.jq"; }
+
+# Prod must promote the exact version stgn published, never the channel pointer - which by then
+# may name something this run never verified. The call lives in the prod upgrade script now.
+assert_promote_names_version() {
+  local script=${2:-$ROOT/tool/prod/upgrade.sh} units
+  # One line per unit - a run: block, or the script - so a wrapped argument still reads as one.
+  units=$(
+    {
+      jq -r '.jobs[] | .steps[]? | select(.run) | .run | gsub("[ \t\r\n]+"; " ")' "$1"
+      [ ! -f "$script" ] || tr '\n' ' ' < "$script"
+      echo
+    } | grep -F 'deploy.sh stable' || true
+  )
+  if [ -z "$units" ]; then
+    echo "no stable promotion found - this check would be vacuous"
+    return 0
+  fi
+  printf '%s\n' "$units" | grep -v -- '--version' | sed \
+    's|^|a stable promotion that names no version, so it promotes whatever stgn points at: |' \
+    || true
+}
+
+# A matrix job cannot export a job output, so the version stgn published crosses to prod as an
+# artifact: break either end and prod promotes whatever the channel points at.
+assert_tool_version_handoff() {
+  local script=${2:-$ROOT/tool/prod/upgrade.sh} name uploaded path
+  name=$(jq -r '[ .jobs["deploy-stgn"].steps[]?
+                  | select((.uses // "") | startswith("actions/upload-artifact"))
+                  | .with.name ] | .[0] // ""' "$1")
+  if [ -z "$name" ]; then
+    echo "deploy-stgn uploads no artifact - this check would be vacuous"
+    return 0
+  fi
+  uploaded=$(jq -r --arg n "$name" '[ .jobs["deploy-stgn"].steps[]?
+                  | select(.with.name == $n) | .with.path ] | .[0] // ""' "$1")
+  path=$(jq -r --arg n "$name" '[ .jobs["promote-prod"].steps[]?
+                  | select(((.uses // "") | startswith("actions/download-artifact"))
+                           and .with.name == $n)
+                  | .with.path ] | .[0] // ""' "$1")
+  if [ -z "$path" ]; then
+    echo "promote-prod never downloads the $name artifact, so prod promotes an unverified version"
+    return 0
+  fi
+  [ "$uploaded" = "$path/version.txt" ] ||
+    echo "deploy-stgn uploads $uploaded but promote-prod unpacks into $path"
+  grep -qF "$path/version.txt" "$script" ||
+    echo "$script does not read $path/version.txt, so the handoff from deploy-stgn is dead"
+}
 assert_version_gate() { q "$1" "$TMP_DIR/version-gate.jq"; }
 assert_examples_gate() { q "$1" "$TMP_DIR/examples-gate.jq"; }
 assert_diff_base() { q "$1" "$TMP_DIR/diff-base.jq"; }
@@ -441,22 +476,14 @@ assert_deploy_scripts_runnable() {
   done
 }
 
-# A service the tier splitter knows but no tier holds deploys nowhere, and CD still reports green.
-assert_deploy_tiers() {
-  local tiers
-  # Gradle already refuses a service without a tier; what it cannot see is cd.yaml's side.
-  tiers=$(sed -n -E 's/^ *val TIERS = listOf\((.*)\)$/\1/p' "$ROOT/build.gradle.kts" \
-    | tr -d ' "' | tr ',' '\n' | grep -v '^$' || true)
-  if [ -z "$tiers" ]; then
-    echo "could not read Deployable.TIERS from build.gradle.kts - this check would be vacuous"
-    return 0
-  fi
-  printf '%s\n' "$tiers" | while IFS= read -r t; do
-    for stage in deploy-stgn promote-prod; do
-      jq -e --arg j "$stage-$t" --arg o "tier_$t" \
-        '(.jobs[$j].strategy.matrix.service // "") | contains($o)' "$1" > /dev/null ||
-        echo "$stage-$t does not read \$o from the affected job, so tier $t ships the wrong set"
-    done
+# Both stages must fan out over the set the affected job resolved: a matrix built from anything
+# else ships the wrong deployables, and CD still reports green.
+assert_deploy_matrix() {
+  local stage
+  for stage in deploy-stgn promote-prod; do
+    jq -e --arg j "$stage" '(.jobs[$j].strategy.matrix.target // "")
+      | tostring | contains("needs.affected.outputs.deploy")' "$1" > /dev/null ||
+      echo "$stage does not build its matrix from needs.affected.outputs.deploy"
   done
 }
 
@@ -514,8 +541,10 @@ check "ci: a self-gated job never skips its dependents" assert_self_gated_skips_
 check "ci: the huge tier runs only in the merge queue" assert_huge_runs_only_in_queue "$CI_JSON"
 
 check "every deploy script exists and is executable" assert_deploy_scripts_runnable
-check "every deploy tier has stgn and prod jobs that consume it" \
-  assert_deploy_tiers "$CD_JSON"
+check "both deploy stages fan out over the resolved deploy set" \
+  assert_deploy_matrix "$CD_JSON"
+check "cd: the version stgn published is what prod promotes" \
+  assert_tool_version_handoff "$CD_JSON"
 check "every script a step invokes exists and is executable" \
   assert_step_scripts_runnable "$CI_JSON" "$CD_JSON"
 
@@ -587,13 +616,13 @@ mutate() {
 
 # Round 1: the prod gate trusts !contains(...failure), which a skipped verify-stgn satisfies.
 export ROUND1_IF="!cancelled() && !contains(needs.*.result, 'failure') && needs.affected.outputs.any == 'true'"
-ROUND1=$(mutate round1 '.jobs["promote-prod-tool"]["if"] = strenv(ROUND1_IF)')
+ROUND1=$(mutate round1 '.jobs["promote-prod"]["if"] = strenv(ROUND1_IF)')
 check_detects "regression: a prod job promoting on a skipped verify-stgn" assert_prod_gate "$ROUND1"
 
-# Round 2: verify-stgn does not list the publish jobs, so a failed publish is unobserved.
+# Round 2: verify-stgn does not list publish-libs, so a failed publish is unobserved.
 export ROUND2_IF="!cancelled() && needs.versions.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.affected.outputs.any == 'true'"
-ROUND2=$(mutate round2 '.jobs["verify-stgn"].needs |= map(select(. != "publish-libs" and . != "publish-tool-stgn")) | .jobs["verify-stgn"]["if"] = strenv(ROUND2_IF)')
-check_detects "regression: verify-stgn missing the publish jobs from needs" \
+ROUND2=$(mutate round2 '.jobs["verify-stgn"].needs |= map(select(. != "publish-libs")) | .jobs["verify-stgn"]["if"] = strenv(ROUND2_IF)')
+check_detects "regression: verify-stgn missing publish-libs from needs" \
   assert_verify_lists_stgn "$ROUND2"
 check_detects "regression: verify-stgn blind to a failed publish job" \
   assert_verify_observes_stgn "$ROUND2"
@@ -602,11 +631,14 @@ NO_VERSIONS=$(mutate no-versions '.jobs["publish-libs"].needs |= map(select(. !=
 check_detects "regression: a shipping job publishing without the version gate" \
   assert_version_gate "$NO_VERSIONS"
 
-export NO_VERSION_RUN="./tool/deploy.sh stable --no-deps"
-NO_PROMOTE_VERSION=$(mutate no-promote-version \
-  '(.jobs["promote-prod-tool"].steps[] | select(.name == "Promote") | .run) = strenv(NO_VERSION_RUN)')
+sed 's/--version [^ ]*//' "$ROOT/tool/prod/upgrade.sh" > "$TMP_DIR/no-promote-version.sh"
 check_detects "regression: a stable promotion dereferencing the stgn pointer" \
-  assert_promote_names_version "$NO_PROMOTE_VERSION"
+  assert_promote_names_version "$CD_JSON" "$TMP_DIR/no-promote-version.sh"
+
+NO_HANDOFF=$(mutate no-handoff \
+  '.jobs["promote-prod"].steps |= map(select(.with.name != "tool-version"))')
+check_detects "regression: prod promoting a version deploy-stgn never handed it" \
+  assert_tool_version_handoff "$NO_HANDOFF"
 
 ALWAYS=$(mutate always '.jobs["verify-stgn"]["if"] = "always()"')
 export UNCHECKED_RUN='./examples/test.sh stgn 2>&1 | tee "$RUNNER_TEMP/examples-stgn.log"'
@@ -639,16 +671,16 @@ SKIP_CHAIN=$(mutate skip-chain '.jobs["publish-libs"]["if"] = strenv(STRICT_LIBS
 check_detects "regression: a self-gated build job skipping the whole publish chain" \
   assert_self_gated_skips_alone "$SKIP_CHAIN"
 
-export BARE_TOOL="needs.affected.outputs.tool == 'true'"
-SKIP_HOP=$(mutate skip-hop '.jobs["publish-tool-stgn"]["if"] = strenv(BARE_TOOL)')
+export BARE_DEPLOY="needs.affected.outputs.deploy != '[]'"
+SKIP_HOP=$(mutate skip-hop '.jobs["deploy-stgn"]["if"] = strenv(BARE_DEPLOY)')
 check_detects "regression: a bare gate two hops below a skippable job" \
   assert_self_gated_skips_alone "$SKIP_HOP"
 
-export STALE_TIER='${{ fromJSON(needs.affected.outputs.tier_core) }}'
-UNTIERED=$(mutate untiered \
-  '.jobs["promote-prod-gate"].strategy.matrix.service = strenv(STALE_TIER)')
-check_detects "regression: a deploy tier no job matrix consumes" \
-  assert_deploy_tiers "$UNTIERED"
+export STALE_MATRIX='${{ fromJSON(needs.affected.outputs.libs) }}'
+OFF_MATRIX=$(mutate off-matrix \
+  '.jobs["promote-prod"].strategy.matrix.target = strenv(STALE_MATRIX)')
+check_detects "regression: a deploy stage fanning out over the wrong set" \
+  assert_deploy_matrix "$OFF_MATRIX"
 
 WIDE_TOKEN=$(mutate wide-id-token '.permissions["id-token"] = "write"')
 check_detects "regression: id-token granted workflow-wide" assert_id_token_scope "$WIDE_TOKEN"

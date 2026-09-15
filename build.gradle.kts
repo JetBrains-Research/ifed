@@ -70,7 +70,6 @@ tasks.register<SetupUvVenv>("setupMeterVenv") {
 data class Deployable(
   val name: String,
   val kind: String,
-  val tier: String? = null,
   val entry: List<String> = emptyList(),
   val extraPaths: List<String> = emptyList(),
   val stgn: String? = null,
@@ -81,8 +80,6 @@ data class Deployable(
   companion object {
     // Consumed by affected.sh; an unknown value would drop the deployable from every output.
     val KINDS = setOf("service", "cli", "maven-lib", "py-lib", "native-dep")
-    // Deploy order, innermost first; cd.yaml derives one job per entry.
-    val TIERS = listOf("base", "core", "auth", "gate", "hive")
     val FORMATS = setOf("plain", "pyproject")
   }
 
@@ -94,14 +91,12 @@ data class Deployable(
     require(versionFormat == null || versionFormat in FORMATS) {
       "$name: unknown versionFormat '$versionFormat', expected one of $FORMATS"
     }
-    require((kind == "service") == (stgn != null && prod != null)) {
-      "$name: a service needs both stgn and prod upgrade scripts, and nothing else may declare them"
+    // cd.yaml deploys one matrix entry per deployable that declares the pair.
+    require((stgn == null) == (prod == null)) {
+      "$name: stgn and prod upgrade scripts must be declared together"
     }
-    require((kind == "service") == (tier != null)) {
-      "$name: a service needs a deploy tier, and nothing else may declare one"
-    }
-    require(tier == null || tier in TIERS) {
-      "$name: unknown tier '$tier', expected one of $TIERS"
+    require(kind != "service" || stgn != null) {
+      "$name: a service needs both stgn and prod upgrade scripts"
     }
   }
 }
@@ -113,7 +108,6 @@ val deployables = listOf(
   Deployable(
     name = "driver",
     kind = "service",
-    tier = "core",
     entry = listOf(":driver:server"),
     extraPaths = listOf("driver/server/Dockerfile", "driver/helm", "driver/stgn", "driver/prod"),
     stgn = "driver/stgn/upgrade.sh",
@@ -122,7 +116,6 @@ val deployables = listOf(
   Deployable(
     name = "assigner",
     kind = "service",
-    tier = "core",
     entry = listOf(":assigner:server"),
     extraPaths = listOf("assigner/server/Dockerfile", "assigner/helm", "assigner/stgn", "assigner/prod"),
     stgn = "assigner/stgn/upgrade.sh",
@@ -131,7 +124,6 @@ val deployables = listOf(
   Deployable(
     name = "executor",
     kind = "service",
-    tier = "core",
     entry = listOf(":executor:server"),
     extraPaths = listOf(
       "executor/server/Dockerfile",
@@ -146,7 +138,6 @@ val deployables = listOf(
   Deployable(
     name = "meter",
     kind = "service",
-    tier = "core",
     entry = listOf(":meter:server"),
     extraPaths = listOf("meter/server/Dockerfile", "meter/helm", "meter/stgn", "meter/prod", "meter/python"),
     stgn = "meter/stgn/upgrade.sh",
@@ -155,7 +146,6 @@ val deployables = listOf(
   Deployable(
     name = "agent-hive",
     kind = "service",
-    tier = "hive",
     entry = listOf(":agent:hive"),
     extraPaths = listOf(
       "agent/hive/Dockerfile",
@@ -170,7 +160,6 @@ val deployables = listOf(
   Deployable(
     name = "oauth-apikey",
     kind = "service",
-    tier = "auth",
     entry = listOf(":auth:apikey"),
     extraPaths = listOf("auth/apikey/Dockerfile", "auth/apikey/helm", "auth/apikey/stgn", "auth/apikey/prod"),
     stgn = "auth/apikey/stgn/upgrade.sh",
@@ -179,7 +168,6 @@ val deployables = listOf(
   Deployable(
     name = "api-gate",
     kind = "service",
-    tier = "gate",
     extraPaths = listOf("api-gate"),
     stgn = "api-gate/stgn/upgrade.sh",
     prod = "api-gate/prod/upgrade.sh",
@@ -187,7 +175,6 @@ val deployables = listOf(
   Deployable(
     name = "oauth-forward",
     kind = "service",
-    tier = "auth",
     extraPaths = listOf("auth/forward"),
     stgn = "auth/forward/stgn/upgrade.sh",
     prod = "auth/forward/prod/upgrade.sh",
@@ -195,7 +182,6 @@ val deployables = listOf(
   Deployable(
     name = "oauth-bearer",
     kind = "service",
-    tier = "auth",
     extraPaths = listOf("auth/bearer"),
     stgn = "auth/bearer/stgn/upgrade.sh",
     prod = "auth/bearer/prod/upgrade.sh",
@@ -203,7 +189,6 @@ val deployables = listOf(
   Deployable(
     name = "temporal",
     kind = "service",
-    tier = "base",
     entry = listOf(":temporal:server", ":temporal:database"),
     extraPaths = listOf(
       "temporal/server/Dockerfile",
@@ -219,7 +204,6 @@ val deployables = listOf(
   Deployable(
     name = "monitoring",
     kind = "service",
-    tier = "base",
     extraPaths = listOf("monitoring", "grafana"),
     stgn = "monitoring/stgn/upgrade.sh",
     prod = "monitoring/prod/upgrade.sh",
@@ -230,6 +214,8 @@ val deployables = listOf(
     kind = "cli",
     entry = listOf(":tool"),
     extraPaths = listOf("engine/pytorch/python/scaffold-task", "engine/pytorch/python/diag-task"),
+    stgn = "tool/stgn/upgrade.sh",
+    prod = "tool/prod/upgrade.sh",
   ),
   Deployable(
     name = "agent-sdk",
@@ -322,11 +308,9 @@ abstract class DumpDeployablesTask : DefaultTask() {
 
     val json = mapOf(
       "projects" to dirs.entries.sortedBy { it.value }.associate { it.value to it.key },
-      "tiers" to Deployable.TIERS,
       "deployables" to manifest.get().associate { d ->
         d.name to mapOf(
           "kind" to d.kind,
-          "tier" to d.tier,
           "modules" to modulesOf(d.entry),
           "extraPaths" to d.extraPaths,
           "stgn" to d.stgn,

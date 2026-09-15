@@ -13,9 +13,9 @@ usage() {
 Usage: affected.sh <base-sha>
 
 Resolves the manifest from `./gradlew dumpDeployables` against the paths in
-`git diff --name-only --no-renames <base-sha>...HEAD`. Writes services, libs, tool,
-bridge, wheels, any and tests_needed to $GITHUB_OUTPUT when set, and the whole
-resolution to stdout.
+`git diff --name-only --no-renames <base-sha>...HEAD`. Writes deploy, libs, bridge,
+wheels, any and tests_needed to $GITHUB_OUTPUT when set, and the whole resolution
+to stdout.
 A changed path that no deployable ships and no list ignores is fatal.
 
 Environment:
@@ -24,17 +24,15 @@ Environment:
 EOF
 }
 
-# Touching any of these invalidates the whole graph, so everything is affected.
-GLOBAL_PREFIXES='[
-  "gradlew", "gradlew.bat", "gradle", "gradle.properties", "settings.gradle.kts",
-  "build.gradle.kts", "buildSrc", "script/common", "script/ci", ".dockerignore",
-  ".github", ".gitmodules"
-]'
-
 # Allowed to change without deploying anything: no artifact carries them.
+# The build system and the CI machinery are in here too: they shape how a deployable is built,
+# not what it is, and each one picks the change up on the next deploy it has a reason to run.
 IGNORED_PREFIXES='[
   "docs", ".claude", "infra", ".devcontainer", ".run", "examples", "qodana.yaml",
   ".editorconfig", ".gitignore", "test.sh", "docker-compose.yaml", ".env", ".tmp",
+  "gradlew", "gradlew.bat", "gradle", "gradle.properties", "settings.gradle.kts",
+  "build.gradle.kts", "buildSrc", "script/common", "script/ci", ".dockerignore",
+  ".github", ".gitmodules",
   "engine/pytorch/python/playground", "engine/pytorch/python/pyproject.toml",
   "engine/pytorch/python/uv.lock", "engine/pytorch/python/README.md",
   "engine/pytorch/python/diag-task/pyproject.toml",
@@ -82,7 +80,6 @@ else
 fi
 
 result=$(printf '%s\n' "$changed" | jq -c -R -s \
-  --argjson globals "$GLOBAL_PREFIXES" \
   --argjson ignored "$IGNORED_PREFIXES" \
   --argjson testIrrelevant "$TEST_IRRELEVANT_PREFIXES" \
   --arg deleted "$deleted" \
@@ -103,9 +100,8 @@ fi
 
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
   {
-    echo "services=$(jq -c '.services' <<< "$result")"
+    echo "deploy=$(jq -c '.deploy' <<< "$result")"
     echo "libs=$(jq -c '.libs' <<< "$result")"
-    echo "tool=$(jq -r '.tool' <<< "$result")"
     echo "bridge=$(jq -r '.bridge' <<< "$result")"
     echo "wheels=$(jq -r '.wheels' <<< "$result")"
     echo "any=$(jq -r '.any' <<< "$result")"

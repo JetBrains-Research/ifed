@@ -1,5 +1,5 @@
 # What a change set ships. Input: the changed paths, one per line (see affected.sh).
-# --slurpfile manifest: build/ci/deployables.json. --argjson globals/ignored/testIrrelevant:
+# --slurpfile manifest: build/ci/deployables.json. --argjson ignored/testIrrelevant:
 # the prefix lists.
 # --arg deleted: the changed paths that are deletions, newline-separated.
 def under($prefix): . == $prefix or startswith($prefix + "/");
@@ -22,7 +22,6 @@ split("\n") | map(select(length > 0)) as $changed
 | ($projects | keys) as $dirs
 | ([ $deployables[] | (.modules // [])[] ] | unique) as $modules
 | ([ $changed[] | select(skipped(.) | not) ]) as $files
-| any($files[]; . as $f | hits($f; $globals)) as $global
 | ([ $files[] | owner(.; $dirs) | select(. != null) ] | unique) as $owned
 | [ $deployables
     | to_entries[]
@@ -32,8 +31,7 @@ split("\n") | map(select(length > 0)) as $changed
         or any($files[]; . as $f | hits($f; claimed($e.value)))
       )
     | .key
-  ] as $direct
-| (if $global then ($deployables | keys) else $direct end) as $names
+  ] as $affected
 | def kinds($of; $ks): [ $of[] | . as $n | select($deployables[$n].kind | IN($ks[])) ] | sort;
   def rows($of): [ $deployables
                    | to_entries[]
@@ -41,24 +39,25 @@ split("\n") | map(select(length > 0)) as $changed
                    | select((($of | index($e.key)) != null) and $e.value.versionFile != null)
                    | { name: $e.key, file: $e.value.versionFile, format: $e.value.versionFormat } ];
 {
-  global: $global,
-  affected: ($names | sort),
-  services: kinds($names; ["service"]),
-  libs: kinds($direct; ["maven-lib", "py-lib"]),
-  tool: (kinds($names; ["cli"]) | length > 0),
-  bridge: (kinds($names; ["native-dep"]) | length > 0),
-  wheels: (kinds($direct; ["py-lib"]) | length > 0),
+  affected: ($affected | sort),
+  # One matrix for both deploy stages: every affected deployable that ships through a script.
+  deploy: ([ $deployables | to_entries[] | . as $e
+             | select((($affected | index($e.key)) != null) and $e.value.stgn != null)
+             | $e.key ] | sort),
+  libs: kinds($affected; ["maven-lib", "py-lib"]),
+  tool: (kinds($affected; ["cli"]) | length > 0),
+  bridge: (kinds($affected; ["native-dep"]) | length > 0),
+  wheels: (kinds($affected; ["py-lib"]) | length > 0),
   # An empty change set means the diff base is wrong, not that nothing needs testing.
   tests_needed: (($changed | length) == 0
                  or any($changed[]; hits(.; $testIrrelevant) | not)),
-  bumps: rows($direct),
+  bumps: rows($affected),
   # An ignore entry wins over the Gradle graph, so one covering a shipping module is a bug.
   shadowed: [ $changed[] | . as $f | select(hits($f; $ignored) and shipped($f; $dirs; $modules)) ],
   unowned: [ $files[]
              | . as $f
              | select(
                  (shipped($f; $dirs; $modules) | not)
-                 and (hits($f; $globals) | not)
                  and (any($deployables[]; . as $dep | hits($f; claimed($dep))) | not)
                  # The manifest is dumped at HEAD, where a deleted path owns nothing.
                  and (($gone | index($f)) == null)
