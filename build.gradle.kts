@@ -76,6 +76,8 @@ data class Deployable(
   val prod: String? = null,
   val versionFile: String? = null,
   val versionFormat: String? = null,
+  // False keeps a change that marks only this deployable off the test tiers.
+  val tested: Boolean = true,
 ) : java.io.Serializable {
   companion object {
     // Consumed by affected.sh; an unknown value would drop the deployable from every output.
@@ -171,6 +173,7 @@ val deployables = listOf(
     extraPaths = listOf("api-gate"),
     stgn = "api-gate/stgn/upgrade.sh",
     prod = "api-gate/prod/upgrade.sh",
+    tested = false,
   ),
   Deployable(
     name = "oauth-forward",
@@ -178,6 +181,7 @@ val deployables = listOf(
     extraPaths = listOf("auth/forward"),
     stgn = "auth/forward/stgn/upgrade.sh",
     prod = "auth/forward/prod/upgrade.sh",
+    tested = false,
   ),
   Deployable(
     name = "oauth-bearer",
@@ -185,6 +189,7 @@ val deployables = listOf(
     extraPaths = listOf("auth/bearer"),
     stgn = "auth/bearer/stgn/upgrade.sh",
     prod = "auth/bearer/prod/upgrade.sh",
+    tested = false,
   ),
   Deployable(
     name = "temporal",
@@ -207,6 +212,7 @@ val deployables = listOf(
     extraPaths = listOf("monitoring", "grafana"),
     stgn = "monitoring/stgn/upgrade.sh",
     prod = "monitoring/prod/upgrade.sh",
+    tested = false,
   ),
   // scaffold-task is synced into the CLI's resources by :tool:syncPytorchTemplates.
   Deployable(
@@ -317,6 +323,7 @@ abstract class DumpDeployablesTask : DefaultTask() {
           "prod" to d.prod,
           "versionFile" to d.versionFile,
           "versionFormat" to d.versionFormat,
+          "tested" to d.tested,
         )
       },
     )

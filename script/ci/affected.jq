@@ -38,6 +38,28 @@ split("\n") | map(select(length > 0)) as $changed
                    | . as $e
                    | select((($of | index($e.key)) != null) and $e.value.versionFile != null)
                    | { name: $e.key, file: $e.value.versionFile, format: $e.value.versionFormat } ];
+  # Which deployables a path marks, the ignore list aside: a Gradle module, or a claimed path.
+  def marks($file): [ $deployables | to_entries[] | . as $e
+                      | select((($e.value.modules // []) | index(owner($file; $dirs))) != null
+                               or hits($file; claimed($e.value)))
+                      | $e.key ];
+  # Deploy config by layout: a `helm`, `stgn` or `prod` directory is read by cd.yaml alone, so such
+  # a path still marks its deployable for deploy but owes the tiers nothing.
+  def deployOnly($file): any(($file | split("/"))[:-1][]; . == "helm" or . == "stgn" or . == "prod");
+  # Provably irrelevant to every job: prose and CI machinery by prefix, deploy config by layout, or
+  # a path every deployable of which is one no test exercises.
+  def owesNothing($file): hits($file; $testIrrelevant)
+    or deployOnly($file)
+    or (marks($file) as $m
+        | ($m | length) > 0 and all($m[]; $deployables[.].tested == false));
+  # Build machinery decides what compiles, so `build` catches a break in it and no tier adds to
+  # that. A module build file is here; the root one owes nothing (testIrrelevant).
+  def owesBuildOnly($file): hits($file; $buildOnly) or ($file | endswith("/build.gradle.kts"));
+  # Only the docker tier reads these: it runs the compose stack.
+  def owesHugeOnly($file): hits($file; $hugeOnly);
+  # Marking nothing proves nothing - examples/, test.sh, an unplaceable path - so such a path owes
+  # every job.
+  def owesAll($file): (owesNothing($file) or owesBuildOnly($file) or owesHugeOnly($file)) | not;
 {
   affected: ($affected | sort),
   # One matrix for both deploy stages: every affected deployable that ships through a script.
@@ -48,9 +70,11 @@ split("\n") | map(select(length > 0)) as $changed
   tool: (kinds($affected; ["cli"]) | length > 0),
   bridge: (kinds($affected; ["native-dep"]) | length > 0),
   wheels: (kinds($affected; ["py-lib"]) | length > 0),
-  # An empty change set means the diff base is wrong, not that nothing needs testing.
-  tests_needed: (($changed | length) == 0
-                 or any($changed[]; hits(.; $testIrrelevant) | not)),
+  # An empty change set means the diff base is wrong, not that nothing needs testing. Three flags,
+  # one per job, so no gate is excused by a flag that does not govern it.
+  build_needed: (($changed | length) == 0 or any($changed[]; owesNothing(.) | not)),
+  tests_needed: (($changed | length) == 0 or any($changed[]; owesAll(.))),
+  huge_needed: (($changed | length) == 0 or any($changed[]; owesAll(.) or owesHugeOnly(.))),
   bumps: rows($affected),
   # An ignore entry wins over the Gradle graph, so one covering a shipping module is a bug.
   shadowed: [ $changed[] | . as $f | select(hits($f; $ignored) and shipped($f; $dirs; $modules)) ],

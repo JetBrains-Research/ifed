@@ -22,6 +22,7 @@ cat > "$FIXTURE" << 'JSON'
     "driver/core": ":driver:core",
     "driver/server": ":driver:server",
     "engine": ":engine",
+    "auth/bearer": ":auth:bearer",
     "engine/pytorch/agent": ":engine:pytorch:agent",
     "meter/server": ":meter:server",
     "tool": ":tool"
@@ -30,7 +31,7 @@ cat > "$FIXTURE" << 'JSON'
     "driver": {
       "kind": "service",
       "modules": ["common/std", "driver/core", "driver/server"],
-      "extraPaths": ["driver/helm"],
+      "extraPaths": ["driver/helm", "driver/stgn", "driver/prod", "driver/server/Dockerfile"],
       "stgn": "driver/stgn/upgrade.sh",
       "prod": "driver/prod/upgrade.sh",
       "versionFile": null,
@@ -61,7 +62,18 @@ cat > "$FIXTURE" << 'JSON'
       "stgn": "api-gate/stgn/upgrade.sh",
       "prod": "api-gate/prod/upgrade.sh",
       "versionFile": null,
-      "versionFormat": null
+      "versionFormat": null,
+      "tested": false
+    },
+    "oauth-bearer": {
+      "kind": "service",
+      "modules": ["auth/bearer"],
+      "extraPaths": ["auth/bearer"],
+      "stgn": "auth/bearer/stgn/upgrade.sh",
+      "prod": "auth/bearer/prod/upgrade.sh",
+      "versionFile": null,
+      "versionFormat": null,
+      "tested": false
     },
     "tool": {
       "kind": "cli",
@@ -215,7 +227,7 @@ check "docs-only marks nothing" \
 check "output shape is stable" \
   $'engine/pytorch/python/sdk/ifed/__init__.py\nengine/pytorch/agent/src/main/cpp/training_loop.cpp' \
   '[(keys_unsorted | sort), .deploy, .libs, .tool, .bridge, .wheels, .bumps]' \
-  '[["affected","any","bridge","bumps","changed","deploy","libs","shadowed","tests_needed","tool","unowned","wheels"],["tool"],["ifed-sdk"],true,true,true,[{"name":"ifed-sdk","file":"engine/pytorch/python/VERSION","format":"plain"}]]'
+  '[["affected","any","bridge","build_needed","bumps","changed","deploy","huge_needed","libs","shadowed","tests_needed","tool","unowned","wheels"],["tool"],["ifed-sdk"],true,true,true,[{"name":"ifed-sdk","file":"engine/pytorch/python/VERSION","format":"plain"}]]'
 
 # One square: the CLI is a matrix entry beside the services, not a stage of its own.
 check "the deploy matrix holds the tool and the services together" \
@@ -249,11 +261,93 @@ check "one code path among docs needs the tiers" \
   '.tests_needed' \
   'true'
 
+# No tier compiles or routes through these, so a change confined to them buys nothing by running.
+check "a change confined to untested deployables needs no tier" \
+  $'api-gate/helm/values.yaml\nauth/bearer/Dockerfile' \
+  '[.affected, .tests_needed]' \
+  '[["api-gate","oauth-bearer"],false]'
+
+check "an untested deployable claiming a module is still untested" \
+  'auth/bearer/src/main/kotlin/Main.kt' \
+  '[.affected, .tests_needed]' \
+  '[["oauth-bearer"],false]'
+
+# One tested deployable in the set is enough: the tiers are owed for the whole change.
+check "an untested deployable beside a tested one needs the tiers" \
+  $'api-gate/helm/values.yaml\ndriver/server/Dockerfile' \
+  '[.affected, .tests_needed]' \
+  '[["api-gate","driver"],true]'
+
+# Deploy config skips the tiers but must still deploy: cd.yaml reads it, no tier does.
+check "a helm change deploys without needing the tiers" \
+  'driver/helm/values.yaml' \
+  '[.affected, .deploy, .tests_needed]' \
+  '[["driver"],["driver"],false]'
+
+check "the stgn and prod upgrade scripts deploy without needing the tiers" \
+  $'driver/stgn/upgrade.sh\ntool/prod/upgrade.sh' \
+  '[.deploy, .tests_needed]' \
+  '[["driver","tool"],false]'
+
+# A `prod` directory is deploy config wherever it sits; a file merely named so is not.
+check "a Dockerfile beside the helm chart still needs the tiers" \
+  $'driver/helm/values.yaml\ndriver/server/Dockerfile' \
+  '[.deploy, .tests_needed]' \
+  '[["driver"],true]'
+
+# script/ci runs its own suites in jobs no tier gate reaches.
+check "a resolver change needs no tier" \
+  $'script/ci/affected.sh\nscript/ci/affected.test.sh' \
+  '[.any, .tests_needed]' \
+  '[false,false]'
+
+# The affected job proves what the tiers would: it runs workflow-gates.test.sh and dumpDeployables.
+check "the CI machinery and the root build file owe no job at all" \
+  $'.github/workflows/ci.yaml\nbuild.gradle.kts' \
+  '[.build_needed, .tests_needed, .huge_needed]' \
+  '[false,false,false]'
+
+# Build machinery decides what compiles, so the build job proves it and no tier adds to that.
+check "build machinery owes the build job and no tier" \
+  $'buildSrc/src/main/kotlin/kotlin-jvm.gradle.kts\ngradle.properties\nsettings.gradle.kts' \
+  '[.build_needed, .tests_needed, .huge_needed]' \
+  '[true,false,false]'
+
+# The prefix above names the root file; a module build file is build machinery that still deploys.
+check "a module build file owes the build job and still deploys" \
+  'driver/core/build.gradle.kts' \
+  '[.deploy, .build_needed, .tests_needed, .huge_needed]' \
+  '[["driver"],true,false,false]'
+
+# The wrapper pins the Gradle version, which changes how the tiers run, not just what compiles.
+check "the gradle wrapper owes every job" \
+  'gradle/wrapper/gradle-wrapper.properties' \
+  '[.build_needed, .tests_needed, .huge_needed]' \
+  '[true,true,true]'
+
+# Marking nothing proves nothing: an unplaceable path is ignored for deploys and owes every job.
+check "an unplaceable path marks nothing and still needs every job" \
+  $'examples/kotlin-sum/plan.kts\ntest.sh' \
+  '[.affected, .build_needed, .tests_needed, .huge_needed]' \
+  '[[],true,true,true]'
+
+# The docker tier runs the compose stack, so its env decides that tier's outcome and no other's.
+check "the compose stack and its env owe the docker tier alone" \
+  $'docker-compose.yaml\n.env\n.dockerignore' \
+  '[.build_needed, .tests_needed, .huge_needed]' \
+  '[true,false,true]'
+
+# The strongest claim in the set wins: one logic path drags every job back in.
+check "one logic path among build machinery owes every job" \
+  $'gradle.properties\ndriver/core/src/main/kotlin/Main.kt' \
+  '[.build_needed, .tests_needed, .huge_needed]' \
+  '[true,true,true]'
+
 # An empty diff is a broken base, not a change set worth skipping every tier for.
-check "an empty change set still needs the tiers" \
+check "an empty change set still needs every job" \
   '' \
-  '[.changed, .tests_needed]' \
-  '[[],true]'
+  '[.changed, .build_needed, .tests_needed, .huge_needed]' \
+  '[[],true,true,true]'
 
 check "a README inside a module still marks it" \
   'tool/src/main/resources/templates/pytorch/README.md' \

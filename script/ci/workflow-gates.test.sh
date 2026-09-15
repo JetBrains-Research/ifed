@@ -574,8 +574,8 @@ check_verdict "a cancelled job does not pass" merge_group \
 check_verdict "a PR that failed test-huge does not pass" pull_request \
   "$(jq -c '.["test-huge"] = "failure"' <<< "$ALL_GREEN")" 'test-huge (failure)'
 
-# tests_needed=false: no changed path reaches a test, so the tiers skip and the run still passes.
-UNTESTED='{"affected":{"result":"success","outputs":{"tests_needed":"false"}},
+# Every flag false: no changed path reaches any job, so all three skip and the run still passes.
+UNTESTED='{"affected":{"result":"success","outputs":{"build_needed":"false","tests_needed":"false","huge_needed":"false"}},
            "versions":"success","build":"skipped","test":"skipped","test-huge":"skipped"}'
 
 check_verdict "a docs-only run skipping every tier passes" merge_group "$UNTESTED" ''
@@ -587,10 +587,28 @@ check_verdict "the pardon covers a skip only, not a failure" merge_group \
   "$(jq -c '.build = "failure"' <<< "$UNTESTED")" 'build (failure)'
 
 check_verdict "a tier that skips while tests were needed does not pass" merge_group \
-  "$(jq -c '.affected.outputs.tests_needed = "true"' <<< "$UNTESTED")" \
+  "$(jq -c '.affected.outputs |= (.build_needed = "true" | .tests_needed = "true" | .huge_needed = "true")' <<< "$UNTESTED")" \
   'build (skipped)
 test (skipped)
 test-huge (skipped)'
+
+# Each flag pardons its own job and no other: a build-machinery change owes `build` and no tier.
+BUILD_ONLY=$(jq -c '.affected.outputs |= (.build_needed = "true") | .build = "success"' <<< "$UNTESTED")
+
+check_verdict "a build-only run that ran the build and skipped the tiers passes" merge_group \
+  "$BUILD_ONLY" ''
+
+check_verdict "a build-only run that skipped the build does not pass" merge_group \
+  "$(jq -c '.build = "skipped"' <<< "$BUILD_ONLY")" 'build (skipped)'
+
+# A compose change owes the docker tier and still no JVM tier.
+COMPOSE_ONLY=$(jq -c '.affected.outputs |= (.huge_needed = "true") | .["test-huge"] = "success"' <<< "$BUILD_ONLY")
+
+check_verdict "a compose-only run that ran the docker tier passes" merge_group \
+  "$COMPOSE_ONLY" ''
+
+check_verdict "a compose-only run that skipped the docker tier does not pass" merge_group \
+  "$(jq -c '.["test-huge"] = "skipped"' <<< "$COMPOSE_ONLY")" 'test-huge (skipped)'
 
 # ---------------------------------------------------------------------------
 # Negative controls: every assertion must reject the bug it exists for.
