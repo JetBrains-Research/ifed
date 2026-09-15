@@ -22,6 +22,7 @@ cat > "$FIXTURE" << 'JSON'
     "driver/core": ":driver:core",
     "driver/server": ":driver:server",
     "engine": ":engine",
+    "auth/bearer": ":auth:bearer",
     "engine/pytorch/agent": ":engine:pytorch:agent",
     "meter/server": ":meter:server",
     "tool": ":tool"
@@ -61,7 +62,18 @@ cat > "$FIXTURE" << 'JSON'
       "stgn": "api-gate/stgn/upgrade.sh",
       "prod": "api-gate/prod/upgrade.sh",
       "versionFile": null,
-      "versionFormat": null
+      "versionFormat": null,
+      "tested": false
+    },
+    "oauth-bearer": {
+      "kind": "service",
+      "modules": ["auth/bearer"],
+      "extraPaths": ["auth/bearer"],
+      "stgn": "auth/bearer/stgn/upgrade.sh",
+      "prod": "auth/bearer/prod/upgrade.sh",
+      "versionFile": null,
+      "versionFormat": null,
+      "tested": false
     },
     "tool": {
       "kind": "cli",
@@ -248,6 +260,35 @@ check "one code path among docs needs the tiers" \
   $'docs/deploy/README.md\ndriver/server/src/main/kotlin/Main.kt' \
   '.tests_needed' \
   'true'
+
+# No tier compiles or routes through these, so a change confined to them buys nothing by running.
+check "a change confined to untested deployables needs no tier" \
+  $'api-gate/helm/values.yaml\nauth/bearer/Dockerfile' \
+  '[.affected, .tests_needed]' \
+  '[["api-gate","oauth-bearer"],false]'
+
+check "an untested deployable claiming a module is still untested" \
+  'auth/bearer/src/main/kotlin/Main.kt' \
+  '[.affected, .tests_needed]' \
+  '[["oauth-bearer"],false]'
+
+# One tested deployable in the set is enough: the tiers are owed for the whole change.
+check "an untested deployable beside a tested one needs the tiers" \
+  $'api-gate/helm/values.yaml\ndriver/helm/values.yaml' \
+  '[.affected, .tests_needed]' \
+  '[["api-gate","driver"],true]'
+
+# script/ci runs its own suites in jobs no tier gate reaches.
+check "a resolver change needs no tier" \
+  $'script/ci/affected.sh\nscript/ci/affected.test.sh' \
+  '[.any, .tests_needed]' \
+  '[false,false]'
+
+# Marking nothing proves nothing: the build system is ignored for deploys and owes every tier.
+check "a build-system change marks nothing and still needs the tiers" \
+  $'buildSrc/src/main/kotlin/kotlin-jvm.gradle.kts\ngradle.properties' \
+  '[.affected, .tests_needed]' \
+  '[[],true]'
 
 # An empty diff is a broken base, not a change set worth skipping every tier for.
 check "an empty change set still needs the tiers" \

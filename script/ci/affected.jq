@@ -38,6 +38,17 @@ split("\n") | map(select(length > 0)) as $changed
                    | . as $e
                    | select((($of | index($e.key)) != null) and $e.value.versionFile != null)
                    | { name: $e.key, file: $e.value.versionFile, format: $e.value.versionFormat } ];
+  # Which deployables a path marks, the ignore list aside: a Gradle module, or a claimed path.
+  def marks($file): [ $deployables | to_entries[] | . as $e
+                      | select((($e.value.modules // []) | index(owner($file; $dirs))) != null
+                               or hits($file; claimed($e.value)))
+                      | $e.key ];
+  # A path owes the tiers unless it is provably irrelevant to them: prose and editor config by
+  # prefix, or a path every deployable of which is one no test exercises. Marking nothing proves
+  # nothing - the build system, examples/, test.sh - so such a path still owes them.
+  def owesTests($file): (hits($file; $testIrrelevant) | not)
+    and (marks($file) as $m
+         | ($m | length) == 0 or any($m[]; $deployables[.].tested != false));
 {
   affected: ($affected | sort),
   # One matrix for both deploy stages: every affected deployable that ships through a script.
@@ -49,8 +60,7 @@ split("\n") | map(select(length > 0)) as $changed
   bridge: (kinds($affected; ["native-dep"]) | length > 0),
   wheels: (kinds($affected; ["py-lib"]) | length > 0),
   # An empty change set means the diff base is wrong, not that nothing needs testing.
-  tests_needed: (($changed | length) == 0
-                 or any($changed[]; hits(.; $testIrrelevant) | not)),
+  tests_needed: (($changed | length) == 0 or any($changed[]; owesTests(.))),
   bumps: rows($affected),
   # An ignore entry wins over the Gradle graph, so one covering a shipping module is a bug.
   shadowed: [ $changed[] | . as $f | select(hits($f; $ignored) and shipped($f; $dirs; $modules)) ],

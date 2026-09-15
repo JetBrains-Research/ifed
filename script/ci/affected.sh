@@ -17,6 +17,8 @@ Resolves the manifest from `./gradlew dumpDeployables` against the paths in
 wheels, any and tests_needed to $GITHUB_OUTPUT when set, and the whole resolution
 to stdout.
 A changed path that no deployable ships and no list ignores is fatal.
+tests_needed is false only when every changed path is prose by prefix or belongs
+solely to deployables the manifest marks `tested = false`.
 
 Environment:
   IFED_DEPLOYABLES_JSON  manifest to resolve against, instead of running Gradle
@@ -41,8 +43,10 @@ IGNORED_PREFIXES='[
 
 # No test reads these, so a change set made only of them needs no tier. Narrower than
 # IGNORED_PREFIXES: `examples` and `test.sh` deploy nothing but do decide test outcomes.
+# script/ci is in here because its own suites run in jobs no tier gate reaches.
 TEST_IRRELEVANT_PREFIXES='[
-  "docs", ".claude", ".run", ".devcontainer", ".editorconfig", ".gitignore", "qodana.yaml"
+  "docs", ".claude", ".run", ".devcontainer", ".editorconfig", ".gitignore", "qodana.yaml",
+  "script/ci"
 ]'
 
 

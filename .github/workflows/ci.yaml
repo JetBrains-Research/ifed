@@ -36,7 +36,8 @@ jobs:
     name: Affected
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # tests_needed only: gating a tier on the affected set would let a job skip into passing.
+    # tests_needed only: a tier reads this one boolean, never the deployable set beside it,
+    # so no gate can be widened into a skip that reports green.
     outputs:
       base: ${{ steps.context.outputs.base }}
       fork: ${{ steps.context.outputs.fork }}

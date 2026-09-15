@@ -205,7 +205,7 @@ service out of a promoted set can leave a worse mix than the forward state. Use
 
 Deployables are declared once in the root `build.gradle.kts`; `./gradlew dumpDeployables` writes
 `build/ci/deployables.json` with every deployable, the transitive closure of its Gradle project
-dependencies and its `extraPaths`. The closure is taken over **every configuration a module
+dependencies, its `extraPaths` and its `tested` flag. The closure is taken over **every configuration a module
 declares** except test-scoped ones, so custom configurations count too — `workerJar` reaches the
 sandbox worker's engines, `bridgeVersion` and `agentAbiVersion` reach the C++ bridge — while
 `testImplementation` never widens the deploy set. The resolver then:
@@ -248,17 +248,33 @@ both deploy matrices on its own.
 
 ### Does this change need the tests?
 
-`.tests_needed` is a second, narrower verdict, and the only affected-set output CI reads. It is
-false when **every** changed path is one no test reads: `docs/`, `.claude/`, `.run/`,
-`.devcontainer/`, `.editorconfig`, `.gitignore`, `qodana.yaml`. `build` and the four tiers are
-gated on it, so a docs-only PR costs a minute instead of ninety, and `ci-verdict.jq` pardons
-those skips on exactly the runs that reported the flag.
+`.tests_needed` is a second, narrower verdict, and the only affected-set output CI reads. `build`
+and the four tiers are gated on it, so a docs-only PR costs a minute instead of ninety, and
+`ci-verdict.jq` pardons those skips on exactly the runs that reported the flag.
 
-It is a separate list, not the ignore list above: `examples/` and `test.sh` ship in no deployable
-but decide test outcomes, so they stay ignored for deploys and still demand every tier. An empty
-change set also demands them — that means the diff base is wrong, not that there is nothing to
-test. Nothing else in CI reads the affected set: gating a tier on which deployable a change
-touches would let a job skip its way into a green required check.
+It is false only when **every** changed path is provably irrelevant to the tiers, one of two ways:
+
+1. the path matches the test-irrelevant prefix list — `docs/`, `.claude/`, `.run/`,
+   `.devcontainer/`, `.editorconfig`, `.gitignore`, `qodana.yaml`, `script/ci/` (whose own suites
+   run in `affected` and `versions`, jobs no tier gate reaches);
+2. every deployable the path marks is one the manifest declares `tested = false`.
+
+That list is not the ignore list above: `examples/` and `test.sh` ship in no deployable but decide
+test outcomes, so they stay ignored for deploys and still demand every tier. The asymmetry is
+deliberate — **a path that marks nothing has proved nothing**, so the build system, `examples/`,
+`test.sh` and any unplaceable path all keep the tiers. Only a positive answer from the manifest
+buys a skip. An empty change set demands them too: that means the diff base is wrong, not that
+there is nothing to test.
+
+`tested = false` today covers `api-gate`, `oauth-bearer`, `oauth-forward` and `monitoring` —
+the four that contain no Kotlin at all, so no tier compiles them. `oauth-apikey` stays tested: it
+has sources and its own `SessionTokenServiceTest`. The cost of the flag is real and worth naming:
+the docker tier submits through the gateway at `localhost:15080` with the auth chain behind it, so
+a change to gateway or auth *config* alone now ships without that tier ever exercising it.
+
+Nothing else in CI reads the affected set. A tier is gated on this single boolean and never on the
+deployable list beside it, which is what keeps a widened gate from turning into a skip that
+reports green.
 
 `script/ci/affected.test.sh` covers the resolver against a fixture manifest. Run it after editing
 either the script or the manifest shape.
