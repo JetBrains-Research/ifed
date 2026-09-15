@@ -301,9 +301,27 @@ check "a resolver change needs no tier" \
   '[.any, .tests_needed]' \
   '[false,false]'
 
+# The affected job proves what the tiers would: it runs workflow-gates.test.sh and dumpDeployables.
+check "the CI machinery and the root build file need no tier" \
+  $'.github/workflows/ci.yaml\nbuild.gradle.kts' \
+  '[.any, .tests_needed]' \
+  '[false,false]'
+
+# The prefix names the root file; a module build file changes what real code compiles against.
+check "a module build file still needs the tiers" \
+  'driver/core/build.gradle.kts' \
+  '[.affected, .tests_needed]' \
+  '[["driver"],true]'
+
 # Marking nothing proves nothing: the build system is ignored for deploys and owes every tier.
 check "a build-system change marks nothing and still needs the tiers" \
   $'buildSrc/src/main/kotlin/kotlin-jvm.gradle.kts\ngradle.properties' \
+  '[.affected, .tests_needed]' \
+  '[[],true]'
+
+# The docker tier runs the compose stack, so its env decides test outcomes.
+check "the compose stack and its env still need the tiers" \
+  $'docker-compose.yaml\n.env\n.dockerignore' \
   '[.affected, .tests_needed]' \
   '[[],true]'
 

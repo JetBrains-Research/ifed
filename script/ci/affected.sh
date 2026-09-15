@@ -17,9 +17,9 @@ Resolves the manifest from `./gradlew dumpDeployables` against the paths in
 wheels, any and tests_needed to $GITHUB_OUTPUT when set, and the whole resolution
 to stdout.
 A changed path that no deployable ships and no list ignores is fatal.
-tests_needed is false only when every changed path is prose by prefix, deploy config
-by layout (a `helm`, `stgn` or `prod` directory), or belongs solely to deployables the
-manifest marks `tested = false`. Such a path still deploys.
+tests_needed is false only when every changed path is prose or CI machinery by prefix,
+deploy config by layout (a `helm`, `stgn` or `prod` directory), or belongs solely to
+deployables the manifest marks `tested = false`. Such a path still deploys.
 
 Environment:
   IFED_DEPLOYABLES_JSON  manifest to resolve against, instead of running Gradle
@@ -43,11 +43,12 @@ IGNORED_PREFIXES='[
 ]'
 
 # No test reads these, so a change set made only of them needs no tier. Narrower than
-# IGNORED_PREFIXES: `examples` and `test.sh` deploy nothing but do decide test outcomes.
-# script/ci is in here because its own suites run in jobs no tier gate reaches.
+# IGNORED_PREFIXES: `examples`, `test.sh`, `docker-compose.yaml`, `.env` and `.dockerignore` deploy
+# nothing but do decide test outcomes. The last three entries are instead covered by the always-on
+# Affected job, which runs their suites and configures the root build script.
 TEST_IRRELEVANT_PREFIXES='[
   "docs", ".claude", ".run", ".devcontainer", ".editorconfig", ".gitignore", "qodana.yaml",
-  "script/ci"
+  "script/ci", ".github", "build.gradle.kts"
 ]'
 
 
