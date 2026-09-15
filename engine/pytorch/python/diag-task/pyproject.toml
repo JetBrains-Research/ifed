@@ -6,8 +6,7 @@ dependencies = [
     "ifed-sdk==5.4.2",
 ]
 
-# Standalone (excluded from the dev workspace): the diagnostic plan is compiled
-# against the PUBLISHED ifed packages, while plan.py itself is used from source.
+# Standalone: a manual `uv run` here gets the published ifed packages. No build reads this file.
 [[tool.uv.index]]
 name = "jetbrains"
 url = "https://packages.jetbrains.team/pypi/p/fed/python/simple/"

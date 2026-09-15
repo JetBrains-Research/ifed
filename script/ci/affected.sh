@@ -37,6 +37,7 @@ IGNORED_PREFIXES='[
   ".editorconfig", ".gitignore", "test.sh", "docker-compose.yaml", ".env", ".tmp",
   "engine/pytorch/python/playground", "engine/pytorch/python/pyproject.toml",
   "engine/pytorch/python/uv.lock", "engine/pytorch/python/README.md",
+  "engine/pytorch/python/diag-task/pyproject.toml",
   "artifactStorage/gcp/server", "engine/factory/inproc/server", "temporal/certs"
 ]'
 

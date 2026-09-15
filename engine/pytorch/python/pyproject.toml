@@ -20,9 +20,8 @@ members = [
     "playground",
     "scaffold-task",
 ]
-# diag-task is a standalone consumer project: it compiles its plan against the
-# PUBLISHED ifed packages, so it must not be a workspace member (which would
-# force local source resolution of ifed-agent-abi et al.).
+# diag-task is a standalone consumer project: a member would resolve ifed-agent-abi et al.
+# from local source, which is not what a task author gets.
 exclude = ["diag-task"]
 
 [tool.uv.sources]

@@ -104,12 +104,12 @@ died() {
   exit 1
 }
 
-# name, newline-separated changed files, jq filter over the result, expected compact JSON
+# name, newline-separated changed files, jq filter over the result, expected compact JSON, manifest
 check() {
-  local name=$1 files=$2 filter=$3 expected=$4
+  local name=$1 files=$2 filter=$3 expected=$4 manifest=${5:-$FIXTURE}
   local actual out status=0
   out=$(
-    IFED_DEPLOYABLES_JSON="$FIXTURE" IFED_CHANGED_FILES="$files" GITHUB_OUTPUT='' \
+    IFED_DEPLOYABLES_JSON="$manifest" IFED_CHANGED_FILES="$files" GITHUB_OUTPUT='' \
       "$AFFECTED" 2>&1
   ) || status=$?
   died "$name" "$status" "$out"
@@ -251,6 +251,27 @@ check "a README inside a module still marks it" \
   'tool/src/main/resources/templates/pytorch/README.md' \
   '[.affected, .unowned]' \
   '[["tool"],[]]'
+
+# A task dir outside the Gradle graph, claimed wholesale, holding a pin the stamper rewrites.
+DIAG_FIXTURE="$TMP_DIR/diag.json"
+jq '.deployables["agent-sdk"] = {
+      "kind": "maven-lib", "modules": [],
+      "extraPaths": ["engine/pytorch/python/diag-task"],
+      "stgn": null, "prod": null,
+      "versionFile": "agent/VERSION", "versionFormat": "plain"
+    }' "$FIXTURE" > "$DIAG_FIXTURE"
+
+check "a plan source under a claimed task dir obliges a bump" \
+  'engine/pytorch/python/diag-task/plan.py' \
+  '[.affected, .bumps]' \
+  '[["agent-sdk"],[{"name":"agent-sdk","file":"agent/VERSION","format":"plain"}]]' \
+  "$DIAG_FIXTURE"
+
+check "the stamped pin beside it obliges none" \
+  'engine/pytorch/python/diag-task/pyproject.toml' \
+  '[.affected, .bumps, .unowned]' \
+  '[[],[],[]]' \
+  "$DIAG_FIXTURE"
 
 # :engine is a Gradle container project: it owns the path but ships in no deployable.
 check_fails "a path under a container project is unowned" \

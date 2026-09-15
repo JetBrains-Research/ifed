@@ -66,7 +66,6 @@ val compilePytorchDiagnosticPlan by tasks.registering(Exec::class) {
   // engine features before they are published, so the published wheels cannot compile it.
   val diagTaskDir = rootProject.file("engine/pytorch/python/diag-task")
   val planSource = diagTaskDir.resolve("plan.py")
-  val diagPyproject = diagTaskDir.resolve("pyproject.toml")
   val outputDir = layout.buildDirectory.dir("generated-resources/diagnostic")
   val planZip = outputDir.map { it.file("pytorch-diag-plan.zip") }
   val statePt = outputDir.map { it.file("input-state.pt") }
@@ -77,7 +76,6 @@ val compilePytorchDiagnosticPlan by tasks.registering(Exec::class) {
 
   dependsOn(rootProject.tasks.named("setupPytorchVenv"))
   inputs.file(planSource)
-  inputs.file(diagPyproject)
   outputs.files(planZip, statePt)
 
   workingDir = diagTaskDir

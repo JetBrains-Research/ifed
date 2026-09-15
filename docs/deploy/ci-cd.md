@@ -212,10 +212,11 @@ sandbox worker's engines, `bridgeVersion` and `agentAbiVersion` reach the C++ br
    `versionFile` (Dockerfile, `helm/`, `stgn/`, `prod/`, `VERSION` — the JVM graph cannot see those);
 4. ignores `docs/`, `.claude/`, `infra/`, `.devcontainer/`, `.run/`, `examples/`, `qodana.yaml`,
    `.editorconfig`, `.gitignore`, `test.sh`, `docker-compose.yaml`, `.env`, `.tmp/`, the uv
-   workspace root (`engine/pytorch/python/{pyproject.toml,uv.lock,playground,README.md}`), the two
-   test-only modules (`artifactStorage/gcp/server`, `engine/factory/inproc/server`),
-   `temporal/certs/` (local TLS material, excluded from every image context by `.dockerignore`),
-   and **root-level** `*.md`.
+   workspace root (`engine/pytorch/python/{pyproject.toml,uv.lock,playground,README.md}`),
+   `engine/pytorch/python/diag-task/pyproject.toml` (a stamped pin the diagnostic-plan compile does
+   not read), the two test-only modules (`artifactStorage/gcp/server`,
+   `engine/factory/inproc/server`), `temporal/certs/` (local TLS material, excluded from every image
+   context by `.dockerignore`), and **root-level** `*.md`.
 
 The ignore list is applied before ownership, so an ignored path really does mark nothing — which
 means an entry that covers a shipping module would overrule the dependency graph in silence. The
