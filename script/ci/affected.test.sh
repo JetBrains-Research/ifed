@@ -67,8 +67,8 @@ cat > "$FIXTURE" << 'JSON'
       "kind": "cli",
       "modules": ["common/std", "engine/pytorch/agent", "tool"],
       "extraPaths": [],
-      "stgn": null,
-      "prod": null,
+      "stgn": "tool/stgn/upgrade.sh",
+      "prod": "tool/prod/upgrade.sh",
       "versionFile": null,
       "versionFormat": null
     },
@@ -174,10 +174,17 @@ check "extraPaths prefix match" \
   '.affected' \
   '["api-gate","meter"]'
 
-check "global path marks everything" \
+# No fan-out: the build system shapes how a deployable is built, not what it is, and each one
+# picks the change up on the next deploy it has a reason to run.
+check "a build-system path deploys nothing" \
   'gradle.properties' \
-  '[.global, .affected]' \
-  '[true,["agent-hive","api-gate","driver","ifed-sdk","meter","pytorch-agent-bridge","tool"]]'
+  '[.affected, .any, .unowned]' \
+  '[[],false,[]]'
+
+check "a workflow change deploys nothing" \
+  '.github/workflows/cd.yaml' \
+  '[.affected, .any, .unowned]' \
+  '[[],false,[]]'
 
 check_fails "an ignored path that ships inside a deployable is fatal" \
   'artifactStorage/gcp/server/src/main/kotlin/Main.kt' \
@@ -190,15 +197,15 @@ check "the same path is ignored while nothing ships it" \
   '[.affected, .shadowed]' \
   '[[],[]]'
 
-check "a .github file outside workflows marks everything instead of going unowned" \
+check "a .github file outside workflows is ignored, not unowned" \
   '.github/CODEOWNERS' \
-  '[.global, .unowned]' \
-  '[true,[]]'
+  '[.affected, .unowned]' \
+  '[[],[]]'
 
-check "a submodule change marks everything instead of going unowned" \
+check "a submodule change is ignored, not unowned" \
   '.gitmodules' \
-  '[.global, .unowned]' \
-  '[true,[]]'
+  '[.affected, .unowned]' \
+  '[[],[]]'
 
 check "docs-only marks nothing" \
   $'docs/deploy/README.md\n.claude/plans/ci-cd.md' \
@@ -207,18 +214,19 @@ check "docs-only marks nothing" \
 
 check "output shape is stable" \
   $'engine/pytorch/python/sdk/ifed/__init__.py\nengine/pytorch/agent/src/main/cpp/training_loop.cpp' \
-  '[(keys_unsorted | sort), .services, .libs, .tool, .bridge, .wheels, .bumps]' \
-  '[["affected","any","bridge","bumps","changed","global","libs","services","shadowed","tests_needed","tool","unowned","wheels"],[],["ifed-sdk"],true,true,true,[{"name":"ifed-sdk","file":"engine/pytorch/python/VERSION","format":"plain"}]]'
+  '[(keys_unsorted | sort), .deploy, .libs, .tool, .bridge, .wheels, .bumps]' \
+  '[["affected","any","bridge","bumps","changed","deploy","libs","shadowed","tests_needed","tool","unowned","wheels"],["tool"],["ifed-sdk"],true,true,true,[{"name":"ifed-sdk","file":"engine/pytorch/python/VERSION","format":"plain"}]]'
 
-check "global path marks services but obliges no library" \
-  'gradle.properties' \
-  '[.services, .libs]' \
-  '[["agent-hive","api-gate","driver","meter"],[]]'
+# One square: the CLI is a matrix entry beside the services, not a stage of its own.
+check "the deploy matrix holds the tool and the services together" \
+  $'tool/src/main/kotlin/Main.kt\nmeter/server/src/main/kotlin/Main.kt' \
+  '.deploy' \
+  '["meter","tool"]'
 
-check "a global path fans out to the wheels but builds none: publishing would skip the version" \
-  'gradle.properties' \
-  '[(.affected | index("ifed-sdk")) != null, .wheels]' \
-  '[true,false]'
+check "a library alone deploys nothing" \
+  'engine/pytorch/python/sdk/ifed/__init__.py' \
+  '[.deploy, .libs]' \
+  '[[],["ifed-sdk"]]'
 
 check "ignored paths mark nothing and are not unowned" \
   $'README.md\ndocs/deploy/ci-cd.md\nengine/pytorch/python/uv.lock\ntemporal/certs/ca.cert' \
@@ -352,8 +360,8 @@ check_git "a non-ASCII path is not C-quoted" \
 # the live manifest
 # ---------------------------------------------------------------------------
 
-# CD gates promote-prod-tool on `tool`, and tool/deploy.sh stable is the only caller of
-# promote-deps.sh, so a native-dep path outside the tool's closure mirrors no deps to prod.
+# The tool's prod promotion is the only caller of promote-deps.sh, so a native-dep path outside
+# the tool's closure mirrors no deps to prod.
 assert_bridge_implies_tool() {
   local manifest paths p probe out
   manifest="$ROOT/build/ci/deployables.json"
@@ -370,7 +378,7 @@ assert_bridge_implies_tool() {
     out=$(IFED_DEPLOYABLES_JSON="$manifest" IFED_CHANGED_FILES="$probe" GITHUB_OUTPUT='' \
       "$AFFECTED" 2>&1) || { echo "$p: the resolver rejected it: $out"; continue; }
     [ "$(jq -r '.bridge and (.tool | not)' <<< "$out")" = "false" ] ||
-      echo "$p sets bridge without tool, so promote-prod-tool skips and no deps reach prod"
+      echo "$p sets bridge without tool, so the tool never promotes and no deps reach prod"
   done <<< "$paths"
 }
 

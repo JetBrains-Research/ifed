@@ -85,7 +85,7 @@ expires, so never guess one.
 
 `:engine:sandbox:isolation:linux` compiles its seccomp shims for both x86_64 and aarch64 inside
 `alpine:3` containers, so every Linux job that builds the project (`build`, `test`, `test-huge`,
-`publish-libs`, `publish-tool-stgn`) sets up QEMU first. Without it the arm64 container exits with
+`publish-libs`, `deploy-stgn`) sets up QEMU first. Without it the arm64 container exits with
 `exec format error`. `:engine:pytorch:agent` and `tool/deploy.sh stable` do not reach those tasks
 and need no emulation.
 
@@ -123,20 +123,18 @@ over the smoke set, and a plain local `./examples/test.sh` still runs the full m
 `:engine:sandbox:agent:service:processResources` compiles a diagnostic plan with the test venv, so
 `:setupPytorchVenv` — a `uv sync` of `engine/pytorch/python/uv.lock` — is reachable from both
 `./gradlew build` and `:tool:shadowJar`. Every job that runs either installs uv. The four jobs that
-run Gradle without it (`affected`, `bridge-macos`, `bridge-linux`, `deploy-stgn-hive`) only resolve
-the project graph or build the agent bridge, and neither reaches the venv.
+run Gradle without it (`affected`, `bridge-macos`, `bridge-linux`) only resolve the project graph
+or build the agent bridge, and neither reaches the venv.
 
 ### CD stages
 
 ```
 affected -> versions -> bridge-macos / bridge-linux / wheels-macos / wheels-linux
                           -> publish-libs
-                               -> publish-tool-stgn   (beside the deploys, not above them)
-                               -> deploy-stgn  (base -> core -> gate -> hive; auth beside core)
+                               -> deploy-stgn   one matrix entry per affected deployable
                                     -> verify-stgn   ./examples/test.sh stgn   <- the gate (services + CLI)
-                                         -> promote-prod-tool (CLI + deps buckets)
-                                              -> promote-prod (same tier shape, same tag)
-                                                   -> verify-prod  ./examples/test.sh prod
+                                         -> promote-prod   the same matrix, the same tag
+                                              -> verify-prod  ./examples/test.sh prod
 ```
 
 `verify-stgn` gates the **services and the CLI**, not everything above it. The Python wheels, the
@@ -146,16 +144,25 @@ whether or not stgn later passes. Staging them separately needs a second index p
 which this pipeline does not set up.
 
 One image tag per run: `main-<short-sha>`, computed in `affected` and passed explicitly to every
-`upgrade.sh`, so prod promotes exactly the tag staging graded. Deploy tiers follow the order in
-[helm](helm.md), except that `auth` runs beside `core` — the oauth services back `api-gate` and
-reach nothing in core, and `gate` waits on both. A tier with no affected service is a skipped job,
-not a failure. macOS runners have no Docker daemon, so the macOS jobs build only the macOS bridge
-and the macOS `ifed-agent-abi` wheel.
+`upgrade.sh`, so prod promotes exactly the tag staging graded. macOS runners have no Docker daemon,
+so the macOS jobs build only the macOS bridge and the macOS `ifed-agent-abi` wheel.
 
-The tool is off the stgn deploy path: `publish-tool-stgn` builds a fat JAR for ~14 minutes and only
-`verify-stgn` consumes it, so it runs in parallel with the deploys and `cd-ok` still reads its
-failure. `promote-prod-tool` stays above the prod promotions — it moves a channel pointer in about a
-minute, so prod's tool and services keep landing together.
+Each stage is **one matrix job** over `affected.outputs.deploy` — the affected deployables that
+declare an `upgrade.sh` pair, the CLI among them. Nothing in a `helm upgrade` orders one against
+another: the tier order in [helm](helm.md) is a fresh-cluster bring-up concern, and CD only
+upgrades releases that already exist, with `--atomic --wait`. So the square deploys the changed
+set in parallel and the run shows one node per stage instead of a chain of five. An empty deploy
+set skips the job, which is not a failure.
+
+The CLI is a matrix entry like any service: `tool/stgn/upgrade.sh` and `tool/prod/upgrade.sh` wrap
+`tool/deploy.sh`, so `cd.yaml` needs no CLI-shaped branch. `deploy-stgn` therefore installs the
+**union** toolchain — QEMU, JDK, Gradle, uv, gcloud, Docker, Helm — once for every entry.
+
+A matrix job cannot export a per-entry job output, so the tool version crosses the gate as an
+artifact: the `tool` entry of `deploy-stgn` uploads `tool/build/dist/version.txt` as
+`tool-version`, and the `tool` entry of `promote-prod` unpacks it back into `tool/build/dist`,
+where `tool/prod/upgrade.sh` reads it. That keeps the rule that prod promotes the exact version
+stgn verified, never whatever the stgn channel points at by then.
 
 The bridge and wheel jobs gate themselves: `bridge-*` on `.bridge`, `wheels-*` on `.wheels` (a
 py-lib a named path reached). Neither can drop an artifact the index would have taken:
@@ -171,8 +178,8 @@ Reading the last green run makes the diff cumulative, so a displaced push is pic
 one, and a failed run's commits stay in scope until a run actually ships them. It falls back to
 `github.event.before`, then to `HEAD~1`, on the first run or after a force-push.
 
-A skipped job is not a passed job. Since a tier is legitimately skipped when it holds nothing
-affected, the gates cannot read `needs.*.result != 'failure'` and stop there: every job that
+A skipped job is not a passed job. Since a stage is legitimately skipped when the change set
+reaches no deployable, the gates cannot read `needs.*.result != 'failure'` and stop there: every job that
 publishes or deploys demands `needs.versions.result == 'success'`, and every prod job demands
 `needs.verify-stgn.result == 'success'`, so a blocked gate cannot be mistaken for a clean run.
 `cd-ok` runs with `if: always()` and prints every job's result — the failure that skipped the rest
@@ -182,8 +189,8 @@ The same rule applies inside the two verify jobs: they tee the suite to a log an
 `script/ci/check-examples.sh` (see [Verify gate](#verify-gate)), because a suite that verified
 nothing must not promote to prod, nor report prod as verified.
 
-`promote-prod-tool` promotes the CLI **and** rsyncs the deps buckets, and it only acts when this
-run published a tool version of its own. That is safe because every bridge path lives under
+The tool's prod promotion rsyncs the deps buckets as well as moving the channel pointer, and it
+only runs when the tool is in the deploy set. That is safe because every bridge path lives under
 `engine/pytorch/agent/`, which is in `:tool`'s Gradle closure: `bridge` affected implies `tool`
 affected, so there is no run that publishes new deps and skips their promotion. Moving a bridge
 path out from under that module would break the implication.
@@ -203,20 +210,25 @@ declares** except test-scoped ones, so custom configurations count too — `work
 sandbox worker's engines, `bridgeVersion` and `agentAbiVersion` reach the C++ bridge — while
 `testImplementation` never widens the deploy set. The resolver then:
 
-1. marks **everything** if a global path changed: `gradlew`, `gradle/`, `gradle.properties`,
-   `settings.gradle.kts`, `build.gradle.kts`, `buildSrc/`, `script/common/`, `script/ci/`,
-   `.dockerignore`, `.github/` (workflows included), `.gitmodules`;
-2. otherwise owns each changed file by **longest-prefix match** over the project dirs and marks every
+1. owns each changed file by **longest-prefix match** over the project dirs and marks every
    deployable whose module closure contains that dir;
-3. also marks a deployable when a changed path starts with one of its `extraPaths` prefixes or is its
+2. also marks a deployable when a changed path starts with one of its `extraPaths` prefixes or is its
    `versionFile` (Dockerfile, `helm/`, `stgn/`, `prod/`, `VERSION` — the JVM graph cannot see those);
-4. ignores `docs/`, `.claude/`, `infra/`, `.devcontainer/`, `.run/`, `examples/`, `qodana.yaml`,
-   `.editorconfig`, `.gitignore`, `test.sh`, `docker-compose.yaml`, `.env`, `.tmp/`, the uv
-   workspace root (`engine/pytorch/python/{pyproject.toml,uv.lock,playground,README.md}`),
+3. ignores `docs/`, `.claude/`, `infra/`, `.devcontainer/`, `.run/`, `examples/`, `qodana.yaml`,
+   `.editorconfig`, `.gitignore`, `test.sh`, `docker-compose.yaml`, `.env`, `.tmp/`, the build
+   system and the CI machinery (`gradlew`, `gradlew.bat`, `gradle/`, `gradle.properties`,
+   `settings.gradle.kts`, root `build.gradle.kts`, `buildSrc/`, `script/common/`, `script/ci/`,
+   `.dockerignore`, `.github/`, `.gitmodules`), the uv workspace root
+   (`engine/pytorch/python/{pyproject.toml,uv.lock,playground,README.md}`),
    `engine/pytorch/python/diag-task/pyproject.toml` (a stamped pin the diagnostic-plan compile does
    not read), the two test-only modules (`artifactStorage/gcp/server`,
    `engine/factory/inproc/server`), `temporal/certs/` (local TLS material, excluded from every image
    context by `.dockerignore`), and **root-level** `*.md`.
+
+There is no fan-out: a `gradle.properties` bump or a `cd.yaml` edit deploys **nothing**. Those
+paths shape how a deployable is built, not what it is, and each one picks the change up on the
+next deploy it has a reason to run. The alternative — marking all 17 — turned every build-system
+touch into a full-fleet deploy and a 40-minute run.
 
 The ignore list is applied before ownership, so an ignored path really does mark nothing — which
 means an entry that covers a shipping module would overrule the dependency graph in silence. The
@@ -231,8 +243,8 @@ intermediate `include()` segment (`engine`, `driver/api`, `temporal`, …), and 
 on one, so a file directly under a container dir ships nowhere and is reported unowned. An
 unplaceable path means the manifest has a gap, and deploying nothing for it is the worse answer.
 Claim it in a deployable's `extraPaths` or add it to the ignore list in `script/ci/affected.sh`.
-A new deployable is a new row in the manifest, plus a tier in `cd.yaml` — the CD `affected` job
-fails loudly when an affected service belongs to no tier.
+A new deployable is a new row in the manifest and nothing else: declaring `stgn`/`prod` puts it in
+both deploy matrices on its own.
 
 ### Does this change need the tests?
 
@@ -270,28 +282,22 @@ either the script or the manifest shape.
 The index permits overwrite, so republishing an unchanged version re-hashes the wheels and every
 committed lock that pins it starts failing. That is what the gate prevents.
 
-**Affected is not the same as owing a bump.** `affected.sh` keeps the two sets apart. The
-difference is the **global blanket**, not the dependency graph: both sets follow Gradle
-dependents, so a `common/std` edit puts `agent-sdk` in `.bumps` — its jar really does change.
-What `.bumps` drops is the fan-out a global path triggers.
+Every output is keyed on the same set — the deployables a **named path** reached, through a
+module in their Gradle closure, an `extraPath`, or their `versionFile`. With the fan-out gone
+there is no second, wider set to keep them apart from.
 
 | Field | Means | Used by |
 |-------|-------|---------|
-| `.affected` | everything the change reaches, global fan-out and Gradle dependents included | the deploy jobs |
-| `.bumps` | deployables a **named path** reached: a module in their Gradle closure, an `extraPath`, or their `versionFile` | the bump gate |
-| `.libs` | the maven and py libraries in that same named-path set | `publish-libs` |
+| `.affected` | every deployable the change reaches, Gradle dependents included | `.any`, the step summary |
+| `.deploy` | those of them that declare an `upgrade.sh` pair: the services and the CLI | `deploy-stgn`, `promote-prod` |
+| `.bumps` | those of them that carry a `versionFile` | the bump gate |
+| `.libs` | the maven and py libraries in that set | `publish-libs` |
 | `.wheels` | true when that set holds a py-lib | `wheels-macos`, `wheels-linux` |
 
-A global path (say `gradle.properties`) affects all 17 deployables, but it changes no library's own
-sources, so it obliges no library to raise its version. The gate reads `.bumps` for that reason.
-
-`.libs` is deliberately **not** fanned out by a global path — it is keyed on the same set as
-`.bumps`. A Maven publish overwrites whatever version `agent/VERSION` names, so a fanned-out `.libs`
-would let a `gradle.properties` edit republish a different `agent-sdk` jar under an unchanged
-version while the bump gate, reading `.bumps`, correctly stays silent. `.services` and `.tool` keep
-the fan-out because they redeploy at an image tag computed from the commit, so repeating them is
-harmless. `.bridge` keeps it for a different reason: `engine/pytorch/agent/deploy.sh` republishes
-only when the content hash moved, so a fan-out costs a build and uploads nothing.
+That a set is narrow matters most for `.libs`: a Maven publish overwrites whatever version
+`agent/VERSION` names, so a wider `.libs` would let an unrelated edit republish a different
+`agent-sdk` jar under an unchanged version while the bump gate, reading the same set, correctly
+stays silent.
 
 `IFED_SKIP_INDEX_CHECKS=1` drops the lock check for runs without index credentials (fork PRs).
 
@@ -333,7 +339,7 @@ and the CD service account holds its twelve IAM bindings. Both runner labels res
 `ubuntu-latest-8-cores-x64` from the enterprise, `federated-compute-macos-arm64` from the
 `federated-compute` group. Nothing is left to provision.
 
-Then watch the run. `promote-prod-*` needs no approval, so a stgn deploy that lands but verifies
+Then watch the run. `promote-prod` needs no approval, so a stgn deploy that lands but verifies
 green on a broken service goes to prod on its own.
 
 ## Re-running a stage
@@ -343,7 +349,7 @@ green on a broken service goes to prod on its own.
   `--skip-existing`, and `helm upgrade --install` converges.
 - **One stage:** "Re-run failed jobs" replays the failed job and everything after it. The image tag is
   recomputed from the same commit, so it stays identical.
-- **Prod only:** re-running `promote-prod-*` promotes the same `main-<sha>` tag again.
+- **Prod only:** re-running `promote-prod` promotes the same `main-<sha>` tag again.
 
 ## Deploying by hand
 
@@ -381,14 +387,14 @@ Repository **secrets**:
 | Name | Use |
 |------|-----|
 | `FEDOR_PUBLISH_TOKEN` | CLI channel and bridge uploads to the file repository |
-| `UV_PUBLISH_USERNAME` / `UV_PUBLISH_PASSWORD` | Python index. Also written to `~/.netrc`, but only in the jobs that read the index: `versions` (lock resolution), `deploy-stgn-core` and `deploy-stgn-hive` (the two image builds that mount it), and `verify-*` (the example suite) |
+| `UV_PUBLISH_USERNAME` / `UV_PUBLISH_PASSWORD` | Python index. Also written to `~/.netrc`, but only in the jobs that read the index: `versions` (lock resolution), `deploy-stgn` (the image builds that mount it), and `verify-*` (the example suite) |
 | `SPACE_MAVEN_USERNAME` / `SPACE_MAVEN_PASSWORD` | agent SDK Maven publish |
 | `IFED_CI_CREDENTIALS` | The CLI's `~/.ifed/credentials.json` for a `@jetbrains.com` CI user, written by `verify-stgn` and `verify-prod` so the example suite can submit remote tasks. Refill it from a local `ifed` login when the refresh token stops working; the OAuth client is Internal, so the token has no fixed expiry and is only lost to a revoke or a password change |
 
 `ensure_gcloud_account` demands an `@jetbrains.com` login, which a federated identity is not; CD sets
 `CLOUDSDK_CORE_ACCOUNT` at workflow level, and the function early-returns.
 
-`id-token: write` is granted **per job**, not workflow-wide: only the thirteen jobs that call
+`id-token: write` is granted **per job**, not workflow-wide: only the four jobs that call
 `google-github-actions/auth` can mint a token for the CD service account. `verify-stgn`,
 `verify-prod` and the wheel builds run downloaded and third-party code and hold none.
 `workflow-gates.test.sh` fails if that drifts either way.
