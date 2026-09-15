@@ -20,7 +20,7 @@ production. Both decide what to touch from the same affected-set resolver.
 |-----|--------|------|
 | `affected` | `ubuntu-24.04` | resolves the affected set, runs the resolver, example-gate and workflow-gate self-tests |
 | `versions` | `ubuntu-24.04` | `script/ci/check-versions.sh` — blocking version gate |
-| `build` | `ubuntu-latest-8-cores-x64` | `./gradlew build -x test`; skipped when `tests_needed` is false |
+| `build` | `ubuntu-latest-8-cores-x64` | `./gradlew build -x test`; skipped when `build_needed` is false |
 | `test (tiny/small/medium/big)` | `ubuntu-latest-8-cores-x64` | `./test.sh --<tier>`, one job per tier |
 | `test (huge)` | `ubuntu-latest-8-cores-x64` | `./test.sh --huge` — Docker, Python SDK, examples; merge queue only |
 | `ci-ok` | `ubuntu-24.04` | the single required status check; its context is its display name, `CI OK` |
@@ -33,10 +33,12 @@ which cannot authenticate to the index the Docker image builds pull from. `ci-ok
 cases in its summary. `script/ci/workflow-gates.test.sh` pins the gate and the `merge_group`
 trigger together: losing either would make the pardon permanent and the tier would never run.
 
-The second pardon is `tests_needed`: `build` and the tiers may be `skipped` when the `affected`
-job reported that no changed path reaches a test (see [affected detection](#affected-detection)).
-The verdict reads the flag off `needs.affected.outputs`, so a `skipped` tier is pardoned only on
-a run whose resolver said so — a PR that writes `if: false` on a tier still fails.
+The second pardon is the gate flags: `build`, the JVM tiers and the docker tier may each be
+`skipped` when the `affected` job reported that no changed path reaches *that* job (see
+[affected detection](#affected-detection)). Each job is pardoned by its own flag —
+`build_needed`, `tests_needed`, `huge_needed` — so a flag never excuses a gate it does not govern.
+The verdict reads them off `needs.affected.outputs`, so a `skipped` job is pardoned only on a run
+whose resolver said so — a PR that writes `if: false` on a tier still fails.
 
 **The merge queue is load-bearing.** A `pull_request` run grades a PR against its own branch
 point, so two PRs opened from the same commit can each bump `ifed-sdk` 1.0.0 → 1.0.1 and both
@@ -248,12 +250,23 @@ both deploy matrices on its own.
 
 ### Does this change need the tests?
 
-`.tests_needed` is a second, narrower verdict, and the only affected-set output CI reads. `build`
-and the four tiers are gated on it, so a docs-only PR costs a minute instead of ninety, and
-`ci-verdict.jq` pardons those skips on exactly the runs that reported the flag.
+Three flags sit beside the deploy set, one per gated job, and they are the only affected-set
+outputs CI reads:
 
-It is false only when **every** changed path is provably irrelevant to the tiers, one of three
-ways:
+| flag | gates | false when no changed path is |
+|------|-------|-------------------------------|
+| `build_needed` | `build` | anything a job could check |
+| `tests_needed` | `test (tiny/small/medium/big)` | test logic |
+| `huge_needed` | `test (huge)` | test logic or compose config |
+
+So a docs-only PR costs a minute instead of ninety, and `ci-verdict.jq` pardons each skip on
+exactly the runs that reported that job's flag. The three are nested — `tests_needed` implies
+`huge_needed` implies `build_needed` — so a tier can never run without the build it needs.
+
+Each changed path is sorted into one of four obligations, and the strongest claim in the change
+set wins.
+
+**Owes nothing**, one of three ways:
 
 1. the path matches the test-irrelevant prefix list — `docs/`, `.claude/`, `.run/`,
    `.devcontainer/`, `.editorconfig`, `.gitignore`, `qodana.yaml`, `script/ci/`, `.github/` and
@@ -262,33 +275,44 @@ ways:
    `cd.yaml` and by nothing else;
 3. every deployable the path marks is one the manifest declares `tested = false`.
 
-Rule 2 is the one that decouples the two verdicts: `driver/helm/values.yaml` resolves to
-`tests_needed = false` **and** `deploy = ["driver"]`. Deploy config changes ship without paying
-for a test run that would compile the same unchanged sources. It is a layout rule, not a manifest
-list, because those directories sit under Gradle project dirs (`tool/prod`, `agent/hive/helm`) as
-often as beside them, so the dependency graph claims some of them and `extraPaths` the rest — the
-segment name is the one thing all of them share. A file merely *named* `prod` is not caught, and
-`driver/server/Dockerfile` beside the chart still demands every tier.
+**Owes `build` only** — build machinery: `buildSrc/`, `gradle.properties`, `settings.gradle.kts`,
+and any **module** `build.gradle.kts`. These decide what compiles, and `./gradlew build -x test`
+is what proves that; no tier adds to it. The Gradle wrapper is deliberately *not* here:
+`gradle/wrapper` pins the Gradle version, which changes how the tiers run, not just what compiles.
+A module build file still **deploys** — it changes the artifact — so `driver/core/build.gradle.kts`
+resolves to `deploy = ["driver", "tool"]` with `tests_needed = false`.
 
-That prefix list is not the ignore list above: `examples/`, `test.sh`, `docker-compose.yaml`,
-`.env` and `.dockerignore` ship in no deployable but decide test outcomes — the docker tier runs
-the compose stack — so they stay ignored for deploys and still demand every tier. The asymmetry is
-deliberate — **a path that marks nothing has proved nothing**, so the rest of the build system,
-`examples/`, `test.sh` and any unplaceable path all keep the tiers. Only a positive answer from the
-manifest buys a skip. An empty change set demands them too: that means the diff base is wrong, not
-that there is nothing to test.
+**Owes the docker tier only** — `docker-compose.yaml`, `.env`, `.dockerignore`. The huge tier runs
+the compose stack, and no other job reads them.
 
-The last three entries of rule 1 are exempt for a different reason: the tiers cannot prove anything
-about them that the always-on `affected` job does not already prove. It runs `affected.test.sh`,
-`check-examples.test.sh` and `workflow-gates.test.sh`, and that last suite asserts the gate algebra
-itself — including that no tier can silently lose its gate or its trigger, which is the one failure
-mode a workflow edit could otherwise hide. It also runs `dumpDeployables`, which configures the root
-build script, so a root `build.gradle.kts` that does not compile fails there whatever the gate says.
-The entry is the **root** file only; a module `build.gradle.kts` changes what real code compiles
-against and keeps every tier. What stays uncovered is narrow and worth naming: this file also
-registers `setupPytorchVenv`, `buildPytorchAgentAbiWheel`, `buildPytorchWheels` and `setupMeterVenv`,
-whose *execution* only the huge tier exercises, so breaking one of those recipes now ships and
-surfaces on the next change that runs them.
+**Owes everything** — everything else, which is the fallback and the safety property:
+**a path that marks nothing has proved nothing**. `examples/`, `test.sh`, the Gradle wrapper and
+any unplaceable path all keep every job. Only a positive answer from a list or the manifest buys a
+skip. An empty change set owes everything too: that means the diff base is wrong, not that there
+is nothing to test.
+
+Rule 2 is the one that decouples the gates from the deploy set: `driver/helm/values.yaml` resolves
+to every flag false **and** `deploy = ["driver"]`. Deploy config changes ship without paying for a
+test run that would compile the same unchanged sources. It is a layout rule, not a manifest list,
+because those directories sit under Gradle project dirs (`tool/prod`, `agent/hive/helm`) as often
+as beside them, so the dependency graph claims some of them and `extraPaths` the rest — the segment
+name is the one thing all of them share. A file merely *named* `prod` is not caught, and
+`driver/server/Dockerfile` beside the chart still demands every job.
+
+`script/ci/`, `.github/` and root `build.gradle.kts` are exempt for a different reason than prose:
+the tiers cannot prove anything about them that the always-on `affected` job does not already
+prove. It runs `affected.test.sh`, `check-examples.test.sh` and `workflow-gates.test.sh`, and that
+last suite asserts the gate algebra itself — including that no tier can silently lose its gate or
+its trigger, which is the one failure mode a workflow edit could otherwise hide. It also runs
+`dumpDeployables`, which configures the root build script, so a root `build.gradle.kts` that does
+not compile fails there whatever the gate says.
+
+Two costs of the build-only class are real and worth naming. The root build file registers
+`setupPytorchVenv`, `buildPytorchAgentAbiWheel`, `buildPytorchWheels` and `setupMeterVenv`, whose
+*execution* only the huge tier exercises, so breaking one of those recipes ships and surfaces on
+the next change that runs them. And `settings.gradle.kts` decides which modules exist at all, so
+dropping a module from it removes its tests rather than failing them — `build` stays green and no
+tier reports the loss.
 
 `tested = false` today covers `api-gate`, `oauth-bearer`, `oauth-forward` and `monitoring` —
 the four that contain no Kotlin at all, so no tier compiles them. `oauth-apikey` stays tested: it
@@ -296,7 +320,7 @@ has sources and its own `SessionTokenServiceTest`. The cost of the flag is real 
 the docker tier submits through the gateway at `localhost:15080` with the auth chain behind it, so
 a change to gateway or auth *config* alone now ships without that tier ever exercising it.
 
-Nothing else in CI reads the affected set. A tier is gated on this single boolean and never on the
+Nothing else in CI reads the affected set. Each job is gated on its own boolean and never on the
 deployable list beside it, which is what keeps a widened gate from turning into a skip that
 reports green.
 

@@ -227,7 +227,7 @@ check "docs-only marks nothing" \
 check "output shape is stable" \
   $'engine/pytorch/python/sdk/ifed/__init__.py\nengine/pytorch/agent/src/main/cpp/training_loop.cpp' \
   '[(keys_unsorted | sort), .deploy, .libs, .tool, .bridge, .wheels, .bumps]' \
-  '[["affected","any","bridge","bumps","changed","deploy","libs","shadowed","tests_needed","tool","unowned","wheels"],["tool"],["ifed-sdk"],true,true,true,[{"name":"ifed-sdk","file":"engine/pytorch/python/VERSION","format":"plain"}]]'
+  '[["affected","any","bridge","build_needed","bumps","changed","deploy","huge_needed","libs","shadowed","tests_needed","tool","unowned","wheels"],["tool"],["ifed-sdk"],true,true,true,[{"name":"ifed-sdk","file":"engine/pytorch/python/VERSION","format":"plain"}]]'
 
 # One square: the CLI is a matrix entry beside the services, not a stage of its own.
 check "the deploy matrix holds the tool and the services together" \
@@ -302,34 +302,52 @@ check "a resolver change needs no tier" \
   '[false,false]'
 
 # The affected job proves what the tiers would: it runs workflow-gates.test.sh and dumpDeployables.
-check "the CI machinery and the root build file need no tier" \
+check "the CI machinery and the root build file owe no job at all" \
   $'.github/workflows/ci.yaml\nbuild.gradle.kts' \
-  '[.any, .tests_needed]' \
-  '[false,false]'
+  '[.build_needed, .tests_needed, .huge_needed]' \
+  '[false,false,false]'
 
-# The prefix names the root file; a module build file changes what real code compiles against.
-check "a module build file still needs the tiers" \
+# Build machinery decides what compiles, so the build job proves it and no tier adds to that.
+check "build machinery owes the build job and no tier" \
+  $'buildSrc/src/main/kotlin/kotlin-jvm.gradle.kts\ngradle.properties\nsettings.gradle.kts' \
+  '[.build_needed, .tests_needed, .huge_needed]' \
+  '[true,false,false]'
+
+# The prefix above names the root file; a module build file is build machinery that still deploys.
+check "a module build file owes the build job and still deploys" \
   'driver/core/build.gradle.kts' \
-  '[.affected, .tests_needed]' \
-  '[["driver"],true]'
+  '[.deploy, .build_needed, .tests_needed, .huge_needed]' \
+  '[["driver"],true,false,false]'
 
-# Marking nothing proves nothing: the build system is ignored for deploys and owes every tier.
-check "a build-system change marks nothing and still needs the tiers" \
-  $'buildSrc/src/main/kotlin/kotlin-jvm.gradle.kts\ngradle.properties' \
-  '[.affected, .tests_needed]' \
-  '[[],true]'
+# The wrapper pins the Gradle version, which changes how the tiers run, not just what compiles.
+check "the gradle wrapper owes every job" \
+  'gradle/wrapper/gradle-wrapper.properties' \
+  '[.build_needed, .tests_needed, .huge_needed]' \
+  '[true,true,true]'
 
-# The docker tier runs the compose stack, so its env decides test outcomes.
-check "the compose stack and its env still need the tiers" \
+# Marking nothing proves nothing: an unplaceable path is ignored for deploys and owes every job.
+check "an unplaceable path marks nothing and still needs every job" \
+  $'examples/kotlin-sum/plan.kts\ntest.sh' \
+  '[.affected, .build_needed, .tests_needed, .huge_needed]' \
+  '[[],true,true,true]'
+
+# The docker tier runs the compose stack, so its env decides that tier's outcome and no other's.
+check "the compose stack and its env owe the docker tier alone" \
   $'docker-compose.yaml\n.env\n.dockerignore' \
-  '[.affected, .tests_needed]' \
-  '[[],true]'
+  '[.build_needed, .tests_needed, .huge_needed]' \
+  '[true,false,true]'
+
+# The strongest claim in the set wins: one logic path drags every job back in.
+check "one logic path among build machinery owes every job" \
+  $'gradle.properties\ndriver/core/src/main/kotlin/Main.kt' \
+  '[.build_needed, .tests_needed, .huge_needed]' \
+  '[true,true,true]'
 
 # An empty diff is a broken base, not a change set worth skipping every tier for.
-check "an empty change set still needs the tiers" \
+check "an empty change set still needs every job" \
   '' \
-  '[.changed, .tests_needed]' \
-  '[[],true]'
+  '[.changed, .build_needed, .tests_needed, .huge_needed]' \
+  '[[],true,true,true]'
 
 check "a README inside a module still marks it" \
   'tool/src/main/resources/templates/pytorch/README.md' \

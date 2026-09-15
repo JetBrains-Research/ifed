@@ -14,12 +14,17 @@ Usage: affected.sh <base-sha>
 
 Resolves the manifest from `./gradlew dumpDeployables` against the paths in
 `git diff --name-only --no-renames <base-sha>...HEAD`. Writes deploy, libs, bridge,
-wheels, any and tests_needed to $GITHUB_OUTPUT when set, and the whole resolution
-to stdout.
+wheels, any, build_needed, tests_needed and huge_needed to $GITHUB_OUTPUT when set,
+and the whole resolution to stdout.
 A changed path that no deployable ships and no list ignores is fatal.
-tests_needed is false only when every changed path is prose or CI machinery by prefix,
-deploy config by layout (a `helm`, `stgn` or `prod` directory), or belongs solely to
-deployables the manifest marks `tested = false`. Such a path still deploys.
+
+Three gate flags, one per job, each false only when no changed path owes that job:
+  build_needed  false when every path is prose or CI machinery by prefix, deploy config
+                by layout (a `helm`, `stgn` or `prod` directory), or belongs solely to
+                deployables the manifest marks `tested = false`. Such a path still deploys.
+  tests_needed  additionally false when every path is build machinery (BUILD_ONLY_PREFIXES
+                or a module `build.gradle.kts`) or compose config (HUGE_ONLY_PREFIXES).
+  huge_needed   as tests_needed, but compose config does owe the docker tier.
 
 Environment:
   IFED_DEPLOYABLES_JSON  manifest to resolve against, instead of running Gradle
@@ -49,6 +54,18 @@ IGNORED_PREFIXES='[
 TEST_IRRELEVANT_PREFIXES='[
   "docs", ".claude", ".run", ".devcontainer", ".editorconfig", ".gitignore", "qodana.yaml",
   "script/ci", ".github", "build.gradle.kts"
+]'
+
+# These decide what compiles and nothing else, so `build` proves them and no tier adds to that.
+# A module `build.gradle.kts` joins them by name in affected.jq. The wrapper is not here:
+# `gradle/wrapper` pins the Gradle version, which changes how the tiers run, not just what builds.
+BUILD_ONLY_PREFIXES='[
+  "buildSrc", "gradle.properties", "settings.gradle.kts"
+]'
+
+# The docker tier runs the compose stack, and it is the only job that reads these.
+HUGE_ONLY_PREFIXES='[
+  "docker-compose.yaml", ".env", ".dockerignore"
 ]'
 
 
@@ -88,6 +105,8 @@ fi
 result=$(printf '%s\n' "$changed" | jq -c -R -s \
   --argjson ignored "$IGNORED_PREFIXES" \
   --argjson testIrrelevant "$TEST_IRRELEVANT_PREFIXES" \
+  --argjson buildOnly "$BUILD_ONLY_PREFIXES" \
+  --argjson hugeOnly "$HUGE_ONLY_PREFIXES" \
   --arg deleted "$deleted" \
   --slurpfile manifest "$manifest" \
   -f "$SCRIPT_DIR/affected.jq")
@@ -111,7 +130,9 @@ if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
     echo "bridge=$(jq -r '.bridge' <<< "$result")"
     echo "wheels=$(jq -r '.wheels' <<< "$result")"
     echo "any=$(jq -r '.any' <<< "$result")"
+    echo "build_needed=$(jq -r '.build_needed' <<< "$result")"
     echo "tests_needed=$(jq -r '.tests_needed' <<< "$result")"
+    echo "huge_needed=$(jq -r '.huge_needed' <<< "$result")"
   } >> "$GITHUB_OUTPUT"
 fi
 
