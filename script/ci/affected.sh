@@ -17,8 +17,9 @@ Resolves the manifest from `./gradlew dumpDeployables` against the paths in
 wheels, any and tests_needed to $GITHUB_OUTPUT when set, and the whole resolution
 to stdout.
 A changed path that no deployable ships and no list ignores is fatal.
-tests_needed is false only when every changed path is prose by prefix or belongs
-solely to deployables the manifest marks `tested = false`.
+tests_needed is false only when every changed path is prose by prefix, deploy config
+by layout (a `helm`, `stgn` or `prod` directory), or belongs solely to deployables the
+manifest marks `tested = false`. Such a path still deploys.
 
 Environment:
   IFED_DEPLOYABLES_JSON  manifest to resolve against, instead of running Gradle

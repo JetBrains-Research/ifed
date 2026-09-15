@@ -31,7 +31,7 @@ cat > "$FIXTURE" << 'JSON'
     "driver": {
       "kind": "service",
       "modules": ["common/std", "driver/core", "driver/server"],
-      "extraPaths": ["driver/helm"],
+      "extraPaths": ["driver/helm", "driver/stgn", "driver/prod", "driver/server/Dockerfile"],
       "stgn": "driver/stgn/upgrade.sh",
       "prod": "driver/prod/upgrade.sh",
       "versionFile": null,
@@ -274,9 +274,26 @@ check "an untested deployable claiming a module is still untested" \
 
 # One tested deployable in the set is enough: the tiers are owed for the whole change.
 check "an untested deployable beside a tested one needs the tiers" \
-  $'api-gate/helm/values.yaml\ndriver/helm/values.yaml' \
+  $'api-gate/helm/values.yaml\ndriver/server/Dockerfile' \
   '[.affected, .tests_needed]' \
   '[["api-gate","driver"],true]'
+
+# Deploy config skips the tiers but must still deploy: cd.yaml reads it, no tier does.
+check "a helm change deploys without needing the tiers" \
+  'driver/helm/values.yaml' \
+  '[.affected, .deploy, .tests_needed]' \
+  '[["driver"],["driver"],false]'
+
+check "the stgn and prod upgrade scripts deploy without needing the tiers" \
+  $'driver/stgn/upgrade.sh\ntool/prod/upgrade.sh' \
+  '[.deploy, .tests_needed]' \
+  '[["driver","tool"],false]'
+
+# A `prod` directory is deploy config wherever it sits; a file merely named so is not.
+check "a Dockerfile beside the helm chart still needs the tiers" \
+  $'driver/helm/values.yaml\ndriver/server/Dockerfile' \
+  '[.deploy, .tests_needed]' \
+  '[["driver"],true]'
 
 # script/ci runs its own suites in jobs no tier gate reaches.
 check "a resolver change needs no tier" \

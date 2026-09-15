@@ -252,16 +252,27 @@ both deploy matrices on its own.
 and the four tiers are gated on it, so a docs-only PR costs a minute instead of ninety, and
 `ci-verdict.jq` pardons those skips on exactly the runs that reported the flag.
 
-It is false only when **every** changed path is provably irrelevant to the tiers, one of two ways:
+It is false only when **every** changed path is provably irrelevant to the tiers, one of three
+ways:
 
 1. the path matches the test-irrelevant prefix list — `docs/`, `.claude/`, `.run/`,
    `.devcontainer/`, `.editorconfig`, `.gitignore`, `qodana.yaml`, `script/ci/` (whose own suites
    run in `affected` and `versions`, jobs no tier gate reaches);
-2. every deployable the path marks is one the manifest declares `tested = false`.
+2. the path sits under a `helm`, `stgn` or `prod` **directory** — deploy config by layout, read by
+   `cd.yaml` and by nothing else;
+3. every deployable the path marks is one the manifest declares `tested = false`.
 
-That list is not the ignore list above: `examples/` and `test.sh` ship in no deployable but decide
-test outcomes, so they stay ignored for deploys and still demand every tier. The asymmetry is
-deliberate — **a path that marks nothing has proved nothing**, so the build system, `examples/`,
+Rule 2 is the one that decouples the two verdicts: `driver/helm/values.yaml` resolves to
+`tests_needed = false` **and** `deploy = ["driver"]`. Deploy config changes ship without paying
+for a test run that would compile the same unchanged sources. It is a layout rule, not a manifest
+list, because those directories sit under Gradle project dirs (`tool/prod`, `agent/hive/helm`) as
+often as beside them, so the dependency graph claims some of them and `extraPaths` the rest — the
+segment name is the one thing all of them share. A file merely *named* `prod` is not caught, and
+`driver/server/Dockerfile` beside the chart still demands every tier.
+
+That prefix list is not the ignore list above: `examples/` and `test.sh` ship in no deployable but
+decide test outcomes, so they stay ignored for deploys and still demand every tier. The asymmetry
+is deliberate — **a path that marks nothing has proved nothing**, so the build system, `examples/`,
 `test.sh` and any unplaceable path all keep the tiers. Only a positive answer from the manifest
 buys a skip. An empty change set demands them too: that means the diff base is wrong, not that
 there is nothing to test.

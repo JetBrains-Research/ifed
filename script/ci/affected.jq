@@ -43,10 +43,15 @@ split("\n") | map(select(length > 0)) as $changed
                       | select((($e.value.modules // []) | index(owner($file; $dirs))) != null
                                or hits($file; claimed($e.value)))
                       | $e.key ];
+  # Deploy config by layout: a `helm`, `stgn` or `prod` directory is read by cd.yaml alone, so such
+  # a path still marks its deployable for deploy but owes the tiers nothing.
+  def deployOnly($file): any(($file | split("/"))[:-1][]; . == "helm" or . == "stgn" or . == "prod");
   # A path owes the tiers unless it is provably irrelevant to them: prose and editor config by
-  # prefix, or a path every deployable of which is one no test exercises. Marking nothing proves
-  # nothing - the build system, examples/, test.sh - so such a path still owes them.
+  # prefix, deploy config by layout, or a path every deployable of which is one no test exercises.
+  # Marking nothing proves nothing - the build system, examples/, test.sh - so such a path still
+  # owes them.
   def owesTests($file): (hits($file; $testIrrelevant) | not)
+    and (deployOnly($file) | not)
     and (marks($file) as $m
          | ($m | length) == 0 or any($m[]; $deployables[.].tested != false));
 {
