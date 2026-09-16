@@ -11,6 +11,7 @@ import os
 import sys
 import warnings
 from pathlib import Path
+from typing import Dict
 
 import torch
 from transformers import BertConfig, BertForSequenceClassification
@@ -30,6 +31,23 @@ class Reviews(Dataset):
   text = String()
   note = String()
   label = Integer()
+
+
+class Text(ifed.Source):
+  """The source: its columns are named for the encoder's own parameters, and the tokenizer it
+  holds is baked into model.pt."""
+
+  def __init__(self, path: str, max_len: int):
+    super().__init__()
+    self.tok = ifed.Tokenizer.from_file(path, max_len)
+
+  def forward(self, data: Reviews) -> Dict[str, torch.Tensor]:
+    input_ids, attention_mask = data.text.tokenize(self.tok)
+    return {
+      "input_ids": input_ids,
+      "attention_mask": attention_mask,
+      "label": data.label.tensor(),
+    }
 
 
 POSITIVE = [
@@ -60,7 +78,7 @@ def rows() -> list:
 
   datastore.yaml holds these same rows for the simulated agents, which cannot import a script.
   """
-  # 'note' is a second String() field, and features_emb= is what keeps it out of the tokenizer
+  # 'note' is a second String() field, and Text.forward simply does not read it
   labelled = [{"text": text, "note": "not tokenized", "label": 1} for text in POSITIVE]
   labelled += [{"text": text, "note": "not tokenized", "label": 0} for text in NEGATIVE]
   return labelled
@@ -98,15 +116,11 @@ def encoder(vocab: int, pad: int, device: str) -> torch.jit.ScriptModule:
 
 
 def build(device: str) -> ifed.Plan:
-  # the tokenizer is loaded here because sizing the embedding needs its vocab and pad id,
-  # and passing it to build_train is what bakes tokenizer.json into model.pt
-  tok = ifed.Tokenizer.from_file(str(Path(__file__).with_name("tokenizer.json")), max_len=MAX_LEN)
+  # built first: sizing the net's embedding needs the tokenizer the source already holds
+  src = Text(str(Path(__file__).with_name("tokenizer.json")), MAX_LEN)
   return ifed.build_train(
-    net=encoder(tok.vocab_size(), tok.pad_id(), device),
-    source=Reviews,
-    tokenizer=tok,
-    # without this every String() field is tokenized, and 'input_ids' would match two columns
-    features_emb=["text"],
+    net=encoder(src.tok.vocab_size(), src.tok.pad_id(), device),
+    source=src,
     target="label",
     loss=loss,
     evaluate=ifed.Evaluate(evaluate, holdout=0.5),

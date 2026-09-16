@@ -10,25 +10,14 @@ import torch
 from ifed_agent_abi import get_library
 get_library()
 
+from helpers import string_column as _sc
+
 Dataset = torch.classes.ifed.Dataset
-StringColumn = torch.classes.ifed.StringColumn
 
 
 def _ds(tensors=None, strings=None, null_masks=None, categoricals=None):
   cat_list = list(categoricals) if categoricals else []
   return Dataset.create(tensors or {}, strings or {}, null_masks or {}, cat_list)
-
-
-def _sc(values: list[str]):
-  encoded = [v.encode("utf-8") for v in values]
-  offsets = [0]
-  for b in encoded:
-    offsets.append(offsets[-1] + len(b))
-  flat = b"".join(encoded)
-  return StringColumn.from_raw(
-    torch.tensor(offsets, dtype=torch.int64),
-    torch.frombuffer(bytearray(flat), dtype=torch.uint8).clone() if flat else torch.empty(0, dtype=torch.uint8),
-  )
 
 
 # --- Dataset ---

@@ -761,9 +761,11 @@ cat = torch.stack([raw.get_string(n).to_categorical(self.vocabs[n]).tensor() for
 
 Native text tokenization for `String()` columns. You load a HuggingFace `tokenizer.json` once in `__init__`, then call `.tokenize()` on a string column inside `source()`. The tokenizer.json blob is baked into the compiled `model.pt` — no separate artifact ships to agents and there is no catalog dependency. At training time tokenization runs as a native C++ op (the HuggingFace `tokenizers` Rust library), so no Python runs on the agent.
 
+Migrating from 5.4.x: `build_train`'s `tokenizer=` and `features_emb=` parameters were removed in 5.5.0 (passing either raises `TypeError: build_train() got an unexpected keyword argument`) — a tokenizer is now ordinary state on a [`source=` object](#with-build_train), which also names its own output columns.
+
 ### `ifed.Tokenizer`
 
-**`Tokenizer.from_file(path: str, max_len: int) -> Tokenizer`** — load a HuggingFace `tokenizer.json`. Call in `__init__` and store on the model.
+**`Tokenizer.from_file(path: str, max_len: int) -> Tokenizer`** — load a HuggingFace `tokenizer.json`. Call it in `__init__` and store it on the object that owns the source: the `source=` object under [`build_train`](#with-build_train), the model itself in a hand-written plan.
 
 - `path` — path to a `tokenizer.json`. A relative path resolves against the compile's assets directory, which is the plan directory in directory mode and `Compiler(assets_dir=...)` otherwise.
 - `max_len` — fixed sequence length. `tokenize()` pads shorter sequences and right-truncates longer ones to this length.
@@ -818,56 +820,67 @@ Runnable plan: [pytorch-text-classification](../../examples/README.md#pytorch).
 ### With `build_train`
 
 [`ifed.build_train`](../../../examples/pytorch-builder/README.md) has no `__init__` to load the
-tokenizer in, so you load it yourself and pass it as `tokenizer=` — that is what bakes the blob
-into `model.pt`. The path resolves against the caller's directory rather than the compile's
-assets directory.
-
-With `source=` a `Dataset` class there is no `source()` to write: every `String()` field is
-tokenized into `<field>_input_ids` and `<field>_attention_mask`. `features_emb=` picks which
-fields, and names the columns they become. What it names on the left is always a field, never a
-column: a list of field names, or a dict from field to the pair `(ids, mask)`:
-
-| `features_emb=` | Columns |
-|---|---|
-| omitted | every `String()` field, in declaration order, as `<field>_input_ids` / `<field>_attention_mask` |
-| `["body"]` | `body_input_ids`, `body_attention_mask`; `title` is never tokenized and costs nothing |
-| `["body", "title"]` | both fields, and in that order — the order it names is the order they are done in |
-| `("body",)` | the same as the list; any list or tuple of names is accepted |
-| `{"text": ("input_ids", "attention_mask")}` | those two names, as given |
-| `{"body": ("b_ids", "b_mask")}` | `b_ids`, `b_mask` — the key is the field, the value is the pair |
-
-With a list the `<field>_` prefix is always there: naming one field still produces
-`body_input_ids`, not plain `input_ids`. A stock `forward(input_ids, attention_mask)` finds a
-prefixed column only when exactly one field carries that suffix, so with a list it binds only
-while one field is tokenized. A dict is the way out: it gives the column the parameter's own
-name, and the other fields stay tokenized.
+tokenizer in, so the tokenizer goes on the source. Besides a `Dataset` class and a free
+`source()` function, `source=` takes an `ifed.Source` **instance** whose `forward` is the
+`source()`: it becomes the model's `src` submodule, so the blob it holds is baked into `model.pt`
+and travels to every agent. `ifed.Source` subclasses `torch.nn.Module` and adds nothing to it;
+it is the base class `source=` requires, so which of the two roles a module plays is written
+down. A module that subclasses `nn.Module` directly is refused, and the message says so.
 
 ```python
-plan = ifed.build_train(net=BertLike(), source=Notes, tokenizer=tok, target="label",
-                        loss=ifed.Loss.cross_entropy,
-                        features_emb={"body": ("input_ids", "attention_mask"),
-                                      "title": ("t_ids", "t_mask")})
+class Text(ifed.Source):
+    def __init__(self, path: str, max_len: int):
+        super().__init__()
+        self.tok = ifed.Tokenizer.from_file(path, max_len)
+
+    def forward(self, data: Reviews) -> Dict[str, torch.Tensor]:
+        input_ids, attention_mask = data.text.tokenize(self.tok)
+        return {"input_ids": input_ids, "attention_mask": attention_mask,
+                "label": data.label.tensor()}
+
+src  = Text(str(Path(__file__).with_name("tokenizer.json")), max_len=128)
+plan = ifed.build_train(net=TextNet(src.tok.vocab_size(), src.tok.pad_id()), source=src,
+                        target="label", loss=ifed.Loss.cross_entropy)
 ```
 
-What it refuses, each with the fix in the message:
+`forward` is read exactly as a free `source()` is: its annotations name the datasets the plan
+reads, `self` aside, however many those are, and it returns one tensor per column. Nothing is tokenized
+automatically: which fields are tokenized, and what the columns they produce are called, is all
+in the body — which is what lets the net's own parameter names match.
 
-- a bare string (`features_emb="body"`) — write a list even for one field.
-- `[]` or `{}` — nothing would be tokenized. Drop the argument to get every field.
-- a field the dataset does not declare, or one it declares numeric. Only `String()` fields are
-  tokenized; numeric ones go in `features=`.
-- the same field twice — it would be tokenized into the same two columns.
-- a dict entry that is not two names — one name would leave the mask's to a rule the line does
-  not show.
-- a column named after a field the dataset declares — it would replace that field's own column.
-- the same column name given twice, and a column name `forward` cannot take as a parameter.
-- `source=` a function of your own, or no `tokenizer=`. `features_emb=` only drives the
-  generated `source()`; a written one calls `tokenize()` itself and names its own columns.
+`__init__` runs where you construct the module. In a compiled plan that is inside the plan's own
+module body, which the loader runs with the plan directory as the working directory, so a
+relative path there resolves against the plan directory — the same place a hand-written model's
+`__init__` reads from. Build the plan yourself, in a script or a session, and the working
+directory is your own instead, so `Path(__file__).with_name(...)` is the form that is right
+either way. Sizing the embedding then reads the tokenizer the source already holds, so nothing
+loads it twice.
 
-```python
-tok  = ifed.Tokenizer.from_file("tokenizer.json", max_len=128)
-plan = ifed.build_train(net=TextNet(tok.vocab_size(), tok.pad_id()), source=Reviews,
-                        tokenizer=tok, target="label", loss=ifed.Loss.cross_entropy)
-```
+A vocabulary, a lookup table, a list of thresholds and a registered buffer ride along the same
+way. Three consequences:
+
+- Everything it holds ships to every agent inside `model.pt`. A 5 MB tokenizer is nothing; a
+  500 MB table is a download per agent per round.
+- Its parameters are never trained — `strategy.seed` comes from `net=` alone — and a buffer an
+  agent mutates during a round stays there: never aggregated, never sent back.
+- Tensor state is CPU-only in practice. Both the agent and `plan.loss` move the model to the
+  device before running `source()` over CPU views, so a `forward` that reads its own buffer or
+  parameter raises a device mismatch on a GPU agent (issue #321). Non-tensor state — a tokenizer,
+  a dict, a list — is unaffected.
+
+What `source=` a module refuses, each with the fix in the message:
+
+- a parameter with `requires_grad`. The `net.*` dump filter drops it, so round 2 fails with
+  `state carries no parameter 'src.<name>'`; move it into `net=`, or call `requires_grad_(False)`
+  on it if it is a fixed table.
+- a scripted or traced module. Its `forward` annotations are gone by then, and a trace could
+  never have run over a dataset view. Only `net=` takes a traced module.
+- the same object as `net=` — one module cannot both train and transform.
+- a module subclassing `nn.Module` directly instead of `ifed.Source`.
+- no `forward` at all, which is also what a method named `source()` looks like — the name on
+  the class is `forward`.
+- a `forward` returning anything but `Dict[str, torch.Tensor]`, the `ifed.Rows` alias.
+- a `forward` annotating no `Dataset`, the same refusal a free `source()` gets.
 
 `TextNet.forward` must read the columns apart, because the cat'd tensor is float and token ids
 are int64. Naming them as its parameters is how it does that — the shape a text model off the
@@ -877,13 +890,29 @@ shelf already has:
 def forward(self, input_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor: ...
 ```
 
-A parameter matches its column by name, or `<field>_<name>` when exactly one field carries it —
-which is how `input_ids` finds `text_input_ids`. Up to eight are filled, from the front, and
-filling stops at the first parameter naming no column — so a model that ignores the mask
-(`forward(input_ids)`, or `forward(input_ids, token_type_ids=None)`) reads the ids alone, and
-the parameters left over keep their defaults. This shape refuses `features=`, since the net
-picks the columns itself. A lone parameter reads a column only when it names one, and only with
-`source=` a `Dataset` class; otherwise it is handed the cat'd tensor.
+A parameter reads the column of exactly its own name, or none, however many there are. With
+`source=` a `Dataset` class they are filled from the front, filling stops at the first parameter
+naming no column, and the ones left over keep their defaults. With a written `source()` the
+columns are not knowable here, so every parameter is bound by its own name unchecked:
+`forward(input_ids, token_type_ids=None)` binds both, and `token_type_ids` fails when it is read
+mid-round unless `source()` returns a column of that name. This shape refuses `features=`, since
+the net picks the columns itself.
+
+With a written `source()` — a function or a module — **one** parameter is the cat'd tensor.
+`build_train` cannot know which columns such a source returns, so it cannot tell `forward(x)`
+(every feature, cat'd) from `forward(input_ids)` (one column); it reads a lone parameter as the
+first, and refuses one that names a numeric field of the dataset rather than guess. A net that
+needs one column takes a second parameter and ignores it in the body:
+
+```python
+def forward(self, input_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
+    return self.fc(self.emb(input_ids).mean(dim=1))   # the mask column exists, the body skips it
+```
+
+`features=` is not the way out for ids: the cat'd tensor is `.float()`, so int64 ids named there
+build fine and then reach `nn.Embedding` as floats mid-round. It is a way out only for float
+columns. With `source=` a `Dataset` class the columns are the fields, which `build_train` does
+know, so there a lone parameter does read the field of its own name.
 
 `forward(self, data: Dict[str, torch.Tensor])` is `FederatedModel`'s own contract, not a shape
 `build_train` fills; it is refused, and that model is written by hand.
@@ -894,7 +923,7 @@ A model `torch.jit.script` cannot compile — a Hugging Face class, or anything 
 ```python
 cfg  = BertConfig.from_pretrained("bert-base-uncased", num_labels=2, return_dict=False)
 bert = BertForSequenceClassification.from_pretrained("bert-base-uncased", config=cfg).train()
-plan = ifed.build_train(net=torch.jit.trace(bert, (ids, mask)), source=Reviews, tokenizer=tok,
+plan = ifed.build_train(net=torch.jit.trace(bert, (ids, mask)), source=src,
                         target="label", loss=ifed.Loss.cross_entropy)
 ```
 
@@ -902,14 +931,9 @@ plan = ifed.build_train(net=torch.jit.trace(bert, (ids, mask)), source=Reviews, 
 prediction; a traced dict output is refused, and it says so. The trace baking rules apply —
 the mode it was traced in, the arguments it was traced with, the branches it took.
 
-A `source()` of your own takes the tokenizer as a last parameter annotated `ifed.Tokenizer`, and
-names the columns itself:
-
-```python
-def source(data: Reviews, tok: ifed.Tokenizer) -> Dict[str, torch.Tensor]:
-    input_ids, attention_mask = data.text.tokenize(tok)
-    return {"input_ids": input_ids, "attention_mask": attention_mask, "label": data.label.tensor()}
-```
+A free `source(data: MyDataset) -> Rows` function names its own columns too, and stays the shape
+to write when the transform needs no state. It cannot be handed a tokenizer: a tokenizer is
+state, and state is what the module shape is for.
 
 ---
 

@@ -123,13 +123,25 @@ def _plan(**kwargs):
   return ifed.build_train(**kwargs)
 
 
+class TextSource(ifed.Source):
+  def __init__(self, tokenizer):
+    super().__init__()
+    self.tokenizer = tokenizer
+
+  def forward(self, data: Reviews) -> Dict[str, torch.Tensor]:
+    input_ids, attention_mask = data.text.tokenize(self.tokenizer)
+    return {
+      "input_ids": input_ids, "attention_mask": attention_mask, "label": data.label.tensor(),
+    }
+
+
 def _text_plan():
   tokenizer = ifed.Tokenizer.from_file(
     str(_repo_root() / "examples" / "pytorch-text-classification" / "tokenizer.json"), 16,
   )
   return _plan(
-    net=Embed(tokenizer.vocab_size(), tokenizer.pad_id()), source=Reviews,
-    features_emb=["text"], target="label", tokenizer=tokenizer,
+    net=Embed(tokenizer.vocab_size(), tokenizer.pad_id()), source=TextSource(tokenizer),
+    target="label",
   )
 
 

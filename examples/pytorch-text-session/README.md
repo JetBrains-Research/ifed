@@ -5,8 +5,8 @@
 `reviews.py` federates a stock Hugging Face `BertForSequenceClassification` over raw text and
 drives it with `ifed.session()`: one iteration per `step()`, two of them, with the held-out
 accuracy read off every state that comes back. Nothing about the model is ours — no subclass, no wrapper, no `forward()` written by
-hand. The plan comes from `ifed.build_train()`, so there is no `source()` and no server phase
-either.
+hand. The plan comes from `ifed.build_train()`, so the only code around the model is the source
+module that tokenizes, and no server phase at all.
 
 The two halves it joins are [Text Classification](../pytorch-text-classification/README.md),
 which tokenizes inside a hand-written plan, and [Manual Iterations](../pytorch-session/README.md),
@@ -15,18 +15,18 @@ which owns the loop but trains on numbers.
 ## What This Demonstrates
 
 - **`net=` a traced HF model** — `torch.jit.script` cannot read HF code, so the model arrives traced
-- **`tokenizer=`** — `tokenizer.json` is baked into `model.pt`, so agents tokenize with no Python
-- **`features_emb=["text"]`** — one of the two `String()` fields is tokenized, and `note` is left alone
+- **`source=` an `ifed.Source`** — `Text` holds the tokenizer, so `tokenizer.json` is baked into `model.pt` and agents tokenize with no Python
+- **Columns named for the net** — `Text.forward` returns `input_ids` and `attention_mask`; `note` is a second `String()` field it never reads
 - **`ifed.session(plan, datastore)`** — the client owns the loop, and reads a metric off every state
 - **`Reviews.from_rows`** — a local run trains on the rows written in `reviews.py`, with no data file
 
 ## Three things to know
 
 - **The parameter names are the whole integration.** A trace keeps its argument names, so BERT's
-  own `forward(input_ids, attention_mask)` is read off `net.forward.schema` and each name finds
-  the column of its own name — `input_ids` matches the `text_input_ids` that tokenizing the `text`
-  field produced. `features_emb=["text"]` is what keeps that unambiguous: tokenize `note` too and
-  `input_ids` would match two columns and be refused.
+  own `forward(input_ids, attention_mask)` is read off `net.forward.schema`, and each one binds to
+  the column of exactly that name. `Text.forward` is what returns those two names, so there is
+  nothing to bridge and nothing to disambiguate: the second `String()` field is simply not
+  tokenized.
 - **A trace bakes the device it ran on.** HF builds its attention mask with
   `torch.tensor(0.0, device=mask.device)`, and a trace stores that device as a constant that
   `model.to(...)` will not move. So the trace has to run where the training will:
@@ -57,19 +57,37 @@ bert = BertForSequenceClassification.from_pretrained("bert-base-uncased", num_la
 
 Its weights then travel inside `model.pt`, and its own parameter names come back in
 `state.params`. Two things the trace needs either way: `cfg.return_dict = False`, because element
-0 of a tuple is read as the prediction and a dict output is refused, and tracing in the mode you
-train in — `train()` here, so dropout stays on.
+0 of a tuple is read as the prediction and a dict output is refused, and a decision about the
+mode, which the trace bakes and no later call changes. `encoder()` traces in `eval()`: dropout_p
+becomes a constant either way, and MPS `scaled_dot_product_attention` rejects a non-zero one.
 
-## The tokenizer
+## The source
 
-The script loads it, because sizing the embedding needs `vocab_size()` and `pad_id()`:
+`Text` is an ordinary `nn.Module` whose `forward` is the plan's `source()`. It holds the
+tokenizer, and that is what bakes `tokenizer.json` into `model.pt`: no second artifact ships, and
+the agent needs no tokenizer library of its own.
 
 ```python
-tok = ifed.Tokenizer.from_file(".../tokenizer.json", max_len=MAX_LEN)
+class Text(torch.nn.Module):
+  def __init__(self, path: str, max_len: int):
+    super().__init__()
+    self.tok = ifed.Tokenizer.from_file(path, max_len)
+
+  def forward(self, data: Reviews) -> Dict[str, torch.Tensor]:
+    input_ids, attention_mask = data.text.tokenize(self.tok)
+    return {"input_ids": input_ids, "attention_mask": attention_mask,
+            "label": data.label.tensor()}
 ```
 
-Passing the same object to `build_train(tokenizer=tok)` is what bakes the file into `model.pt`.
-There is no second artifact to ship and no tokenizer dependency on the agent.
+`Text.__init__` runs where `build()` constructs it, and `build()` runs when you run the script,
+so the path has to resolve against `reviews.py` itself — hence
+`Path(__file__).with_name("tokenizer.json")`. `build()` then sizes the encoder off `src.tok.vocab_size()` and `src.tok.pad_id()`, reading the tokenizer
+the source already holds instead of loading it twice.
+
+The source is baked in, not trained: `strategy.seed` comes from `net=` alone, and a
+`requires_grad` parameter on a source is refused at build time. Tensor state on a source is
+CPU-only in practice — the model moves to the device before `source()` runs over CPU views
+(issue #321) — but a tokenizer is a script object, so this source is unaffected.
 
 ## The data
 
@@ -86,8 +104,8 @@ reviews = Reviews.from_rows(rows())                   # one {field: value} dict 
 store = ifed.LocalDatastore(datasets=[reviews, reviews])
 ```
 
-A column's type comes from its first value, so `text` and `note` arrive as text and are
-tokenized exactly as a parquet's string columns would be. The rows are checked against the
+A column's type comes from its first value, so `text` and `note` arrive as string columns and
+`tokenize()` reads them exactly as a parquet's would. The rows are checked against the
 fields `Reviews` declares as they are handed over. `Reviews.from_parquet(path)` is the
 alternative and mixes freely with it — one dataset from a file, another from the script.
 

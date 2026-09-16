@@ -2,21 +2,12 @@
 
 import torch
 
-_QUALIFIED = "torch.classes.ifed.Tokenizer"
-
 
 def _native():
   """The native class itself, which is what a TorchScript annotation has to resolve to."""
   import ifed_agent_abi
   ifed_agent_abi.get_library()
   return torch.classes.ifed.Tokenizer
-
-
-def _is_tokenizer(obj) -> bool:
-  """True for what ``from_file`` returns, as opposed to any other native object."""
-  if not isinstance(obj, torch.ScriptObject):
-    return False
-  return obj._type().qualified_name().endswith(_QUALIFIED)
 
 
 class Tokenizer:

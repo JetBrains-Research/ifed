@@ -1,6 +1,7 @@
 """build_train: real compiled local runs over iris.parquet -- floor, every rung, both strategies."""
 
 import atexit
+import inspect
 import os
 import shutil
 import tempfile
@@ -18,6 +19,8 @@ from ifed import (
   Integer, InterState, Loss, Metrics, MulticlassMetrics, ServerState, String,
   aggregate_metrics, weighted_fedavg,
 )
+
+from helpers import string_column
 
 
 def _repo_root() -> Path:
@@ -490,7 +493,7 @@ def test_two_plans_built_in_one_process_both_compile_and_run():
   assert first.metrics.scalars["loss"] != second.metrics.scalars["loss"]
 
 
-# --- tokenizer= ---
+# --- source= an object, holding a tokenizer ---
 
 TOK_JSON = str(_repo_root() / "examples" / "pytorch-text-classification" / "tokenizer.json")
 # a module-level store needs the file before any fixture runs, so the dir outlives no test
@@ -512,7 +515,7 @@ def _write_reviews() -> None:
 
   pq.write_table(pa.table({
     "text": pa.array([text for text, _ in _SAMPLES], pa.string()),
-    # a second String() field, so features_emb= has something to leave out
+    # a second String() field, unread by any current plan
     "note": pa.array(["ignore me" for _ in _SAMPLES], pa.string()),
     "label": pa.array([label for _, label in _SAMPLES], pa.int64()),
   }), TEXT_PARQUET)
@@ -522,11 +525,6 @@ _write_reviews()
 TEXT_STORE = ifed.LocalDatastore(datasets=[
   ifed.ParquetDataset("Reviews", path=TEXT_PARQUET),
   ifed.ParquetDataset("Reviews", path=TEXT_PARQUET),
-])
-# the same file under the name the two-String() class carries
-NOTED_STORE = ifed.LocalDatastore(datasets=[
-  ifed.ParquetDataset("Noted", path=TEXT_PARQUET),
-  ifed.ParquetDataset("Noted", path=TEXT_PARQUET),
 ])
 
 
@@ -548,11 +546,18 @@ class TextNet(nn.Module):
     return self.fc(pooled)
 
 
-def text_source(data: Reviews, tok: ifed.Tokenizer) -> Dict[str, torch.Tensor]:
-  input_ids, attention_mask = data.text.tokenize(tok)
-  return {
-    "input_ids": input_ids, "attention_mask": attention_mask, "label": data.label.tensor(),
-  }
+class Text(ifed.Source):
+  """The tokenizer as ordinary source state, loaded where the caller constructs it."""
+
+  def __init__(self, path: str, max_len: int):
+    super().__init__()
+    self.tok = ifed.Tokenizer.from_file(path, max_len)
+
+  def forward(self, data: Reviews) -> Dict[str, torch.Tensor]:
+    input_ids, attention_mask = data.text.tokenize(self.tok)
+    return {
+      "input_ids": input_ids, "attention_mask": attention_mask, "label": data.label.tensor(),
+    }
 
 
 def accuracy(output: torch.Tensor, target: torch.Tensor) -> Dict[str, float]:
@@ -561,13 +566,11 @@ def accuracy(output: torch.Tensor, target: torch.Tensor) -> Dict[str, float]:
   return out
 
 
-def _text_plan(tok=None, **kwargs):
-  # 'tok or ...' would ask the native object for a truth value, which it does not answer
-  tok = ifed.Tokenizer.from_file(TOK_JSON, max_len=16) if tok is None else tok
-  kwargs.setdefault("source", text_source)
+def _text_plan(source=None, **kwargs):
+  source = Text(TOK_JSON, 16) if source is None else source
+  kwargs.setdefault("net", TextNet(source.tok.vocab_size(), source.tok.pad_id()))
   return ifed.build_train(
-    net=TextNet(tok.vocab_size(), tok.pad_id()), tokenizer=tok, target="label",
-    loss=Loss.cross_entropy, batch_size=8, **kwargs,
+    source=source, target="label", loss=Loss.cross_entropy, batch_size=8, **kwargs,
   )
 
 
@@ -593,12 +596,12 @@ def test_a_tokenized_plan_reports_the_rows_it_read(text_state):
 
 
 def test_the_tokenizer_travels_inside_the_model_not_as_a_file():
-  # the blob is read at from_file() time, so the agents never look for a tokenizer.json
+  # the blob is read at Text.__init__ time, so the agents never look for a tokenizer.json
   copied = os.path.join(_TEXT_DIR, "copy.json")
   shutil.copyfile(TOK_JSON, copied)
-  plan = _text_plan(tok=ifed.Tokenizer.from_file(copied, max_len=16))
+  src = Text(copied, 16)
   os.remove(copied)
-  state = _run(plan, iterations=1, store=TEXT_STORE)
+  state = _run(_text_plan(source=src), iterations=1, store=TEXT_STORE)
   assert state.metrics.scalars["n"] == pytest.approx(TEXT_ROWS)
 
 
@@ -612,27 +615,24 @@ def test_a_tokenized_plan_evaluates_a_holdout():
 
 
 def test_max_len_is_the_sequence_length_the_agent_pads_to():
-  short = _run(_text_plan(tok=ifed.Tokenizer.from_file(TOK_JSON, max_len=4)),
-               iterations=1, store=TEXT_STORE)
+  short = _run(_text_plan(source=Text(TOK_JSON, 4)), iterations=1, store=TEXT_STORE)
   assert short.metrics.scalars["loss"] > 0.0
 
-
-class PrefixedTextNet(TextNet):
-  """Reads the columns the free source() names after the String() field it tokenized."""
-
-  def forward(self, text_input_ids: torch.Tensor,
-              text_attention_mask: torch.Tensor) -> torch.Tensor:
-    mask = text_attention_mask.unsqueeze(-1).float()
-    pooled = (self.emb(text_input_ids) * mask).sum(dim=1) / mask.sum(dim=1).clamp_min(1.0)
-    return self.fc(pooled)
-
-
-def test_a_dataset_class_source_tokenizes_its_string_fields():
-  tok = ifed.Tokenizer.from_file(TOK_JSON, max_len=16)
-  plan = ifed.build_train(
-    net=PrefixedTextNet(tok.vocab_size(), tok.pad_id()), source=Reviews, tokenizer=tok,
-    target="label", loss=Loss.cross_entropy, batch_size=8,
+  native = torch.classes.ifed.Dataset.create(
+    {"label": torch.tensor([1, 0], dtype=torch.int64)},
+    {"text": string_column(["a great movie", "an awful film"])},
+    {}, [],
   )
+  out = Text(TOK_JSON, 4)(Reviews(native))
+  assert out["input_ids"].shape == (2, 4)
+  assert out["attention_mask"].shape == (2, 4)
+
+
+def test_a_standard_net_binds_to_the_sources_exact_column_names():
+  # no suffix rule left: 'input_ids' finds the source's own 'input_ids', nothing prefixed
+  plan = _text_plan(source=Text(TOK_JSON, 16))
+  body = inspect.getsource(type(plan.model()).forward).strip().splitlines()[-1].strip()
+  assert body == "return self.net(data['input_ids'], data['attention_mask'])"
   state = _run(plan, iterations=2, store=TEXT_STORE)
   assert state.metrics.overall("n") == TEXT_ROWS
   assert state.metrics.overall("loss") > 0.0
@@ -650,18 +650,6 @@ class TwoColumnNet(nn.Module):
   def forward(self, petal_length: torch.Tensor, petal_width: torch.Tensor) -> torch.Tensor:
     columns = [petal_length.reshape([-1, 1]), petal_width.reshape([-1, 1])]
     return self.fc(torch.cat(columns, dim=1))
-
-
-def test_a_standard_net_finds_the_tokenized_columns_by_suffix():
-  tok = ifed.Tokenizer.from_file(TOK_JSON, max_len=16)
-  plan = ifed.build_train(
-    net=TextNet(tok.vocab_size(), tok.pad_id()), source=Reviews, tokenizer=tok,
-    target="label", loss=Loss.cross_entropy, batch_size=8,
-  )
-  state = _run(plan, iterations=2, store=TEXT_STORE)
-  assert state.metrics.overall("n") == TEXT_ROWS
-  assert state.metrics.overall("loss") > 0.0
-  assert _total_abs(state.params) > 0.0
 
 
 class FiveColumnNet(nn.Module):
@@ -719,11 +707,11 @@ class OffTheShelfTextNet(nn.Module):
 
 
 def test_a_traced_off_the_shelf_net_trains_with_no_wrapper():
-  tok = ifed.Tokenizer.from_file(TOK_JSON, max_len=16)
-  net = OffTheShelfTextNet(tok.vocab_size(), tok.pad_id()).train()
+  src = Text(TOK_JSON, 16)
+  net = OffTheShelfTextNet(src.tok.vocab_size(), src.tok.pad_id()).train()
   example = (torch.zeros(2, 16, dtype=torch.long), torch.ones(2, 16, dtype=torch.long))
   plan = ifed.build_train(
-    net=torch.jit.trace(net, example), source=Reviews, tokenizer=tok, target="label",
+    net=torch.jit.trace(net, example), source=src, target="label",
     loss=Loss.cross_entropy, batch_size=8,
   )
   assert plan.model.__name__ == "OffTheShelfTextNet"
@@ -743,95 +731,21 @@ def test_five_named_columns_compile_and_train():
   assert _total_abs(state.params) > 0.0
 
 
-# --- features_emb= ---
-
-class Noted(Dataset):
-  text = String()
-  note = String()
-  label = Integer()
-
-
-class TextIdsNet(TextNet):
-  """Names one field's columns in full, so the other tokenized field cannot be confused."""
-
-  def forward(self, text_input_ids: torch.Tensor,
-              text_attention_mask: torch.Tensor) -> torch.Tensor:
-    mask = text_attention_mask.unsqueeze(-1).float()
-    pooled = (self.emb(text_input_ids) * mask).sum(dim=1) / mask.sum(dim=1).clamp_min(1.0)
-    return self.fc(pooled)
-
-
-def test_features_emb_tokenizes_only_the_field_it_names():
-  tok = ifed.Tokenizer.from_file(TOK_JSON, max_len=16)
-  plan = ifed.build_train(
-    net=TextIdsNet(tok.vocab_size(), tok.pad_id()), source=Noted, tokenizer=tok,
-    features_emb=["text"], target="label", loss=Loss.cross_entropy, batch_size=8,
-  )
-  state = _run(plan, iterations=2, store=NOTED_STORE)
-  assert state.metrics.overall("n") == TEXT_ROWS
-  assert state.metrics.overall("loss") > 0.0
-  assert _total_abs(state.params) > 0.0
-
-
-def test_a_column_features_emb_left_out_is_not_in_the_rows():
-  tok = ifed.Tokenizer.from_file(TOK_JSON, max_len=16)
-
-  class NoteIdsNet(TextIdsNet):
-    def forward(self, note_input_ids: torch.Tensor,
-                note_attention_mask: torch.Tensor) -> torch.Tensor:
-      mask = note_attention_mask.unsqueeze(-1).float()
-      pooled = (self.emb(note_input_ids) * mask).sum(dim=1) / mask.sum(dim=1).clamp_min(1.0)
-      return self.fc(pooled)
-
-  with pytest.raises(ValueError, match="note_input_ids"):
-    ifed.build_train(
-      net=NoteIdsNet(tok.vocab_size(), tok.pad_id()), source=Noted, tokenizer=tok,
-      features_emb=["text"], target="label", loss=Loss.cross_entropy,
-    )
-
-
-def test_a_dict_features_emb_names_the_columns_a_stock_net_reads():
-  """No prefix to match: 'input_ids' is what the column is called, so the net binds exactly."""
-  tok = ifed.Tokenizer.from_file(TOK_JSON, max_len=16)
-  plan = ifed.build_train(
-    net=TextNet(tok.vocab_size(), tok.pad_id()), source=Noted, tokenizer=tok,
-    features_emb={"text": ("input_ids", "attention_mask")},
-    target="label", loss=Loss.cross_entropy, batch_size=8,
-  )
-  state = _run(plan, iterations=2, store=NOTED_STORE)
-  assert state.metrics.overall("n") == TEXT_ROWS
-  assert state.metrics.overall("loss") > 0.0
-  assert _total_abs(state.params) > 0.0
-
-
-def test_both_fields_tokenized_and_one_named_for_the_stock_net():
-  """Two tokenized fields would make a plain 'input_ids' ambiguous; the dict names it instead."""
-  tok = ifed.Tokenizer.from_file(TOK_JSON, max_len=16)
-  plan = ifed.build_train(
-    net=TextNet(tok.vocab_size(), tok.pad_id()), source=Noted, tokenizer=tok,
-    features_emb={"text": ("input_ids", "attention_mask"),
-                  "note": ("note_ids", "note_mask")},
-    target="label", loss=Loss.cross_entropy, batch_size=8,
-  )
-  assert plan.model().emb_ids == ["input_ids", "note_ids"]
-  state = _run(plan, iterations=2, store=NOTED_STORE)
-  assert state.metrics.overall("n") == TEXT_ROWS
-  assert _total_abs(state.params) > 0.0
-
+# --- a net that reads only part of the source's columns ---
 
 def test_a_net_that_reads_ids_and_ignores_the_mask_trains():
-  """A GPT-style net takes input_ids alone; the mask column exists and nothing reads it."""
-  tok = ifed.Tokenizer.from_file(TOK_JSON, max_len=16)
+  """A two-parameter net still trains when its body never reads the second parameter."""
+  src = Text(TOK_JSON, 16)
 
-  class IdsOnly(TextNet):
-    def forward(self, text_input_ids: torch.Tensor) -> torch.Tensor:
-      return self.fc(self.emb(text_input_ids).mean(dim=1))
+  class IgnoresMask(TextNet):
+    def forward(self, input_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
+      return self.fc(self.emb(input_ids).mean(dim=1))
 
   plan = ifed.build_train(
-    net=IdsOnly(tok.vocab_size(), tok.pad_id()), source=Noted, tokenizer=tok,
-    features_emb=["text"], target="label", loss=Loss.cross_entropy, batch_size=8,
+    net=IgnoresMask(src.tok.vocab_size(), src.tok.pad_id()), source=src,
+    target="label", loss=Loss.cross_entropy, batch_size=8,
   )
-  state = _run(plan, iterations=2, store=NOTED_STORE)
+  state = _run(plan, iterations=2, store=TEXT_STORE)
   assert state.metrics.overall("n") == TEXT_ROWS
   assert _total_abs(state.params) > 0.0
 
@@ -864,7 +778,8 @@ def test_numeric_rows_written_in_the_script_train():
   assert state.metrics.overall("n") == 120.0
   assert _total_abs(state.params) > 0.0
 
-class StatefulSource(nn.Module):
+
+class StatefulSource(ifed.Source):
   """A source transformation whose prepared configuration belongs on the agent."""
   def __init__(self):
     super().__init__()

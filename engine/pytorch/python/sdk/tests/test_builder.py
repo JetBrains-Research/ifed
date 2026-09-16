@@ -1,7 +1,10 @@
 """build_train: assembly, dataset resolution, validation errors, and the strategies alone."""
 
+import inspect
 import os
+import re
 import sys
+import tempfile
 from typing import Dict, Final, List
 
 import pytest
@@ -16,7 +19,6 @@ from ifed import (
   Scores, ServerState, Strategy, String, aggregate_metrics, build_train,
 )
 from ifed.config import _federated_configs
-from ifed.tokenizer import Tokenizer
 
 # tests/ -> sdk/ -> python/ -> pytorch/ -> engine/ -> repo root
 _TOK_JSON = os.path.normpath(os.path.join(
@@ -214,6 +216,23 @@ def test_source_without_a_dataset_annotation_raises():
     build_train(net=MyNet(), source=bare, loss=Loss.cross_entropy, target="species")
 
 
+def test_a_zero_parameter_function_source_is_refused_for_taking_too_few_parameters():
+  def empty_source() -> Dict[str, torch.Tensor]:
+    return {}
+
+  with pytest.raises(ValueError, match=r"def source\(data: MyDataset\) -> Rows.*one or more parameters.* takes 0"):
+    build_train(net=MyNet(), source=empty_source, loss=Loss.cross_entropy, target="species")
+
+
+def test_a_zero_parameter_object_source_is_refused_for_taking_too_few_parameters():
+  class EmptySource(ifed.Source):
+    def forward(self) -> Dict[str, torch.Tensor]:
+      return {}
+
+  with pytest.raises(ValueError, match=r"def forward\(self, data: MyDataset\) -> Rows.*one or more parameters.* takes 0"):
+    build_train(net=MyNet(), source=EmptySource(), loss=Loss.cross_entropy, target="species")
+
+
 def test_source_taking_self_raises():
   def method(self, data: Iris) -> Dict[str, torch.Tensor]:
     return data.tensors()
@@ -222,7 +241,7 @@ def test_source_taking_self_raises():
     build_train(net=MyNet(), source=method, loss=Loss.cross_entropy, target="species")
 
 
-def test_source_annotating_four_datasets_raises():
+def test_a_function_source_reads_four_datasets_in_annotation_order():
   class A(Dataset):
     a = Float()
 
@@ -238,8 +257,9 @@ def test_source_annotating_four_datasets_raises():
   def four(a: A, b: B, c: C, d: D) -> Dict[str, torch.Tensor]:
     return a.tensors()
 
-  with pytest.raises(ValueError, match="annotates 4 datasets and joins at most 3"):
-    build_train(net=MyNet(), source=four, loss=Loss.cross_entropy, target="a")
+  plan = build_train(net=MyNet(), source=four, loss=Loss.cross_entropy, target="a")
+  assert _body(plan, "source") == "return _IFED_PERMUTE(_IFED_USER_SOURCE(d0, d1, d2, d3))"
+  assert type(plan.model())._ifed_local.datasets == (A, B, C, D)
 
 
 def test_source_with_a_non_dataset_parameter_raises():
@@ -353,6 +373,14 @@ def test_empty_derived_feature_list_raises():
     build_train(net=MyNet(), source=one, loss=Loss.cross_entropy, target="only")
 
 
+def test_a_dataset_class_source_whose_only_field_is_the_target_raises_pass_features():
+  class OnlyLabel(Dataset):
+    label = Integer()
+
+  with pytest.raises(ValueError, match="Pass features= naming numeric fields"):
+    build_train(net=MyNet(), source=OnlyLabel, loss=Loss.cross_entropy, target="label")
+
+
 # --- what forward is handed ---
 
 class RowsNet(nn.Module):
@@ -382,7 +410,7 @@ def test_one_parameter_naming_no_column_is_still_the_cat():
   ]
 
 
-def test_a_lone_parameter_is_the_cat_when_a_source_of_your_own_names_the_columns():
+def test_a_lone_parameter_that_names_a_source_field_is_refused_as_ambiguous():
   # the keys a written source() returns are unknowable, so a lone name cannot be trusted
   def rename(data: Iris) -> Dict[str, torch.Tensor]:
     out = data.tensors()
@@ -392,9 +420,8 @@ def test_a_lone_parameter_is_the_cat_when_a_source_of_your_own_names_the_columns
     def forward(self, sepal_length: torch.Tensor) -> torch.Tensor:
       return sepal_length
 
-  plan = build_train(net=Named(), source=rename, target="species", loss=Loss.cross_entropy,
-                     features=["sepal_length"])
-  assert plan.model().features == ["sepal_length"]
+  with pytest.raises(ValueError, match=r"one parameter 'sepal_length' names a field of Iris"):
+    build_train(net=Named(), source=rename, target="species", loss=Loss.cross_entropy)
 
 
 def test_a_dict_annotated_net_is_refused():
@@ -423,9 +450,15 @@ class TwoColumnNet(nn.Module):
     return self.fc(torch.cat([left, right], dim=1))
 
 
+def _body(plan, attr):
+  """The last line of a generated method: its text is the whole binding decision."""
+  return inspect.getsource(getattr(type(plan.model()), attr)).strip().splitlines()[-1].strip()
+
+
 def _args(plan, count):
-  model = plan.model()
-  return [getattr(model, f"arg{i}") for i in range(count)]
+  columns = re.findall(r"data\['([^']+)'\]", _body(plan, "forward"))
+  assert len(columns) == count
+  return columns
 
 
 def test_a_multi_parameter_net_reads_the_columns_its_parameters_name():
@@ -434,10 +467,22 @@ def test_a_multi_parameter_net_reads_the_columns_its_parameters_name():
 
 
 def test_a_single_parameter_net_still_gets_the_cat_d_tensor():
+  from ifed.builder.hooks import _template_forward
+
   # unchanged: one parameter is the old contract, whatever it is called
   plan = _with_net(MyNet())
   assert plan.model().features == ["sepal_length", "sepal_width", "petal_length", "petal_width"]
-  assert not hasattr(plan.model(), "arg0")
+  assert plan.model.forward.__code__ is _template_forward.__code__
+
+
+def test_a_lone_parameter_over_a_dataset_class_source_binds_by_name_not_the_cat():
+  class OneColumnNet(nn.Module):
+    def forward(self, petal_length: torch.Tensor) -> torch.Tensor:
+      return petal_length
+
+  plan = _with_net(OneColumnNet(), source=Iris)
+  assert _body(plan, "forward") == "return self.net(data['petal_length'])"
+  assert _args(plan, 1) == ["petal_length"]
 
 
 def test_a_name_bound_net_refuses_features():
@@ -452,6 +497,18 @@ def test_a_parameter_naming_no_column_raises():
 
   with pytest.raises(ValueError, match="'nope' matches none of"):
     _with_net(Wrong(), source=Iris)
+
+
+def test_a_parameter_the_old_field_param_suffix_rule_would_have_matched_now_raises():
+  class NearMiss(nn.Module):
+    def forward(self, length: torch.Tensor, petal_length: torch.Tensor) -> torch.Tensor:
+      return petal_length
+
+  with pytest.raises(
+    ValueError,
+    match=r"takes 'length', which matches no column, before \['petal_length'\], which do",
+  ):
+    _with_net(NearMiss(), source=Iris)
 
 
 def test_a_parameter_reading_the_target_raises():
@@ -488,13 +545,18 @@ def test_a_missing_parameter_before_a_named_one_is_not_skipped():
     _with_net(Gap(), source=Iris)
 
 
-def test_more_parameters_than_the_builder_writes_calls_for_raises():
+def test_a_nine_parameter_net_binds_every_column_by_name():
   class Nine(nn.Module):
     def forward(self, a, b, c, d, e, f, g, h, i) -> torch.Tensor:
       return a
 
-  with pytest.raises(ValueError, match="fills at most 8 by name"):
-    _with_net(Nine())
+  def nine(data: Iris) -> Dict[str, torch.Tensor]:
+    out = {name: data.sepal_length.tensor() for name in "abcdefghi"}
+    out["species"] = data.species.tensor()
+    return out
+
+  plan = build_train(net=Nine(), source=nine, target="species", loss=Loss.cross_entropy)
+  assert _args(plan, 9) == list("abcdefghi")
 
 
 def test_a_source_of_your_own_has_its_column_names_taken_on_trust():
@@ -509,7 +571,7 @@ def test_a_source_of_your_own_has_its_column_names_taken_on_trust():
   assert _args(plan, 2) == ["petal_length", "petal_width"]
 
 
-# --- tokenizer= ---
+# --- source= an object ---
 
 class Reviews(Dataset):
   text = String()
@@ -530,376 +592,307 @@ class TextNet(nn.Module):
     return self.fc(emb.sum(dim=1) / mask.sum(dim=1).clamp_min(1.0))
 
 
-def text_source(data: Reviews, tok: ifed.Tokenizer) -> Dict[str, torch.Tensor]:
-  input_ids, attention_mask = data.text.tokenize(tok)
-  return {
-    "input_ids": input_ids, "attention_mask": attention_mask, "label": data.label.tensor(),
-  }
+class ObjSource(ifed.Source):
+  """State in __init__, columns out of forward(): the object shape's whole point."""
+
+  def forward(self, data: Iris) -> Dict[str, torch.Tensor]:
+    return data.tensors()
 
 
-def bare_annotated_source(data: Reviews, tok: Tokenizer) -> Dict[str, torch.Tensor]:
-  input_ids, attention_mask = data.text.tokenize(tok)
-  return {
-    "input_ids": input_ids, "attention_mask": attention_mask, "label": data.label.tensor(),
-  }
+class LinearNet(nn.Module):
+  def __init__(self):
+    super().__init__()
+    self.fc = nn.Linear(4, 3)
+
+  def forward(self, x: torch.Tensor) -> torch.Tensor:
+    return self.fc(x)
 
 
-def _tok(max_len: int = 8):
-  return ifed.Tokenizer.from_file(_TOK_JSON, max_len)
+class FrozenParamSource(ifed.Source):
+  """Source-only state that must never travel as net= does: a frozen weight, a buffer."""
+
+  def __init__(self):
+    super().__init__()
+    self.w = nn.Parameter(torch.ones(1), requires_grad=False)
+    self.register_buffer("scale", torch.ones(1))
+
+  def forward(self, data: Iris) -> Dict[str, torch.Tensor]:
+    return data.tensors()
 
 
-def _text_plan(**kwargs):
-  real = _tok()
-  kwargs.setdefault("net", TextNet(real.vocab_size(), real.pad_id()))
-  kwargs.setdefault("source", text_source)
-  kwargs.setdefault("tokenizer", real)
-  kwargs.setdefault("target", "label")
-  kwargs.setdefault("loss", Loss.cross_entropy)
-  return build_train(**kwargs)
+def test_a_dataset_class_source_builds_and_scripts():
+  plan = build_train(net=MyNet(), source=Iris, target="species", loss=Loss.cross_entropy)
+  torch.jit.script(plan.model())
 
 
-def test_the_tokenizer_reaches_the_model_so_the_compile_bakes_it_in():
-  tok = _tok()
-  model = _text_plan(tokenizer=tok).model()
-  assert model.tok is tok
-  assert model.has_tok is True
-  assert model.__class__.__annotations__["has_tok"] == Final[bool]
+def test_a_function_source_builds_and_scripts():
+  torch.jit.script(_floor().model())
 
 
-def test_a_plan_without_a_tokenizer_has_none_of_it():
-  model = _floor().model()
-  assert model.has_tok is False
-  assert not hasattr(model, "tok")
+def test_an_object_source_builds_and_scripts():
+  plan = build_train(net=MyNet(), source=ObjSource(), target="species", loss=Loss.cross_entropy)
+  torch.jit.script(plan.model())
 
 
-def test_the_source_compiles_against_the_native_tokenizer_class():
-  # 'ifed.Tokenizer' is a plain Python class, and TorchScript needs the native one in its place
-  installed = _text_plan().model.source.__globals__["_IFED_USER_SOURCE"]
-  assert installed is not text_source
-  assert isinstance(installed.__globals__["Tokenizer"], torch.ScriptClass)
-  assert isinstance(installed.__globals__["ifed"].Tokenizer, torch.ScriptClass)
+def test_a_source_objects_tokenizer_round_trips_through_the_scripted_model():
+  tok = ifed.Tokenizer.from_file(_TOK_JSON, max_len=8)
+
+  class TextSource(ifed.Source):
+    def __init__(self, tok):
+      super().__init__()
+      self.tok = tok
+
+    def forward(self, data: Reviews) -> Dict[str, torch.Tensor]:
+      input_ids, attention_mask = data.text.tokenize(self.tok)
+      return {
+        "input_ids": input_ids, "attention_mask": attention_mask, "label": data.label.tensor(),
+      }
+
+  plan = build_train(
+    net=TextNet(tok.vocab_size(), tok.pad_id()), source=TextSource(tok), target="label",
+    loss=Loss.cross_entropy,
+  )
+  scripted = torch.jit.script(plan.model())
+  tmp = tempfile.mktemp(suffix=".pt")
+  try:
+    torch.jit.save(scripted, tmp)
+    reloaded = torch.jit.load(tmp)
+    assert reloaded.src.tok.vocab_size() == tok.vocab_size()
+  finally:
+    if os.path.exists(tmp):
+      os.remove(tmp)
 
 
-def test_the_shim_still_answers_for_the_rest_of_the_module():
-  shim = _text_plan().model.source.__globals__["_IFED_USER_SOURCE"].__globals__["ifed"]
-  assert shim.Dataset is ifed.Dataset
+def test_a_source_that_is_also_the_net_is_refused():
+  net = ObjSource()
+  with pytest.raises(ValueError, match="different jobs"):
+    build_train(net=net, source=net, target="species", loss=Loss.cross_entropy)
 
 
-def test_a_bare_tokenizer_annotation_is_read_the_same_way():
-  plan = _text_plan(source=bare_annotated_source)
-  assert plan.model().has_tok is True
+def test_a_source_module_that_does_not_subclass_source_is_refused():
+  class PlainSource(nn.Module):
+    def forward(self, data: Iris) -> Dict[str, torch.Tensor]:
+      return data.tensors()
+
+  with pytest.raises(TypeError, match=r"subclasses ifed\.Source.*class PlainSource\(ifed\.Source\)"):
+    build_train(net=MyNet(), source=PlainSource(), target="species", loss=Loss.cross_entropy)
 
 
-def test_a_source_asking_for_a_tokenizer_needs_one_passed():
-  tok = _tok()
-  with pytest.raises(ValueError, match="no tokenizer="):
+def test_a_source_with_no_forward_at_all_is_refused_by_name():
+  class NoForward(ifed.Source):
+    pass
+
+  with pytest.raises(ValueError, match="NoForward subclasses ifed.Source and defines no forward"):
+    build_train(net=MyNet(), source=NoForward(), target="species", loss=Loss.cross_entropy)
+
+
+def test_a_source_that_names_its_method_source_instead_of_forward_is_refused_by_name():
+  class NamedSource(ifed.Source):
+    def source(self, data: Iris) -> Dict[str, torch.Tensor]:
+      return data.tensors()
+
+  with pytest.raises(ValueError, match="the name on the class is forward, not source"):
+    build_train(net=MyNet(), source=NamedSource(), target="species", loss=Loss.cross_entropy)
+
+
+def test_a_scripted_source_is_refused():
+  with pytest.raises(TypeError, match="scripted or traced"):
     build_train(
-      net=TextNet(tok.vocab_size(), tok.pad_id()), source=text_source, target="label",
+      net=MyNet(), source=torch.jit.script(ObjSource()), target="species",
       loss=Loss.cross_entropy,
     )
 
 
-def test_a_tokenizer_needs_a_source_that_asks_for_it():
-  with pytest.raises(ValueError, match="only reachable through source"):
-    _text_plan(source=source, target="species", net=MyNet())
+def test_a_traced_source_is_refused_too():
+  class TinySource(nn.Module):
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+      return x
 
+  traced = torch.jit.trace(TinySource(), (torch.ones(4),))
+  with pytest.raises(TypeError, match="scripted or traced"):
+    build_train(net=MyNet(), source=traced, target="species", loss=Loss.cross_entropy)
 
-def test_the_tokenizer_parameter_comes_last():
-  def tok_first(tok: ifed.Tokenizer, data: Reviews) -> Dict[str, torch.Tensor]:
-    return {"label": data.label.tensor()}
 
-  with pytest.raises(ValueError, match=r"hands source\(\) the tokenizer last"):
-    _text_plan(source=tok_first)
+def test_a_source_with_a_trainable_parameter_is_refused():
+  class Trainable(ifed.Source):
+    def __init__(self):
+      super().__init__()
+      self.w = nn.Parameter(torch.ones(1))
 
+    def forward(self, data: Iris) -> Dict[str, torch.Tensor]:
+      return data.tensors()
 
-def test_a_dataset_class_source_tokenizes_every_string_field():
-  # source=Reviews needs no source() at all: each String() field becomes ids plus a mask
-  plan = _text_plan(source=Reviews, net=TextNet(_tok().vocab_size()))
-  assert plan.model().emb == ["text"]
-  assert "_IFED_USER_SOURCE" not in plan.model.source.__globals__
+  with pytest.raises(ValueError, match="trainable parameter 'w'"):
+    build_train(net=MyNet(), source=Trainable(), target="species", loss=Loss.cross_entropy)
 
 
-# --- features_emb= ---
+def test_a_source_flipped_trainable_after_build_train_returns_is_refused_on_model():
+  # the caller keeps a live reference to source=, so the re-check runs again in __init__
+  src = FrozenParamSource()
+  plan = build_train(net=MyNet(), source=src, target="species", loss=Loss.cross_entropy)
+  src.w.requires_grad_(True)
+  with pytest.raises(ValueError, match="trainable parameter 'w'"):
+    plan.model()
 
-class Notes(Dataset):
-  title = String()
-  body = String()
-  label = Integer()
 
+def test_a_trainable_submodule_attached_after_build_train_returns_is_refused_on_model():
+  src = FrozenParamSource()
+  plan = build_train(net=MyNet(), source=src, target="species", loss=Loss.cross_entropy)
+  src.extra = nn.Linear(1, 1)
+  with pytest.raises(ValueError, match="trainable parameter 'extra.weight'"):
+    plan.model()
+
 
-class BodyNet(nn.Module):
-  """Names one field's columns in full, so two tokenized fields stay unambiguous."""
-
-  def __init__(self):
-    super().__init__()
-    self.emb_layer = nn.Embedding(30, 4)
-    self.fc = nn.Linear(4, 2)
-
-  def forward(self, body_input_ids: torch.Tensor,
-              body_attention_mask: torch.Tensor) -> torch.Tensor:
-    mask = body_attention_mask.unsqueeze(-1).float()
-    return self.fc((self.emb_layer(body_input_ids) * mask).sum(dim=1))
-
-
-class TitleNet(BodyNet):
-  def forward(self, title_input_ids: torch.Tensor,
-              title_attention_mask: torch.Tensor) -> torch.Tensor:
-    mask = title_attention_mask.unsqueeze(-1).float()
-    return self.fc((self.emb_layer(title_input_ids) * mask).sum(dim=1))
-
-
-class BIdsNet(BodyNet):
-  """Reads the columns a dict features_emb= renamed, one name given and the mask following it."""
-
-  def forward(self, b_input_ids: torch.Tensor,
-              b_attention_mask: torch.Tensor) -> torch.Tensor:
-    mask = b_attention_mask.unsqueeze(-1).float()
-    return self.fc((self.emb_layer(b_input_ids) * mask).sum(dim=1))
-
-
-class BShortNet(BodyNet):
-  """Reads the two names a dict features_emb= gave outright."""
-
-  def forward(self, b_ids: torch.Tensor, b_mask: torch.Tensor) -> torch.Tensor:
-    return self.fc((self.emb_layer(b_ids) * b_mask.unsqueeze(-1).float()).sum(dim=1))
-
-
-def _notes_plan(**kwargs):
-  kwargs.setdefault("net", BodyNet())
-  kwargs.setdefault("source", Notes)
-  return _text_plan(**kwargs)
-
-
-def test_features_emb_picks_one_field_out_of_several():
-  assert _notes_plan(features_emb=["body"]).model().emb == ["body"]
-
-
-def test_features_emb_keeps_the_order_it_was_given():
-  assert _notes_plan(features_emb=["body", "title"]).model().emb == ["body", "title"]
-
-
-def test_features_emb_takes_a_tuple_too():
-  assert _notes_plan(features_emb=("body",)).model().emb == ["body"]
-
-
-def test_without_features_emb_every_string_field_is_tokenized():
-  assert _notes_plan().model().emb == ["title", "body"]
-
-
-def test_features_emb_binds_the_columns_of_the_field_it_names():
-  plan = _notes_plan(features_emb=["body"])
-  assert _args(plan, 2) == ["body_input_ids", "body_attention_mask"]
-
-
-def test_a_field_features_emb_leaves_out_produces_no_columns():
-  # 'title' is not tokenized, so the parameter naming its ids matches nothing
-  with pytest.raises(ValueError, match="title_input_ids"):
-    _notes_plan(features_emb=["body"], net=TitleNet())
-
-
-def test_two_tokenized_fields_make_a_plain_parameter_ambiguous():
-  class Plain(BodyNet):
-    def forward(self, input_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
-      return self.fc(self.emb_layer(input_ids).sum(dim=1))
-
-  with pytest.raises(ValueError, match=r"features_emb=\['body'\]"):
-    _notes_plan(net=Plain())
-
-
-def test_features_emb_is_what_lets_an_off_the_shelf_net_bind_by_suffix():
-  class Plain(BodyNet):
-    def forward(self, input_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
-      return self.fc(self.emb_layer(input_ids).sum(dim=1))
-
-  plan = _notes_plan(net=Plain(), features_emb=["body"])
-  assert _args(plan, 2) == ["body_input_ids", "body_attention_mask"]
-
-
-def test_one_parameter_naming_a_column_reads_that_column():
-  class IdsOnly(BodyNet):
-    def forward(self, body_input_ids: torch.Tensor) -> torch.Tensor:
-      return self.fc(self.emb_layer(body_input_ids).sum(dim=1))
-
-  plan = _notes_plan(net=IdsOnly(), features_emb=["body"])
-  assert _args(plan, 1) == ["body_input_ids"]
-  assert plan.model().features == []
-
-
-def test_a_model_that_skips_the_mask_binds_what_it_does_name():
-  # 'token_type_ids' matches no column and is defaulted, so it is left at its default
-  class NoMask(BodyNet):
-    def forward(self, input_ids: torch.Tensor,
-                token_type_ids: torch.Tensor = None) -> torch.Tensor:
-      return self.fc(self.emb_layer(input_ids).sum(dim=1))
-
-  plan = _notes_plan(net=NoMask(), features_emb=["body"])
-  assert _args(plan, 1) == ["body_input_ids"]
-
-
-class PlainNet(BodyNet):
-  """Off the shelf: its parameters are the plain column names, with no field prefix."""
-
-  def forward(self, input_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
-    mask = attention_mask.unsqueeze(-1).float()
-    return self.fc((self.emb_layer(input_ids) * mask).sum(dim=1))
-
-
-def test_a_dict_names_the_columns_a_field_becomes():
-  plan = _notes_plan(net=PlainNet(),
-                     features_emb={"body": ("input_ids", "attention_mask")})
-  assert plan.model().emb == ["body"]
-  assert _args(plan, 2) == ["input_ids", "attention_mask"]
-
-
-def test_a_dict_entry_of_one_name_raises():
-  with pytest.raises(TypeError, match=r"\('b_input_ids', 'attention_mask'\)"):
-    _notes_plan(net=BIdsNet(), features_emb={"body": "b_input_ids"})
-
-
-def test_the_two_names_in_a_dict_are_taken_as_they_are():
-  model = _notes_plan(net=BShortNet(), features_emb={"body": ("b_ids", "b_mask")}).model()
-  assert model.emb_ids == ["b_ids"]
-  assert model.emb_mask == ["b_mask"]
-
-
-def test_a_dict_keeps_the_order_it_was_given():
-  plan = _notes_plan(net=BShortNet(), features_emb={"body": ("b_ids", "b_mask"),
-                                                   "title": ("t_ids", "t_mask")})
-  assert plan.model().emb == ["body", "title"]
-  assert plan.model().emb_ids == ["b_ids", "t_ids"]
-
-
-def test_a_dict_lets_a_stock_net_bind_with_both_fields_tokenized():
-  # the list form cannot: two '<field>_input_ids' make a plain 'input_ids' ambiguous
-  plan = _notes_plan(net=PlainNet(),
-                     features_emb={"body": ("input_ids", "attention_mask"),
-                                   "title": ("t_ids", "t_mask")})
-  assert plan.model().emb == ["body", "title"]
-  assert _args(plan, 2) == ["input_ids", "attention_mask"]
-
-
-def test_the_ambiguous_parameter_message_names_the_dict_form():
-  with pytest.raises(ValueError, match=r"features_emb=\{'body': \('input_ids', '<mask>'\)\}"):
-    _notes_plan(net=PlainNet())
-
-
-def test_a_dict_naming_an_unknown_field_raises():
-  with pytest.raises(ValueError, match=r"names \['nope'\], which"):
-    _notes_plan(features_emb={"nope": ("input_ids", "attention_mask")})
-
-
-def test_a_dict_naming_a_numeric_field_raises():
-  with pytest.raises(ValueError, match="declares as numeric fields"):
-    _notes_plan(features_emb={"label": ("input_ids", "attention_mask")})
-
-
-def test_an_empty_dict_raises():
-  with pytest.raises(ValueError, match=r"features_emb=\{\}\) names no field"):
-    _notes_plan(features_emb={})
-
-
-def test_a_dict_entry_of_three_names_raises():
-  with pytest.raises(TypeError, match="the two column names it becomes"):
-    _notes_plan(features_emb={"body": ("a_ids", "a_mask", "a_extra")})
-
-
-def test_a_dict_entry_that_names_nothing_raises():
-  with pytest.raises(TypeError, match=r"gives 'body' 3"):
-    _notes_plan(features_emb={"body": 3})
-
-
-def test_a_column_named_after_a_field_of_the_dataset_raises():
-  with pytest.raises(ValueError, match=r"would write \['label'\]"):
-    _notes_plan(features_emb={"body": ("label", "b_mask")})
-
-
-def test_two_fields_given_the_same_column_raises():
-  with pytest.raises(ValueError, match=r"gives \['input_ids'\]"):
-    _notes_plan(features_emb={"body": ("input_ids", "b_mask"),
-                              "title": ("input_ids", "t_mask")})
-
-
-def test_a_column_forward_cannot_take_as_a_parameter_raises():
-  with pytest.raises(ValueError, match="cannot take as parameter names"):
-    _notes_plan(features_emb={"body": ("b ids", "b-mask")})
-
-
-def test_a_dict_without_a_tokenizer_raises():
-  with pytest.raises(ValueError, match="needs a tokenizer"):
-    build_train(net=PlainNet(), source=Notes, target="label", loss=Loss.cross_entropy,
-                features_emb={"body": ("input_ids", "attention_mask")})
-
-
-def test_a_dict_with_a_source_of_your_own_raises():
-  with pytest.raises(ValueError, match="source= is a function of your own"):
-    _text_plan(features_emb={"text": ("input_ids", "attention_mask")})
-
-
-def test_features_emb_naming_an_unknown_field_raises():
-  with pytest.raises(ValueError, match=r"names \['nope'\], which"):
-    _notes_plan(features_emb=["nope"])
-
-
-def test_features_emb_naming_a_numeric_field_raises():
-  with pytest.raises(ValueError, match="declares as numeric fields"):
-    _notes_plan(features_emb=["label"])
-
-
-def test_features_emb_repeating_a_field_raises():
-  with pytest.raises(ValueError, match="more than once"):
-    _notes_plan(features_emb=["body", "body"])
-
-
-def test_an_empty_features_emb_raises():
-  with pytest.raises(ValueError, match="names no field"):
-    _notes_plan(features_emb=[])
-
-
-def test_features_emb_as_a_bare_string_raises():
-  with pytest.raises(TypeError, match=r"takes a list of String\(\) field names"):
-    _notes_plan(features_emb="body")
-
-
-def test_features_emb_with_a_source_of_your_own_raises():
-  with pytest.raises(ValueError, match="source= is a function of your own"):
-    _text_plan(features_emb=["text"])
-
-
-def test_features_emb_without_a_tokenizer_raises():
-  with pytest.raises(ValueError, match="needs a tokenizer"):
-    build_train(net=BodyNet(), source=Notes, target="label", loss=Loss.cross_entropy,
-                features_emb=["body"])
-
-
-def test_a_dataset_class_source_needs_a_string_field_to_tokenize():
-  with pytest.raises(ValueError, match="declares none"):
-    _text_plan(source=Iris, target="species", net=MyNet())
-
-
-def test_an_auto_tokenized_class_source_needs_a_net_that_reads_the_columns():
-  with pytest.raises(ValueError, match="Name it after a column"):
-    _text_plan(source=Reviews, net=nn.Linear(4, 2))
-
-
-def test_a_standard_signature_finds_the_tokenized_columns_by_suffix():
-  # 'input_ids' is the HF parameter name; the free source() prefixes it with the field
-  plan = _text_plan(source=Reviews, net=TextNet(_tok().vocab_size()))
-  assert _args(plan, 2) == ["text_input_ids", "text_attention_mask"]
-
-
-def test_an_ambiguous_suffix_match_raises():
-  class TwoTexts(Dataset):
-    review = String()
-    summary = String()
-    label = Integer()
-
-  with pytest.raises(ValueError, match=r"nor exactly one '<field>_input_ids'"):
-    _text_plan(source=TwoTexts, net=TextNet(_tok().vocab_size()))
-
-
-def test_tokenizer_takes_what_from_file_returns():
-  with pytest.raises(TypeError, match="ifed.Tokenizer.from_file"):
-    _text_plan(tokenizer="tokenizer.json")
+def test_a_source_annotating_no_dataset_is_refused():
+  class NoDataset(ifed.Source):
+    def forward(self, data: torch.Tensor) -> Dict[str, torch.Tensor]:
+      return {"x": data}
+
+  with pytest.raises(ValueError, match="annotates none"):
+    build_train(net=MyNet(), source=NoDataset(), target="species", loss=Loss.cross_entropy)
+
+
+def test_an_object_source_reads_four_datasets_in_annotation_order():
+  class A(Dataset):
+    a = Float()
+
+  class B(Dataset):
+    b = Float()
+
+  class C(Dataset):
+    c = Float()
+
+  class D(Dataset):
+    d = Float()
+
+  class FourDatasets(ifed.Source):
+    def forward(self, a: A, b: B, c: C, d: D) -> Dict[str, torch.Tensor]:
+      return a.tensors()
+
+  plan = build_train(net=MyNet(), source=FourDatasets(), target="a", loss=Loss.cross_entropy)
+  assert _body(plan, "source") == "return _IFED_PERMUTE(self.src(d0, d1, d2, d3))"
+  assert type(plan.model())._ifed_local.datasets == (A, B, C, D)
+
+
+def test_a_source_returning_the_wrong_type_is_refused():
+  class WrongReturn(ifed.Source):
+    def forward(self, data: Iris) -> torch.Tensor:
+      return data.tensors()["sepal_length"]
+
+  with pytest.raises(ValueError, match=r"Dict\[str, torch.Tensor\]"):
+    build_train(net=MyNet(), source=WrongReturn(), target="species", loss=Loss.cross_entropy)
+
+
+def test_a_source_with_no_return_annotation_at_all_is_refused():
+  class NoReturnAnnotation(ifed.Source):
+    def forward(self, data: Iris):
+      return data.tensors()
+
+  with pytest.raises(ValueError, match=r"Dict\[str, torch.Tensor\]"):
+    build_train(
+      net=MyNet(), source=NoReturnAnnotation(), target="species", loss=Loss.cross_entropy,
+    )
+
+
+def test_a_frozen_parameter_and_a_buffer_on_the_source_are_not_refused():
+  plan = build_train(
+    net=MyNet(), source=FrozenParamSource(), target="species", loss=Loss.cross_entropy,
+  )
+  torch.jit.script(plan.model())
+
+
+def test_a_frozen_parameter_and_a_buffer_on_the_source_round_trip_through_the_scripted_model():
+  src = FrozenParamSource()
+  src.w.copy_(torch.tensor([7.0]))
+  src.scale.copy_(torch.tensor([2.5]))
+  plan = build_train(net=MyNet(), source=src, target="species", loss=Loss.cross_entropy)
+  scripted = torch.jit.script(plan.model())
+  tmp = tempfile.mktemp(suffix=".pt")
+  try:
+    torch.jit.save(scripted, tmp)
+    reloaded = torch.jit.load(tmp)
+    assert reloaded.src.w.item() == pytest.approx(7.0)
+    assert reloaded.src.scale.item() == pytest.approx(2.5)
+  finally:
+    if os.path.exists(tmp):
+      os.remove(tmp)
+
+
+def test_only_nets_parameters_are_seeded():
+  plan = build_train(
+    net=LinearNet(), source=FrozenParamSource(), target="species", loss=Loss.cross_entropy,
+    strategy=FedSgd(),
+  )
+  assert sorted(plan.init().params) == ["fc.bias", "fc.weight"]
+
+
+def test_plan_loss_does_not_mutate_the_callers_source_object():
+  src = FrozenParamSource()
+  plan = build_train(
+    net=LinearNet(), source=src, target="species", loss=Loss.cross_entropy,
+    strategy=FedSgd(), batch_size=None, shuffle=False,
+  )
+  rows = [
+    {"sepal_length": 5.1, "sepal_width": 3.5, "petal_length": 1.4, "petal_width": 0.2,
+     "species": 0},
+  ] * 4
+  plan.loss(plan.init().params, ifed.BuiltInDataset("Iris", rows))
+  assert src.training is True
+  assert src.scale.device.type == "cpu"
+  assert plan.model._ifed_local.model.src is not src
+
+
+@pytest.mark.skipif(not torch.backends.mps.is_available(), reason="no MPS device on this machine")
+def test_plan_loss_on_another_device_does_not_move_the_callers_source_object():
+  src = FrozenParamSource()
+  plan = build_train(
+    net=LinearNet(), source=src, target="species", loss=Loss.cross_entropy,
+    strategy=FedSgd(), batch_size=None, shuffle=False,
+  )
+  rows = [
+    {"sepal_length": 5.1, "sepal_width": 3.5, "petal_length": 1.4, "petal_width": 0.2,
+     "species": 0},
+  ] * 4
+  plan.loss(plan.init().params, ifed.BuiltInDataset("Iris", rows), device="mps")
+  assert src.scale.device.type == "cpu"
+  assert plan.model._ifed_local.model.src.scale.device.type == "mps"
+
+
+def test_a_lone_parameter_with_a_written_source_does_not_advise_bare_features():
+  class OneField(Dataset):
+    only = Integer()
+
+  def one(data: OneField) -> Dict[str, torch.Tensor]:
+    return data.tensors()
+
+  with pytest.raises(ValueError, match="Give the net a second parameter") as excinfo:
+    build_train(net=MyNet(), source=one, loss=Loss.cross_entropy, target="only")
+  assert "Pass features=" not in str(excinfo.value)
+
+
+def test_tokenizer_kwarg_is_gone():
+  with pytest.raises(TypeError, match="unexpected keyword argument 'tokenizer'"):
+    build_train(
+      net=MyNet(), source=source, target="species", loss=Loss.cross_entropy, tokenizer=None,
+    )
+
+
+def test_features_emb_kwarg_is_gone():
+  with pytest.raises(TypeError, match="unexpected keyword argument 'features_emb'"):
+    build_train(
+      net=MyNet(), source=source, target="species", loss=Loss.cross_entropy,
+      features_emb=["x"],
+    )
+
+
+def test_source_is_a_real_base_class_that_adds_nothing_to_nn_module():
+  assert ifed.Source is not torch.nn.Module
+  assert issubclass(ifed.Source, torch.nn.Module)
+  assert set(vars(ifed.Source)) - set(vars(torch.nn.Module)) <= {"__doc__", "__module__"}
+
+
+def test_emb_names_is_gone():
+  assert not hasattr(ifed, "EmbNames")
 
 
 # --- loss= ---
@@ -1950,7 +1943,7 @@ def test_a_traced_net_returning_a_dict_says_how_to_make_it_a_tuple():
     _with_net(traced, source=Iris)
 
 
-def test_a_traced_net_binds_up_to_the_cap():
+def test_a_traced_net_binds_every_column_its_schema_names():
   class Wide(nn.Module):
     def forward(self, a, b, c, d, e, f, g, h):
       return a

@@ -9,8 +9,9 @@ import torch
 from ifed_agent_abi import get_library
 get_library()
 
+from helpers import string_column as _sc
+
 Tokenizer = torch.classes.ifed.Tokenizer
-StringColumn = torch.classes.ifed.StringColumn
 
 # tests/ → sdk/ → python/ → pytorch/ → engine/ → repo root
 _TOK_JSON = os.path.normpath(os.path.join(
@@ -23,18 +24,6 @@ def _tok(max_len: int = 16) -> "torch.classes.ifed.Tokenizer":
   with open(_TOK_JSON, "r", encoding="utf-8") as f:
     blob = f.read()
   return Tokenizer(blob, max_len)
-
-
-def _sc(values: list) -> "torch.classes.ifed.StringColumn":
-  encoded = [v.encode("utf-8") for v in values]
-  offsets = [0]
-  for b in encoded:
-    offsets.append(offsets[-1] + len(b))
-  flat = b"".join(encoded)
-  return StringColumn.from_raw(
-    torch.tensor(offsets, dtype=torch.int64),
-    torch.frombuffer(bytearray(flat), dtype=torch.uint8).clone() if flat else torch.empty(0, dtype=torch.uint8),
-  )
 
 
 # --- Tokenizer custom-class construction and accessors ---
