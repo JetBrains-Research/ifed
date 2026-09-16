@@ -161,7 +161,7 @@ _FEDAVG = FedAvg()
 
 
 def build_train(*, net: torch.nn.Module,
-                source: Union[SourceFn, Type[Dataset]],
+                source: Union[SourceFn, Type[Dataset], torch.nn.Module],
                 loss: LossFn,
                 target: Optional[str] = None,
                 features: Optional[List[str]] = None,
@@ -189,11 +189,13 @@ def build_train(*, net: torch.nn.Module,
       ``**kwargs``, or a Hugging Face class -- can be handed over already traced:
       ``torch.jit.trace`` keeps its argument names, so the columns still bind by name, and a
       tuple output is read as its first element.
-    source: A ``Dataset`` class, or ``source(self, data: MyDataset) -> Dict[str, Tensor]``
-      installed as the model's own method. A class gets you ``return data.tensors()``, plus
-      ``target`` defaulting to its last numeric field; write the method when you join
-      datasets, rename, or compute a column, and name ``target=`` yourself. Either way
-      ``source()`` builds what the net reads, so nothing else reshapes the data.
+    source: A ``Dataset`` class, a free ``source(data: MyDataset) -> Dict[str, Tensor]``
+      function, or a stateful ``nn.Module`` whose ``forward`` has that same signature. A
+      module is useful when preprocessing owns scripted configuration such as category
+      vocabularies or normalization factors. A class gets you ``return data.tensors()``, plus
+      ``target`` defaulting to its last numeric field; a function or module can join datasets,
+      rename, or compute columns and must name ``target=`` itself. Either way ``source()``
+      builds what the net reads, so nothing else reshapes the data.
     loss: ``loss(output, target) -> Tensor``, or the same with a third ``data`` parameter for
       the rest of ``source()``'s columns. ``Loss.cross_entropy``, ``Loss.mse`` and
       ``Loss.bce`` are shipped. No ``self``: the row count and the mean loss the server
@@ -275,13 +277,22 @@ def build_train(*, net: torch.nn.Module,
 
   # the Dataset metaclass returns a generated view class, so this marker is the only test
   from_class = getattr(source, "_ifed_dataset", False) is True
+  source_is_module = isinstance(source, torch.nn.Module)
   if from_class:
     datasets = (source,)
     source = None
+  elif source_is_module:
+    _require_source_module(source)
+    datasets, tok_param = _source_datasets(source.forward)
+    if tok_param is not None:
+      raise ValueError(
+        "build_train(source=nn.Module) does not support tokenizer= yet; use a free source() "
+        "function when tokenization is needed."
+      )
   elif not inspect.isfunction(source):
     raise TypeError(
-      f"build_train(source=...) takes a plain function '{_SOURCE_SHAPE}', or a Dataset "
-      f"class to get one for free, got {type(source).__name__}."
+      f"build_train(source=...) takes a plain function '{_SOURCE_SHAPE}', an nn.Module, or "
+      f"a Dataset class to get one for free, got {type(source).__name__}."
     )
   else:
     _require_free_fn("source", source, _SOURCE_SHAPE, (1, 2, 3, 4))
@@ -546,7 +557,7 @@ def build_train(*, net: torch.nn.Module,
     "dump": _install("dump", _template_dump),
   }
   injected = {f"_IFED_D{i}": dataset for i, dataset in enumerate(datasets)}
-  if source is not None:
+  if source is not None and not source_is_module:
     injected["_IFED_USER_SOURCE"] = (
       _bind_tokenizer(source) if tokenizer is not None else source
     )
@@ -570,6 +581,7 @@ def build_train(*, net: torch.nn.Module,
   def __init__(self):
     FederatedModel.__init__(self, flow=flow, batch_size=batch_size)
     self.net = net
+    self.source_module = source if source_is_module else torch.nn.Identity()
     self.metrics = metrics
     self.features = list(feature_names)
     for index, column in enumerate(bound):
@@ -581,6 +593,7 @@ def build_train(*, net: torch.nn.Module,
     self.eval_data = "data" in evaluate_extras
     self.has_tok = tokenizer is not None
     self.from_class = from_class
+    self.source_is_module = source_is_module
     self.emb = list(emb_names)
     self.emb_ids = list(emb_ids)
     self.emb_mask = list(emb_mask)
@@ -611,6 +624,7 @@ def build_train(*, net: torch.nn.Module,
       "eval_data": Final[bool],
       "has_tok": Final[bool],
       "from_class": Final[bool],
+      "source_is_module": Final[bool],
       "emb": Final[List[str]],
       "emb_ids": Final[List[str]],
       "emb_mask": Final[List[str]],
@@ -890,6 +904,20 @@ def _install(attr: str, template, inject: Optional[dict] = None,
     built.__annotations__.update(annotations)
   built.__qualname__ = attr
   return built
+
+
+def _require_source_module(source: torch.nn.Module) -> None:
+  """Validate the bound ``forward`` method of a stateful source module."""
+  try:
+    params = list(inspect.signature(source.forward).parameters.values())
+  except (TypeError, ValueError):
+    raise TypeError(
+      f"build_train(source=nn.Module) could not read {type(source).__name__}.forward."
+    ) from None
+  _require_arity(
+    f"build_train(source={type(source).__name__}).forward", params,
+    _SOURCE_SHAPE, 1, len(_SOURCE_TEMPLATES),
+  )
 
 
 def _require_free_fn(kw: str, fn, shape: str, arities: Tuple[int, ...]) -> int:

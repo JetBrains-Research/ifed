@@ -863,3 +863,26 @@ def test_numeric_rows_written_in_the_script_train():
   state = _run(_floor(), iterations=2, store=store)
   assert state.metrics.overall("n") == 120.0
   assert _total_abs(state.params) > 0.0
+
+class StatefulSource(nn.Module):
+  """A source transformation whose prepared configuration belongs on the agent."""
+  def __init__(self):
+    super().__init__()
+    self.register_buffer("offset", torch.tensor(0.0))
+
+  def forward(self, data: Iris) -> Dict[str, torch.Tensor]:
+    return {
+      "features": torch.stack([
+        data.sepal_length.tensor(), data.sepal_width.tensor(),
+        data.petal_length.tensor(), data.petal_width.tensor(),
+      ], dim=1) + self.offset,
+      "species": data.species.tensor(),
+    }
+
+
+def test_stateful_source_module_compiles():
+  plan = ifed.build_train(
+    net=MyNet(), source=StatefulSource(), target="species", features=["features"],
+    loss=Loss.cross_entropy,
+  )
+  torch.jit.script(plan.model())
