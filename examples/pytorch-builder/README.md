@@ -261,12 +261,12 @@ Optimizer](../pytorch-client-optimizer/README.md) gets gradients out to a `torch
 - `ifed.build_evaluate` — the same `net=` and `source=`, plus a required `evaluate=`: every agent
   scores the weights `net=` baked into `model.pt` and nothing trains. No holdout is drawn, no
   parameters cross the wire, and only the pooled metrics come back, so the default strategy is
-  `Pool()` rather than `FedAvg()`.
+  `MetricAgg()` rather than `FedAvg()`.
 - `ifed.build_collect` — `map=` and `reduce=`, with no net and no loss: `map(raw: MyDataset) ->
   MyStats` runs on each agent, and `reduce(states: List[MyStats]) -> MyServerState` produces the
   final server state.
 
-Both keywords, plus `ifed.Mapper`, `ifed.Reducer` and `Pool`:
+Both keywords, plus `ifed.Mapper`, `ifed.Reducer` and `MetricAgg`:
 [SDK reference — plan builders](../../docs/tasks/pytorch/sdk-reference.md#plan-builders).
 
 ## Running

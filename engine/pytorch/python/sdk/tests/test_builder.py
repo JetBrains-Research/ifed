@@ -18,7 +18,7 @@ import ifed
 from ifed import (
   AggrState, AgentState, Dataset, EvalContext, EvalStage, Evaluate, FedAvg, FedSgd, Float,
   Flow, Integer, InterState, Loss, Metrics, MetricsBundle, MulticlassMetrics, Optimizer,
-  Pool, Scores, ServerState, Strategy, String, aggregate_metrics, build_train,
+  MetricAgg, Scores, ServerState, Strategy, String, aggregate_metrics, build_train,
 )
 from ifed.config import _federated_configs
 
@@ -1795,6 +1795,46 @@ def test_fedavg_leaves_a_two_way_metric_split_to_the_bundle_check():
     FedAvg().aggregate([_bundled(1.0, {"n_sum": 1.0}), _bundled(3.0, {"n_sum": 1.0, "x_sum": 1.0})])
 
 
+@pytest.mark.parametrize("strategy", [MetricAgg, FedAvg, FedSgd])
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+@pytest.mark.parametrize("kind", ["avg", "sum", "min", "max", "histogram"])
+def test_nonfinite_metrics_skip_the_whole_agent_contribution(strategy, value, kind):
+  key = "score_" + ("sum" if kind == "histogram" else kind)
+  good = _bundled(2.0, {"n_sum": 10.0, key: 4.0}, {"distribution": [1.0, 2.0]})
+  bad = _bundled(
+    100.0, {"n_sum": 90.0, key: 100.0 if kind == "histogram" else value},
+    {"distribution": [value, 3.0] if kind == "histogram" else [100.0, 200.0]},
+  )
+  metric = "distribution" if kind == "histogram" else key
+  with pytest.warns(RuntimeWarning, match=f"1: .*not finite.*{metric}"):
+    result = strategy().aggregate([good, bad])
+  assert result.metrics.scalars == {"n": 10.0, "score": 4.0}
+  assert result.metrics.histograms == {"distribution": [1.0, 2.0]}
+  if result.params is not None:
+    assert result.params["w"].item() == pytest.approx(2.0)
+
+
+def test_nonfinite_metrics_do_not_vote_for_the_majority_schema():
+  agents = [
+    _bundled(1.0, {"n_sum": 1.0, "other_avg": float("nan")}),
+    _bundled(2.0, {"n_sum": 10.0, "score_avg": 4.0}),
+    _bundled(1.0, {"n_sum": 1.0, "other_avg": float("inf")}),
+  ]
+  with pytest.warns(RuntimeWarning, match="not finite"):
+    result = MetricAgg(max_skipped=2 / 3).aggregate(agents)
+  assert result.metrics.scalars == {"n": 10.0, "score": 4.0}
+
+
+@pytest.mark.parametrize("strategy", [MetricAgg, FedAvg, FedSgd])
+def test_nonfinite_metrics_respect_the_skip_budget(strategy):
+  agents = [
+    _bundled(1.0, {"n_sum": 10.0, "score_avg": 4.0}),
+    _bundled(1.0, {"n_sum": 10.0, "score_avg": float("nan")}),
+  ]
+  with pytest.raises(ValueError, match="max_skipped=0.0"):
+    strategy(max_skipped=0.0).aggregate(agents)
+
+
 def test_fedavg_raises_when_no_agent_bundle_can_pool():
   with pytest.raises(ValueError, match="avg weight"):
     FedAvg().aggregate([
@@ -2030,10 +2070,10 @@ def test_fedsgd_is_a_fedavg_so_a_subclass_of_either_supplies_every_phase():
   assert issubclass(FedSgd, FedAvg)
 
 
-# --- Pool in isolation ---
+# --- MetricAgg in isolation ---
 
-def test_pool_never_carries_parameters_through_any_of_its_four_phases():
-  strategy = Pool()
+def test_metric_agg_never_carries_parameters_through_any_of_its_four_phases():
+  strategy = MetricAgg()
   server = strategy.init()
   agent_state, inter = strategy.prepare(server)
   aggr = strategy.aggregate([_agent(_p(1.0), 10), _agent(_p(3.0), 30)])
@@ -2043,48 +2083,48 @@ def test_pool_never_carries_parameters_through_any_of_its_four_phases():
   assert strategy.finalize(aggr, inter).params is None
 
 
-def test_pool_prepare_sends_no_parameters_even_when_the_server_state_carries_some():
+def test_metric_agg_prepare_sends_no_parameters_even_when_the_server_state_carries_some():
   # every agent measures the weights the plan baked in, not the ones a state carries
   state = ServerState(params=_p(7.0), round=0, metrics=MetricsBundle(scalars={}, histograms={}))
-  agent_state, _ = Pool().prepare(state)
+  agent_state, _ = MetricAgg().prepare(state)
   assert agent_state.params is None
 
 
-def test_pool_pools_agents_that_reported_no_row_count():
+def test_metric_agg_pools_agents_that_reported_no_row_count():
   # FedAvg would skip both for want of an 'n' to weight by
-  out = Pool().aggregate([_bundled(1.0, {"acc_avg": 0.4}), _bundled(3.0, {"acc_avg": 0.8})])
+  out = MetricAgg().aggregate([_bundled(1.0, {"acc_avg": 0.4}), _bundled(3.0, {"acc_avg": 0.8})])
   assert out.metrics.scalars["acc"] == pytest.approx(0.6)
 
 
-def test_pool_pools_an_agent_that_reported_no_rows():
-  out = Pool().aggregate([_agent(_p(1.0), 0), _agent(_p(1.0), 10)])
+def test_metric_agg_pools_an_agent_that_reported_no_rows():
+  out = MetricAgg().aggregate([_agent(_p(1.0), 0), _agent(_p(1.0), 10)])
   assert out.metrics.scalars["n"] == pytest.approx(10.0)
 
 
-def test_pool_pools_a_zero_row_agent_without_calling_it_a_skip():
+def test_metric_agg_pools_a_zero_row_agent_without_calling_it_a_skip():
   # the sum is 10.0 whether zero pools or skips, so only the absence of the warning tells them apart
   with warnings.catch_warnings():
     warnings.simplefilter("error")
-    out = Pool().aggregate([_agent(_p(1.0), 0), _agent(_p(1.0), 10)])
+    out = MetricAgg().aggregate([_agent(_p(1.0), 0), _agent(_p(1.0), 10)])
   assert out.metrics.scalars["n"] == pytest.approx(10.0)
 
 
-def test_pool_skips_an_agent_reporting_a_non_finite_n_sum():
+def test_metric_agg_skips_an_agent_reporting_a_non_finite_n_sum():
   # the round's 'n' is a sum, so one inf would be the only number the measurement reports
   with pytest.warns(RuntimeWarning, match="not finite"):
-    out = Pool().aggregate([_agent(_p(1.0), float("inf")), _agent(_p(1.0), 10)])
+    out = MetricAgg().aggregate([_agent(_p(1.0), float("inf")), _agent(_p(1.0), 10)])
   assert out.metrics.scalars["n"] == pytest.approx(10.0)
 
 
-def test_pool_skips_an_agent_reporting_a_negative_n_sum():
+def test_metric_agg_skips_an_agent_reporting_a_negative_n_sum():
   with pytest.warns(RuntimeWarning, match="negative"):
-    out = Pool().aggregate([_agent(_p(1.0), -5), _agent(_p(1.0), 10)])
+    out = MetricAgg().aggregate([_agent(_p(1.0), -5), _agent(_p(1.0), 10)])
   assert out.metrics.scalars["n"] == pytest.approx(10.0)
 
 
 @pytest.mark.parametrize("count", [float("nan"), float("inf"), -1.0])
 @pytest.mark.parametrize("key", ["n", "n_sum"])
-@pytest.mark.parametrize("strategy", [Pool, FedAvg, FedSgd])
+@pytest.mark.parametrize("strategy", [MetricAgg, FedAvg, FedSgd])
 def test_strategies_invalid_counts_do_not_outvote_a_valid_metric_schema(count, key, strategy):
   agents = [
     _bundled(100.0, {key: count, "other_avg": 9.0}),
@@ -2101,7 +2141,7 @@ def test_strategies_invalid_counts_do_not_outvote_a_valid_metric_schema(count, k
     assert out.params["w"].item() == pytest.approx(1.0)
 
 
-def test_pool_invalid_counts_do_not_change_which_valid_schema_wins():
+def test_metric_agg_invalid_counts_do_not_change_which_valid_schema_wins():
   agents = [
     _bundled(1.0, {"n_sum": float("nan"), "other_avg": 9.0}),
     _bundled(1.0, {"n_sum": 10.0, "other_avg": 9.0}),
@@ -2110,7 +2150,7 @@ def test_pool_invalid_counts_do_not_change_which_valid_schema_wins():
     _bundled(1.0, {"n_sum": -1.0, "other_avg": 9.0}),
   ]
   with pytest.warns(RuntimeWarning, match="3 of 5") as reported:
-    out = Pool(max_skipped=0.6).aggregate(agents)
+    out = MetricAgg(max_skipped=0.6).aggregate(agents)
   assert out.metrics.scalars == {"n": 20.0, "acc": pytest.approx(0.6)}
   message = str(reported[0].message)
   assert '0: "reported an \'n\' that is not finite' in message
@@ -2118,7 +2158,7 @@ def test_pool_invalid_counts_do_not_change_which_valid_schema_wins():
   assert '4: "reported a negative \'n\'' in message
 
 
-def test_pool_invalid_counts_do_not_break_a_tie_between_valid_schemas():
+def test_metric_agg_invalid_counts_do_not_break_a_tie_between_valid_schemas():
   agents = [
     _bundled(1.0, {"n_sum": 10.0, "acc_avg": 0.6}),
     _bundled(1.0, {"n_sum": 10.0, "other_avg": 9.0}),
@@ -2126,39 +2166,39 @@ def test_pool_invalid_counts_do_not_break_a_tie_between_valid_schemas():
   ]
   with pytest.warns(RuntimeWarning, match="not finite"):
     with pytest.raises(ValueError, match="key sets differ"):
-      Pool(max_skipped=1.0).aggregate(agents)
+      MetricAgg(max_skipped=1.0).aggregate(agents)
 
 
-def test_pool_invalid_counts_still_count_toward_the_skip_budget():
+def test_metric_agg_invalid_counts_still_count_toward_the_skip_budget():
   agents = [
     _bundled(1.0, {"n_sum": float("nan"), "other_avg": 9.0}),
     _bundled(1.0, {"n_sum": 10.0, "acc_avg": 0.6}),
     _bundled(1.0, {"n_sum": -1.0, "other_avg": 9.0}),
   ]
   with pytest.raises(ValueError, match="max_skipped=0.5"):
-    Pool().aggregate(agents)
+    MetricAgg().aggregate(agents)
 
 
-def test_pool_raises_in_its_own_words_when_every_row_count_is_unusable():
-  with pytest.raises(ValueError, match="Pool has no agent metrics it can pool"):
-    Pool().aggregate([_agent(_p(1.0), float("inf")), _agent(_p(1.0), -5)])
+def test_metric_agg_raises_in_its_own_words_when_every_row_count_is_unusable():
+  with pytest.raises(ValueError, match="MetricAgg has no agent metrics it can pool"):
+    MetricAgg().aggregate([_agent(_p(1.0), float("inf")), _agent(_p(1.0), -5)])
 
 
-def test_pool_pools_an_agent_whose_parameters_are_not_finite():
+def test_metric_agg_pools_an_agent_whose_parameters_are_not_finite():
   # nothing averages the parameters, so a nan among them cannot reach the round's result
-  out = Pool().aggregate([_agent(_p(float("nan")), 10), _agent(_p(1.0), 10)])
+  out = MetricAgg().aggregate([_agent(_p(float("nan")), 10), _agent(_p(1.0), 10)])
   assert out.metrics.scalars["n"] == pytest.approx(20.0)
   assert out.params is None
 
 
-def test_pool_pools_an_agent_that_sent_no_parameters_at_all():
-  out = Pool().aggregate([_agent(None, 10), _agent(_p(1.0), 10)])
+def test_metric_agg_pools_an_agent_that_sent_no_parameters_at_all():
+  out = MetricAgg().aggregate([_agent(None, 10), _agent(_p(1.0), 10)])
   assert out.metrics.scalars["n"] == pytest.approx(20.0)
 
 
-def test_pool_skips_the_agent_whose_avg_weight_cannot_pool():
+def test_metric_agg_skips_the_agent_whose_avg_weight_cannot_pool():
   with pytest.warns(RuntimeWarning, match="avg weight"):
-    out = Pool().aggregate([
+    out = MetricAgg().aggregate([
       _bundled(1.0, {"acc_avg": 0.9}, weights={"acc_avg": -1.0}),
       _bundled(1.0, {"acc_avg": 0.4}, weights={"acc_avg": 1.0}),
       _bundled(1.0, {"acc_avg": 0.8}, weights={"acc_avg": 1.0}),
@@ -2166,57 +2206,57 @@ def test_pool_skips_the_agent_whose_avg_weight_cannot_pool():
   assert out.metrics.scalars["acc"] == pytest.approx(0.6)
 
 
-def test_pool_raises_when_no_agent_reported_a_bundle_it_can_pool():
-  with pytest.raises(ValueError, match="Pool has no agent metrics it can pool"):
-    Pool().aggregate([
+def test_metric_agg_raises_when_no_agent_reported_a_bundle_it_can_pool():
+  with pytest.raises(ValueError, match="MetricAgg has no agent metrics it can pool"):
+    MetricAgg().aggregate([
       _bundled(1.0, {"acc_avg": 0.4}, weights={"acc_avg": float("nan")}),
       _bundled(3.0, {"acc_avg": 0.8}, weights={"acc_avg": float("inf")}),
     ])
 
 
-def test_pool_aggregate_on_an_empty_agent_list_raises_value_error_not_index_error():
+def test_metric_agg_aggregate_on_an_empty_agent_list_raises_value_error_not_index_error():
   with pytest.raises(ValueError, match="of the 0 agents"):
-    Pool().aggregate([])
+    MetricAgg().aggregate([])
 
 
-def test_pool_pools_a_round_whose_skipped_share_is_within_max_skipped():
+def test_metric_agg_pools_a_round_whose_skipped_share_is_within_max_skipped():
   with pytest.warns(RuntimeWarning, match="majority"):
-    out = Pool(max_skipped=0.25).aggregate([
+    out = MetricAgg(max_skipped=0.25).aggregate([
       _bundled(1.0, {"acc_avg": 0.4}), _bundled(1.0, {"acc_avg": 0.6}),
       _bundled(1.0, {"acc_avg": 0.8}), _bundled(1.0, {"other_avg": 9.0}),
     ])
   assert out.metrics.scalars["acc"] == pytest.approx(0.6)
 
 
-def test_pool_fails_the_round_when_the_skipped_share_is_over_max_skipped():
+def test_metric_agg_fails_the_round_when_the_skipped_share_is_over_max_skipped():
   with pytest.raises(ValueError, match="max_skipped=0.25"):
-    Pool(max_skipped=0.25).aggregate([
+    MetricAgg(max_skipped=0.25).aggregate([
       _bundled(1.0, {"acc_avg": 0.4}), _bundled(1.0, {"acc_avg": 0.6}),
       _bundled(1.0, {"a_avg": 1.0}), _bundled(1.0, {"b_avg": 2.0}),
     ])
 
 
-def test_pool_with_max_skipped_zero_fails_on_a_single_bad_agent():
+def test_metric_agg_with_max_skipped_zero_fails_on_a_single_bad_agent():
   with pytest.raises(ValueError, match="max_skipped=0"):
-    Pool(max_skipped=0.0).aggregate([
+    MetricAgg(max_skipped=0.0).aggregate([
       _bundled(1.0, {"acc_avg": 0.4}), _bundled(1.0, {"acc_avg": 0.6}),
       _bundled(1.0, {"other_avg": 9.0}),
     ])
 
 
-def test_pool_rejects_a_max_skipped_outside_zero_to_one():
+def test_metric_agg_rejects_a_max_skipped_outside_zero_to_one():
   with pytest.raises(ValueError, match="max_skipped"):
-    Pool(max_skipped=1.5)
+    MetricAgg(max_skipped=1.5)
 
 
-@pytest.mark.parametrize("strategy", [FedAvg, Pool])
+@pytest.mark.parametrize("strategy", [FedAvg, MetricAgg])
 def test_a_numpy_float_is_a_number_for_max_skipped(strategy):
   # np.float32 is not a float subclass, so an isinstance((int, float)) check would refuse it
   assert strategy(max_skipped=numpy.float32(0.5)).max_skipped == pytest.approx(0.5)
   assert strategy(max_skipped=numpy.float64(0.25)).max_skipped == pytest.approx(0.25)
 
 
-@pytest.mark.parametrize("strategy", [FedAvg, Pool])
+@pytest.mark.parametrize("strategy", [FedAvg, MetricAgg])
 def test_a_bool_is_not_a_share_of_a_round(strategy):
   # True is a Real in range, so it would otherwise pass as "skip the whole round"
   with pytest.raises(ValueError, match="max_skipped"):
@@ -2225,38 +2265,38 @@ def test_a_bool_is_not_a_share_of_a_round(strategy):
     strategy(max_skipped=False)
 
 
-def test_pool_rejects_a_max_skipped_that_is_not_a_number():
+def test_metric_agg_rejects_a_max_skipped_that_is_not_a_number():
   with pytest.raises(ValueError, match="max_skipped"):
-    Pool(max_skipped="0.9")
+    MetricAgg(max_skipped="0.9")
 
 
-def test_pool_runs_no_optimizer_and_one_local_epoch():
-  assert Pool().optimizer is None
-  assert Pool().local_epochs == 1
+def test_metric_agg_runs_no_optimizer_and_one_local_epoch():
+  assert MetricAgg().optimizer is None
+  assert MetricAgg().local_epochs == 1
 
 
-def test_pool_finalize_counts_the_round():
-  out = Pool().finalize(
+def test_metric_agg_finalize_counts_the_round():
+  out = MetricAgg().finalize(
     AggrState(params=None, metrics=MetricsBundle(scalars={}, histograms={})),
     InterState(round=4),
   )
   assert out.round == 5
 
 
-def test_pool_finalize_carries_the_pooled_metrics_into_the_server_state():
+def test_metric_agg_finalize_carries_the_pooled_metrics_into_the_server_state():
   bundle = MetricsBundle(scalars={"acc": 0.5}, histograms={})
-  out = Pool().finalize(AggrState(params=None, metrics=bundle), InterState(round=0))
+  out = MetricAgg().finalize(AggrState(params=None, metrics=bundle), InterState(round=0))
   assert out.metrics is bundle
 
 
-def test_pool_is_not_a_fedavg_so_it_inherits_none_of_the_averaging():
-  assert not issubclass(Pool, FedAvg)
+def test_metric_agg_is_not_a_fedavg_so_it_inherits_none_of_the_averaging():
+  assert not issubclass(MetricAgg, FedAvg)
 
 
 # --- the Strategy shape ---
 
-def test_pool_matches_the_strategy_shape():
-  assert isinstance(Pool(), Strategy)
+def test_metric_agg_matches_the_strategy_shape():
+  assert isinstance(MetricAgg(), Strategy)
 
 
 def test_the_shipped_strategies_match_the_strategy_shape():

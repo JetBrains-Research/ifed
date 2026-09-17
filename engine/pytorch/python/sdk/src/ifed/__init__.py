@@ -80,7 +80,7 @@ from ifed.builder import (
   SourceFn, Target, build_collect, build_evaluate, build_train,
 )
 from ifed.builder.hooks import Loss
-from ifed.builder.strategies import FedAvg, FedSgd, Pool, Strategy
+from ifed.builder.strategies import FedAvg, FedSgd, MetricAgg, Strategy
 
 
 __all__ = [
@@ -97,7 +97,7 @@ __all__ = [
   "ParquetDataset", "Plan",
   "session", "submit",
   "AgentState", "AggrState", "Evaluate", "InterState", "ServerState",
-  "FedAvg", "FedSgd", "Pool", "Loss", "Strategy",
+  "FedAvg", "FedSgd", "MetricAgg", "Loss", "Strategy",
   "Source", "Mapper", "Reducer", "build_collect", "build_evaluate", "build_train",
   "SourceFn", "LossFn", "EvaluateFn", "Rows", "Scores", "Output", "Target", "LossValue",
 ]

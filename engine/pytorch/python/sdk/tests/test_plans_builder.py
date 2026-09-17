@@ -303,7 +303,7 @@ EVALUATE_PLAN = '''\
   import torch.nn as nn
 
   import ifed
-  from ifed import Dataset, Float, Integer, Metrics, Pool
+  from ifed import Dataset, Float, Integer, Metrics, MetricAgg
 
 
   class Held(Dataset):
@@ -328,7 +328,7 @@ EVALUATE_PLAN = '''\
     seen = float(target.size(0))
     hot = float((target == 1).sum().item())
     out: Dict[str, float] = {"acc": hot / seen}
-    # the key set an agent reports follows its own rows, which is what Pool has to settle
+    # the key set an agent reports follows its own rows, which is what MetricAgg has to settle
     if hot > 0.0:
       out["rare"] = hot
     return out
@@ -337,7 +337,7 @@ EVALUATE_PLAN = '''\
   plan = ifed.build_evaluate(
     net=Tiny(), source=source, target="label", evaluate=score,
     metrics=Metrics().register(avg=["acc", "rare"]),
-    strategy=Pool(__POOL__),
+    strategy=MetricAgg(__METRIC_AGG__),
   )
   Model, init, prepare, aggregate, finalize = (
     plan.model, plan.init, plan.prepare, plan.aggregate, plan.finalize,
@@ -361,7 +361,7 @@ EVALUATE_AGENTS = (
 @pytest.fixture(scope="module")
 def measured():
   base = tempfile.mkdtemp(prefix="ifed-test-plans-evaluate-")
-  files = {"plan.py": EVALUATE_PLAN.replace("__POOL__", "")}
+  files = {"plan.py": EVALUATE_PLAN.replace("__METRIC_AGG__", "")}
   try:
     yield _played(files, "plan.py", EVALUATE_AGENTS, base)
   finally:
@@ -371,7 +371,7 @@ def measured():
 @pytest.fixture(scope="module")
 def over_budget():
   base = tempfile.mkdtemp(prefix="ifed-test-plans-budget-")
-  files = {"plan.py": EVALUATE_PLAN.replace("__POOL__", "max_skipped=0.0")}
+  files = {"plan.py": EVALUATE_PLAN.replace("__METRIC_AGG__", "max_skipped=0.0")}
   try:
     yield _refused(files, "plan.py", EVALUATE_AGENTS, base)
   finally:
@@ -397,7 +397,7 @@ def test_a_round_whose_agents_report_different_metric_keys_still_finishes(measur
 
 
 def test_the_agent_off_the_majority_metric_keys_is_skipped_with_a_warning(measured):
-  assert "Pool skipped 1 of 3 agent results" in measured.stderr
+  assert "MetricAgg skipped 1 of 3 agent results" in measured.stderr
   assert "off the majority metric keys" in measured.stderr
 
 
@@ -416,7 +416,7 @@ def test_a_round_that_skips_more_than_max_skipped_fails(over_budget):
 
 def test_the_round_over_max_skipped_fails_after_a_clean_compile(over_budget):
   assert "Compilation successful!" in over_budget.stdout
-  assert "Pool skipped 1 of 3 agent results" in over_budget.stderr
+  assert "MetricAgg skipped 1 of 3 agent results" in over_budget.stderr
 
 
 # --- what the Kotlin reader types ---

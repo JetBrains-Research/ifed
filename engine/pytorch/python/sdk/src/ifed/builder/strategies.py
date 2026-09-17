@@ -72,6 +72,11 @@ def _poolable(agent_states: list, strategy: str) -> Tuple[List[int], Dict[int, s
   for i, state in enumerate(agent_states):
     weights = state.metrics.avg_weights or {}
     bad = {k: w for k, w in weights.items() if not math.isfinite(w) or w < 0.0}
+    bad_scalars = [key for key, value in state.metrics.scalars.items() if not math.isfinite(value)]
+    bad_histograms = [
+      key for key, values in state.metrics.histograms.items()
+      if any(not math.isfinite(value) for value in values)
+    ]
     n = _rows_reported(state.metrics)
     if bad:
       skipped[i] = f"reported an avg weight that cannot pool ({bad})"
@@ -79,6 +84,10 @@ def _poolable(agent_states: list, strategy: str) -> Tuple[List[int], Dict[int, s
       skipped[i] = f"reported an 'n' that is not finite ({n})"
     elif n is not None and n < 0.0:
       skipped[i] = f"reported a negative 'n' ({n})"
+    elif bad_scalars:
+      skipped[i] = f"reported scalar metrics that are not finite: {bad_scalars}"
+    elif bad_histograms:
+      skipped[i] = f"reported histogram counts that are not finite: {bad_histograms}"
     else:
       groups.setdefault(_bundle_keys(state.metrics), []).append(i)
 
@@ -168,8 +177,8 @@ class FedAvg:
   """Federated averaging as the four server phases ``build_train`` needs.
 
   An agent result the round cannot use is skipped with a warning rather than failing the
-  round: no params at all or an empty params dict, a nan or inf, a parameter schema or a set
-  of metric keys the majority of the round disagrees with, a row count it cannot weight by,
+  round: no params at all or an empty params dict, a nan or inf in parameters or metric values,
+  a parameter schema or metric keys the majority disagrees with, a row count it cannot weight by,
   or a row count a millionfold over the round's own median. Skipping is all or nothing -- a
   skipped agent's metrics stay out of the round's bundle too, so the reported ``n`` counts
   the rows that shaped the model. Past ``max_skipped`` of the round, and on a round where
@@ -302,8 +311,8 @@ class FedSgd(FedAvg):
     )
 
 
-class Pool:
-  """Pool the agents' metrics and leave the model alone: the four phases of a measuring round.
+class MetricAgg:
+  """Aggregate the agents' metrics and leave the model alone: the four phases of a measuring round.
 
   Nothing but metrics travels. ``prepare`` sends no parameters, so every agent measures the
   weights the plan baked into the model, and ``finalize`` carries none forward either -- the
@@ -312,8 +321,8 @@ class Pool:
   sends none -- ``prepare`` carries none out and the agent dumps an empty params dict.
 
   An agent whose metrics the round cannot pool is skipped with a warning rather than failing
-  the round: an avg weight, or a row count ``n`` where the round reports one, that is negative
-  or not finite, or a set of metric keys the majority of the round disagrees with. An agent
+  the round: a non-finite scalar metric or histogram count; a negative or non-finite avg weight
+  or row count ``n``; or a set of metric keys the majority of the round disagrees with. An agent
   that reports no rows is pooled, not skipped -- an empty shard is a measurement, and nothing
   here weights by the count. Past ``max_skipped`` of the round, and on a round where nothing
   is poolable, it fails instead.

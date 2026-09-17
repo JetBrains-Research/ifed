@@ -87,7 +87,7 @@ names match exactly and skips the rest, so a name emitted only when the data ask
 
 | | |
 |---|---|
-| `strategy=` | `Pool()` — pools metrics, carries no parameters. `FedAvg`/`FedSgd` here find every agent unusable and the round fails on the server in round one: they average parameters and this flow sends none |
+| `strategy=` | `MetricAgg()` — pools metrics, carries no parameters. `FedAvg`/`FedSgd` here find every agent unusable and the round fails on the server in round one: they average parameters and this flow sends none |
 | iterations | `ifed.submit` runs **one**; nothing carries forward, so a second round would re-measure the same weights and replace the first pool |
 | `batch_size=` | `1024`, against `build_train`'s 32 — no optimizer steps, so the batch only sets how many passes the round makes. Lower it for a wide net: 1024 rows still hold ~32x the activations of 32 |
 | `loss=` | there is none to pass: no gradient, so no `loss` scalar and no `plan.loss` either |

@@ -9,7 +9,7 @@ import torch.nn as nn
 
 import ifed
 from ifed import (
-  Dataset, Evaluate, FedAvg, Float, Flow, Integer, Loss, Metrics, MulticlassMetrics, Pool,
+  Dataset, Evaluate, FedAvg, Float, Flow, Integer, Loss, Metrics, MulticlassMetrics, MetricAgg,
   build_evaluate, multiclass_metrics,
 )
 from ifed.config import _federated_configs
@@ -149,7 +149,7 @@ def test_the_model_scripts():
 
 
 def test_the_strategy_defaults_to_pool():
-  assert _floor().aggregate.__func__ is Pool.aggregate
+  assert _floor().aggregate.__func__ is MetricAgg.aggregate
 
 
 def test_a_strategy_of_your_own_replaces_pool():
@@ -162,7 +162,7 @@ def test_evaluation_does_not_read_training_strategy_options(attribute):
   def unexpected(self):
     raise AssertionError(f"evaluation read {attribute}")
 
-  strategy = type("MeasuringStrategy", (Pool,), {attribute: property(unexpected)})()
+  strategy = type("MeasuringStrategy", (MetricAgg,), {attribute: property(unexpected)})()
   plan = _floor(strategy=strategy)
   assert plan.aggregate.__self__ is strategy
 

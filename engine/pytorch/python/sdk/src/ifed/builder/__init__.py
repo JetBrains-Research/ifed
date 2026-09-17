@@ -34,7 +34,7 @@ from ifed.builder.hooks import (
 )
 from ifed.builder import local as _local
 from ifed.metrics import Metrics
-from ifed.builder.strategies import FedAvg, Pool, Strategy
+from ifed.builder.strategies import FedAvg, MetricAgg, Strategy
 from ifed.task import Plan
 from ifed.types import Dataset
 
@@ -166,7 +166,7 @@ class Evaluate:
 
 # read-only config, so one instance is the default for every build
 _FEDAVG = FedAvg()
-_POOL = Pool()
+_METRIC_AGG = MetricAgg()
 
 
 def build_train(*, net: torch.nn.Module,
@@ -347,7 +347,7 @@ def build_evaluate(*, net: torch.nn.Module,
                    features: Optional[List[str]] = None,
                    batch_size: Optional[int] = 1024,
                    metrics: Optional[Metrics] = None,
-                   strategy: Strategy = _POOL,
+                   strategy: Strategy = _METRIC_AGG,
                    input_dir: Union[str, "os.PathLike", None] = None) -> Plan:
   """Assemble a measuring ``Plan``: every agent scores ``net`` on its own rows, nothing trains.
 
@@ -403,7 +403,7 @@ def build_evaluate(*, net: torch.nn.Module,
     metrics: The accumulator ``evaluate`` measures into. Every name ``evaluate`` returns is
       registered on it first, which is what says how the score reduces across agents:
       ``Metrics().register(avg=['acc'])``.
-    strategy: The object owning the four server phases. Defaults to ``Pool()``, which pools
+    strategy: The object owning the four server phases. Defaults to ``MetricAgg()``, which pools
       the metrics and carries no parameters either way. A strategy that averages parameters --
       ``FedAvg``, ``FedSgd`` -- is not just a poor default: this round sends none, so it finds
       every agent unusable and the round fails on the server in round one.
@@ -516,7 +516,7 @@ def build_collect(*, map: Union[Callable, Mapper], reduce: Union[Callable, Reduc
       stands alone -- ``reduce`` sees only the agents of the round it runs in, and its return
       replaces the state instead of being added to it, so nothing accumulates across rounds,
       which is why ``submit`` defaults this plan to one iteration. It is also the whole server
-      side, and the trust boundary with it: none of the guards ``FedAvg`` and ``Pool`` apply
+      side, and the trust boundary with it: none of the guards ``FedAvg`` and ``MetricAgg`` apply
       run here -- no non-finite value skipped, no majority key filter, no outlier weight cap,
       no ``max_skipped`` budget -- and its return is the result, so there is no next round to
       recover in. One agent sending ``inf`` reaches ``task.result()`` unless ``reduce`` checks.
@@ -780,7 +780,7 @@ def _resolve_training_strategy(strategy, net, caller: str):
 
 def _resolve_strategy(strategy, caller: str):
   """Resolve and validate the four server phase callbacks."""
-  if strategy is _POOL:
+  if strategy is _METRIC_AGG:
     strategy = copy.copy(strategy)
   phases = {}
   for phase, (shape, arity) in _PHASES.items():

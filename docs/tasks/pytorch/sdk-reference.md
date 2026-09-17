@@ -128,7 +128,7 @@ The round reports two numbers of its own under no stage prefix, read with `bundl
 
 ### `build_evaluate`
 
-**`build_evaluate(*, net: nn.Module, source: type[Dataset] | SourceFn | Source, evaluate: EvaluateFn, target: str | None = None, features: list[str] | None = None, batch_size: int | None = 1024, metrics: Metrics | None = None, strategy: Strategy = Pool(), input_dir: str | None = None) -> Plan`** — assemble a measuring plan: every agent scores `net` on its own rows, nothing trains.
+**`build_evaluate(*, net: nn.Module, source: type[Dataset] | SourceFn | Source, evaluate: EvaluateFn, target: str | None = None, features: list[str] | None = None, batch_size: int | None = 1024, metrics: Metrics | None = None, strategy: Strategy = MetricAgg(), input_dir: str | None = None) -> Plan`** — assemble a measuring plan: every agent scores `net` on its own rows, nothing trains.
 
 The weights measured are the ones `net=` carries into the compiled `model.pt`, so load a checkpoint into it before the build to score that checkpoint. The net's parameters are neither sent nor aggregated, so every agent scores exactly those weights, and no holdout is drawn — every row `source()` returns is scored. Nothing carries forward, so `ifed.submit` defaults this plan to **one** iteration: a second round would measure the same weights and its pool would replace the first round's. It is the same round a hand-written `Flow.Evaluate` plan expresses, assembled for you.
 
@@ -139,7 +139,7 @@ The weights measured are the ones `net=` carries into the compiled `model.pt`, s
 - `features` — the fields cat'd into the net's input, in order. Defaults to every numeric field except `target`, and is refused when the net reads its columns by name.
 - `batch_size` — rows per forward pass, or `None` for the whole dataset in one batch, which copies it: the agent holds the rows twice at peak. A throughput knob here, not a training knob: nothing steps an optimizer, so the batch only decides how many rows one pass carries, which is why the default is 1024 where `build_train`'s is 32. It is a trade, not a free win: the pass takes no gradient, but 1024 rows still hold ~32x the activations of 32 on agent hardware you do not pick, so lower it for a net whose layers are wide.
 - `metrics` — the accumulator `evaluate` measures into. Every name `evaluate` returns is registered on it first, and that registration is what says how the score pools across agents. The default `Metrics()` registers nothing, so it is refused: pass `Metrics().register(avg=["acc"])`, or a `BinaryMetrics`/`MulticlassMetrics(n)`/`RegressionMetrics` whose own `update()` names its keys.
-- `strategy` — the object owning the four server phases. Defaults to [`Pool()`](#pool), which pools the metrics and carries no parameters. A strategy that averages parameters — `FedAvg`, `FedSgd` — is not just a poor default: this round sends none, so it finds every agent unusable and the round fails on the server in round one.
+- `strategy` — the object owning the four server phases. Defaults to [`MetricAgg()`](#metricagg), which pools the metrics and carries no parameters. A strategy that averages parameters — `FedAvg`, `FedSgd` — is not just a poor default: this round sends none, so it finds every agent unusable and the round fails on the server in round one.
 - `input_dir` — the directory the build reads from. Must exist. Defaults to the caller's directory.
 
 ```python
@@ -162,7 +162,7 @@ Three things to know when moving over from `build_train(evaluate=...)`:
 **`build_collect(*, map: Callable | Mapper, reduce: Callable | Reducer, input_dir: str | None = None) -> Plan`** — assemble a map-reduce plan: every agent measures its own rows, the server reduces. No net, no loss, no `forward`, no metrics.
 
 - `map` — `map(raw: MyDataset) -> MyStats`, or an [`ifed.Mapper`](#mapper) instance whose `forward` is that function. It is scripted and runs once per round over the agent's whole dataset, reading the dataset through the view its annotation names. What it returns is what the agent sends, so return aggregates: sized O(columns), not O(rows), because the server holds every agent's stats at once — `reduce` is handed the whole list, so a `Reducer` cannot stream them.
-- `reduce` — `reduce(states: List[MyStats]) -> MyServerState`, or an [`ifed.Reducer`](#reducer) instance whose `reduce` is that method. Plain Python on the server, never scripted. What it returns is the **final** server state, the one `task.result()` hands back: there is no finalize to write after it, so saving the result is the caller's own business. It is also the whole server side, and the trust boundary with it: none of the guards `FedAvg` and `Pool` apply run here — no non-finite value skipped, no majority key filter, no outlier weight cap, no `max_skipped` budget — and its return is the result, so there is no next round to recover in. One agent sending `inf` reaches `task.result()` unless `reduce` checks. Each round stands alone — `reduce` sees only the agents of its own round and its return replaces the state rather than adding to it — so `ifed.submit` defaults this plan to **one** iteration.
+- `reduce` — `reduce(states: List[MyStats]) -> MyServerState`, or an [`ifed.Reducer`](#reducer) instance whose `reduce` is that method. Plain Python on the server, never scripted. What it returns is the **final** server state, the one `task.result()` hands back: there is no finalize to write after it, so saving the result is the caller's own business. It is also the whole server side, and the trust boundary with it: none of the guards `FedAvg` and `MetricAgg` apply run here — no non-finite value skipped, no majority key filter, no outlier weight cap, no `max_skipped` budget — and its return is the result, so there is no next round to recover in. One agent sending `inf` reaches `task.result()` unless `reduce` checks. Each round stands alone — `reduce` sees only the agents of its own round and its return replaces the state rather than adding to it — so `ifed.submit` defaults this plan to **one** iteration.
 - `input_dir` — the directory the build reads from, so a relative path in the `Mapper`'s `__init__` or in `Reducer.init` resolves against it. Must exist. Defaults to the caller's directory.
 
 ```python
@@ -262,9 +262,9 @@ class Totals(ifed.Reducer):
 plan = ifed.build_collect(map=add, reduce=Totals())
 ```
 
-### `Pool`
+### `MetricAgg`
 
-**`Pool(*, max_skipped: float = 0.5)`** — the four server phases of a round that trains nothing: pool the agents' metrics and leave the model alone. The default `strategy=` for [`build_evaluate`](#build_evaluate).
+**`MetricAgg(*, max_skipped: float = 0.5)`** — the four server phases of a round that trains nothing: pool the agents' metrics and leave the model alone. The default `strategy=` for [`build_evaluate`](#build_evaluate).
 
 - `max_skipped` — how much of a round may be skipped before the round fails, as a share of the agents in it. `0.0` fails on the first unusable agent; `1.0` pools whatever is left.
 
@@ -272,12 +272,14 @@ No parameters travel in any of the four phases. `prepare` sends none, so every a
 
 An agent whose metrics the round cannot pool is skipped with a `RuntimeWarning` instead of failing the round — an avg weight, or a row count `n` where the round reports one, that is negative or not finite, or a set of metric keys the majority of the round disagrees with. An agent that reports no rows is pooled, not skipped: an empty shard is a measurement, and nothing here weights by the count. Past `max_skipped` of the round, and on a round where nothing is poolable, it fails instead.
 
-`Pool`, `FedAvg` and `FedSgd` reject invalid row counts and average weights before choosing
-the majority metric schema. Those rejected agents still count toward `max_skipped`; a tie
-between the remaining schemas fails instead of choosing one arbitrarily.
+`MetricAgg`, `FedAvg` and `FedSgd` reject invalid row counts and average weights, and any scalar
+metric or histogram bin count containing `NaN` or infinity, before choosing the majority
+metric schema. The agent's entire contribution is skipped, including its parameters when
+training. Those rejected agents still count toward `max_skipped`; a tie between the remaining
+schemas fails instead of choosing one arbitrarily.
 
 ```python
-strategy = ifed.Pool(max_skipped=0.0)   # one unusable agent fails the round
+strategy = ifed.MetricAgg(max_skipped=0.0)   # one unusable agent fails the round
 ```
 
 ---
