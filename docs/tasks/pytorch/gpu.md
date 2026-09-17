@@ -47,6 +47,13 @@ None. Apple Silicon agents detect MPS automatically; the standard libtorch downl
 
 You should not see device mismatch errors in `forward()`/`loss()` — by the time those run, both model and data are already on the target device.
 
+`ifed.Source` and `ifed.Mapper` read CPU dataset views. Keep their preprocessing tensor state as
+ordinary CPU attributes, such as `self.scale = torch.tensor([[2.0]], device="cpu")`, and put
+network layers in `net=`. Ordinary tensor attributes stay on CPU when the model moves to a GPU;
+registered buffers and parameters move with it and can cause a device mismatch with the views.
+See [CPU tensor state](sdk-reference.md#cpu-tensor-state) for a `build_train` example and
+serialization details.
+
 ## See also
 
 - [Model](model.md) — TorchScript constraints (apply identically on CPU and GPU).

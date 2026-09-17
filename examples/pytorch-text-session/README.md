@@ -85,9 +85,12 @@ so the path has to resolve against `reviews.py` itself — hence
 the source already holds instead of loading it twice.
 
 The source is baked in, not trained: `strategy.seed` comes from `net=` alone, and a
-`requires_grad` parameter on a source is refused at build time. Tensor state on a source is
-CPU-only in practice — the model moves to the device before `source()` runs over CPU views
-(issue #321) — but a tokenizer is a script object, so this source is unaffected.
+`requires_grad` parameter on a source is refused at build time. The source carries preprocessing
+state; network layers belong in `net=`. Its dataset views stay on CPU, including on GPU agents.
+If you add tensor state, use ordinary CPU attributes so they stay with those views when the
+model moves to a GPU; registered buffers and parameters move with the model. The tokenizer is
+a script object and needs no device handling. See
+[CPU tensor state](../../docs/tasks/pytorch/sdk-reference.md#cpu-tensor-state).
 
 ## The data
 

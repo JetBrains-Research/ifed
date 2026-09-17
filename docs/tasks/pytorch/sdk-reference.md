@@ -206,7 +206,11 @@ Base class for a `map` that carries state. Subclass it and write `forward(self, 
 
 Whatever `__init__` puts on `self` — a column list read off `MyDataset.schema`, a vocabulary, a threshold — is scripted into `model.pt` and travels to every agent. Reach for it over a free function whenever the map needs state: a free function cannot iterate a list constant under TorchScript, while a `List[str]` set on `self` iterates fine. Its parameters never travel, so a `requires_grad` one is refused.
 
-Tensor state is CPU-only in practice, exactly as it is on `source=`. The agent moves the model to the device before running the map over CPU views, so a `forward` that reads its own buffer or parameter raises a device mismatch on a GPU agent (issue #321). Hold a threshold as a `Final[float]` and a lookup as a `Dict[str, float]`; non-tensor state is unaffected.
+The map reads CPU dataset views, including on GPU agents. Store tensor state as ordinary CPU
+attributes, such as `self.scale = torch.tensor([[2.0]], device="cpu")`. These are serialized in
+`model.pt` and stay on CPU when the model moves to a GPU. Registered buffers and parameters move
+with the model and can cause a device mismatch with the views. The same convention applies to
+[`Source`](#cpu-tensor-state).
 
 ```python
 class ColumnSums(ifed.Mapper):
@@ -1026,23 +1030,21 @@ directory is your own instead, so `Path(__file__).with_name(...)` is the form th
 either way. Sizing the embedding then reads the tokenizer the source already holds, so nothing
 loads it twice.
 
-A vocabulary, a lookup table, a list of thresholds and a registered buffer ride along the same
+A vocabulary, a lookup table, a list of thresholds and an ordinary tensor attribute ride along the same
 way. Three consequences:
 
 - Everything it holds ships to every agent inside `model.pt`. A 5 MB tokenizer is nothing; a
   500 MB table is a download per agent per round.
-- Its parameters are never trained — `strategy.seed` comes from `net=` alone — and a buffer an
+- Its parameters are never trained — `strategy.seed` comes from `net=` alone — and state an
   agent mutates during a round stays there: never aggregated, never sent back.
-- Tensor state is CPU-only in practice. Both the agent and `plan.loss` move the model to the
-  device before running `source()` over CPU views, so a `forward` that reads its own buffer or
-  parameter raises a device mismatch on a GPU agent (issue #321). Non-tensor state — a tokenizer,
-  a dict, a list — is unaffected.
+- The source carries preprocessing state; network layers such as `nn.Linear` and `nn.Embedding`
+  belong in `net=`. Its dataset views stay on CPU, including on GPU agents and in `plan.loss`.
 
 What `source=` a module refuses, each with the fix in the message:
 
-- a parameter with `requires_grad`. The `net.*` dump filter drops it, so round 2 fails with
-  `state carries no parameter 'src.<name>'`; move it into `net=`, or call `requires_grad_(False)`
-  on it if it is a fixed table.
+- a parameter with `requires_grad`. Only `net=` parameters participate in training and
+  aggregation; move trainable layers into `net=` and store fixed tables as ordinary CPU tensor
+  attributes. Frozen parameters pass this check but still move with the model.
 - a scripted or traced module. Its `forward` annotations are gone by then, and a trace could
   never have run over a dataset view. Only `net=` takes a traced module.
 - the same object as `net=` — one module cannot both train and transform.
@@ -1051,6 +1053,49 @@ What `source=` a module refuses, each with the fix in the message:
   the class is `forward`.
 - a `forward` returning anything but `Dict[str, torch.Tensor]`, the `ifed.Rows` alias.
 - a `forward` annotating no `Dataset`, the same refusal a free `source()` gets.
+
+#### CPU tensor state
+
+Store preprocessing tensors as ordinary CPU attributes. They are included in the scripted
+`model.pt`, although they are absent from `state_dict()`. Moving the model with `.to(device)`
+moves registered buffers and parameters, including frozen ones, but leaves ordinary tensor
+attributes on their original device. This keeps source state alongside its CPU dataset views
+while `net=` and its training batches use the selected device.
+
+```python
+import torch
+import ifed
+
+class Samples(ifed.Dataset):
+    x = ifed.Float()
+    y = ifed.Float()
+
+class ScaledSource(ifed.Source):
+    def __init__(self):
+        super().__init__()
+        self.scale = torch.tensor([[2.0]], device="cpu")
+
+    def forward(self, data: Samples) -> ifed.Rows:
+        return {
+            "x": data.x.tensor().reshape(-1, 1) @ self.scale,
+            "y": data.y.tensor(),
+        }
+
+plan = ifed.build_train(
+    net=torch.nn.Linear(1, 1),
+    source=ScaledSource(),
+    target="y",
+    loss=ifed.Loss.mse,
+)
+```
+
+The same convention applies to `ifed.Mapper`. Do not use `register_buffer` or `nn.Parameter`
+for CPU preprocessing state: when the model moves to a GPU, those tensors move with it, and
+operations combining them with CPU dataset tensors can fail with a device mismatch. A plain
+`torch.tensor([[2.0]])` also works when PyTorch's default device is CPU; specifying `device="cpu"`
+makes that placement explicit.
+
+#### Binding text columns
 
 `TextNet.forward` must read the columns apart, because the cat'd tensor is float and token ids
 are int64. Naming them as its parameters is how it does that — the shape a text model off the

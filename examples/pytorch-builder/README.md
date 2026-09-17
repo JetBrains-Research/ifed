@@ -171,20 +171,24 @@ which of the two roles a module plays is written down: a module subclassing `nn.
 directly is refused, and the message tells you to write `class Text(ifed.Source)`.
 
 Anything else the module holds rides along the same way — a vocabulary, a category map, a list of
-thresholds, a registered buffer. What that costs:
+thresholds, an ordinary CPU tensor attribute. What that costs:
 
 - It ships to every agent inside `model.pt`. A 5 MB tokenizer is nothing; a 500 MB table is a
   download per agent per round.
 - Its parameters are never trained — `net=` is what trains and travels — so a `requires_grad`
   parameter on the source is refused at build time, and the message points at `net=`.
-- A buffer an agent mutates during a round stays there: never aggregated, never sent back. A
+- State an agent mutates during a round stays there: never aggregated, never sent back. A
   counter on the source counts one agent's rows.
 - `source()` always runs in eval mode and under no-grad, so a dropout or BatchNorm layer there
   would never see train mode. Keep those in `net=`.
-- Tensor state is CPU-only in practice: both the agent and `plan.loss` move the model to the
-  device before running `source()` over CPU views, so a `forward` that reads its own buffer
-  raises a device mismatch on a GPU agent (issue #321). A tokenizer, a dict or a list is
-  unaffected.
+- The source carries preprocessing state; network layers belong in `net=`. Its dataset views
+  stay on CPU, including on GPU agents and in `plan.loss`. Store tensor state as ordinary CPU
+  attributes, such as `self.scale = torch.tensor([[2.0]], device="cpu")`: these ship in `model.pt`
+  but are absent from `state_dict()` and stay on CPU when the model moves to a GPU. Registered
+  buffers and parameters move with the model and can cause a device mismatch with the views.
+
+See the [CPU tensor state example](../../docs/tasks/pytorch/sdk-reference.md#cpu-tensor-state)
+for a complete `build_train` plan. The same convention applies to `ifed.Mapper`.
 
 Also refused: a scripted or traced source — its annotations are gone by then and a trace could
 never run over a dataset view, so only `net=` takes a traced module — the same object as `net=`,
