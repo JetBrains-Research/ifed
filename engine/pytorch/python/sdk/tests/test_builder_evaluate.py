@@ -172,6 +172,14 @@ def test_evaluation_does_not_read_training_strategy_options(attribute):
   assert plan.aggregate.__self__ is strategy
 
 
+def test_evaluation_cannot_bind_keyword_only_data_positionally():
+  def score(output: torch.Tensor, target: torch.Tensor, *, data: ifed.Rows) -> Dict[str, float]:
+    return {"acc": float(data["species"].sum())}
+
+  with pytest.raises(ValueError, match="build_evaluate.*evaluate=.*data"):
+    _floor(evaluate=score)
+
+
 class LengthRows(Dataset):
   len = Float()
   target = Float()

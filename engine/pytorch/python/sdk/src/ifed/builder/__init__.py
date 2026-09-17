@@ -1358,7 +1358,8 @@ def _free_fn_arity(kw: str, fn, shape: str, arities: Optional[Tuple[int, ...]],
   if isinstance(fn, staticmethod):
     fn = fn.__func__
   try:
-    params = list(inspect.signature(fn).parameters.values())
+    signature = inspect.signature(fn)
+    params = list(signature.parameters.values())
   except (TypeError, ValueError):
     raise TypeError(
       f"{caller}({kw}=...) takes a plain function '{shape}', and the signature of "
@@ -1369,8 +1370,8 @@ def _free_fn_arity(kw: str, fn, shape: str, arities: Optional[Tuple[int, ...]],
       f"{caller}({kw}=...) is called as '{shape}' and takes no self: it is a plain "
       f"function, not a method of the model. Drop the self parameter."
     )
-  taken = [p for p in params if p.kind is not p.KEYWORD_ONLY]
-  star = next((p for p in taken if p.kind is p.VAR_POSITIONAL), None)
+  taken = [p for p in params if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)]
+  star = next((p for p in params if p.kind is p.VAR_POSITIONAL), None)
   if star is not None:
     raise ValueError(
       f"{caller}({kw}=...) is called as '{shape}', and the one it got takes *{star.name}, "
@@ -1379,7 +1380,19 @@ def _free_fn_arity(kw: str, fn, shape: str, arities: Optional[Tuple[int, ...]],
     )
   if len(taken) < (1 if arities is None else min(arities)):
     raise _wrong_arity(kw, shape, arities, len(taken), caller)
+  _require_positional_call(f"{caller}({kw}=...)", signature, len(taken), shape)
   return len(taken)
+
+
+def _require_positional_call(what: str, signature: inspect.Signature, arity: int,
+                             shape: str) -> None:
+  try:
+    signature.bind(*([None] * arity))
+  except TypeError as error:
+    raise ValueError(
+      f"{what} is called as '{shape}' with {arity} positional arguments: {error}. "
+      f"Use the shown positional signature."
+    ) from None
 
 
 def _wrong_arity(kw: str, shape: str, arities: Optional[Tuple[int, ...]], taken: int,
@@ -1414,6 +1427,7 @@ def _require_extras(kw: str, fn, shape: str, fixed: int, allowed: Tuple[str, ...
     )
   if len(set(extras)) != len(extras):
     raise ValueError(f"{caller}({kw}=...) names {extras} and one of those twice.")
+  _require_positional_call(f"{caller}({kw}=...)", inspect.signature(fn), fixed + len(extras), shape)
   return tuple(name for name in allowed if name in extras)
 
 
@@ -1437,21 +1451,10 @@ def _require_agent_state_annotation(fn) -> None:
 def _require_phase_arity(phase: str, fn, shape: str, arity: int) -> None:
   """A phase is called by position, so a wrong arity would only surface mid-round."""
   try:
-    params = list(inspect.signature(fn).parameters.values())
+    signature = inspect.signature(fn)
   except (TypeError, ValueError):
     return
-  _require_arity(f"the {phase} phase", params, shape, arity, arity)
-
-
-def _require_arity(what: str, params: list, shape: str, least: int, most: Optional[int]) -> None:
-  if any(p.kind is p.VAR_POSITIONAL or p.kind is p.VAR_KEYWORD for p in params):
-    return
-  taken = [p for p in params if p.kind is not p.KEYWORD_ONLY]
-  needed = [p for p in taken if p.default is p.empty]
-  if len(taken) < least or (most is not None and len(needed) > most):
-    raise ValueError(
-      f"{what} is called as '{shape}', and the one it got takes {len(taken)} parameters."
-    )
+  _require_positional_call(f"the {phase} phase", signature, arity, shape)
 
 
 def _new_module(name: str) -> types.ModuleType:
@@ -1468,11 +1471,13 @@ def _source_datasets(source, caller: str, *, skip_self: bool = False, kw: str = 
   """The ``Dataset`` subclasses the source annotates, in order; ``forward`` has ``self`` first."""
   if shape is None:
     shape = _SOURCE_OBJ_SHAPE if skip_self else _SOURCE_SHAPE
-  params = list(inspect.signature(source).parameters)
+  signature = inspect.signature(source)
   if skip_self:
-    params = params[1:]
+    signature = signature.replace(parameters=list(signature.parameters.values())[1:])
+  params = list(signature.parameters)
   if not params:
     raise _wrong_arity(kw, shape, None, 0, caller)
+  _require_positional_call(f"{caller}({kw}=...)", signature, len(params), shape)
   try:
     hints = get_type_hints(source)
   except Exception as e:

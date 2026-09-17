@@ -248,6 +248,26 @@ def test_a_reducers_own_init_names_the_state_round_one_starts_from():
   assert _floor(reduce=Seeded()).init().rows == 7
 
 
+def test_a_reducer_requiring_a_keyword_argument_is_refused_at_build_time():
+  def reduce(states: List[Counts], *, scale: float) -> Counts:
+    return total(states)
+
+  with pytest.raises(ValueError, match="build_collect.*reduce=.*scale"):
+    _floor(reduce=reduce)
+
+
+def test_a_reducer_init_requiring_a_keyword_argument_is_refused_at_build_time():
+  class Seeded(ifed.Reducer):
+    def init(self, *, rows: int) -> Counts:
+      return Counts(rows=rows, sums={})
+
+    def reduce(self, states: List[Counts]) -> Counts:
+      return total(states)
+
+  with pytest.raises(ValueError, match="the init phase.*rows"):
+    _floor(reduce=Seeded())
+
+
 def test_prepare_sends_an_empty_stats_and_carries_the_server_state_past_the_agents():
   plan = _floor()
   server = Counts(rows=5, sums={})

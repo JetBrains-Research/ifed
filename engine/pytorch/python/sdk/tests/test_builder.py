@@ -946,6 +946,31 @@ def test_a_loss_taking_star_args_is_refused():
     _floor(loss=fn)
 
 
+def test_a_loss_requiring_a_keyword_argument_is_refused_at_build_time():
+  def loss(output: torch.Tensor, target: torch.Tensor, *, scale: float) -> torch.Tensor:
+    return output.sum() * scale
+
+  with pytest.raises(ValueError, match="build_train.*loss=.*scale"):
+    _floor(loss=loss)
+
+
+@pytest.mark.parametrize("as_module", [False, True])
+def test_a_source_requiring_a_keyword_dataset_is_refused_at_build_time(as_module):
+  class ExtraKeyword(Dataset):
+    value = Float()
+
+  def source(data: Iris, *, extra: ExtraKeyword) -> Dict[str, torch.Tensor]:
+    return data.tensors()
+
+  class KeywordSource(ifed.Source):
+    def forward(self, data: Iris, *, extra: ExtraKeyword) -> Dict[str, torch.Tensor]:
+      return data.tensors()
+
+  with pytest.raises(ValueError, match="build_train.*source=.*positional"):
+    build_train(net=MyNet(), source=KeywordSource() if as_module else source,
+                loss=Loss.cross_entropy, target="species")
+
+
 def test_a_source_taking_star_args_is_refused():
   def fn(*datasets) -> Dict[str, torch.Tensor]:
     return datasets[0].tensors()
@@ -1349,6 +1374,25 @@ def test_strategy_missing_a_phase_raises():
 
   with pytest.raises(ValueError, match="no callable aggregate"):
     _floor(strategy=Half())
+
+
+@pytest.mark.parametrize("phase", ["init", "prepare", "aggregate", "finalize"])
+def test_a_strategy_phase_requiring_a_keyword_argument_is_refused_at_build_time(phase):
+  def callback(self, *args: List[AgentState], scale):
+    return None
+
+  strategy = FedAvg()
+  setattr(strategy, phase, callback.__get__(strategy))
+  with pytest.raises(ValueError, match=f"the {phase} phase.*scale"):
+    _floor(strategy=strategy)
+
+
+def test_a_strategy_phase_can_have_an_optional_keyword_argument():
+  class Configured(FedAvg):
+    def init(self, *, initial_round=7) -> ServerState:
+      return super().init()._replace(round=initial_round)
+
+  assert _floor(strategy=Configured()).init().round == 7
 
 
 @pytest.mark.parametrize("phase,extra", [("init", 1), ("prepare", 2), ("finalize", 3)])
