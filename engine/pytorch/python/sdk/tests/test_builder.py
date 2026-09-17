@@ -21,7 +21,6 @@ from ifed import (
   Pool, Scores, ServerState, Strategy, String, aggregate_metrics, build_train,
 )
 from ifed.config import _federated_configs
-from ifed.task import _default_iterations
 
 # tests/ -> sdk/ -> python/ -> pytorch/ -> engine/ -> repo root
 _TOK_JSON = os.path.normpath(os.path.join(
@@ -69,10 +68,6 @@ def _with_net(net, **kwargs):
 
 
 # --- Assembly ---
-
-def test_a_training_plan_runs_more_than_the_one_round_a_measuring_plan_does():
-  assert _default_iterations(_floor()) == 2
-
 
 def test_model_class_is_bound_as_an_attribute_of_its_own_module():
   model = _floor().model

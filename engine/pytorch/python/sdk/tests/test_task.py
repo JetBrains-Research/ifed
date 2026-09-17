@@ -356,22 +356,23 @@ def test_local_run_gives_the_player_one_agent_per_file(fake_player):
   assert list(calls[0]["agents"][0]) == ["Iris"]
 
 
-@pytest.mark.parametrize("caller,expected", [
-  ("build_collect", 1), ("build_evaluate", 1), ("build_train", 2), (None, 2),
-])
-def test_the_default_iteration_count_follows_the_build_that_wrote_the_plan(
-  fake_player, caller, expected,
+@pytest.mark.parametrize("caller", ["build_collect", "build_evaluate", "build_train", None])
+def test_submit_defaults_to_one_iteration_without_constructing_the_model(
+  fake_player, caller,
 ):
   calls, store = fake_player
-  attributes = {} if caller is None else {"_ifed_caller": caller}
+
+  def unexpected_init(self):
+    raise AssertionError("choosing iterations constructed the model")
+
+  attributes = {"_ifed_caller": caller, "__init__": unexpected_init}
   submit(_plan(model=type("Model", (), attributes)), store).wait()
-  assert calls[0]["iterations"] == expected
+  assert calls[0]["iterations"] == 1
 
 
-def test_an_iteration_count_of_its_own_beats_the_default_a_one_round_build_carries(fake_player):
+def test_an_explicit_iteration_count_beats_the_default(fake_player):
   calls, store = fake_player
-  model = type("Model", (), {"_ifed_caller": "build_collect"})
-  submit(_plan(model=model), store, iterations=3).wait()
+  submit(_plan(), store, iterations=3).wait()
   assert calls[0]["iterations"] == 3
 
 

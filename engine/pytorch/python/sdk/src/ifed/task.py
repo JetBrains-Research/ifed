@@ -23,8 +23,6 @@ PHASES = ("prepare", "aggregate", "finalize")
 # absent, as opposed to a state that carries the slot and left it None
 _UNSET = object()
 
-_ONE_ROUND_BUILDS = ("build_collect", "build_evaluate")
-
 
 @dataclass(frozen=True)
 class Plan:
@@ -597,34 +595,25 @@ def _cleanup(work_dir: str, keep: bool) -> None:
     shutil.rmtree(work_dir, ignore_errors=True)
 
 
-def _default_iterations(plan: Plan) -> int:
-  """One round for a flow whose next round would only replace the state it produced."""
-  return 1 if getattr(plan.model, "_ifed_caller", None) in _ONE_ROUND_BUILDS else 2
-
-
 def submit(
   plan: Plan,
   datastore: Union[FederatedDatastore, LocalDatastore],
   *,
-  iterations: Optional[int] = None,
+  iterations: int = 1,
   metrics: Optional[str] = None,
   metrics_project: Optional[str] = None,
   keep: bool = False,
 ) -> Union["Task", LocalTask]:
   """Run ``plan`` over ``datastore`` for ``iterations`` iterations, and return a handle.
 
-  ``iterations`` defaults to what the plan's flow needs: one for ``build_collect`` and
-  ``build_evaluate``, whose rounds do not accumulate, and two for everything else. Pass a
-  count of your own to run more -- over a fleet that hands a different cohort to each round,
-  a measuring plan run twice measures twice, and the last round is the one kept.
+  ``iterations`` defaults to one for every plan. Pass a larger count to run more, or use
+  ``session()`` to step through iterations yourself.
 
   ``metrics`` names a metrics backend for the driver to report to. Who contributes and how
   often is the datastore's own business: see ``FederatedDatastore``.
   """
   _check_plan(plan, "submit")
   _check_datasets(plan, datastore, "submit")
-  if iterations is None:
-    iterations = _default_iterations(plan)
   if iterations < 1:
     raise ValueError(
       f"iterations must be at least 1, got {iterations}. To run the iterations yourself, "

@@ -13,7 +13,6 @@ from ifed import (
   build_evaluate, multiclass_metrics,
 )
 from ifed.config import _federated_configs
-from ifed.task import _default_iterations
 
 
 def _repo_root() -> Path:
@@ -77,10 +76,6 @@ def _run(plan, iterations=1, store=STORE):
 
 
 # --- Assembly ---
-
-def test_a_measuring_plan_runs_one_iteration_unless_a_count_asks_for_more():
-  assert _default_iterations(_floor()) == 1
-
 
 @pytest.mark.parametrize("run", [ifed.submit, ifed.session])
 def test_evaluation_checks_dataset_names_before_compiling(run):

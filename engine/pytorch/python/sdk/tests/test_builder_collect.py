@@ -10,7 +10,6 @@ import torch.nn as nn
 import ifed
 from ifed import Dataset, Float, Flow, Integer, build_collect
 from ifed.config import _federated_configs
-from ifed.task import _default_iterations
 
 
 def _repo_root() -> Path:
@@ -155,10 +154,6 @@ class Trainable(ifed.Mapper):
 
 
 # --- Assembly ---
-
-def test_a_collect_plan_runs_one_iteration_unless_a_count_asks_for_more():
-  assert _default_iterations(_floor()) == 1
-
 
 @pytest.mark.parametrize("run", [ifed.submit, ifed.session])
 def test_collect_checks_dataset_names_before_compiling(run):

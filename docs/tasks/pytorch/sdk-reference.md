@@ -104,6 +104,10 @@ def dump(self) -> AgentState:
 
 Three entry points assemble a model and the four server phases into an `ifed.Plan` out of plain objects — an `nn.Module`, free functions, a strategy. Nothing subclasses `FederatedModel`, and none of the methods in [Model](#model) is written by hand. `ifed.submit(plan, datastore)` and `ifed.session(plan, datastore)` run what they return.
 
+`ifed.submit(plan, datastore)` runs one iteration by default for every plan, including
+hand-written models. Pass `iterations=N` to run more, or use `ifed.session` to step through
+iterations yourself.
+
 | Entry point | Flow | What each agent does | What travels |
 |---|---|---|---|
 | [`build_train`](#build_train) | `Flow.Train` | trains locally, and evaluates a holdout when `evaluate=` is set | parameters both ways, plus metrics |
