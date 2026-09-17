@@ -28,7 +28,7 @@ Each rung is one keyword. `iris.py` turns every one of them on; drop any and the
 | `target=` / `features=` | the columns picked by declaration order |
 | `loss=` | `Loss.cross_entropy`, `Loss.mse`, `Loss.bce` |
 | `evaluate=` | no measurement; `Evaluate(fn, holdout=, at=)` sets the split and the stages |
-| `metrics=` | `Metrics()`; a subclass adds `update()`, and `register_*` picks how a score reduces |
+| `metrics=` | `Metrics()`; a subclass adds `update()`, and `register()` picks how a score reduces |
 | `strategy=` | `FedAvg()`; subclass it, or write any object with the four phases |
 | `batch_size=` / `shuffle=` | 32, shuffled |
 | `input_dir=` | the caller's directory; it is where the build stands, so `init()` and the model's `__init__` read their files relative to it |
@@ -200,16 +200,14 @@ accumulator, and that registration is what says how the score is pooled — insi
 and then across agents:
 
 ```python
-metrics = (Metrics()
-           .register_avg("acc")
-           .register_sum("hits")
-           .register_max("petal")
-           .register_histogram("classes", edges=[0.0, 1.0, 2.0, 3.0]))
+metrics = Metrics().register(
+  avg=["acc"], sum=["hits"], max=["petal"], histogram={"classes": [0.0, 1.0, 2.0, 3.0]},
+)
 ```
 
-An unregistered name raises: nothing guesses a reduction on your behalf. `register_avg` is a
-row-weighted average; `register_avg(name, weighted=False)` gives every agent one vote instead
-of one per row. One call takes several names.
+An unregistered name raises: nothing guesses a reduction on your behalf. `avg=` is a
+row-weighted average; `register(avg=[...], weighted=False)` gives every agent one vote
+instead of one per row. One `register()` call takes every kind.
 
 A histogram is registered the same way, and returned as a list of bin counts where a score is
 a number:
@@ -251,6 +249,21 @@ An object of your own with those four methods works too — `Strategy` is a prot
 class. Whatever the strategy returns from `init`/`finalize` is what `task.result()` hands back —
 including the raw aggregate, which is how [Client-Side
 Optimizer](../pytorch-client-optimizer/README.md) gets gradients out to a `torch.optim` of its own.
+
+## Rounds that do not train
+
+`build_train` has two siblings, assembled out of the same parts:
+
+- `ifed.build_evaluate` — the same `net=` and `source=`, plus a required `evaluate=`: every agent
+  scores the weights `net=` baked into `model.pt` and nothing trains. No holdout is drawn, no
+  parameters cross the wire, and only the pooled metrics come back, so the default strategy is
+  `Pool()` rather than `FedAvg()`.
+- `ifed.build_collect` — `map=` and `reduce=`, with no net and no loss: `map(raw: MyDataset) ->
+  MyStats` runs on each agent, and `reduce(states: List[MyStats]) -> MyServerState` produces the
+  final server state.
+
+Both keywords, plus `ifed.Mapper`, `ifed.Reducer` and `Pool`:
+[SDK reference — plan builders](../../docs/tasks/pytorch/sdk-reference.md#plan-builders).
 
 ## Running
 

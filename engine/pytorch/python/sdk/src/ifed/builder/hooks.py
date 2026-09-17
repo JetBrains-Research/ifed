@@ -72,9 +72,11 @@ def _source_template(count: int, kind: str):
     read = f"self.src({args})"
   else:
     read = f"_IFED_USER_SOURCE({args})"
+  # the row-order wrapper is one name in the text; which function it binds to arrives injected
   return _define("source", (
     f"{_GENERATED_HEAD}"
     f"def source(self, {params}) -> Dict[str, torch.Tensor]:\n"
+    f"  self.seen += float(d0.len())\n"
     f"  return _IFED_PERMUTE({read})\n"
   ))
 
@@ -93,6 +95,37 @@ def _template_forward_first(self, data: Dict[str, torch.Tensor]) -> torch.Tensor
     column = data[name]
     columns.append(column.reshape([column.size(0), -1]).float())
   return self.net(torch.cat(columns, dim=1))[0]
+
+
+def _collect_source_template(count: int, kind: str):
+  """``source`` for a collect flow: run the map over the datasets and stash what it returned."""
+  params = ", ".join(f'd{index}: "_IFED_D{index}"' for index in range(count))
+  args = ", ".join(f"d{index}" for index in range(count))
+  read = f"self.src({args})" if kind == "obj" else f"_IFED_USER_MAP({args})"
+  return _define("source", (
+    f"{_GENERATED_HEAD}"
+    f"def source(self, {params}) -> Dict[str, torch.Tensor]:\n"
+    f"  self.stash = {read}\n"
+    f"  return {{}}\n"
+  ))
+
+
+def _collect_dump_template():
+  """``dump`` for a collect flow: what the map stashed is the whole agent state."""
+  return _define("dump", (
+    f"{_GENERATED_HEAD}"
+    f'def dump(self) -> "_IFED_STATS":\n'
+    f"  return self.stash\n"
+  ))
+
+
+def _collect_load_template():
+  """``load`` for a collect flow: no weights travel, so there is nothing to load."""
+  return _define("load", (
+    f"{_GENERATED_HEAD}"
+    f'def load(self, state: "_IFED_STATS") -> None:\n'
+    f"  pass\n"
+  ))
 
 
 def _named_forward_template(columns: List[str], unwrap: bool):
@@ -117,6 +150,11 @@ def _template_loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) ->
   self.rows += count
   self.loss_sum += value.detach() * count
   return value
+
+
+def _template_no_loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+  # every plan declares a loss and the bridge checks for one; a measuring round never calls it
+  return output.new_zeros(())
 
 
 def _template_track(self, output: torch.Tensor, target: torch.Tensor, ctx: EvalContext) -> None:
@@ -152,6 +190,7 @@ def _template_load(self, state: AgentState) -> None:
     load_params(prefixed)
   self.rows.zero_()
   self.loss_sum.zero_()
+  self.seen.zero_()
 
 
 def _loss_avg(rows: torch.Tensor, loss_sum: torch.Tensor) -> float:
@@ -160,18 +199,20 @@ def _loss_avg(rows: torch.Tensor, loss_sum: torch.Tensor) -> float:
 
 
 def _template_dump(self) -> AgentState:
-  # EvalStage.NONE: these are the round's own numbers, not one evaluation stage's
-  ctx = EvalContext(0, -1, False, False, False)
-  seen = float(self.rows.item())
-  # loss() counts every row of every local epoch, so n_sum needs the epochs divided back out
-  self.metrics._add_sum("n", seen / float(self.epochs), ctx)
-  self.metrics.track_avg("loss", _loss_avg(self.rows, self.loss_sum), ctx, seen)
   params: Dict[str, torch.Tensor] = {}
-  cut = len(self.prefix)
-  # a source submodule's parameters are cut to the same length, so only net.* travels
-  for key, value in dump_params().items():
-    if key[:cut] == self.prefix:
-      params[key[cut:]] = value
+  # a Final bool, so a round that takes no gradient compiles neither the scalars nor the loop
+  if self.trains:
+    # EvalStage.NONE: these are the round's own numbers, not one evaluation stage's
+    ctx = EvalContext(0, -1, False, False, False)
+    loss_rows = float(self.rows.item())
+    # source() counts the rows this agent holds once per round, whatever the loss later sums
+    self.metrics._add_sum("n", float(self.seen.item()), ctx)
+    self.metrics.track_avg("loss", _loss_avg(self.rows, self.loss_sum), ctx, loss_rows)
+    cut = len(self.prefix)
+    # a source submodule's parameters are cut to the same length, so only net.* travels
+    for key, value in dump_params().items():
+      if key[:cut] == self.prefix:
+        params[key[cut:]] = value
   return AgentState(params=params, metrics=self.metrics.collect())
 
 

@@ -6,7 +6,7 @@ import os
 import shutil
 import tempfile
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict
 
 import pytest
 import torch
@@ -164,7 +164,7 @@ def accuracy(output: torch.Tensor, target: torch.Tensor) -> Dict[str, float]:
 
 
 def _avg(*names: str) -> Metrics:
-  return Metrics().register_avg(*names)
+  return Metrics().register(avg=[*names])
 
 
 def test_a_source_whose_columns_disagree_on_row_count_is_rejected():
@@ -185,9 +185,35 @@ def test_a_bare_callable_evaluate_reports_its_metric_after_training():
   assert state.metrics.scalars["after_train_acc"] > 0.0
 
 
-def test_the_holdout_is_kept_out_of_training():
-  state = _run(_floor(evaluate=Evaluate(accuracy, holdout=0.4), metrics=_avg("acc")), iterations=1)
-  assert state.metrics.scalars["n"] == pytest.approx(ROWS * 0.6)
+def test_the_eval_stage_scores_the_holdout_while_n_counts_every_source_row():
+  state = _run(
+    _floor(evaluate=Evaluate(accuracy, holdout=0.4),
+           metrics=MulticlassMetrics(3).register(avg=["acc"])),
+    iterations=1,
+  )
+  # after_train_n is the eval stage's own count; n is what source() read, the holdout included
+  assert state.metrics.scalars["after_train_n"] == pytest.approx(ROWS * 0.4)
+  assert state.metrics.scalars["n"] == pytest.approx(ROWS)
+
+
+def _row_count(output: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+  # a loss that reports the size of the batch it was handed, with a gradient of zero
+  return output.sum() * 0.0 + float(target.size(0))
+
+
+def test_training_is_handed_only_the_rows_outside_the_holdout():
+  state = _run(
+    _floor(loss=_row_count, batch_size=None,
+           evaluate=Evaluate(accuracy, holdout=0.4), metrics=_avg("acc")),
+    iterations=1,
+  )
+  # one full batch, so the reported loss is the row count the loss saw, per agent
+  assert state.metrics.scalars["loss"] == pytest.approx(ROWS / 2 * 0.6)
+
+
+def test_training_is_handed_every_row_when_no_holdout_is_asked_for():
+  state = _run(_floor(loss=_row_count, batch_size=None), iterations=1)
+  assert state.metrics.scalars["loss"] == pytest.approx(ROWS / 2)
 
 
 def test_the_holdout_slice_is_mixed_on_a_label_ordered_file():
@@ -223,7 +249,7 @@ def test_a_registered_score_reduces_the_way_it_was_registered():
     out: Dict[str, float] = {"hits": hits, "best": hits / float(target.size(0))}
     return out
 
-  metrics = ifed.Metrics().register_sum("hits").register_max("best")
+  metrics = ifed.Metrics().register(sum=["hits"], max=["best"])
   state = _run(_floor(evaluate=counts, metrics=metrics), iterations=1)
   scalars = state.metrics.scalars
   # the holdout is 20% of each agent's 150 rows, and a sum counts both agents' hits
@@ -239,7 +265,7 @@ def test_an_evaluate_may_return_a_histogram_in_the_dict():
     out: ifed.Scores = {"acc": hits / float(labels.size(0)), "classes": bins}
     return out
 
-  metrics = Metrics().register_avg("acc").register_histogram("classes", edges=[0.0, 1.0, 2.0, 3.0])
+  metrics = Metrics().register(avg=["acc"], histogram={"classes": [0.0, 1.0, 2.0, 3.0]})
   state = _run(_floor(evaluate=spread, metrics=metrics), iterations=1)
   counts = state.metrics.histograms["after_train_classes"]
   # both agents hold out 20% of their rows, and the bins carry every held-out label
@@ -260,7 +286,7 @@ def test_evaluate_after_every_epoch_reports_that_stage_instead():
 
 
 def test_a_metrics_accumulator_reports_its_own_columns_for_free():
-  state = _run(_floor(evaluate=accuracy, metrics=MulticlassMetrics(3).register_avg("acc")),
+  state = _run(_floor(evaluate=accuracy, metrics=MulticlassMetrics(3).register(avg=["acc"])),
                iterations=3)
   scalars = state.metrics.scalars
   assert scalars["after_train_acc"] > 0.0
@@ -271,8 +297,8 @@ def test_a_metrics_accumulator_reports_its_own_columns_for_free():
   assert scalars["after_train_correct"] / held_out == pytest.approx(scalars["after_train_acc"])
   for c in range(3):
     assert f"after_train_tp_{c}" in scalars
-  # the framework's own row count is the training split and is not overwritten by update()
-  assert scalars["n"] == pytest.approx(ROWS * 0.8)
+  # the framework's own row count is every row the agent holds, not overwritten by update()
+  assert scalars["n"] == pytest.approx(ROWS)
 
 
 # --- source= as a Dataset class ---
@@ -406,19 +432,8 @@ def test_fedsgd_moves_weights_from_the_seed():
   MyNet().load_state_dict(state.params)
 
 
-def test_a_fedavg_subclass_overriding_aggregate_trains_and_can_export(tmp_path):
-  written: List[str] = []
-
-  def write(state, out_dir: str) -> None:
-    target = Path(out_dir) / "model.pt"
-    torch.save(state.params, target)
-    written.append(str(target))
-
+def test_a_fedavg_subclass_overriding_aggregate_trains_and_the_caller_saves_the_result(tmp_path):
   class Clipped(FedAvg):
-    def __init__(self):
-      super().__init__()
-      self.export = write
-
     def aggregate(self, agent_states: list[AgentState]) -> AggrState:
       out = super().aggregate(agent_states)
       clipped = {key: value.clamp(-0.5, 0.5) for key, value in out.params.items()}
@@ -428,10 +443,11 @@ def test_a_fedavg_subclass_overriding_aggregate_trains_and_can_export(tmp_path):
   with ifed.submit(plan, STORE, iterations=2) as task:
     task.wait()
     state = task.result()
-    task.export(str(tmp_path))
+  written = Path(tmp_path) / "model.pt"
+  torch.save(state.params, written)
   assert state.round == 2
   assert max(float(v.abs().max()) for v in state.params.values()) <= 0.5 + 1e-6
-  assert written and Path(written[0]).exists()
+  assert written.exists()
 
 
 def test_a_strategy_overriding_finalize_lands_its_own_round_arithmetic():
@@ -607,11 +623,11 @@ def test_the_tokenizer_travels_inside_the_model_not_as_a_file():
 
 def test_a_tokenized_plan_evaluates_a_holdout():
   plan = _text_plan(
-    evaluate=Evaluate(accuracy, holdout=0.25), metrics=Metrics().register_avg("acc"),
+    evaluate=Evaluate(accuracy, holdout=0.25), metrics=Metrics().register(avg=["acc"]),
   )
   state = _run(plan, iterations=2, store=TEXT_STORE)
   assert 0.0 <= state.metrics.after_train("acc") <= 1.0
-  assert state.metrics.scalars["n"] == pytest.approx(48.0)
+  assert state.metrics.scalars["n"] == pytest.approx(TEXT_ROWS)
 
 
 def test_max_len_is_the_sequence_length_the_agent_pads_to():

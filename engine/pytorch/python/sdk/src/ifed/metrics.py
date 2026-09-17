@@ -178,12 +178,11 @@ class Metrics(nn.Module):
     self._reduce: Dict[str, str] = {}
     self._reduce_edges: Dict[str, List[float]] = {}
 
-  def _register(self, names: tuple, how: str) -> "Metrics":
-    if not names:
-      raise ValueError("register_* takes at least one metric name")
+  def _register(self, names: tuple, how: str, shown: str = "") -> "Metrics":
+    kind = shown if shown else how
     for name in names:
       if not isinstance(name, str):
-        raise TypeError(f"register_* takes metric names, got {type(name).__name__}")
+        raise TypeError(f"register({kind}=...) takes metric names, got {type(name).__name__}")
       self._validate_name(name)
       if name in self._reduce and self._reduce[name] != how:
         raise ValueError(
@@ -193,35 +192,96 @@ class Metrics(nn.Module):
       self._reduce[name] = how
     return self
 
-  def register_avg(self, *names: str, weighted: bool = True) -> "Metrics":
-    """Average each name -- over rows by default, or over calls and agents with ``weighted=False``."""
-    return self._register(names, "avg" if weighted else "avg_unweighted")
+  def _edges(self, name: str, edges) -> None:
+    if not isinstance(edges, (list, tuple)):
+      raise TypeError(
+        f"register(histogram={{{name!r}: ...}}) takes the len(counts) + 1 bin boundaries as a "
+        f"list of numbers, got {type(edges).__name__}."
+      )
+    kept: List[float] = []
+    for edge in edges:
+      kept.append(float(edge))
+    self._reduce_edges[name] = kept
 
-  def register_sum(self, *names: str) -> "Metrics":
-    """Add each name up, within the agent and across them."""
-    return self._register(names, "sum")
+  def _names(self, how: str, given) -> tuple:
+    """One kind's metric names, which is a plain list: an option belongs to the call, not a name."""
+    if isinstance(given, str):
+      raise TypeError(
+        f"register({how}=...) takes the names as a list, not one string: pass [{given!r}]."
+      )
+    if not isinstance(given, (list, tuple)):
+      raise TypeError(
+        f"register({how}=...) takes a plain list of metric names, got {type(given).__name__}."
+      )
+    if not given:
+      raise ValueError(f"register({how}=...) takes at least one metric name, got an empty one.")
+    return tuple(given)
 
-  def register_min(self, *names: str) -> "Metrics":
-    """Keep the smallest value any agent reported for each name."""
-    return self._register(names, "min")
+  def _bins(self, given) -> list:
+    """``histogram=``'s ``(name, edges)`` pairs; a name alone counts bins without an axis."""
+    if isinstance(given, str):
+      raise TypeError(
+        f"register(histogram=...) takes the names as a list, not one string: pass [{given!r}]."
+      )
+    out = []
+    if isinstance(given, dict):
+      for name in given:
+        out.append((name, given[name]))
+    elif isinstance(given, (list, tuple)):
+      for name in given:
+        out.append((name, None))
+    else:
+      raise TypeError(
+        f"register(histogram=...) takes a dict of name to its bin boundaries, or a list of names "
+        f"to count bins with no axis, got {type(given).__name__}."
+      )
+    if not out:
+      raise ValueError("register(histogram=...) takes at least one metric name, got an empty one.")
+    return out
 
-  def register_max(self, *names: str) -> "Metrics":
-    """Keep the largest value any agent reported for each name."""
-    return self._register(names, "max")
+  def register(self, *, avg=None, sum=None, min=None, max=None, histogram=None,
+               weighted: bool = True) -> "Metrics":
+    """Register every name ``evaluate()`` returns, under the way it reduces across agents.
 
-  def register_histogram(self, *names: str, edges: Optional[List[float]] = None) -> "Metrics":
-    """Collect each name as a vector of bin counts, added up element-wise across agents.
+    ``avg``, ``sum``, ``min`` and ``max`` take a plain list of names. ``histogram`` maps a name
+    to the ``len(counts) + 1`` bin boundaries its score counts into --
+    ``histogram={"latency": [0.0, 0.5, 1.0]}`` -- and a plain list of names counts the bins with
+    no axis behind them.
 
-    ``evaluate()`` returns one as a ``List[float]`` where a score is a number. ``edges`` are
-    the ``len(counts) + 1`` bin boundaries, recorded once here.
+    ``weighted`` says how the call's ``avg`` names pool, since only an average carries a weight:
+    ``True``, the default, weights every score by the rows behind it, so the mean is exact over
+    the population; ``False`` gives every call and every agent one vote. It covers the whole
+    call, so a plan wanting both registers twice:
+    ``register(avg=["acc"]).register(avg=["balance"], weighted=False)``.
     """
-    self._register(names, "histogram")
-    if edges is not None:
-      for name in names:
-        kept: List[float] = []
-        for edge in edges:
-          kept.append(float(edge))
-        self._reduce_edges[name] = kept
+    kinds = [("avg", avg), ("sum", sum), ("min", min), ("max", max)]
+    if histogram is None and all(given is None for _, given in kinds):
+      raise ValueError(
+        "register() takes at least one of avg=, sum=, min=, max= -- each a list of metric names "
+        "-- or histogram=, a dict of name to its bin boundaries."
+      )
+    if not isinstance(weighted, bool):
+      raise TypeError(
+        f"register(weighted=...) says whether this call's avg= names weight an agent by the rows "
+        f"behind it, so it takes True or False, got {weighted!r}."
+      )
+    if not weighted and avg is None:
+      raise TypeError(
+        "register(weighted=False) says how this call's avg= names pool and it registers none: "
+        "only an average carries a weight, since sums add, extremes compare and bin counts add."
+      )
+    for how, given in kinds:
+      if given is None:
+        continue
+      if how == "avg" and not weighted:
+        self._register(self._names(how, given), "avg_unweighted", shown="avg")
+      else:
+        self._register(self._names(how, given), how)
+    if histogram is not None:
+      for name, edges in self._bins(histogram):
+        self._register((name,), "histogram")
+        if edges is not None:
+          self._edges(name, edges)
     return self
 
   def registered(self) -> List[str]:
@@ -241,15 +301,15 @@ class Metrics(nn.Module):
       raise ValueError(
         "metric '" + name + "' is not registered, so there is no way to know whether it "
         + "averages, sums, keeps an extreme or fills a histogram. Call "
-        + "metrics.register_avg('" + name + "') -- or register_sum/register_min/register_max/"
-        + "register_histogram -- before building the plan. Registered:" + known
+        + "metrics.register(avg=['" + name + "']) -- or sum=/min=/max=/histogram= -- before "
+        + "building the plan. Registered:" + known
       )
     how = self._reduce[name]
     if isinstance(value, list):
       if how != "histogram":
         raise ValueError(
           "metric '" + name + "' is registered as '" + how + "', so it takes one number, not a "
-          + "list; register_histogram('" + name + "') to collect bin counts instead"
+          + "list; register(histogram=['" + name + "']) to collect bin counts instead"
         )
       edges: Optional[List[float]] = None
       if name in self._reduce_edges:
@@ -679,9 +739,9 @@ def regression_metrics(bundle: MetricsBundle) -> MetricsBundle:
 
 
 def _weight_n_base(base_names: dict[str, str]) -> str:
-  # Sample-count base for FedAvg weights. The round's own 'n' is the count the gradient was
-  # taken over, so it outranks every evaluation stage, whose 'n' counts only the rows that
-  # stage scored. AFTER_EPOCH counts are epoch-indexed (after_epoch_{i}_n), latest epoch first.
+  # Sample-count base for FedAvg weights. The round's own 'n' is every row the agent holds, so
+  # it outranks every evaluation stage, whose 'n' counts only the rows that stage scored.
+  # AFTER_EPOCH counts are epoch-indexed (after_epoch_{i}_n), latest epoch first.
   # Only _sum-reduced counts qualify as weights.
   keys = {base for base, suffix in base_names.items() if suffix == "_sum"}
   epochs = sorted(

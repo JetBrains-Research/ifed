@@ -1,4 +1,4 @@
-from typing import Dict, List, NamedTuple, Optional
+from typing import Dict, List, NamedTuple, Optional, Union
 
 import torch
 import torch.nn as nn
@@ -52,6 +52,50 @@ class Metrics(nn.Module):
   _histograms: Dict[str, List[float]]
   _histogram_edges: Dict[str, List[float]]
   _reserved: Dict[str, bool]
+  def register(
+      self,
+      *,
+      avg: Optional[List[str]] = ...,
+      sum: Optional[List[str]] = ...,
+      min: Optional[List[str]] = ...,
+      max: Optional[List[str]] = ...,
+      histogram: Union[List[str], Dict[str, List[float]], None] = ...,
+      weighted: bool = ...,
+  ) -> "Metrics":
+    """Register every name ``evaluate()`` returns, under the way it reduces across agents.
+
+    ``avg``, ``sum``, ``min`` and ``max`` take a plain list of names. ``histogram`` maps a name
+    to the ``len(counts) + 1`` bin boundaries its score counts into --
+    ``histogram={"latency": [0.0, 0.5, 1.0]}`` -- and a plain list of names counts the bins with
+    no axis behind them.
+
+    ``weighted`` says how the call's ``avg`` names pool, since only an average carries a weight:
+    ``True``, the default, weights every score by the rows behind it, so the mean is exact over
+    the population; ``False`` gives every call and every agent one vote. It covers the whole
+    call, so a plan wanting both registers twice, and ``weighted=False`` with no ``avg`` name
+    to apply to raises ``TypeError``.
+
+    Returns ``self``, and raises ``ValueError`` for a name already registered another way.
+
+    Example::
+
+      metrics = Metrics().register(avg=["acc"], sum=["hits"])
+    """
+    ...
+  def registered(self) -> List[str]:
+    """The names ``track`` accepts, which is what ``evaluate()`` is allowed to return."""
+    ...
+  def track(
+      self, name: str, value: Union[float, int, List[float]], ctx: EvalContext,
+      weight: float = 1.0,
+  ) -> None:
+    """Record one score under the reduction ``register`` gave that name.
+
+    ``value`` is a number, or the bin counts for a name registered as a histogram.
+    ``weight`` is read only by a row-weighted ``avg``. An unregistered name raises
+    ``ValueError``; the builder calls this for every name ``evaluate()`` returns.
+    """
+    ...
   def track_avg(self, name: str, value: float, ctx: EvalContext, weight: float = 1.0) -> None:
     """Track a scalar averaged across calls (sum of ``value * weight`` / sum of ``weight``).
 
@@ -343,7 +387,7 @@ def aggregate_metrics(
 
   Returns ``(bundle, weights)`` where weights are the per-agent row counts
   reported as ``n`` with ``track_sum`` (``n_sum``): the round's own ``n`` --
-  the count the gradient was taken over -- and only if no agent reports one,
+  every row the agent holds -- and only if no agent reports one,
   the latest evaluation stage's ``n`` as a proxy, which tracks dataset size
   only while every agent evaluates the same fraction. An ``n`` tracked with
   any other reduction does not qualify, and the whole population falls back

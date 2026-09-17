@@ -99,4 +99,5 @@ tool/src/main/resources/templates/pytorch/pyproject.toml
 **/_native/
 engine/pytorch/python/playground/stats.json
 engine/pytorch/python/examples/trigger/train/stats.json
+examples/pytorch-collect/scale.json
 gha-creds-*.json

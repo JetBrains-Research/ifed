@@ -5,8 +5,10 @@ import os
 import re
 import sys
 import tempfile
+import warnings
 from typing import Dict, Final, List
 
+import numpy
 import pytest
 import torch
 import torch.nn as nn
@@ -16,9 +18,10 @@ import ifed
 from ifed import (
   AggrState, AgentState, Dataset, EvalContext, EvalStage, Evaluate, FedAvg, FedSgd, Float,
   Flow, Integer, InterState, Loss, Metrics, MetricsBundle, MulticlassMetrics, Optimizer,
-  Scores, ServerState, Strategy, String, aggregate_metrics, build_train,
+  Pool, Scores, ServerState, Strategy, String, aggregate_metrics, build_train,
 )
 from ifed.config import _federated_configs
+from ifed.task import _default_iterations
 
 # tests/ -> sdk/ -> python/ -> pytorch/ -> engine/ -> repo root
 _TOK_JSON = os.path.normpath(os.path.join(
@@ -55,7 +58,7 @@ def accuracy(output: torch.Tensor, target: torch.Tensor) -> Dict[str, float]:
 def _floor(**kwargs):
   kwargs.setdefault("loss", Loss.cross_entropy)
   if "evaluate" in kwargs:
-    kwargs.setdefault("metrics", Metrics().register_avg("acc"))
+    kwargs.setdefault("metrics", Metrics().register(avg=["acc"]))
   return build_train(net=MyNet(), source=source, target="species", **kwargs)
 
 
@@ -66,6 +69,10 @@ def _with_net(net, **kwargs):
 
 
 # --- Assembly ---
+
+def test_a_training_plan_runs_more_than_the_one_round_a_measuring_plan_does():
+  assert _default_iterations(_floor()) == 2
+
 
 def test_model_class_is_bound_as_an_attribute_of_its_own_module():
   model = _floor().model
@@ -84,15 +91,20 @@ def test_final_annotations_are_present_on_the_model_class():
   assert annotations["features"] == Final[List[str]]
   assert annotations["target"] == Final[str]
   assert annotations["prefix"] == Final[str]
-  assert annotations["epochs"] == Final[int]
+  assert annotations["trains"] == Final[bool]
 
 
-def test_rows_and_loss_sum_buffers_are_registered():
+def test_the_trains_flag_is_on_for_a_training_round():
+  assert _floor().model().trains is True
+
+
+def test_the_accumulator_buffers_are_registered():
   instance = _floor().model()
   buffers = dict(instance.named_buffers())
-  assert set(buffers) == {"rows", "loss_sum"}
+  assert set(buffers) == {"rows", "loss_sum", "seen"}
   assert buffers["rows"].shape == (1,)
   assert buffers["loss_sum"].shape == (1,)
+  assert buffers["seen"].shape == (1,)
 
 
 def test_the_metrics_accumulator_is_the_one_that_was_passed():
@@ -1072,7 +1084,7 @@ def test_metrics_must_be_a_metrics_instance(bad):
 
 def test_an_accumulator_with_update_gets_it_called_and_a_plain_one_does_not():
   with_update = _floor(evaluate=accuracy, metrics=MulticlassMetrics(3)).model
-  without = _floor(evaluate=accuracy, metrics=Metrics().register_avg("acc")).model
+  without = _floor(evaluate=accuracy, metrics=Metrics().register(avg=["acc"])).model
   assert "update" in with_update._track.__code__.co_names
   assert "update" not in without._track.__code__.co_names
 
@@ -1086,8 +1098,8 @@ def test_an_unregistered_score_raises_instead_of_guessing():
     m.track("acc", 1.0, ctx, 3.0)
 
 
-def test_register_avg_makes_the_score_a_row_weighted_average():
-  m = Metrics().register_avg("acc")
+def test_avg_makes_the_score_a_row_weighted_average():
+  m = Metrics().register(avg=["acc"])
   ctx = EvalContext(4, -1, False, False, True)
   m.track("acc", 1.0, ctx, 3.0)
   m.track("acc", 0.0, ctx, 1.0)
@@ -1095,7 +1107,7 @@ def test_register_avg_makes_the_score_a_row_weighted_average():
 
 
 def test_one_register_call_takes_several_names():
-  m = Metrics().register_sum("hits", "misses")
+  m = Metrics().register(sum=["hits", "misses"])
   ctx = EvalContext(4, -1, False, False, True)
   m.track("hits", 2.0, ctx)
   m.track("misses", 1.0, ctx)
@@ -1111,25 +1123,25 @@ def test_evaluating_with_nothing_registered_raises_at_build_time():
 
 
 def test_an_accumulator_that_only_registers_a_histogram_is_enough():
-  plan = _floor(evaluate=accuracy, metrics=Metrics().register_histogram("classes"))
+  plan = _floor(evaluate=accuracy, metrics=Metrics().register(histogram=["classes"]))
   assert plan.model is not None
 
 
 def test_registering_no_name_raises():
   with pytest.raises(ValueError, match="at least one"):
-    Metrics().register_avg()
+    Metrics().register(avg=[])
 
 
-def test_register_sum_adds_the_score_up_instead():
-  m = Metrics().register_sum("errors")
+def test_sum_adds_the_score_up_instead():
+  m = Metrics().register(sum=["errors"])
   ctx = EvalContext(4, -1, False, False, True)
   m.track("errors", 2.0, ctx, 10.0)
   m.track("errors", 3.0, ctx, 10.0)
   assert m.collect().scalars["after_train_errors_sum"] == 5.0
 
 
-def test_register_min_and_max_keep_the_edges():
-  m = Metrics().register_min("low").register_max("high")
+def test_min_and_max_keep_the_edges():
+  m = Metrics().register(min=["low"], max=["high"])
   ctx = EvalContext(4, -1, False, False, True)
   for value in (0.5, 0.1, 0.9):
     m.track("low", value, ctx)
@@ -1140,7 +1152,7 @@ def test_register_min_and_max_keep_the_edges():
 
 
 def test_an_unweighted_average_ignores_the_row_count():
-  m = Metrics().register_avg("balance", weighted=False)
+  m = Metrics().register(avg=["balance"], weighted=False)
   ctx = EvalContext(4, -1, False, False, True)
   m.track("balance", 1.0, ctx, 99.0)
   m.track("balance", 0.0, ctx, 1.0)
@@ -1150,8 +1162,8 @@ def test_an_unweighted_average_ignores_the_row_count():
 
 
 def test_an_unweighted_score_gives_every_agent_one_vote():
-  big = Metrics().register_avg("balance", weighted=False)
-  small = Metrics().register_avg("balance", weighted=False)
+  big = Metrics().register(avg=["balance"], weighted=False)
+  small = Metrics().register(avg=["balance"], weighted=False)
   ctx = EvalContext(4, -1, False, False, True)
   big.track("balance", 1.0, ctx, 1000.0)
   small.track("balance", 0.0, ctx, 1.0)
@@ -1159,31 +1171,95 @@ def test_an_unweighted_score_gives_every_agent_one_vote():
   assert merged.scalars["after_train_balance"] == pytest.approx(0.5)
 
 
+def test_one_register_call_takes_every_kind():
+  m = Metrics().register(avg=["acc"], sum=["hits"], min=["low"], max=["high"],
+                         histogram=["classes"])
+  assert sorted(m.registered()) == ["acc", "classes", "high", "hits", "low"]
+
+
+def test_a_second_call_holds_the_unweighted_names():
+  m = Metrics().register(avg=["acc"]).register(avg=["balance"], weighted=False)
+  ctx = EvalContext(4, -1, False, False, True)
+  m.track("acc", 1.0, ctx, 99.0)
+  m.track("acc", 0.0, ctx, 1.0)
+  m.track("balance", 1.0, ctx, 99.0)
+  m.track("balance", 0.0, ctx, 1.0)
+  scalars = m.collect().scalars
+  assert scalars["after_train_acc_avg"] == pytest.approx(0.99)
+  assert scalars["after_train_balance_avg"] == pytest.approx(0.5)
+
+
+def test_registering_no_kind_at_all_raises():
+  with pytest.raises(ValueError, match="at least one of avg=, sum=, min=, max="):
+    Metrics().register()
+
+
+def test_a_kind_takes_its_names_as_a_plain_list_and_nothing_else():
+  with pytest.raises(TypeError, match=r"register\(sum=\.\.\.\) takes a plain list"):
+    Metrics().register(sum={"hits": True})
+  with pytest.raises(TypeError, match=r"register\(avg=\.\.\.\) takes a plain list"):
+    Metrics().register(avg={"balance": False})
+  with pytest.raises(TypeError, match=r"register\(avg=\.\.\.\) takes metric names, got tuple"):
+    Metrics().register(avg=[("balance", {"weighted": False})])
+
+
+def test_weighted_false_needs_an_average_to_apply_to():
+  with pytest.raises(TypeError, match=r"register\(weighted=False\) says how this call's avg="):
+    Metrics().register(sum=["hits"], histogram=["classes"], weighted=False)
+
+
+def test_weighted_rides_alongside_the_kinds_that_carry_no_weight():
+  m = Metrics().register(avg=["balance"], sum=["hits"], weighted=False)
+  ctx = EvalContext(4, -1, False, False, True)
+  m.track("balance", 1.0, ctx, 99.0)
+  m.track("balance", 0.0, ctx, 1.0)
+  m.track("hits", 3.0, ctx, 99.0)
+  m.track("hits", 4.0, ctx, 1.0)
+  scalars = m.collect().scalars
+  assert scalars["after_train_balance_avg"] == pytest.approx(0.5)
+  assert scalars["after_train_hits_sum"] == 7.0
+
+
+def test_one_name_as_a_bare_string_is_refused_before_it_becomes_letters():
+  with pytest.raises(TypeError, match=r"takes the names as a list, not one string"):
+    Metrics().register(avg="acc")
+
+
+def test_weighted_takes_only_true_or_false():
+  with pytest.raises(TypeError, match="takes True or False"):
+    Metrics().register(avg=["acc"], weighted="yes")
+
+
+def test_the_histogram_option_takes_the_bin_boundaries_as_a_list():
+  with pytest.raises(TypeError, match="bin boundaries as a list"):
+    Metrics().register(histogram={"classes": 4})
+
+
 def test_the_same_name_cannot_reduce_two_ways():
-  m = Metrics().register_sum("errors")
+  m = Metrics().register(sum=["errors"])
   with pytest.raises(ValueError, match="already registered"):
-    m.register_max("errors")
+    m.register(max=["errors"])
 
 
 def test_registering_a_name_the_accumulator_owns_raises():
   with pytest.raises(ValueError, match="reserved"):
-    MulticlassMetrics(3).register_sum("correct")
+    MulticlassMetrics(3).register(sum=["correct"])
 
 
 def test_registering_a_stage_prefixed_name_raises():
   with pytest.raises(ValueError, match="stage prefix"):
-    Metrics().register_sum("after_train_errors")
+    Metrics().register(sum=["after_train_errors"])
 
 
 def test_registering_the_same_reduction_twice_is_fine():
-  m = Metrics().register_sum("errors").register_sum("errors")
+  m = Metrics().register(sum=["errors"]).register(sum=["errors"])
   assert m is not None
 
 
 # --- histograms ---
 
 def test_a_registered_histogram_takes_a_count_vector():
-  m = Metrics().register_histogram("scores", edges=[0.0, 0.5, 1.0])
+  m = Metrics().register(histogram={"scores": [0.0, 0.5, 1.0]})
   ctx = EvalContext(4, -1, False, False, True)
   m.track("scores", [1.0, 2.0], ctx)
   m.track("scores", [3.0, 0.0], ctx)
@@ -1194,33 +1270,33 @@ def test_a_registered_histogram_takes_a_count_vector():
 
 def test_an_unregistered_histogram_raises():
   m = Metrics()
-  with pytest.raises(ValueError, match="register_histogram"):
+  with pytest.raises(ValueError, match="histogram="):
     m.track("scores", [1.0], EvalContext(4, -1, False, False, True))
 
 
 def test_a_histogram_cannot_be_returned_as_a_number():
-  m = Metrics().register_histogram("scores")
+  m = Metrics().register(histogram=["scores"])
   ctx = EvalContext(4, -1, False, False, True)
   with pytest.raises(ValueError, match="registered as a histogram"):
     m.track("scores", 1.0, ctx)
 
 
 def test_a_scalar_cannot_be_returned_as_a_list():
-  m = Metrics().register_avg("acc")
+  m = Metrics().register(avg=["acc"])
   ctx = EvalContext(4, -1, False, False, True)
   with pytest.raises(ValueError, match="not a list"):
     m.track("acc", [1.0], ctx)
 
 
 def test_a_registered_scalar_takes_an_int_as_an_ordinary_score():
-  m = Metrics().register_sum("hits")
+  m = Metrics().register(sum=["hits"])
   ctx = EvalContext(4, -1, False, False, True)
   m.track("hits", 3, ctx)
   assert m.collect().scalars["after_train_hits_sum"] == 3.0
 
 
 def test_an_int_score_still_cannot_fill_a_histogram():
-  m = Metrics().register_histogram("scores")
+  m = Metrics().register(histogram=["scores"])
   ctx = EvalContext(4, -1, False, False, True)
   with pytest.raises(ValueError, match="registered as a histogram"):
     m.track("scores", 3, ctx)
@@ -1230,7 +1306,7 @@ def test_histograms_from_two_agents_add_up_bin_by_bin():
   ctx = EvalContext(4, -1, False, False, True)
   bundles = []
   for counts in ([1.0, 2.0], [10.0, 20.0]):
-    m = Metrics().register_histogram("scores")
+    m = Metrics().register(histogram=["scores"])
     m.track("scores", counts, ctx)
     bundles.append(m.collect())
   merged, _ = aggregate_metrics(bundles)
@@ -1240,7 +1316,7 @@ def test_histograms_from_two_agents_add_up_bin_by_bin():
 def test_rows_are_permuted_only_when_a_holdout_is_drawn_from_them():
   from ifed.builder.hooks import _asis, _permute
   assert _floor().model.source.__globals__["_IFED_PERMUTE"] is _asis
-  plan = _floor(evaluate=accuracy, metrics=Metrics().register_avg("acc"))
+  plan = _floor(evaluate=accuracy, metrics=Metrics().register(avg=["acc"]))
   assert plan.model.source.__globals__["_IFED_PERMUTE"] is _permute
 
 
@@ -1248,7 +1324,7 @@ def test_an_evaluate_may_return_a_histogram_in_the_dict():
   def spread(output: torch.Tensor, target: torch.Tensor) -> Scores:
     return {"acc": 1.0, "scores": [float(output.sum().item())]}
 
-  metrics = Metrics().register_avg("acc").register_histogram("scores")
+  metrics = Metrics().register(avg=["acc"], histogram=["scores"])
   model = _floor(evaluate=spread, metrics=metrics).model
   assert "evaluate" in dir(model)
 
@@ -1392,20 +1468,19 @@ def test_a_seed_you_pass_yourself_wins_over_the_net():
   assert _with_net(MyNet(), strategy=FedSgd(chosen)).init().params is chosen
 
 
-def test_export_is_read_off_the_strategy():
+def test_an_export_callable_on_the_strategy_is_not_picked_up():
   def write(state, out_dir):
     ...
 
   strategy = FedAvg()
   strategy.export = write
-  assert _floor(strategy=strategy).export is write
+  assert _floor(strategy=strategy).export is None
 
 
-def test_export_must_be_callable():
+def test_a_non_callable_export_on_the_strategy_is_not_rejected_either():
   strategy = FedAvg()
   strategy.export = 42
-  with pytest.raises(TypeError, match="strategy.export"):
-    _floor(strategy=strategy)
+  assert _floor(strategy=strategy).export is None
 
 
 def test_input_dir_must_be_a_path():
@@ -1706,6 +1781,11 @@ def test_fedavg_rejects_a_max_skipped_outside_zero_to_one():
     FedAvg(max_skipped=1.5)
 
 
+def test_fedavg_rejects_a_max_skipped_that_is_not_a_number():
+  with pytest.raises(ValueError, match="max_skipped"):
+    FedAvg(max_skipped="0.9")
+
+
 def test_fedavg_with_max_skipped_zero_fails_on_a_single_bad_agent():
   agents = [_agent(_p(1.0), 10), _agent(_p(1.0), 10), _agent(None, 10)]
   with pytest.raises(ValueError, match="max_skipped=0"):
@@ -1872,7 +1952,177 @@ def test_fedsgd_is_a_fedavg_so_a_subclass_of_either_supplies_every_phase():
   assert issubclass(FedSgd, FedAvg)
 
 
+# --- Pool in isolation ---
+
+def test_pool_never_carries_parameters_through_any_of_its_four_phases():
+  strategy = Pool()
+  server = strategy.init()
+  agent_state, inter = strategy.prepare(server)
+  aggr = strategy.aggregate([_agent(_p(1.0), 10), _agent(_p(3.0), 30)])
+  assert server.params is None
+  assert agent_state.params is None
+  assert aggr.params is None
+  assert strategy.finalize(aggr, inter).params is None
+
+
+def test_pool_prepare_sends_no_parameters_even_when_the_server_state_carries_some():
+  # every agent measures the weights the plan baked in, not the ones a state carries
+  state = ServerState(params=_p(7.0), round=0, metrics=MetricsBundle(scalars={}, histograms={}))
+  agent_state, _ = Pool().prepare(state)
+  assert agent_state.params is None
+
+
+def test_pool_pools_agents_that_reported_no_row_count():
+  # FedAvg would skip both for want of an 'n' to weight by
+  out = Pool().aggregate([_bundled(1.0, {"acc_avg": 0.4}), _bundled(3.0, {"acc_avg": 0.8})])
+  assert out.metrics.scalars["acc"] == pytest.approx(0.6)
+
+
+def test_pool_pools_an_agent_that_reported_no_rows():
+  out = Pool().aggregate([_agent(_p(1.0), 0), _agent(_p(1.0), 10)])
+  assert out.metrics.scalars["n"] == pytest.approx(10.0)
+
+
+def test_pool_pools_a_zero_row_agent_without_calling_it_a_skip():
+  # the sum is 10.0 whether zero pools or skips, so only the absence of the warning tells them apart
+  with warnings.catch_warnings():
+    warnings.simplefilter("error")
+    out = Pool().aggregate([_agent(_p(1.0), 0), _agent(_p(1.0), 10)])
+  assert out.metrics.scalars["n"] == pytest.approx(10.0)
+
+
+def test_pool_skips_an_agent_reporting_a_non_finite_n_sum():
+  # the round's 'n' is a sum, so one inf would be the only number the measurement reports
+  with pytest.warns(RuntimeWarning, match="not finite"):
+    out = Pool().aggregate([_agent(_p(1.0), float("inf")), _agent(_p(1.0), 10)])
+  assert out.metrics.scalars["n"] == pytest.approx(10.0)
+
+
+def test_pool_skips_an_agent_reporting_a_negative_n_sum():
+  with pytest.warns(RuntimeWarning, match="negative"):
+    out = Pool().aggregate([_agent(_p(1.0), -5), _agent(_p(1.0), 10)])
+  assert out.metrics.scalars["n"] == pytest.approx(10.0)
+
+
+def test_pool_raises_in_its_own_words_when_every_row_count_is_unusable():
+  with pytest.raises(ValueError, match="Pool has no agent metrics it can pool"):
+    Pool().aggregate([_agent(_p(1.0), float("inf")), _agent(_p(1.0), -5)])
+
+
+def test_pool_pools_an_agent_whose_parameters_are_not_finite():
+  # nothing averages the parameters, so a nan among them cannot reach the round's result
+  out = Pool().aggregate([_agent(_p(float("nan")), 10), _agent(_p(1.0), 10)])
+  assert out.metrics.scalars["n"] == pytest.approx(20.0)
+  assert out.params is None
+
+
+def test_pool_pools_an_agent_that_sent_no_parameters_at_all():
+  out = Pool().aggregate([_agent(None, 10), _agent(_p(1.0), 10)])
+  assert out.metrics.scalars["n"] == pytest.approx(20.0)
+
+
+def test_pool_skips_the_agent_whose_avg_weight_cannot_pool():
+  with pytest.warns(RuntimeWarning, match="avg weight"):
+    out = Pool().aggregate([
+      _bundled(1.0, {"acc_avg": 0.9}, weights={"acc_avg": -1.0}),
+      _bundled(1.0, {"acc_avg": 0.4}, weights={"acc_avg": 1.0}),
+      _bundled(1.0, {"acc_avg": 0.8}, weights={"acc_avg": 1.0}),
+    ])
+  assert out.metrics.scalars["acc"] == pytest.approx(0.6)
+
+
+def test_pool_raises_when_no_agent_reported_a_bundle_it_can_pool():
+  with pytest.raises(ValueError, match="Pool has no agent metrics it can pool"):
+    Pool().aggregate([
+      _bundled(1.0, {"acc_avg": 0.4}, weights={"acc_avg": float("nan")}),
+      _bundled(3.0, {"acc_avg": 0.8}, weights={"acc_avg": float("inf")}),
+    ])
+
+
+def test_pool_aggregate_on_an_empty_agent_list_raises_value_error_not_index_error():
+  with pytest.raises(ValueError, match="of the 0 agents"):
+    Pool().aggregate([])
+
+
+def test_pool_pools_a_round_whose_skipped_share_is_within_max_skipped():
+  with pytest.warns(RuntimeWarning, match="majority"):
+    out = Pool(max_skipped=0.25).aggregate([
+      _bundled(1.0, {"acc_avg": 0.4}), _bundled(1.0, {"acc_avg": 0.6}),
+      _bundled(1.0, {"acc_avg": 0.8}), _bundled(1.0, {"other_avg": 9.0}),
+    ])
+  assert out.metrics.scalars["acc"] == pytest.approx(0.6)
+
+
+def test_pool_fails_the_round_when_the_skipped_share_is_over_max_skipped():
+  with pytest.raises(ValueError, match="max_skipped=0.25"):
+    Pool(max_skipped=0.25).aggregate([
+      _bundled(1.0, {"acc_avg": 0.4}), _bundled(1.0, {"acc_avg": 0.6}),
+      _bundled(1.0, {"a_avg": 1.0}), _bundled(1.0, {"b_avg": 2.0}),
+    ])
+
+
+def test_pool_with_max_skipped_zero_fails_on_a_single_bad_agent():
+  with pytest.raises(ValueError, match="max_skipped=0"):
+    Pool(max_skipped=0.0).aggregate([
+      _bundled(1.0, {"acc_avg": 0.4}), _bundled(1.0, {"acc_avg": 0.6}),
+      _bundled(1.0, {"other_avg": 9.0}),
+    ])
+
+
+def test_pool_rejects_a_max_skipped_outside_zero_to_one():
+  with pytest.raises(ValueError, match="max_skipped"):
+    Pool(max_skipped=1.5)
+
+
+@pytest.mark.parametrize("strategy", [FedAvg, Pool])
+def test_a_numpy_float_is_a_number_for_max_skipped(strategy):
+  # np.float32 is not a float subclass, so an isinstance((int, float)) check would refuse it
+  assert strategy(max_skipped=numpy.float32(0.5)).max_skipped == pytest.approx(0.5)
+  assert strategy(max_skipped=numpy.float64(0.25)).max_skipped == pytest.approx(0.25)
+
+
+@pytest.mark.parametrize("strategy", [FedAvg, Pool])
+def test_a_bool_is_not_a_share_of_a_round(strategy):
+  # True is a Real in range, so it would otherwise pass as "skip the whole round"
+  with pytest.raises(ValueError, match="max_skipped"):
+    strategy(max_skipped=True)
+  with pytest.raises(ValueError, match="max_skipped"):
+    strategy(max_skipped=False)
+
+
+def test_pool_rejects_a_max_skipped_that_is_not_a_number():
+  with pytest.raises(ValueError, match="max_skipped"):
+    Pool(max_skipped="0.9")
+
+
+def test_pool_runs_no_optimizer_and_one_local_epoch():
+  assert Pool().optimizer is None
+  assert Pool().local_epochs == 1
+
+
+def test_pool_finalize_counts_the_round():
+  out = Pool().finalize(
+    AggrState(params=None, metrics=MetricsBundle(scalars={}, histograms={})),
+    InterState(round=4),
+  )
+  assert out.round == 5
+
+
+def test_pool_finalize_carries_the_pooled_metrics_into_the_server_state():
+  bundle = MetricsBundle(scalars={"acc": 0.5}, histograms={})
+  out = Pool().finalize(AggrState(params=None, metrics=bundle), InterState(round=0))
+  assert out.metrics is bundle
+
+
+def test_pool_is_not_a_fedavg_so_it_inherits_none_of_the_averaging():
+  assert not issubclass(Pool, FedAvg)
+
+
 # --- the Strategy shape ---
+
+def test_pool_matches_the_strategy_shape():
+  assert isinstance(Pool(), Strategy)
+
 
 def test_the_shipped_strategies_match_the_strategy_shape():
   assert isinstance(FedAvg(), Strategy)

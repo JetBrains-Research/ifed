@@ -124,7 +124,7 @@ def build(device: str) -> ifed.Plan:
     target="label",
     loss=loss,
     evaluate=ifed.Evaluate(evaluate, holdout=0.5),
-    metrics=Metrics().register_avg("acc").register_sum("hits"),
+    metrics=Metrics().register(avg=["acc"], sum=["hits"]),
     # 16 rows an agent: small batches over four local epochs are what make one iteration move
     batch_size=4,
     strategy=FedAvg(optimizer=Optimizer.Adam(lr=0.002), local_epochs=4),

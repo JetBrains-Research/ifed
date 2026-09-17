@@ -33,6 +33,7 @@ def loss(cls, params, dataset, *, batch_size: Optional[int] = None, device: str 
   step = spec.batch_size if batch_size is None else batch_size
   model.rows.zero_()
   model.loss_sum.zero_()
+  model.seen.zero_()
   # evaluate= draws its holdout by permuting inside source(), and none is drawn here: scoring
   # leaves the caller's own random stream where it found it
   with torch.random.fork_rng(devices=[]), torch.no_grad():

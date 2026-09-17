@@ -2092,8 +2092,7 @@ def test_stage_0_group_with_real_counts_still_derives():
 # --- reading a bundle back ---
 
 def _read_back() -> MetricsBundle:
-  m = Metrics().register_avg("acc").register_sum("hits")
-  m = m.register_histogram("classes", edges=[0.0, 1.0, 2.0])
+  m = Metrics().register(avg=["acc"], sum=["hits"], histogram={"classes": [0.0, 1.0, 2.0]})
   for ctx in (EvalContext(4), EvalContext(1), EvalContext(2, 0)):
     m.track("acc", 0.5, ctx, 2.0)
     m.track("hits", 3.0, ctx)
@@ -2112,8 +2111,7 @@ def test_a_score_reads_back_by_name_without_its_suffix():
 
 
 def _two_epochs() -> MetricsBundle:
-  m = Metrics().register_avg("acc")
-  m = m.register_histogram("classes", edges=[0.0, 1.0, 2.0])
+  m = Metrics().register(avg=["acc"], histogram={"classes": [0.0, 1.0, 2.0]})
   m.track("acc", 0.4, EvalContext(2, 0))
   m.track("classes", [1.0, 0.0], EvalContext(2, 0))
   m.track("acc", 0.9, EvalContext(2, 1))
@@ -2150,7 +2148,7 @@ def test_a_missing_epoch_score_names_the_epoch_it_looked_in():
 
 
 def test_an_unnumbered_epoch_stage_reads_back_with_a_negative_epoch():
-  m = Metrics().register_avg("acc")
+  m = Metrics().register(avg=["acc"])
   m.track("acc", 0.3, EvalContext(2))
   assert m.collect().after_epoch("acc", -1) == pytest.approx(0.3)
 

@@ -83,11 +83,9 @@ class Rounds(FedAvg):
 
 def build() -> ifed.Plan:
   # every name evaluate() records is registered once, with how it reduces across agents
-  metrics = (Metrics()
-             .register_avg("acc")
-             .register_sum("hits")
-             .register_max("petal")
-             .register_histogram("classes", edges=[0.0, 1.0, 2.0, 3.0]))
+  metrics = Metrics().register(
+    avg=["acc"], sum=["hits"], max=["petal"], histogram={"classes": [0.0, 1.0, 2.0, 3.0]},
+  )
   return ifed.build_train(
     net=IrisNet(),
     source=source,

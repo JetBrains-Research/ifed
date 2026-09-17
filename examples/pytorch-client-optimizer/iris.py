@@ -95,7 +95,7 @@ def build(net: nn.Module) -> ifed.Plan:
     target="species",
     loss=Loss.cross_entropy,
     evaluate=ifed.Evaluate(accuracy, holdout=0.25),
-    metrics=Metrics().register_avg("acc"),
+    metrics=Metrics().register(avg=["acc"]),
     # one full batch, so an iteration's gradient is the dataset's, not a sum over batches
     batch_size=None,
     strategy=Gradients(),

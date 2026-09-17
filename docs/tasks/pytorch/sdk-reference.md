@@ -16,7 +16,7 @@ from ifed import (
 from ifed.player import play, play_agent   # local testing only
 ```
 
-Contents: [Model](#model) · [Configuration](#configuration) · [Datasets](#datasets) · [Field descriptors](#field-descriptors) · [Columns](#columns) · [Tokenizer](#tokenizer) · [Parameters](#parameter-helpers) · [Metrics](#metrics) · [Server aggregation](#server-side-aggregation) · [Local testing](#local-testing)
+Contents: [Model](#model) · [Plan builders](#plan-builders) · [Configuration](#configuration) · [Datasets](#datasets) · [Field descriptors](#field-descriptors) · [Columns](#columns) · [Tokenizer](#tokenizer) · [Parameters](#parameter-helpers) · [Metrics](#metrics) · [Server aggregation](#server-side-aggregation) · [Local testing](#local-testing)
 
 Each method lists its parameters one per line, omitting `self`/`cls`. The types are shown in the signature; the bullets explain meaning.
 
@@ -96,6 +96,176 @@ def load(self, state: AgentState) -> None:
 ```python
 def dump(self) -> AgentState:
   return AgentState(params=dump_params(), metrics=self.metrics.collect())
+```
+
+---
+
+## Plan builders
+
+Three entry points assemble a model and the four server phases into an `ifed.Plan` out of plain objects — an `nn.Module`, free functions, a strategy. Nothing subclasses `FederatedModel`, and none of the methods in [Model](#model) is written by hand. `ifed.submit(plan, datastore)` and `ifed.session(plan, datastore)` run what they return.
+
+| Entry point | Flow | What each agent does | What travels |
+|---|---|---|---|
+| [`build_train`](#build_train) | `Flow.Train` | trains locally, and evaluates a holdout when `evaluate=` is set | parameters both ways, plus metrics |
+| [`build_evaluate`](#build_evaluate) | `Flow.Evaluate` | scores every row it holds; trains nothing | metrics only |
+| [`build_collect`](#build_collect) | `Flow.Collect` | maps its rows to one NamedTuple | that NamedTuple, one per agent |
+
+In the signatures below `Rows` is `Dict[str, torch.Tensor]`, one tensor per column, and `Scores` is `Dict[str, float | List[float]]`, a number per name or bin counts for a histogram. `SourceFn`, `LossFn` and `EvaluateFn` are plain functions of the shapes each bullet gives — none of them takes `self`.
+
+### `build_train`
+
+**`build_train(*, net: nn.Module, source: type[Dataset] | SourceFn | Source, loss: LossFn, target: str | None = None, features: list[str] | None = None, batch_size: int | None = 32, shuffle: bool = True, evaluate: Evaluate | EvaluateFn | None = None, metrics: Metrics | None = None, strategy: Strategy = FedAvg(), input_dir: str | None = None) -> Plan`** — assemble a training plan around a plain `nn.Module`. Every keyword, and the two shapes `net.forward` may have: [builder example](../../../examples/pytorch-builder/README.md).
+
+```python
+plan = ifed.build_train(net=IrisNet(), source=Iris, loss=ifed.Loss.cross_entropy)
+```
+
+The round reports two numbers of its own under no stage prefix, read with `bundle.overall(...)`: `loss`, the row-weighted mean of every `loss()` call, and `n`, the rows the agent holds. `n` is the first dataset's row count, taken before `source()` returns — so a filtering `source()` reports the pre-filter count, a holdout is counted in, and with several datasets it is the first one's length. `FedAvg` weights the average by it.
+
+### `build_evaluate`
+
+**`build_evaluate(*, net: nn.Module, source: type[Dataset] | SourceFn | Source, evaluate: EvaluateFn, target: str | None = None, features: list[str] | None = None, batch_size: int | None = 1024, metrics: Metrics | None = None, strategy: Strategy = Pool(), input_dir: str | None = None) -> Plan`** — assemble a measuring plan: every agent scores `net` on its own rows, nothing trains.
+
+The weights measured are the ones `net=` carries into the compiled `model.pt`, so load a checkpoint into it before the build to score that checkpoint. The net's parameters are neither sent nor aggregated, so every agent scores exactly those weights, and no holdout is drawn — every row `source()` returns is scored. Nothing carries forward, so `ifed.submit` defaults this plan to **one** iteration: a second round would measure the same weights and its pool would replace the first round's. It is the same round a hand-written `Flow.Evaluate` plan expresses, assembled for you.
+
+- `net` — the `nn.Module` to measure, and the plan's name. Reads its columns the way `build_train`'s does: one parameter takes the `features` columns cat'd into one float tensor, two or more take the columns their own names match.
+- `source` — a `Dataset` class, a `source(data: MyDataset) -> Rows` function, or an [`ifed.Source`](#with-build_train) instance whose `forward` is that function.
+- `evaluate` — `evaluate(output, target) -> Scores`, plus a `data: Rows` parameter by name for the rest of `source()`'s columns. Required, since it is the only thing the round produces, and a bare function: `Evaluate(fn, holdout=..., at=...)` is refused, because `holdout=` and `at=` belong to training. It must return the same names for every agent, every round: the round keeps the largest group of agents whose names match exactly and skips the rest, so a name emitted only when the data asks for it — `if hot > 0: scores["rare"] = ...` — drops whichever agents did not hit that branch. Record every name unconditionally.
+- `target` — the field `evaluate` reads, and the one field left out of the features. Defaults to the last numeric field when `source` is a `Dataset` class.
+- `features` — the fields cat'd into the net's input, in order. Defaults to every numeric field except `target`, and is refused when the net reads its columns by name.
+- `batch_size` — rows per forward pass, or `None` for the whole dataset in one batch, which copies it: the agent holds the rows twice at peak. A throughput knob here, not a training knob: nothing steps an optimizer, so the batch only decides how many rows one pass carries, which is why the default is 1024 where `build_train`'s is 32. It is a trade, not a free win: the pass takes no gradient, but 1024 rows still hold ~32x the activations of 32 on agent hardware you do not pick, so lower it for a net whose layers are wide.
+- `metrics` — the accumulator `evaluate` measures into. Every name `evaluate` returns is registered on it first, and that registration is what says how the score pools across agents. The default `Metrics()` registers nothing, so it is refused: pass `Metrics().register(avg=["acc"])`, or a `BinaryMetrics`/`MulticlassMetrics(n)`/`RegressionMetrics` whose own `update()` names its keys.
+- `strategy` — the object owning the four server phases. Defaults to [`Pool()`](#pool), which pools the metrics and carries no parameters. A strategy that averages parameters — `FedAvg`, `FedSgd` — is not just a poor default: this round sends none, so it finds every agent unusable and the round fails on the server in round one.
+- `input_dir` — the directory the build reads from. Must exist. Defaults to the caller's directory.
+
+```python
+def accuracy(output: Output, target: Target) -> Scores:
+  return {"acc": float((output.argmax(dim=1) == target.long()).float().mean())}
+
+
+plan = ifed.build_evaluate(net=IrisNet(), source=Iris, evaluate=accuracy,
+                           metrics=ifed.Metrics().register(avg=["acc"]))
+```
+
+Three things to know when moving over from `build_train(evaluate=...)`:
+
+- **The metric name carries no stage prefix.** No stage schedules this round, so a score named `acc` lands under `acc`, where `build_train(evaluate=...)` reports `after_train_acc`. Read it with `bundle.overall("acc")`.
+- **`n` comes from the accumulator.** `BinaryMetrics`, `MulticlassMetrics` and `RegressionMetrics` each report `n` for the rows they scored; a plain `Metrics()` reports no `n` at all.
+- **There is no `loss` at all.** The flow takes no gradient, so there is no `loss=` to pass and no `loss` scalar reported. `plan.loss` is not available either — build the same net through `build_train` to score a loss.
+
+### `build_collect`
+
+**`build_collect(*, map: Callable | Mapper, reduce: Callable | Reducer, input_dir: str | None = None) -> Plan`** — assemble a map-reduce plan: every agent measures its own rows, the server reduces. No net, no loss, no `forward`, no metrics.
+
+- `map` — `map(raw: MyDataset) -> MyStats`, or an [`ifed.Mapper`](#mapper) instance whose `forward` is that function. It is scripted and runs once per round over the agent's whole dataset, reading the dataset through the view its annotation names. What it returns is what the agent sends, so return aggregates: sized O(columns), not O(rows), because the server holds every agent's stats at once — `reduce` is handed the whole list, so a `Reducer` cannot stream them.
+- `reduce` — `reduce(states: List[MyStats]) -> MyServerState`, or an [`ifed.Reducer`](#reducer) instance whose `reduce` is that method. Plain Python on the server, never scripted. What it returns is the **final** server state, the one `task.result()` hands back: there is no finalize to write after it, so saving the result is the caller's own business. It is also the whole server side, and the trust boundary with it: none of the guards `FedAvg` and `Pool` apply run here — no non-finite value skipped, no majority key filter, no outlier weight cap, no `max_skipped` budget — and its return is the result, so there is no next round to recover in. One agent sending `inf` reaches `task.result()` unless `reduce` checks. Each round stands alone — `reduce` sees only the agents of its own round and its return replaces the state rather than adding to it — so `ifed.submit` defaults this plan to **one** iteration.
+- `input_dir` — the directory the build reads from, so a relative path in the `Mapper`'s `__init__` or in `Reducer.init` resolves against it. Must exist. Defaults to the caller's directory.
+
+```python
+class Counts(NamedTuple):
+  rows: int
+  sums: Dict[str, torch.Tensor]
+
+
+def count(raw: Iris) -> Counts:
+  width = raw.get_float("sepal_width").tensor()
+  return Counts(rows=raw.len(), sums={"sepal_width": width.sum()})
+
+
+def total(states: List[Counts]) -> Counts:
+  sums: Dict[str, torch.Tensor] = {}
+  for state in states:
+    for name, value in state.sums.items():
+      sums[name] = sums[name] + value if name in sums else value
+  return Counts(rows=sum(s.rows for s in states), sums=sums)
+
+
+plan = ifed.build_collect(map=count, reduce=total)
+```
+
+`reduce` sees only the agents of the round it runs in, and the state it returns replaces the previous one, so a second iteration re-collects rather than accumulates.
+
+#### The empty state each class starts from
+
+Two NamedTuples carry a collect round: the one `map` returns and the one `reduce` returns. The empty instance a round starts from is derived field by field from the annotations.
+
+| Field annotation | Empty value |
+|---|---|
+| `Dict[...]` | `{}` |
+| `List[...]` | `[]` |
+| `Optional[X]` | `None` |
+| `int` / `float` / `bool` / `str` | `0` / `0.0` / `False` / `""` |
+| a nested NamedTuple | derived the same way, field by field |
+| `torch.Tensor` | `torch.zeros(0)` on the `map` class; refused on the `reduce` class |
+
+Nothing reads the empty `map` class — a collect round's `load` does nothing — so an empty tensor there needs no shape. The empty `reduce` class is the state the task uploads for round one, so a `torch.Tensor` field is refused at build time, naming the field: declare it `Optional[...]`, or name the uploaded value yourself with `init` on an [`ifed.Reducer`](#reducer). `reduce` is never handed it — each round's return replaces the state — so it is not an accumulator to add into.
+
+### `Mapper`
+
+Base class for a `map` that carries state. Subclass it and write `forward(self, raw: MyDataset) -> MyStats`, returning the NamedTuple the agent sends.
+
+Whatever `__init__` puts on `self` — a column list read off `MyDataset.schema`, a vocabulary, a threshold — is scripted into `model.pt` and travels to every agent. Reach for it over a free function whenever the map needs state: a free function cannot iterate a list constant under TorchScript, while a `List[str]` set on `self` iterates fine. Its parameters never travel, so a `requires_grad` one is refused.
+
+Tensor state is CPU-only in practice, exactly as it is on `source=`. The agent moves the model to the device before running the map over CPU views, so a `forward` that reads its own buffer or parameter raises a device mismatch on a GPU agent (issue #321). Hold a threshold as a `Final[float]` and a lookup as a `Dict[str, float]`; non-tensor state is unaffected.
+
+```python
+class ColumnSums(ifed.Mapper):
+  names: List[str]     # a class annotation, so TorchScript types the attribute
+
+  def __init__(self):
+    super().__init__()
+    self.names = [f.name for f in Iris.schema if "float" in f.dtype]
+
+  def forward(self, raw: Iris) -> Counts:
+    sums: Dict[str, torch.Tensor] = {}
+    for name in self.names:
+      sums[name] = raw.get_float(name).tensor().sum()
+    return Counts(rows=raw.len(), sums=sums)
+
+
+plan = ifed.build_collect(map=ColumnSums(), reduce=total)
+```
+
+### `Reducer`
+
+Base class for a `reduce` that carries state, and the way to name the state the task uploads for round one. Subclass it and write `reduce(self, states: List[MyStats]) -> MyServerState`. It runs on the server as plain Python, never scripted, so it may hold and use anything.
+
+**`init(self) -> MyServerState`** — optional; the state the task uploads for round one. Write it when that state cannot be derived from the annotations, which is what a `torch.Tensor` field on the server-state class means. `reduce` is never handed it, so it is not an accumulator to add into.
+
+```python
+class Sums(NamedTuple):
+  rows: int
+  total: torch.Tensor
+
+
+def add(raw: Iris) -> Sums:
+  return Sums(rows=raw.len(), total=raw.get_float("sepal_width").tensor().sum())
+
+
+class Totals(ifed.Reducer):
+  def init(self) -> Sums:
+    return Sums(rows=0, total=torch.tensor(0.0))
+
+  def reduce(self, states: List[Sums]) -> Sums:
+    return Sums(rows=sum(s.rows for s in states),
+                total=torch.stack([s.total for s in states]).sum())
+
+
+plan = ifed.build_collect(map=add, reduce=Totals())
+```
+
+### `Pool`
+
+**`Pool(*, max_skipped: float = 0.5)`** — the four server phases of a round that trains nothing: pool the agents' metrics and leave the model alone. The default `strategy=` for [`build_evaluate`](#build_evaluate).
+
+- `max_skipped` — how much of a round may be skipped before the round fails, as a share of the agents in it. `0.0` fails on the first unusable agent; `1.0` pools whatever is left.
+
+No parameters travel in any of the four phases. `prepare` sends none, so every agent measures the weights the plan baked into `model.pt`, and `finalize` carries none forward — the model a round starts from is the model it ends with. `optimizer` is `None` and `local_epochs` is `1`: an evaluate round reads neither, but every strategy is asked for both.
+
+An agent whose metrics the round cannot pool is skipped with a `RuntimeWarning` instead of failing the round — an avg weight, or a row count `n` where the round reports one, that is negative or not finite, or a set of metric keys the majority of the round disagrees with. An agent that reports no rows is pooled, not skipped: an empty shard is a measurement, and nothing here weights by the count. Past `max_skipped` of the round, and on a round where nothing is poolable, it fails instead.
+
+```python
+strategy = ifed.Pool(max_skipped=0.0)   # one unusable agent fails the round
 ```
 
 ---
@@ -981,6 +1151,24 @@ Agent-side accumulators, filled in `evaluate()` and serialized via `collect()`. 
 Generic accumulator with four scalar reductions plus a histogram. Scalar keys in `collect().scalars` are `{stage}_{name}_{suffix}`; the suffix (`_avg`/`_sum`/`_min`/`_max`) tells the server how to aggregate.
 
 Because the key is plain concatenation, every `track_*` raises `ValueError` for a `name` that would forge a key another call owns: one starting with `before_train_`/`after_train_`/`after_epoch_` (the `ctx` supplies the prefix), or one the accumulator's own `update()` writes — see [reserved names](metrics.md#reserved-names). Plain `Metrics` reserves nothing, so `track_sum("n", ...)` there is the FedAvg weight base.
+
+**`register(self, *, avg=None, sum=None, min=None, max=None, histogram=None, weighted=True) -> Metrics`** — declare every name a `build_*` plan's `evaluate` returns, under the way it reduces across agents. Returns `self`, so it chains onto the constructor. Only the builder path needs it: a hand-written plan calls `track_*` directly and registers nothing.
+
+- `avg` / `sum` / `min` / `max` — a plain list of names.
+- `histogram` — a dict of name to the `len(counts) + 1` bin boundaries, for a name whose score is a `List[float]` of bin counts: `histogram={"latency": [0.0, 0.5, 1.0]}`. A plain list of names counts the bins with no axis behind them.
+- `weighted` — how this call's `avg` names pool, since only an average carries a weight: `True` (the default) weights every score by the rows behind it, so the mean is exact over the population; `False` gives every call and every agent one vote. It covers the whole call, so a plan that wants both registers twice — `register(avg=["acc"]).register(avg=["balance"], weighted=False)` — and `weighted=False` with no `avg` name to apply to raises `TypeError`.
+
+At least one kind is required. A name registered two ways raises `ValueError`, since the agents would then disagree and aggregation would fail.
+
+```python
+metrics = ifed.Metrics().register(
+  avg=["acc"], sum=["hits"], histogram={"classes": [0.0, 1.0, 2.0, 3.0]},
+)
+```
+
+**`track(self, name: str, value: Union[float, int, List[float]], ctx: EvalContext, weight: float = 1.0) -> None`** — record one score under the reduction `register` gave that name: a number, or the bin counts for a histogram. `weight` is read only by a row-weighted `avg`. An unregistered name raises `ValueError` listing what is registered. The builder calls this for every name `evaluate` returned, so a plan built with `build_*` never calls it by hand.
+
+**`registered(self) -> List[str]`** — the names `track` accepts, which is what `evaluate` is allowed to return.
 
 **`track_avg(self, name: str, value: float, ctx: EvalContext, weight: float = 1.0) -> None`** — track a mean: `sum(value * weight) / sum(weight)`.
 

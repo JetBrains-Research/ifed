@@ -356,6 +356,25 @@ def test_local_run_gives_the_player_one_agent_per_file(fake_player):
   assert list(calls[0]["agents"][0]) == ["Iris"]
 
 
+@pytest.mark.parametrize("caller,expected", [
+  ("build_collect", 1), ("build_evaluate", 1), ("build_train", 2), (None, 2),
+])
+def test_the_default_iteration_count_follows_the_build_that_wrote_the_plan(
+  fake_player, caller, expected,
+):
+  calls, store = fake_player
+  attributes = {} if caller is None else {"_ifed_caller": caller}
+  submit(_plan(model=type("Model", (), attributes)), store).wait()
+  assert calls[0]["iterations"] == expected
+
+
+def test_an_iteration_count_of_its_own_beats_the_default_a_one_round_build_carries(fake_player):
+  calls, store = fake_player
+  model = type("Model", (), {"_ifed_caller": "build_collect"})
+  submit(_plan(model=model), store, iterations=3).wait()
+  assert calls[0]["iterations"] == 3
+
+
 def test_local_run_happens_once_however_often_it_is_asked_for(fake_player):
   calls, store = fake_player
   task = submit(_plan(), store)

@@ -23,6 +23,8 @@ PHASES = ("prepare", "aggregate", "finalize")
 # absent, as opposed to a state that carries the slot and left it None
 _UNSET = object()
 
+_ONE_ROUND_BUILDS = ("build_collect", "build_evaluate")
+
 
 @dataclass(frozen=True)
 class Plan:
@@ -136,12 +138,25 @@ class Plan:
     """
     run = getattr(self.model, "_ifed_loss", None)
     if run is None:
+      if getattr(self.model, "_ifed_caller", None) == "build_collect":
+        raise ValueError(
+          f"plan.loss scores a forward against a loss, and '{self.name}' was built by "
+          f"build_collect, which has no loss at all: a collecting round takes no gradient, so "
+          f"there is nothing here to score."
+        )
+      if getattr(self.model, "_ifed_caller", None) == "build_evaluate":
+        raise ValueError(
+          f"plan.loss scores a forward against a loss, and '{self.name}' was built by "
+          f"build_evaluate, which takes no loss at all: a measuring round takes no gradient, "
+          f"so there is nothing here to score. Build the same net through build_train to "
+          f"score a loss over rows you hold."
+        )
       raise ValueError(
-        f"plan.loss needs what build_train knows -- which datasets source() reads and in what "
-        f"order -- and '{self.name}' was written by hand, so nothing here knows that. Call "
-        f"model.source(...) with your own dataset views and then model.loss(output, data): it "
-        f"accumulates the same rows and loss_sum buffers, so loss_sum / rows.clamp_min(1) is "
-        f"the number a round reports."
+        f"plan.loss needs what build_train knows -- a forward, a loss, and which datasets "
+        f"source() reads in what order -- and '{self.name}' carries none of it: the model "
+        f"was written by hand. Call model.source(...) with your own dataset views and then "
+        f"model.loss(output, data): it accumulates the same rows and loss_sum buffers, so "
+        f"loss_sum / rows.clamp_min(1) is the number a round reports."
       )
     return run(params, dataset, batch_size=batch_size, device=device)
 
@@ -582,22 +597,34 @@ def _cleanup(work_dir: str, keep: bool) -> None:
     shutil.rmtree(work_dir, ignore_errors=True)
 
 
+def _default_iterations(plan: Plan) -> int:
+  """One round for a flow whose next round would only replace the state it produced."""
+  return 1 if getattr(plan.model, "_ifed_caller", None) in _ONE_ROUND_BUILDS else 2
+
+
 def submit(
   plan: Plan,
   datastore: Union[FederatedDatastore, LocalDatastore],
   *,
-  iterations: int = 2,
+  iterations: Optional[int] = None,
   metrics: Optional[str] = None,
   metrics_project: Optional[str] = None,
   keep: bool = False,
 ) -> Union["Task", LocalTask]:
   """Run ``plan`` over ``datastore`` for ``iterations`` iterations, and return a handle.
 
+  ``iterations`` defaults to what the plan's flow needs: one for ``build_collect`` and
+  ``build_evaluate``, whose rounds do not accumulate, and two for everything else. Pass a
+  count of your own to run more -- over a fleet that hands a different cohort to each round,
+  a measuring plan run twice measures twice, and the last round is the one kept.
+
   ``metrics`` names a metrics backend for the driver to report to. Who contributes and how
   often is the datastore's own business: see ``FederatedDatastore``.
   """
   _check_plan(plan, "submit")
   _check_datasets(plan, datastore, "submit")
+  if iterations is None:
+    iterations = _default_iterations(plan)
   if iterations < 1:
     raise ValueError(
       f"iterations must be at least 1, got {iterations}. To run the iterations yourself, "

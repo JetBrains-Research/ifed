@@ -1,6 +1,7 @@
 """``Strategy``: the four server phases, plus the ``FedAvg`` and ``FedSgd`` you get for free."""
 
 import math
+import numbers
 from typing import Dict, List, Optional, Protocol, Tuple, TypeVar, runtime_checkable
 
 import torch
@@ -28,8 +29,8 @@ class Strategy(Protocol[S, G, I]):
   ``prepare`` hands ``finalize`` past the agents. ``AgentState`` is the exception: it is what
   ``build_train``'s own ``load``/``dump`` put on the wire.
 
-  A strategy may also carry ``optimizer``, ``local_epochs``, ``export`` and
-  ``seed``; ``build_train`` reads each one if it is there and defaults it if not.
+  A strategy may also carry ``optimizer``, ``local_epochs`` and ``seed``; ``build_train``
+  reads each one if it is there and defaults it if not.
   """
 
   def init(self) -> S: ...
@@ -87,11 +88,48 @@ def _poolable(agent_states: list, strategy: str) -> Tuple[List[int], Dict[int, s
         skipped[i] = "off the majority metric keys"
 
   if not kept:
-    raise ValueError(
-      f"{strategy} has no agent metrics it can pool: of the {len(agent_states)} agents in this "
-      f"round none reported a bundle the round could merge, as {skipped}."
-    )
+    _refuse_empty_pool(
+      strategy, len(agent_states),
+      f"none reported a bundle the round could merge, as {skipped}.")
   return kept, skipped
+
+
+def _refuse_empty_pool(strategy: str, total: int, tail: str) -> None:
+  """The refusal both pooling gates raise, each stating the gate's own reason."""
+  raise ValueError(
+    f"{strategy} has no agent metrics it can pool: of the {total} agents in this round {tail}"
+  )
+
+
+def _poolable_rows(agent_states: list, kept: List[int], skipped: Dict[int, str],
+                   strategy: str) -> List[int]:
+  """Records into ``skipped`` a count that cannot be true; no rows, or none, still pools."""
+  live: List[int] = []
+  for i in kept:
+    n = _rows_reported(agent_states[i].metrics)
+    if n is None:
+      live.append(i)
+    elif not math.isfinite(n):
+      skipped[i] = f"reported an 'n' that is not finite ({n})"
+    elif n < 0.0:
+      skipped[i] = f"reported a negative 'n' ({n})"
+    else:
+      live.append(i)
+  if not live:
+    _refuse_empty_pool(
+      strategy, len(agent_states),
+      f"none reported both a bundle the round could merge and a row count it can use, "
+      f"as {skipped}.")
+  return live
+
+
+def _check_max_skipped(value: float) -> float:
+  """How much of a round may be skipped before it fails: the same bound for every strategy."""
+  # bool is a Real in range, and True would silently mean skip the whole round
+  if isinstance(value, bool) or not isinstance(value, numbers.Real) or not 0.0 <= value <= 1.0:
+    raise ValueError(f"max_skipped is a share of the round, so it is 0.0 to 1.0, not "
+                     f"{value}.")
+  return value
 
 
 def _row_weights(agent_states: list, weighted: bool,
@@ -180,11 +218,8 @@ class FedAvg:
 
   def __init__(self, *, weighted: bool = True, max_skipped: float = 0.5,
                optimizer: object = _DEFAULT_OPTIMIZER, local_epochs: int = 1):
-    if not 0.0 <= max_skipped <= 1.0:
-      raise ValueError(f"max_skipped is a share of the round, so it is 0.0 to 1.0, not "
-                       f"{max_skipped}.")
     self.weighted = weighted
-    self.max_skipped = max_skipped
+    self.max_skipped = _check_max_skipped(max_skipped)
     # a fresh one per strategy: one shared instance would carry a tweak to lr into every other
     self.optimizer = Optimizer.Sgd() if optimizer is _DEFAULT_OPTIMIZER else optimizer
     self.local_epochs = local_epochs
@@ -291,4 +326,66 @@ class FedSgd(FedAvg):
     }
     return ServerState(
       params=stepped, round=inter_state.round + 1, metrics=aggr_state.metrics,
+    )
+
+
+class Pool:
+  """Pool the agents' metrics and leave the model alone: the four phases of a measuring round.
+
+  Nothing but metrics travels. ``prepare`` sends no parameters, so every agent measures the
+  weights the plan baked into the model, and ``finalize`` carries none forward either -- the
+  model a round starts from is the model it ends with. It is what ``build_evaluate`` defaults
+  to, and ``FedAvg`` is not: averaging needs parameters to average, and an evaluate-only round
+  sends none -- ``prepare`` carries none out and the agent dumps an empty params dict.
+
+  An agent whose metrics the round cannot pool is skipped with a warning rather than failing
+  the round: an avg weight, or a row count ``n`` where the round reports one, that is negative
+  or not finite, or a set of metric keys the majority of the round disagrees with. An agent
+  that reports no rows is pooled, not skipped -- an empty shard is a measurement, and nothing
+  here weights by the count. Past ``max_skipped`` of the round, and on a round where nothing
+  is poolable, it fails instead.
+
+  Args:
+    max_skipped: How much of a round may be skipped before the round fails, as a share of the
+      agents in it (default half). ``0.0`` fails on the first unusable agent, ``1.0`` pools
+      whatever is left. Skipping keeps one bad agent from failing a round; this keeps a round
+      that is mostly bad from passing as a measurement of it.
+  """
+
+  # Flow.Evaluate reads neither, but a strategy is asked for both
+  optimizer = None
+  local_epochs = 1
+
+  def __init__(self, *, max_skipped: float = 0.5):
+    self.max_skipped = _check_max_skipped(max_skipped)
+
+  def init(self) -> ServerState:
+    return ServerState(
+      params=None,
+      round=0,
+      metrics=MetricsBundle(scalars={}, histograms={}),
+    )
+
+  def prepare(self, server_state: ServerState) -> Tuple[AgentState, InterState]:
+    return (
+      AgentState(
+        params=None,
+        metrics=MetricsBundle(scalars={}, histograms={}),
+      ),
+      InterState(round=server_state.round),
+    )
+
+  def aggregate(self, agent_states: list[AgentState]) -> AggrState:
+    name = type(self).__name__
+    kept, skipped = _poolable(agent_states, name)
+    kept = _poolable_rows(agent_states, kept, skipped, name)
+    _report_skips(name, len(agent_states), kept, skipped, self.max_skipped, stacklevel=3)
+    bundle, _ = aggregate_metrics([agent_states[i].metrics for i in kept])
+    return AggrState(params=None, metrics=bundle)
+
+  def finalize(self, aggr_state: AggrState, inter_state: InterState) -> ServerState:
+    return ServerState(
+      params=None,
+      round=inter_state.round + 1,
+      metrics=aggr_state.metrics,
     )

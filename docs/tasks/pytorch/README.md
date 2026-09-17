@@ -4,6 +4,8 @@
 
 A PyTorch plan is `plan.py` containing exactly one `FederatedModel` subclass plus server-side callbacks. Agent-side training runs in a C++ libtorch sandbox; server-side callbacks run in embedded CPython on the executor.
 
+Or none of that is written by hand: `ifed.build_train`, `ifed.build_evaluate` and `ifed.build_collect` assemble the model and the four callbacks out of an `nn.Module` and plain functions — see [plan builders](sdk-reference.md#plan-builders).
+
 ## Create
 
 ```bash

@@ -76,11 +76,11 @@ from ifed.states import AgentState, AggrState, InterState, ServerState
 
 # last: hooks.py reads load_params/dump_params off this module while it is still being built
 from ifed.builder import (
-  Evaluate, EvaluateFn, LossFn, LossValue, Output, Rows, Scores, Source, SourceFn, Target,
-  build_train,
+  Evaluate, EvaluateFn, LossFn, LossValue, Mapper, Output, Reducer, Rows, Scores, Source,
+  SourceFn, Target, build_collect, build_evaluate, build_train,
 )
 from ifed.builder.hooks import Loss
-from ifed.builder.strategies import FedAvg, FedSgd, Strategy
+from ifed.builder.strategies import FedAvg, FedSgd, Pool, Strategy
 
 
 __all__ = [
@@ -96,8 +96,8 @@ __all__ = [
   "BuiltInDataset", "FederatedDataset", "FederatedDatastore", "LocalDatastore",
   "ParquetDataset", "Plan",
   "session", "submit",
-  "AgentState", "AggrState", "Evaluate", "FedAvg", "FedSgd", "InterState", "ServerState",
-  "Loss", "Strategy", "build_train",
+  "AgentState", "AggrState", "Evaluate", "InterState", "ServerState",
+  "FedAvg", "FedSgd", "Pool", "Loss", "Strategy",
+  "Source", "Mapper", "Reducer", "build_collect", "build_evaluate", "build_train",
   "SourceFn", "LossFn", "EvaluateFn", "Rows", "Scores", "Output", "Target", "LossValue",
-  "Source",
 ]

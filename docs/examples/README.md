@@ -22,6 +22,8 @@ ifed task run <example-dir> --server simulation
 |---------|-------------|
 | [pytorch-iris-classification](../../examples/pytorch-iris-classification/README.md) | Hello world — 3-class Iris classification with SGD and FedAvg |
 | [pytorch-builder](../../examples/pytorch-builder/README.md) | `ifed.build_train()` — a plain `nn.Module` plus `source()`/`loss()`, no `FederatedModel` and no server callbacks written by hand |
+| [pytorch-collect](../../examples/pytorch-collect/README.md) | `ifed.build_collect()` — federated statistics as map-reduce: an `ifed.Mapper` measures each agent's rows, `reduce` returns the final state |
+| [pytorch-evaluate](../../examples/pytorch-evaluate/README.md) | `ifed.build_evaluate()` — scoring a trained net across the fleet: one round, no gradient, every agent measures the weights `net=` carries |
 | [pytorch-text-classification](../../examples/pytorch-text-classification/README.md) | Native text tokenization — HF `tokenizer.json` baked into `model.pt`, `StringColumn.tokenize` |
 | [pytorch-regression](../../examples/pytorch-regression/README.md) | Linear regression with Adam optimizer and MSE loss |
 | [pytorch-transformer](../../examples/pytorch-transformer/README.md) | Feature engineering and row filtering in `source()` |

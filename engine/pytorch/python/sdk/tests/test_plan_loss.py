@@ -211,7 +211,7 @@ def test_it_leaves_the_callers_random_stream_where_it_found_it():
   holdout is drawn here: a call that costs nothing and sends nothing must not shift a seeded
   stream the caller draws its own noise from."""
   plan = _plan(evaluate=Evaluate(_accuracy, holdout=0.4),
-               metrics=ifed.Metrics().register_avg("acc"))
+               metrics=ifed.Metrics().register(avg=["acc"]))
   seed = plan.init().params
   torch.manual_seed(0)
   before = torch.get_rng_state().clone()
@@ -240,7 +240,7 @@ def test_two_calls_at_the_same_weights_give_the_same_number():
 
 
 def test_it_adds_nothing_to_the_metrics_accumulator():
-  metrics = ifed.Metrics().register_avg("acc")
+  metrics = ifed.Metrics().register(avg=["acc"])
   plan = _plan(metrics=metrics)
   plan.loss(plan.init().params, IRIS)
   assert metrics.collect().scalars == {}
@@ -340,7 +340,7 @@ def test_a_holdout_plan_scores_every_row_and_so_parts_from_the_round():
   """A round with evaluate= trains on a random 1 - holdout share and reports the loss of only
   those rows. This scores them all, and the random row order it draws does not move the mean."""
   plan = _plan(evaluate=Evaluate(_accuracy, holdout=0.4),
-               metrics=ifed.Metrics().register_avg("acc"))
+               metrics=ifed.Metrics().register(avg=["acc"]))
   seed = plan.init().params
   first = plan.loss(seed, IRIS)
   # a fresh row order per call only reorders the summation, so the mean holds to float noise
@@ -349,8 +349,8 @@ def test_a_holdout_plan_scores_every_row_and_so_parts_from_the_round():
 
   agents = 2
   state = _round(plan, ifed.LocalDatastore(datasets=[IRIS] * agents))
-  # n sums over agents, and each trained on 60% of its rows
-  assert state.metrics.scalars["n"] == pytest.approx(len(_rows()) * 0.6 * agents)
+  # n sums over agents: every row each one holds
+  assert state.metrics.scalars["n"] == pytest.approx(len(_rows()) * agents)
   assert first != pytest.approx(state.metrics.scalars["loss"], rel=1e-6)
 
 
@@ -364,6 +364,19 @@ def test_a_plan_written_by_hand_is_refused():
   )
   with pytest.raises(ValueError, match="was written by hand"):
     hand.loss({}, IRIS)
+
+
+def test_a_hand_written_plan_that_happens_to_annotate_stash_is_not_called_a_collect_plan():
+  plan = _plan()
+  hand = ifed.Plan(
+    model=type("WithStash", (), {"__annotations__": {"stash": Dict[str, torch.Tensor]}}),
+    init=plan.init, prepare=plan.prepare, aggregate=plan.aggregate, finalize=plan.finalize,
+  )
+  with pytest.raises(ValueError) as caught:
+    hand.loss({}, IRIS)
+  message = str(caught.value)
+  assert "was written by hand" in message
+  assert "build_collect" not in message
 
 
 def test_a_dataset_the_plan_does_not_read_is_refused():
