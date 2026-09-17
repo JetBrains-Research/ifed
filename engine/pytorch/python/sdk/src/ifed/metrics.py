@@ -739,10 +739,7 @@ def regression_metrics(bundle: MetricsBundle) -> MetricsBundle:
 
 
 def _weight_n_base(base_names: dict[str, str]) -> str:
-  # Sample-count base for FedAvg weights. The round's own 'n' is every row the agent holds, so
-  # it outranks every evaluation stage, whose 'n' counts only the rows that stage scored.
-  # AFTER_EPOCH counts are epoch-indexed (after_epoch_{i}_n), latest epoch first.
-  # Only _sum-reduced counts qualify as weights.
+  # Prefer the round's _sum count, then the latest epoch, then the other evaluation stages.
   keys = {base for base, suffix in base_names.items() if suffix == "_sum"}
   epochs = sorted(
     (int(k[len("after_epoch_"):-len("_n")]), k)

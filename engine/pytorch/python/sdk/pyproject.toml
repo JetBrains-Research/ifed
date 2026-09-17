@@ -6,6 +6,7 @@ build-backend = "hatchling.build"
 name = "ifed-sdk"
 dynamic = ["version"]
 description = "IFED federated learning SDK for PyTorch: plan authoring, compiler, server phases, agent runtime and local player"
+readme = "README.md"
 requires-python = ">=3.10,<3.14"  # torch 2.14 warns TorchScript "may break" on 3.14+
 dependencies = [
     "ifed-agent-abi==3.0.0",

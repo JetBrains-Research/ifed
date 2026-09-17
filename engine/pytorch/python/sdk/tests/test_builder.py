@@ -1391,6 +1391,16 @@ def test_the_signature_names_one_shared_fedavg_and_no_build_mutates_it():
   assert (default.weighted, default.local_epochs, default.optimizer) == before
 
 
+def test_two_default_builds_do_not_share_one_optimizer():
+  first = _floor().model()
+  second = _floor().model()
+  first_optimizer = _federated_configs[type(first)].flow.optimizer
+  second_optimizer = _federated_configs[type(second)].flow.optimizer
+  assert first_optimizer is not second_optimizer
+  first_optimizer.lr = 0.5
+  assert second_optimizer.lr != 0.5
+
+
 def test_two_strategies_do_not_share_one_default_optimizer():
   first, second = FedAvg(), FedAvg()
   assert first.optimizer is not second.optimizer

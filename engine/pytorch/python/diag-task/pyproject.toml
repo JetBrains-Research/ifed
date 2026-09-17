@@ -3,7 +3,7 @@ name = "ifed-diag-task"
 version = "0.0.0"
 requires-python = ">=3.10,<3.14"
 dependencies = [
-    "ifed-sdk==5.5.0",
+    "ifed-sdk==6.0.0",
 ]
 
 # Standalone: a manual `uv run` here gets the published ifed packages. The diagnostic-plan

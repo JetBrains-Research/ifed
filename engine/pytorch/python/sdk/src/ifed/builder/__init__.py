@@ -124,8 +124,7 @@ Target = torch.Tensor
 # the one number loss() returns, still attached to the graph
 LossValue = torch.Tensor
 
-# def source(iris: Iris, weather: Weather) -> Rows: one parameter per dataset, however many
-# those are, and each annotated with a Dataset subclass a 'Callable[[Dataset], ...]' rejects
+# def source(iris: Iris, weather: Weather) -> Rows: annotated datasets define every parameter
 SourceFn = Callable[..., Rows]
 
 LossFn = Union[
@@ -665,8 +664,7 @@ def _resolve_columns(net, from_class: bool, datasets, target: Optional[str],
       f"ignore either; or rename {param!r} if the cat'd tensor was what you meant."
     )
   known = tensor_names if from_class else None
-  # one parameter reads a column only when it names one; with a source() of your own the names
-  # are unknowable, so there a lone parameter is always handed the cat'd tensor
+  # A custom source hides its names, so its lone net parameter always gets the cat'd tensor.
   lone_column = len(net_params) == 1 and known is not None and net_params[0][0] in known
   if len(net_params) > 1 or lone_column:
     bound = _bind_forward(name, net_params, known, target, caller)
@@ -757,8 +755,14 @@ def _resolve_metrics(metrics, needs_registered: bool, caller: str):
 
 def _resolve_strategy(strategy, net, caller: str):
   """The four server phases off the strategy object, plus the three agent-side slots it owns."""
-  # the weights a server-side step starts from are the ones this net bakes into the model, so
-  # the caller never passes them; copy first, one strategy instance may build more than one plan
+  # Keep the signature defaults descriptive without sharing their mutable state across plans.
+  if strategy is _FEDAVG:
+    strategy = copy.copy(strategy)
+    strategy.optimizer = copy.copy(strategy.optimizer)
+  elif strategy is _POOL:
+    strategy = copy.copy(strategy)
+
+  # Copy before deriving a seed because one strategy instance may build several plans.
   if getattr(strategy, "seed", _UNSET) is None:
     strategy = copy.copy(strategy)
     strategy.seed = {
@@ -1099,8 +1103,7 @@ def _assemble(*, flow, caller: str, name: str, net, methods: dict, datasets, sou
     "_ifed_local": _local.Spec(datasets=tuple(datasets), batch_size=batch_size),
     # the build that wrote this model, so a diagnostic names it without reading a plan's fields
     "_ifed_caller": caller,
-    # the weights round one starts from when the server carries none; it is already a submodule,
-    # so this is the same object under a name Plan.init_state reaches without instantiating
+    # Plan.init_state reaches the baked round-one weights without instantiating the model.
     "_ifed_net": net,
     # TorchScript reads Final off the class annotations, which is what makes these constants
     "__annotations__": annotations,

@@ -931,7 +931,7 @@ cat = torch.stack([raw.get_string(n).to_categorical(self.vocabs[n]).tensor() for
 
 Native text tokenization for `String()` columns. You load a HuggingFace `tokenizer.json` once in `__init__`, then call `.tokenize()` on a string column inside `source()`. The tokenizer.json blob is baked into the compiled `model.pt` — no separate artifact ships to agents and there is no catalog dependency. At training time tokenization runs as a native C++ op (the HuggingFace `tokenizers` Rust library), so no Python runs on the agent.
 
-Migrating from 5.4.x: `build_train`'s `tokenizer=` and `features_emb=` parameters were removed in 5.5.0 (passing either raises `TypeError: build_train() got an unexpected keyword argument`) — a tokenizer is now ordinary state on a [`source=` object](#with-build_train), which also names its own output columns.
+Migrating from 5.4.x: `build_train`'s `tokenizer=` and `features_emb=` parameters were removed in 6.0.0 (passing either raises `TypeError: build_train() got an unexpected keyword argument`) — a tokenizer is now ordinary state on a [`source=` object](#with-build_train), which also names its own output columns.
 
 ### `ifed.Tokenizer`
 
