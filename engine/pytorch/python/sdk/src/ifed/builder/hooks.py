@@ -76,7 +76,8 @@ def _source_template(count: int, kind: str):
   return _define("source", (
     f"{_GENERATED_HEAD}"
     f"def source(self, {params}) -> Dict[str, torch.Tensor]:\n"
-    f"  self.seen += float(d0.len())\n"
+    f"  if self.trains:\n"
+    f"    self.seen += float(d0.len())\n"
     f"  return _IFED_PERMUTE({read})\n"
   ))
 
@@ -188,9 +189,10 @@ def _template_load(self, state: AgentState) -> None:
     for key, value in params.items():
       prefixed[self.prefix + key] = value
     load_params(prefixed)
-  self.rows.zero_()
-  self.loss_sum.zero_()
-  self.seen.zero_()
+  if self.trains:
+    self.rows.zero_()
+    self.loss_sum.zero_()
+    self.seen.zero_()
 
 
 def _loss_avg(rows: torch.Tensor, loss_sum: torch.Tensor) -> float:

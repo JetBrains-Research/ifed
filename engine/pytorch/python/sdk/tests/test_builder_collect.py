@@ -1,7 +1,7 @@
 """build_collect: what a map-reduce plan assembles, what it refuses, and real collected rounds."""
 
 from pathlib import Path
-from typing import Dict, Final, List, NamedTuple, Optional, Tuple
+from typing import Dict, List, NamedTuple, Optional, Tuple
 
 import pytest
 import torch
@@ -160,14 +160,20 @@ def test_a_collect_plan_runs_one_iteration_unless_a_count_asks_for_more():
   assert _default_iterations(_floor()) == 1
 
 
-def test_the_folded_flags_are_final_bools_on_the_model_class():
-  annotations = _floor().model.__annotations__
-  assert annotations["trains"] == Final[bool]
+@pytest.mark.parametrize("run", [ifed.submit, ifed.session])
+def test_collect_checks_dataset_names_before_compiling(run):
+  store = ifed.LocalDatastore(datasets=[ifed.BuiltInDataset("Wrong", [{"value": 1.0}])])
+  with pytest.raises(ValueError, match="datastore holding.*Wrong.*source.*Iris"):
+    run(_floor(), store)
 
 
-def test_the_trains_flag_is_off_for_a_collect_round():
-  instance = _floor().model()
-  assert instance.trains is False
+def test_collect_carries_only_its_map_state():
+  plan = _floor()
+  instance = plan.model()
+  assert not dict(instance.named_buffers())
+  assert plan.model.__annotations__ == {"stash": Counts}
+  assert not hasattr(instance, "metrics")
+  assert not hasattr(plan.model, "_ifed_local")
 
 
 def test_the_stash_is_annotated_with_the_stats_class_and_not_final():
@@ -237,12 +243,11 @@ def test_finalize_hands_back_what_reduce_produced():
 
 def test_the_mapper_is_installed_as_a_submodule():
   instance = build_collect(map=PerColumn(), reduce=Summarise()).model()
-  assert instance.from_obj is True
   assert isinstance(instance.src, PerColumn)
 
 
 def test_a_free_map_installs_no_source_submodule():
-  assert _floor().model().from_obj is False
+  assert not hasattr(_floor().model(), "src")
 
 
 # --- the state round one starts from ---

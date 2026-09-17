@@ -325,7 +325,6 @@ class Pool:
       that is mostly bad from passing as a measurement of it.
   """
 
-  # Flow.Evaluate reads neither, but a strategy is asked for both
   optimizer = None
   local_epochs = 1
 

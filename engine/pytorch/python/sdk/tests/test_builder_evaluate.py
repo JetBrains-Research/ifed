@@ -82,6 +82,13 @@ def test_a_measuring_plan_runs_one_iteration_unless_a_count_asks_for_more():
   assert _default_iterations(_floor()) == 1
 
 
+@pytest.mark.parametrize("run", [ifed.submit, ifed.session])
+def test_evaluation_checks_dataset_names_before_compiling(run):
+  store = ifed.LocalDatastore(datasets=[ifed.BuiltInDataset("Wrong", [{"value": 1.0}])])
+  with pytest.raises(ValueError, match="datastore holding.*Wrong.*source.*Iris"):
+    run(_floor(), store)
+
+
 def test_the_model_class_and_the_plan_are_named_after_the_net():
   plan = _floor()
   assert plan.model.__name__ == "MyNet"
@@ -100,7 +107,6 @@ def test_the_trains_flag_is_off_for_a_measuring_round():
 
 def test_the_other_folded_flags_are_final_bools_too():
   annotations = _floor().model.__annotations__
-  assert annotations["loss_data"] == Final[bool]
   assert annotations["eval_data"] == Final[bool]
   assert annotations["from_obj"] == Final[bool]
 
@@ -119,9 +125,11 @@ def test_final_annotations_are_present_on_the_model_class():
   assert annotations["prefix"] == Final[str]
 
 
-def test_the_accumulator_buffers_are_registered():
-  buffers = dict(_floor().model().named_buffers())
-  assert set(buffers) == {"rows", "loss_sum", "seen"}
+def test_evaluation_carries_no_training_accumulators_or_local_loss_cache():
+  plan = _floor()
+  assert not dict(plan.model().named_buffers())
+  assert "loss_data" not in plan.model.__annotations__
+  assert not hasattr(plan.model, "_ifed_local")
 
 
 def test_federate_config_registers_an_evaluate_flow():
@@ -152,6 +160,39 @@ def test_the_strategy_defaults_to_pool():
 def test_a_strategy_of_your_own_replaces_pool():
   plan = _floor(strategy=FedAvg())
   assert plan.aggregate.__func__ is FedAvg.aggregate
+
+
+@pytest.mark.parametrize("attribute", ["optimizer", "local_epochs", "seed"])
+def test_evaluation_does_not_read_training_strategy_options(attribute):
+  def unexpected(self):
+    raise AssertionError(f"evaluation read {attribute}")
+
+  strategy = type("MeasuringStrategy", (Pool,), {attribute: property(unexpected)})()
+  plan = _floor(strategy=strategy)
+  assert plan.aggregate.__self__ is strategy
+
+
+class LengthRows(Dataset):
+  len = Float()
+  target = Float()
+
+
+def mean_output(output: torch.Tensor, target: torch.Tensor) -> Dict[str, float]:
+  return {"mean": float(output.mean().item())}
+
+
+def test_evaluation_can_read_a_dataset_field_named_len():
+  net = nn.Linear(1, 1)
+  with torch.no_grad():
+    net.weight.fill_(1.0)
+    net.bias.zero_()
+  plan = build_evaluate(
+    net=net, source=LengthRows, evaluate=mean_output,
+    metrics=Metrics().register(avg=["mean"]),
+  )
+  data = LengthRows.from_rows([{"len": 1.0, "target": 0.0}, {"len": 5.0, "target": 0.0}])
+  result = _run(plan, store=ifed.LocalDatastore(datasets=[data]))
+  assert result.metrics.scalars["mean"] == pytest.approx(3.0)
 
 
 def test_init_carries_no_parameters():

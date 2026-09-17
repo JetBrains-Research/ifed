@@ -685,15 +685,11 @@ def session(
 
 
 def _check_datasets(plan: Plan, datastore, caller: str) -> None:
-  """The datastore's datasets against the ones the plan's ``source()`` reads, before any compile.
-
-  Only a ``build_train`` plan knows its own dataset classes; a plan written by hand keeps them
-  in its source, so there is nothing here to compare it with.
-  """
-  spec = getattr(plan.model, "_ifed_local", None)
-  if spec is None or not spec.datasets:
+  """Validate the datastore against a builder plan's declared datasets before compilation."""
+  datasets = getattr(plan.model, "_ifed_datasets", ())
+  if not datasets:
     return
-  declared = [dataset.__name__ for dataset in spec.datasets]
+  declared = [dataset.__name__ for dataset in datasets]
   if isinstance(datastore, LocalDatastore):
     held = {dataset.name for dataset in datastore.datasets}
     if held != set(declared):

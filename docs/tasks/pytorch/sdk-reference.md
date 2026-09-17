@@ -264,7 +264,7 @@ plan = ifed.build_collect(map=add, reduce=Totals())
 
 - `max_skipped` — how much of a round may be skipped before the round fails, as a share of the agents in it. `0.0` fails on the first unusable agent; `1.0` pools whatever is left.
 
-No parameters travel in any of the four phases. `prepare` sends none, so every agent measures the weights the plan baked into `model.pt`, and `finalize` carries none forward — the model a round starts from is the model it ends with. `optimizer` is `None` and `local_epochs` is `1`: an evaluate round reads neither, but every strategy is asked for both.
+No parameters travel in any of the four phases. `prepare` sends none, so every agent measures the weights the plan baked into `model.pt`, and `finalize` carries none forward — the model a round starts from is the model it ends with. `build_evaluate` reads only the strategy's four server callbacks; training settings such as `optimizer`, `local_epochs` and `seed` are ignored. Load the weights to measure into `net=` before building the plan.
 
 An agent whose metrics the round cannot pool is skipped with a `RuntimeWarning` instead of failing the round — an avg weight, or a row count `n` where the round reports one, that is negative or not finite, or a set of metric keys the majority of the round disagrees with. An agent that reports no rows is pooled, not skipped: an empty shard is a measurement, and nothing here weights by the count. Past `max_skipped` of the round, and on a round where nothing is poolable, it fails instead.
 

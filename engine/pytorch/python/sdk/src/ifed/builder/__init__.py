@@ -259,7 +259,7 @@ def build_train(*, net: torch.nn.Module,
     net, from_class, datasets, target, features, caller,
   )
   metrics = _resolve_metrics(metrics, evaluate is not None, caller)
-  phases, optimizer, local_epochs = _resolve_strategy(strategy, net, caller)
+  phases, optimizer, local_epochs = _resolve_training_strategy(strategy, net, caller)
   batch_size = _resolve_batch_size(batch_size, caller)
   if not isinstance(shuffle, bool):
     raise TypeError(
@@ -321,7 +321,7 @@ def build_train(*, net: torch.nn.Module,
       "evaluate", _template_eval, {"_IFED_USER_EVALUATE": evaluate.fn},
     )
 
-  return _assemble(
+  return _assemble_net(
     flow=flow,
     caller=caller,
     name=name,
@@ -335,7 +335,6 @@ def build_train(*, net: torch.nn.Module,
     batch_size=batch_size,
     loss_arity=loss_arity,
     evaluate_extras=evaluate_extras,
-    trains=True,
     phases=phases,
     input_dir=input_dir,
   )
@@ -430,7 +429,7 @@ def build_evaluate(*, net: torch.nn.Module,
     net, from_class, datasets, target, features, caller,
   )
   metrics = _resolve_metrics(metrics, True, caller)
-  phases, _optimizer, _local_epochs = _resolve_strategy(strategy, net, caller)
+  phases = _resolve_strategy(strategy, caller)
   batch_size = _resolve_batch_size(batch_size, caller)
   input_dir = _resolve_input_dir(input_dir, caller)
 
@@ -457,7 +456,7 @@ def build_evaluate(*, net: torch.nn.Module,
     "dump": _install("dump", _template_dump),
   }
 
-  return _assemble(
+  return _assemble_net(
     flow=flow,
     caller=caller,
     name=name,
@@ -471,7 +470,6 @@ def build_evaluate(*, net: torch.nn.Module,
     batch_size=batch_size,
     loss_arity=2,
     evaluate_extras=evaluate_extras,
-    trains=False,
     phases=phases,
     input_dir=input_dir,
   )
@@ -552,24 +550,23 @@ def build_collect(*, map: Union[Callable, Mapper], reduce: Union[Callable, Reduc
     ),
   }
 
+  _empty_state(stats, caller)
+
+  def __init__(self):
+    FederatedModel.__init__(self, flow=flow)
+    if map_obj is not None:
+      _refuse_trainable_source(map_obj, caller)
+      self.src = map_obj
+    self.stash = _empty_state(stats, caller)
+
   return _assemble(
-    flow=flow,
     caller=caller,
     name=_collect_name(mapper),
-    net=None,
     methods=methods,
     datasets=datasets,
-    source_obj=map_obj,
-    metrics=Metrics(),
-    target="",
-    features=[],
-    batch_size=None,
-    loss_arity=2,
-    evaluate_extras=(),
-    trains=False,
+    attributes={"__init__": __init__, "__annotations__": {"stash": stats}},
     phases=_collect_phases(stats, server_state_cls, reduce_fn, init_fn, caller),
     input_dir=input_dir,
-    stash=stats,
   )
 
 
@@ -753,14 +750,12 @@ def _resolve_metrics(metrics, needs_registered: bool, caller: str):
   return metrics
 
 
-def _resolve_strategy(strategy, net, caller: str):
+def _resolve_training_strategy(strategy, net, caller: str):
   """The four server phases off the strategy object, plus the three agent-side slots it owns."""
   # Keep the signature defaults descriptive without sharing their mutable state across plans.
   if strategy is _FEDAVG:
     strategy = copy.copy(strategy)
     strategy.optimizer = copy.copy(strategy.optimizer)
-  elif strategy is _POOL:
-    strategy = copy.copy(strategy)
 
   # Copy before deriving a seed because one strategy instance may build several plans.
   if getattr(strategy, "seed", _UNSET) is None:
@@ -770,6 +765,23 @@ def _resolve_strategy(strategy, net, caller: str):
       for name, value in net.named_parameters() if value.requires_grad
     }
 
+  optimizer = getattr(strategy, "optimizer", _UNSET)
+  optimizer = Optimizer.Sgd() if optimizer is _UNSET else optimizer
+  local_epochs = getattr(strategy, "local_epochs", 1)
+
+  if optimizer is not None and not isinstance(optimizer, _OptimizerBase):
+    raise TypeError(
+      f"strategy.optimizer takes an Optimizer instance like Optimizer.Sgd(lr=0.01), got "
+      f"{optimizer!r}. None is FedSGD, as everywhere else in the SDK -- agents send raw "
+      f"gradients -- which is what FedSgd sets."
+    )
+  return _resolve_strategy(strategy, caller), optimizer, local_epochs
+
+
+def _resolve_strategy(strategy, caller: str):
+  """Resolve and validate the four server phase callbacks."""
+  if strategy is _POOL:
+    strategy = copy.copy(strategy)
   phases = {}
   for phase, (shape, arity) in _PHASES.items():
     fn = getattr(strategy, phase, None)
@@ -783,17 +795,7 @@ def _resolve_strategy(strategy, net, caller: str):
     _require_phase_arity(phase, fn, shape, arity)
   _require_agent_state_annotation(phases["aggregate"])
 
-  optimizer = getattr(strategy, "optimizer", _UNSET)
-  optimizer = Optimizer.Sgd() if optimizer is _UNSET else optimizer
-  local_epochs = getattr(strategy, "local_epochs", 1)
-
-  if optimizer is not None and not isinstance(optimizer, _OptimizerBase):
-    raise TypeError(
-      f"strategy.optimizer takes an Optimizer instance like Optimizer.Sgd(lr=0.01), got "
-      f"{optimizer!r}. None is FedSGD, as everywhere else in the SDK -- agents send raw "
-      f"gradients -- which is what FedSgd sets."
-    )
-  return phases, optimizer, local_epochs
+  return phases
 
 
 def _resolve_batch_size(batch_size, caller: str) -> Optional[int]:
@@ -1049,20 +1051,16 @@ def _empty_value(cls, field: str, hint, caller: str, server_state: bool):
   )
 
 
-def _assemble(*, flow, caller: str, name: str, net, methods: dict, datasets, source_obj,
-              metrics, target: str, features: List[str], batch_size: Optional[int],
-              loss_arity: int, evaluate_extras: tuple, trains: bool,
-              phases: dict, input_dir, stash: Optional[type] = None) -> Plan:
-  """The generated model class and the ``Plan`` around it: one attribute schema for every flow."""
-  module = _new_module(name)
-  # derived here too, so a field nothing can derive is refused by the build, not by plan.model()
-  if stash is not None:
-    _empty_state(stash, caller)
+def _assemble_net(*, flow, caller: str, name: str, net, methods: dict, datasets, source_obj,
+                  metrics, target: str, features: List[str], batch_size: Optional[int],
+                  loss_arity: int, evaluate_extras: tuple,
+                  phases: dict, input_dir) -> Plan:
+  """Assemble the model state used by training and evaluation."""
+  trains = isinstance(flow, Flow.Train)
 
   def __init__(self):
     FederatedModel.__init__(self, flow=flow, batch_size=batch_size)
-    if net is not None:
-      self.net = net
+    self.net = net
     if source_obj is not None:
       _refuse_trainable_source(source_obj, caller)
       self.src = source_obj
@@ -1070,16 +1068,14 @@ def _assemble(*, flow, caller: str, name: str, net, methods: dict, datasets, sou
     self.features = list(features)
     self.target = target
     self.prefix = _PREFIX
-    self.loss_data = loss_arity == 3
     self.eval_data = "data" in evaluate_extras
     self.from_obj = source_obj is not None
     self.trains = trains
-    # one empty per instance: nothing else holds it, and two models must not share one
-    if stash is not None:
-      self.stash = _empty_state(stash, caller)
-    self.register_buffer("rows", torch.zeros(1))
-    self.register_buffer("loss_sum", torch.zeros(1))
-    self.register_buffer("seen", torch.zeros(1))
+    if trains:
+      self.loss_data = loss_arity == 3
+      self.register_buffer("rows", torch.zeros(1))
+      self.register_buffer("loss_sum", torch.zeros(1))
+      self.register_buffer("seen", torch.zeros(1))
 
   annotations = {
     "features": Final[List[str]],
@@ -1087,31 +1083,41 @@ def _assemble(*, flow, caller: str, name: str, net, methods: dict, datasets, sou
     "target": Final[str],
     "prefix": Final[str],
     # Final, so the templates' data-or-no-data branch folds away before TorchScript sees it
-    "loss_data": Final[bool],
     "eval_data": Final[bool],
     "from_obj": Final[bool],
     "trains": Final[bool],
   }
-  if stash is not None:
-    # plain, not Final: source() assigns it, and a constant cannot be assigned
-    annotations["stash"] = stash
+  if trains:
+    annotations["loss_data"] = Final[bool]
 
   attributes = {
     "__init__": __init__,
-    "__module__": module.__name__,
-    # underscored, so entry.py leaves them out of the TorchScript surface
-    "_ifed_local": _local.Spec(datasets=tuple(datasets), batch_size=batch_size),
-    # the build that wrote this model, so a diagnostic names it without reading a plan's fields
-    "_ifed_caller": caller,
     # Plan.init_state reaches the baked round-one weights without instantiating the model.
     "_ifed_net": net,
     # TorchScript reads Final off the class annotations, which is what makes these constants
     "__annotations__": annotations,
-    **methods,
   }
   # plan.loss runs the plan's own forward and loss, and only a training flow has both
-  if isinstance(flow, Flow.Train):
+  if trains:
+    attributes["_ifed_local"] = _local.Spec(datasets=tuple(datasets), batch_size=batch_size)
     attributes["_ifed_loss"] = classmethod(_local.loss)
+  return _assemble(
+    caller=caller, name=name, methods=methods, datasets=datasets, attributes=attributes,
+    phases=phases, input_dir=input_dir,
+  )
+
+
+def _assemble(*, caller: str, name: str, methods: dict, datasets, attributes: dict,
+              phases: dict, input_dir) -> Plan:
+  """Create the generated model class and attach its server callbacks to a plan."""
+  module = _new_module(name)
+  attributes = {
+    "__module__": module.__name__,
+    "_ifed_caller": caller,
+    "_ifed_datasets": tuple(datasets),
+    **attributes,
+    **methods,
+  }
   model = type(name, (FederatedModel,), attributes)
   setattr(module, name, model)
 
