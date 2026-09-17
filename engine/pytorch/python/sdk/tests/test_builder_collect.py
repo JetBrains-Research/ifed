@@ -213,6 +213,30 @@ def test_the_round_one_state_is_an_empty_server_state():
   assert _floor().init() == Counts(rows=0, sums={})
 
 
+@pytest.mark.parametrize("entry", ["init", "init_state"])
+def test_default_initial_state_mutations_do_not_affect_later_init_calls(entry):
+  plan = _floor()
+  first = plan.init() if entry == "init" else plan.init_state
+  first.sums["sepal_width"] = torch.tensor(7.0)
+  assert plan.init() == Counts(rows=0, sums={})
+  assert first.sums["sepal_width"].item() == 7.0
+
+
+def test_default_initial_state_is_independent_through_nested_containers():
+  class Summary(NamedTuple):
+    counts: Counts
+    batches: List[int]
+
+  def summarize(states: List[Counts]) -> Summary:
+    return Summary(counts=total(states), batches=[state.rows for state in states])
+
+  plan = _floor(reduce=summarize)
+  first = plan.init()
+  first.counts.sums["sepal_width"] = torch.tensor(7.0)
+  first.batches.append(3)
+  assert plan.init() == Summary(counts=Counts(rows=0, sums={}), batches=[])
+
+
 def test_a_reducers_own_init_names_the_state_round_one_starts_from():
   class Seeded(ifed.Reducer):
     def init(self) -> Counts:

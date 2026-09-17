@@ -907,7 +907,7 @@ def _resolve_reduce(reduce, stats, caller: str):
   empty = _empty_state(server_state_cls, caller, server_state=True)
 
   def init_empty():
-    return empty
+    return copy.deepcopy(empty)
 
   init_empty.__annotations__ = {"return": server_state_cls}
   return fn, server_state_cls, init_empty
