@@ -24,6 +24,7 @@ class Spec:
   batch_size: Optional[int] = None
   # the copy plan.loss runs, built on the first call so the caller's net is never touched
   model: Any = None
+  source_template: Any = None
 
 
 def loss(cls, params, dataset, *, batch_size: Optional[int] = None, device: str = "cpu") -> float:
@@ -67,14 +68,15 @@ def _model(cls, spec, params, device):
   if spec.model is None:
     model = cls()
     model.net = copy.deepcopy(model.net)
-    # the caller holds this one and model.pt bakes it in, so eval() and .to() must not reach it
     if model.from_obj:
-      model.src = copy.deepcopy(model.src)
+      spec.source_template = copy.deepcopy(model.src)
     # its own accumulator, so a call can never land in the round's numbers
     model.metrics = copy.deepcopy(model.metrics)
-    # unlike a round, which trains: repeated calls have to give one number
-    model.eval()
     spec.model = model
+  # Each score starts from the same source state, even after an earlier call failed.
+  if spec.model.from_obj:
+    spec.model.src = copy.deepcopy(spec.source_template)
+  spec.model.eval()
   _load(spec.model.net, params)
   return spec.model.to(device)
 

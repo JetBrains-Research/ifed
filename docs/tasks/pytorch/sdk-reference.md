@@ -1040,6 +1040,10 @@ way. Three consequences:
 - The source carries preprocessing state; network layers such as `nn.Linear` and `nn.Embedding`
   belong in `net=`. Its dataset views stay on CPU, including on GPU agents and in `plan.loss`.
 
+Local scoring snapshots the source state on the first `plan.loss` call and uses a fresh copy
+for each score. Source mutations during scoring do not affect later calls or the original
+source object, including when a call fails.
+
 What `source=` a module refuses, each with the fix in the message:
 
 - a parameter with `requires_grad`. Only `net=` parameters participate in training and

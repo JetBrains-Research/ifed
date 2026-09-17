@@ -1,7 +1,7 @@
 """plan.loss: the plan's own loss over rows the driver holds, and the round it has to match."""
 
 from pathlib import Path
-from typing import Dict
+from typing import Dict, List
 
 import pytest
 import torch
@@ -237,6 +237,67 @@ def test_two_calls_at_the_same_weights_give_the_same_number():
   first = plan.loss(seed, IRIS)
   plan.loss({name: value + 1.0 for name, value in seed.items()}, IRIS)
   assert plan.loss(seed, IRIS) == pytest.approx(first, rel=1e-9)
+
+
+class StatefulRows(Dataset):
+  value = Float()
+  target = Float()
+
+
+class StatefulSource(ifed.Source):
+  history: List[float]
+
+  def __init__(self):
+    super().__init__()
+    self.calls = 0
+    self.offset = torch.zeros(1, device="cpu")
+    self.history = []
+
+  def forward(self, data: StatefulRows) -> ifed.Rows:
+    self.calls += 1
+    self.offset.add_(1.0)
+    self.history.append(1.0)
+    if self.training:
+      raise ValueError("source must run in eval mode")
+    if bool((data.value.tensor() < 0).any()):
+      raise ValueError("negative input")
+    return {
+      "value": data.value.tensor() + self.calls + self.offset + len(self.history),
+      "target": data.target.tensor(),
+    }
+
+
+@pytest.mark.parametrize("device", [
+  "cpu", pytest.param("mps", marks=pytest.mark.skipif(
+    not torch.backends.mps.is_available(), reason="MPS unavailable",
+  )),
+])
+@pytest.mark.parametrize("failure", [None, "source", "batch"])
+def test_each_loss_call_starts_with_fresh_source_state(device, failure):
+  source = StatefulSource()
+  plan = ifed.build_train(
+    net=nn.Linear(1, 1), source=source, target="target", loss=Loss.mse,
+  )
+  params = {"weight": torch.ones(1, 1), "bias": torch.zeros(1)}
+  data = StatefulRows.from_rows([
+    {"value": 1.0, "target": 0.0}, {"value": 2.0, "target": 0.0},
+  ])
+  assert plan.loss(params, data, device=device) == pytest.approx(20.5)
+  if failure == "source":
+    invalid = StatefulRows.from_rows([{"value": -1.0, "target": 0.0}])
+    with pytest.raises(ValueError, match="negative input"):
+      plan.loss(params, invalid, device=device)
+  elif failure == "batch":
+    with pytest.raises(ValueError, match="at least one row"):
+      plan.loss(params, data, batch_size=0, device=device)
+  else:
+    shifted = {"weight": params["weight"] * 2, "bias": params["bias"]}
+    assert plan.loss(shifted, data, device=device) == pytest.approx(82.0)
+  assert plan.loss(params, data, device=device) == pytest.approx(20.5)
+  assert source.calls == 0
+  assert torch.equal(source.offset, torch.zeros(1))
+  assert source.history == []
+  assert source.training
 
 
 def test_it_adds_nothing_to_the_metrics_accumulator():
