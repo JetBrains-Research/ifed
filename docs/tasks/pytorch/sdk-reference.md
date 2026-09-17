@@ -268,6 +268,10 @@ No parameters travel in any of the four phases. `prepare` sends none, so every a
 
 An agent whose metrics the round cannot pool is skipped with a `RuntimeWarning` instead of failing the round — an avg weight, or a row count `n` where the round reports one, that is negative or not finite, or a set of metric keys the majority of the round disagrees with. An agent that reports no rows is pooled, not skipped: an empty shard is a measurement, and nothing here weights by the count. Past `max_skipped` of the round, and on a round where nothing is poolable, it fails instead.
 
+`Pool`, `FedAvg` and `FedSgd` reject invalid row counts and average weights before choosing
+the majority metric schema. Those rejected agents still count toward `max_skipped`; a tie
+between the remaining schemas fails instead of choosing one arbitrarily.
+
 ```python
 strategy = ifed.Pool(max_skipped=0.0)   # one unusable agent fails the round
 ```

@@ -1578,7 +1578,7 @@ def test_fedavg_weighted_skips_an_agent_reporting_a_non_finite_n_sum():
 
 
 def test_fedavg_weighted_raises_when_every_reported_n_is_unusable():
-  with pytest.raises(ValueError, match="no agent with rows to average"):
+  with pytest.raises(ValueError, match="FedAvg has no agent metrics it can pool"):
     FedAvg().aggregate([_agent(_p(1.0), -5), _agent(_p(3.0), float("nan"))])
 
 
@@ -2012,6 +2012,63 @@ def test_pool_skips_an_agent_reporting_a_negative_n_sum():
   with pytest.warns(RuntimeWarning, match="negative"):
     out = Pool().aggregate([_agent(_p(1.0), -5), _agent(_p(1.0), 10)])
   assert out.metrics.scalars["n"] == pytest.approx(10.0)
+
+
+@pytest.mark.parametrize("count", [float("nan"), float("inf"), -1.0])
+@pytest.mark.parametrize("key", ["n", "n_sum"])
+@pytest.mark.parametrize("strategy", [Pool, FedAvg, FedSgd])
+def test_strategies_invalid_counts_do_not_outvote_a_valid_metric_schema(count, key, strategy):
+  agents = [
+    _bundled(100.0, {key: count, "other_avg": 9.0}),
+    _bundled(1.0, {key: 10.0, "acc_avg": 0.6}),
+    _bundled(100.0, {key: count, "other_avg": 9.0}),
+  ]
+  with pytest.warns(RuntimeWarning, match=r"0: .*'n'.*2: .*'n'"):
+    out = strategy(max_skipped=2 / 3).aggregate(agents)
+  assert out.metrics.scalars["acc"] == pytest.approx(0.6)
+  assert "other" not in out.metrics.scalars
+  if key == "n_sum":
+    assert out.metrics.scalars["n"] == 10.0
+  if out.params is not None:
+    assert out.params["w"].item() == pytest.approx(1.0)
+
+
+def test_pool_invalid_counts_do_not_change_which_valid_schema_wins():
+  agents = [
+    _bundled(1.0, {"n_sum": float("nan"), "other_avg": 9.0}),
+    _bundled(1.0, {"n_sum": 10.0, "other_avg": 9.0}),
+    _bundled(1.0, {"n_sum": 10.0, "acc_avg": 0.4}),
+    _bundled(1.0, {"n_sum": 10.0, "acc_avg": 0.8}),
+    _bundled(1.0, {"n_sum": -1.0, "other_avg": 9.0}),
+  ]
+  with pytest.warns(RuntimeWarning, match="3 of 5") as reported:
+    out = Pool(max_skipped=0.6).aggregate(agents)
+  assert out.metrics.scalars == {"n": 20.0, "acc": pytest.approx(0.6)}
+  message = str(reported[0].message)
+  assert '0: "reported an \'n\' that is not finite' in message
+  assert "1: 'off the majority metric keys'" in message
+  assert '4: "reported a negative \'n\'' in message
+
+
+def test_pool_invalid_counts_do_not_break_a_tie_between_valid_schemas():
+  agents = [
+    _bundled(1.0, {"n_sum": 10.0, "acc_avg": 0.6}),
+    _bundled(1.0, {"n_sum": 10.0, "other_avg": 9.0}),
+    _bundled(1.0, {"n_sum": float("nan"), "other_avg": 9.0}),
+  ]
+  with pytest.warns(RuntimeWarning, match="not finite"):
+    with pytest.raises(ValueError, match="key sets differ"):
+      Pool(max_skipped=1.0).aggregate(agents)
+
+
+def test_pool_invalid_counts_still_count_toward_the_skip_budget():
+  agents = [
+    _bundled(1.0, {"n_sum": float("nan"), "other_avg": 9.0}),
+    _bundled(1.0, {"n_sum": 10.0, "acc_avg": 0.6}),
+    _bundled(1.0, {"n_sum": -1.0, "other_avg": 9.0}),
+  ]
+  with pytest.raises(ValueError, match="max_skipped=0.5"):
+    Pool().aggregate(agents)
 
 
 def test_pool_raises_in_its_own_words_when_every_row_count_is_unusable():

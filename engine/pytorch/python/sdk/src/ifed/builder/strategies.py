@@ -72,8 +72,13 @@ def _poolable(agent_states: list, strategy: str) -> Tuple[List[int], Dict[int, s
   for i, state in enumerate(agent_states):
     weights = state.metrics.avg_weights or {}
     bad = {k: w for k, w in weights.items() if not math.isfinite(w) or w < 0.0}
+    n = _rows_reported(state.metrics)
     if bad:
       skipped[i] = f"reported an avg weight that cannot pool ({bad})"
+    elif n is not None and not math.isfinite(n):
+      skipped[i] = f"reported an 'n' that is not finite ({n})"
+    elif n is not None and n < 0.0:
+      skipped[i] = f"reported a negative 'n' ({n})"
     else:
       groups.setdefault(_bundle_keys(state.metrics), []).append(i)
 
@@ -88,39 +93,11 @@ def _poolable(agent_states: list, strategy: str) -> Tuple[List[int], Dict[int, s
         skipped[i] = "off the majority metric keys"
 
   if not kept:
-    _refuse_empty_pool(
-      strategy, len(agent_states),
-      f"none reported a bundle the round could merge, as {skipped}.")
+    raise ValueError(
+      f"{strategy} has no agent metrics it can pool: of the {len(agent_states)} agents "
+      f"in this round none reported a bundle the round could merge, as {skipped}."
+    )
   return kept, skipped
-
-
-def _refuse_empty_pool(strategy: str, total: int, tail: str) -> None:
-  """The refusal both pooling gates raise, each stating the gate's own reason."""
-  raise ValueError(
-    f"{strategy} has no agent metrics it can pool: of the {total} agents in this round {tail}"
-  )
-
-
-def _poolable_rows(agent_states: list, kept: List[int], skipped: Dict[int, str],
-                   strategy: str) -> List[int]:
-  """Records into ``skipped`` a count that cannot be true; no rows, or none, still pools."""
-  live: List[int] = []
-  for i in kept:
-    n = _rows_reported(agent_states[i].metrics)
-    if n is None:
-      live.append(i)
-    elif not math.isfinite(n):
-      skipped[i] = f"reported an 'n' that is not finite ({n})"
-    elif n < 0.0:
-      skipped[i] = f"reported a negative 'n' ({n})"
-    else:
-      live.append(i)
-  if not live:
-    _refuse_empty_pool(
-      strategy, len(agent_states),
-      f"none reported both a bundle the round could merge and a row count it can use, "
-      f"as {skipped}.")
-  return live
 
 
 def _check_max_skipped(value: float) -> float:
@@ -146,10 +123,6 @@ def _row_weights(agent_states: list, weighted: bool,
         skipped[i] = "reported none"
       else:
         kept.append((i, 1.0))
-    elif not math.isfinite(n):
-      skipped[i] = f"reported an 'n' that is not finite ({n})"
-    elif n < 0.0:
-      skipped[i] = f"reported a negative 'n' ({n})"
     elif n == 0.0:
       # a weight of 0.0 would cancel itself anyway
       skipped[i] = "reported no rows"
@@ -378,7 +351,6 @@ class Pool:
   def aggregate(self, agent_states: list[AgentState]) -> AggrState:
     name = type(self).__name__
     kept, skipped = _poolable(agent_states, name)
-    kept = _poolable_rows(agent_states, kept, skipped, name)
     _report_skips(name, len(agent_states), kept, skipped, self.max_skipped, stacklevel=3)
     bundle, _ = aggregate_metrics([agent_states[i].metrics for i in kept])
     return AggrState(params=None, metrics=bundle)
