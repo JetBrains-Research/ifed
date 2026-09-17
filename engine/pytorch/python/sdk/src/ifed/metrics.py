@@ -178,30 +178,27 @@ class Metrics(nn.Module):
     self._reduce: Dict[str, str] = {}
     self._reduce_edges: Dict[str, List[float]] = {}
 
-  def _register(self, names: tuple, how: str, shown: str = "") -> "Metrics":
+  def _register(self, reductions: Dict[str, str], names: tuple, how: str,
+                shown: str = "") -> None:
     kind = shown if shown else how
     for name in names:
       if not isinstance(name, str):
         raise TypeError(f"register({kind}=...) takes metric names, got {type(name).__name__}")
       self._validate_name(name)
-      if name in self._reduce and self._reduce[name] != how:
+      if name in reductions and reductions[name] != how:
         raise ValueError(
-          "metric name '" + name + "' is already registered as '" + self._reduce[name]
+          "metric name '" + name + "' is already registered as '" + reductions[name]
           + "'; one name reduces one way, or the agents disagree and aggregation fails"
         )
-      self._reduce[name] = how
-    return self
+      reductions[name] = how
 
-  def _edges(self, name: str, edges) -> None:
+  def _edges(self, name: str, edges) -> List[float]:
     if not isinstance(edges, (list, tuple)):
       raise TypeError(
         f"register(histogram={{{name!r}: ...}}) takes the len(counts) + 1 bin boundaries as a "
         f"list of numbers, got {type(edges).__name__}."
       )
-    kept: List[float] = []
-    for edge in edges:
-      kept.append(float(edge))
-    self._reduce_edges[name] = kept
+    return [float(edge) for edge in edges]
 
   def _names(self, how: str, given) -> tuple:
     """One kind's metric names, which is a plain list: an option belongs to the call, not a name."""
@@ -270,18 +267,22 @@ class Metrics(nn.Module):
         "register(weighted=False) says how this call's avg= names pool and it registers none: "
         "only an average carries a weight, since sums add, extremes compare and bin counts add."
       )
+    reductions = dict(self._reduce)
+    boundaries = dict(self._reduce_edges)
     for how, given in kinds:
       if given is None:
         continue
       if how == "avg" and not weighted:
-        self._register(self._names(how, given), "avg_unweighted", shown="avg")
+        self._register(reductions, self._names(how, given), "avg_unweighted", shown="avg")
       else:
-        self._register(self._names(how, given), how)
+        self._register(reductions, self._names(how, given), how)
     if histogram is not None:
       for name, edges in self._bins(histogram):
-        self._register((name,), "histogram")
+        self._register(reductions, (name,), "histogram")
         if edges is not None:
-          self._edges(name, edges)
+          boundaries[name] = self._edges(name, edges)
+    self._reduce = reductions
+    self._reduce_edges = boundaries
     return self
 
   def registered(self) -> List[str]:

@@ -1266,6 +1266,35 @@ def test_the_same_name_cannot_reduce_two_ways():
     m.register(max=["errors"])
 
 
+@pytest.mark.parametrize("registration,error", [
+  ({"avg": ["pending", 42]}, TypeError),
+  ({"avg": ["pending"], "sum": ["pending"]}, ValueError),
+  ({"sum": ["pending", "existing"]}, ValueError),
+  ({"avg": ["pending"], "min": []}, ValueError),
+  ({"avg": ["pending"], "sum": ["after_train_invalid"]}, ValueError),
+  ({"avg": ["pending"], "histogram": {"bins": [0.0, "invalid"]}}, ValueError),
+])
+def test_failed_registration_leaves_no_partial_names(registration, error):
+  m = Metrics().register(avg=["existing"])
+  with pytest.raises(error):
+    m.register(**registration)
+  assert m.registered() == ["existing"]
+  assert m.register(sum=["pending"]) is m
+  m.track("pending", 3.0, EvalContext(0))
+  assert m.collect().scalars == {"pending_sum": 3.0}
+
+
+def test_failed_registration_preserves_existing_histogram_boundaries():
+  m = Metrics().register(histogram={"latency": [0.0, 1.0], "size": [0.0, 10.0]})
+  with pytest.raises(ValueError):
+    m.register(histogram={"latency": [0.0, 0.5, 1.0], "size": [0.0, "invalid"]})
+  m.track("latency", [2.0], EvalContext(0))
+  m.track("size", [3.0], EvalContext(0))
+  bundle = m.collect()
+  assert bundle.histograms == {"latency": [2.0], "size": [3.0]}
+  assert bundle.histogram_edges == {"latency": [0.0, 1.0], "size": [0.0, 10.0]}
+
+
 def test_registering_a_name_the_accumulator_owns_raises():
   with pytest.raises(ValueError, match="reserved"):
     MulticlassMetrics(3).register(sum=["correct"])
