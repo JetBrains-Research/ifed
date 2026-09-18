@@ -13,7 +13,8 @@ Every state is an 8-byte magic header followed by a payload:
 import inspect
 import json
 import os
-from typing import get_type_hints
+import types
+from typing import Any, Union, get_args, get_origin, get_type_hints
 
 import torch
 
@@ -106,6 +107,75 @@ def _enforce_element_budgets(result, path):
     raise ValueError(
       f"state at {path!r} exceeds tensor-element budget: {t} > {MAX_STATE_TENSOR_ELEMENTS}"
     )
+
+
+def _load_agent_state(path, expected_cls):
+  loaded = _load_state(path)
+  try:
+    result = _validate_agent_value(loaded, expected_cls, getattr(expected_cls, "__name__", "state"))
+  except ValueError as error:
+    raise ValueError(f"Invalid agent state at {path!r}: {error}") from error
+  _enforce_element_budgets(result, path)
+  return result
+
+
+def _validate_agent_value(value, hint, field):
+  if hint is Any:
+    return value
+  if hint is float and type(value) in (int, float):
+    try:
+      return float(value)
+    except OverflowError:
+      raise ValueError(f"{field}: integer is too large for float") from None
+  if hint in (int, bool, str, type(None)) and type(value) is hint:
+    return value
+  if hint is torch.Tensor and isinstance(value, torch.Tensor):
+    return value
+
+  origin, args = get_origin(hint), get_args(hint)
+  if origin in (Union, types.UnionType):
+    if value is None and type(None) in args:
+      return None
+    choices = [choice for choice in args if choice is not type(None)]
+    if len(choices) == 1:
+      return _validate_agent_value(value, choices[0], field)
+    for choice in choices:
+      try:
+        return _validate_agent_value(value, choice, field)
+      except ValueError:
+        pass
+  elif _is_namedtuple_type(hint) and isinstance(value, (tuple, list)):
+    if len(value) != len(hint._fields):
+      raise ValueError(f"{field}: expected {len(hint._fields)} fields, got {len(value)}")
+    try:
+      hints = get_type_hints(hint)
+    except Exception as error:
+      raise ValueError(f"{field}: could not resolve field annotations") from error
+    if any(name not in hints for name in hint._fields):
+      raise ValueError(f"{field}: every state field needs a type annotation")
+    return hint(*[
+      _validate_agent_value(item, hints[name], f"{field}.{name}")
+      for name, item in zip(hint._fields, value)
+    ])
+  elif origin is list and len(args) == 1 and type(value) is list:
+    return [_validate_agent_value(item, args[0], f"{field}[{i}]")
+            for i, item in enumerate(value)]
+  elif origin is dict and len(args) == 2 and type(value) is dict:
+    result = {}
+    for key, item in value.items():
+      key = _validate_agent_value(key, args[0], f"{field}.<key>")
+      result[key] = _validate_agent_value(item, args[1], f"{field}[{repr(key)[:80]}]")
+    return result
+  elif origin is tuple and isinstance(value, tuple):
+    if len(args) == 2 and args[1] is Ellipsis:
+      args = (args[0],) * len(value)
+    if len(value) != len(args):
+      raise ValueError(f"{field}: expected {len(args)} tuple elements, got {len(value)}")
+    return tuple(_validate_agent_value(item, item_type, f"{field}[{i}]")
+                 for i, (item, item_type) in enumerate(zip(value, args)))
+
+  expected = getattr(origin or hint, "__name__", str(hint))
+  raise ValueError(f"{field}: expected {expected}, got {type(value).__name__}")
 
 
 def _total_list_elements(obj):
@@ -220,7 +290,7 @@ class Prepare(_Adapter):
 class Aggregate(_Adapter):
   def run(self, plan_dir, paths) -> None:
     agent_state_cls = _resolve_agent_state_cls(self.callback)
-    agent_states = [_load_state(p, agent_state_cls) for p in paths["agent_state_paths"]]
+    agent_states = [_load_agent_state(p, agent_state_cls) for p in paths["agent_state_paths"]]
     save_python_state(self.callback(agent_states), paths["aggr_state_path"])
 
 
@@ -232,5 +302,3 @@ class Finalize(_Adapter):
 
 
 BY_PHASE = {"prepare": Prepare, "aggregate": Aggregate, "finalize": Finalize}
-
-
