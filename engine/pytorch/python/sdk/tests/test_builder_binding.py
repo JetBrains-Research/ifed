@@ -97,6 +97,29 @@ def test_single_computed_column_embedding_runs_through_native_evaluation():
   assert result.metrics.scalars["mean"] == pytest.approx(expected)
 
 
+@pytest.mark.parametrize("helper", ["from_rows", "from_columns"])
+def test_embedding_reads_integer_lists_in_local_loss_and_native_evaluation(helper):
+  ids = [[1, 2, 3], [4, 5, 6]]
+  labels = [0, 1]
+  if helper == "from_rows":
+    data = Tokens.from_rows([{"input_ids": row, "label": label}
+                             for row, label in zip(ids, labels)])
+  else:
+    data = Tokens.from_columns(input_ids=ids, label=labels)
+  net = EmbeddingNet()
+  with torch.no_grad():
+    net.emb.weight.copy_(torch.arange(16).reshape(8, 2))
+  output = net(torch.tensor(ids))
+  train = build("train", net, token_source)
+  expected_loss = float(torch.nn.functional.cross_entropy(output, torch.tensor(labels)).detach())
+  assert train.loss(train.init_state.params, data) == pytest.approx(expected_loss)
+  evaluate = build("evaluate", net, token_source, batch_size=1)
+  with ifed.submit(evaluate, ifed.LocalDatastore(datasets=[data])) as task:
+    task.wait()
+    result = task.result()
+  assert result.metrics.scalars["mean"] == pytest.approx(float(output.mean().detach()))
+
+
 def reordered_tokens(data: TokenSeeds) -> Dict[str, torch.Tensor]:
   return {"mask": torch.full((data.len(), 1), 2.0),
           "label": data.label.tensor(),

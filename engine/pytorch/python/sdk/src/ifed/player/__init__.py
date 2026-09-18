@@ -218,7 +218,8 @@ def _row_tensors(rows: list[dict]):
     elif isinstance(values[0], int):
       tensors[name] = torch.tensor(values, dtype=torch.int64)
     else:
-      tensors[name] = torch.tensor(values, dtype=torch.float32)
+      column = torch.tensor(values)
+      tensors[name] = column.float() if column.is_floating_point() else column
   return tensors, string_col_names
 
 

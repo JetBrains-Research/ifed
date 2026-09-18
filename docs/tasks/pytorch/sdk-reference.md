@@ -473,6 +473,10 @@ declared fields as they are handed over.
 | `Iris.from_columns(field=[...], ...)` | `BuiltInDataset` | the same rows a column at a time; every column carries one value per record |
 | `Iris.from_federation(min_count=1, slice=None, version=None, name=None)` | `FederatedDataset` | what a real agent must hold; `name` is the registered dataset name when it differs from the class, which then becomes its alias |
 
+For `from_rows` and `from_columns`, numeric lists may be nested: integer values become int64,
+boolean values become bool, and floating values become float32. Mixed integer and floating
+lists become float32. Tensor values retain their explicit dtype; use them for other widths.
+
 ```python
 store = ifed.LocalDatastore(datasets=[Iris.from_parquet("iris.parquet")] * 2)
 store = ifed.LocalDatastore(datasets=[Iris.from_rows(rows), Iris.from_rows(rows)])

@@ -147,3 +147,41 @@ def test_rows_written_by_hand_carry_the_same_columns_as_the_file(tmp_path):
   assert set(from_file) == set(from_rows)
   for name, column in from_file.items():
     assert torch.equal(column, from_rows[name]), name
+
+
+@pytest.mark.parametrize("on_disk", [False, True])
+@pytest.mark.parametrize("value, descriptor, expected", [
+  ([1, 16777217], Integer(2), torch.tensor([[1, 16777217]])),
+  ([[1, 2], [3, 4]], Integer(2, 2), torch.tensor([[[1, 2], [3, 4]]])),
+  ([True, False], Boolean(2), torch.tensor([[True, False]])),
+  ([1.5, 2.5], Float(2), torch.tensor([[1.5, 2.5]])),
+  (torch.tensor([1, 2], dtype=torch.int32), Integer(2, bits=32),
+   torch.tensor([[1, 2]], dtype=torch.int32)),
+])
+def test_row_vectors_preserve_numeric_types(tmp_path, on_disk, value, descriptor, expected):
+  from safetensors.torch import load_file
+  from ifed.player import _materialize_agent, _meta_from_schema
+
+  class Vectors(Dataset):
+    values = descriptor
+
+  rows = [{"values": value}]
+  if on_disk:
+    _materialize_agent({"Vectors": rows}, str(tmp_path), {"Vectors": _meta_from_schema(Vectors)})
+    columns = load_file(str(tmp_path / "Vectors.safetensors"))
+  else:
+    columns, _ = dataset_columns("Vectors", rows, Vectors)
+  torch.testing.assert_close(columns["values"], expected)
+
+
+def test_float_lists_remain_float32_with_a_different_torch_default():
+  class Vectors(Dataset):
+    values = Float(2)
+
+  previous = torch.get_default_dtype()
+  try:
+    torch.set_default_dtype(torch.float64)
+    columns, _ = dataset_columns("Vectors", [{"values": [1.5, 2.5]}], Vectors)
+  finally:
+    torch.set_default_dtype(previous)
+  assert columns["values"].dtype == torch.float32
