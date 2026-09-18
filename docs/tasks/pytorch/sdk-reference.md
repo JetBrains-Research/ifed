@@ -108,6 +108,12 @@ Three entry points assemble a model and the four server phases into an `ifed.Pla
 hand-written models. Pass `iterations=N` to run more, or use `ifed.session` to step through
 iterations yourself.
 
+Discarded, unscripted plans can be garbage-collected along with their network, Source or
+Mapper, and any copies cached by `plan.loss()`, once no other references remain. Keeping
+`plan.model` or one of its instances keeps that state available. TorchScript compilation
+adds PyTorch's own global class caches, so dropping a compiled plan does not guarantee
+that its Python state is released.
+
 | Entry point | Flow | What each agent does | What travels |
 |---|---|---|---|
 | [`build_train`](#build_train) | `Flow.Train` | trains locally, and evaluates a holdout when `evaluate=` is set | parameters both ways, plus metrics |

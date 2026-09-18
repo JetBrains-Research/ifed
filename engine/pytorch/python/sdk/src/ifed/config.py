@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from enum import IntFlag
 from typing import NamedTuple, Optional, Union
+from weakref import WeakKeyDictionary
 
 
 class EvalContext(NamedTuple):
@@ -246,7 +247,7 @@ class FederateConfig:
 
 import torch.nn as nn
 
-_federated_configs: dict[type, FederateConfig] = {}
+_federated_configs: WeakKeyDictionary[type, FederateConfig] = WeakKeyDictionary()
 
 class FederatedModel(nn.Module):
   """Base class for federated learning models.

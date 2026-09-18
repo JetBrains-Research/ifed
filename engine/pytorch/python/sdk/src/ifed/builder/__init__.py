@@ -12,7 +12,6 @@ import copy
 import inspect
 import itertools
 import os
-import sys
 import types
 from typing import (
   Callable, Dict, Final, List, Optional, Tuple, Type, Union, get_args, get_origin,
@@ -21,6 +20,7 @@ from typing import (
 
 import torch
 
+from ifed._codegen import publish_class
 from ifed.config import (
   EvalStage, FederatedModel, Flow, Optimizer, TrainEvaluate, _OptimizerBase,
   _validate_flow,
@@ -1119,7 +1119,7 @@ def _assemble(*, caller: str, name: str, methods: dict, datasets, attributes: di
     **methods,
   }
   model = type(name, (FederatedModel,), attributes)
-  setattr(module, name, model)
+  publish_class(module, model)
 
   return Plan(
     model=model,
@@ -1462,7 +1462,6 @@ def _new_module(name: str) -> types.ModuleType:
   module = types.ModuleType("_ifed_built_" + name + "_" + str(next(_builds)))
   # a fabricated path would make the module look sourceless to inspect and to cloudpickle
   module.__file__ = __file__
-  sys.modules[module.__name__] = module
   return module
 
 

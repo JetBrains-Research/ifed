@@ -160,12 +160,16 @@ def _render(model_class, dataset_methods, needs_dummy_forward: bool) -> str:
 
 
 def _import_entry(source: str, model_class):
-  from ifed._codegen import define_module
+  from ifed._codegen import define_module, publish_class
 
   digest = hashlib.sha256(source.encode()).hexdigest()[:12]
   mod_name = f"{_ENTRY_MODULE}_{digest}"
   origin = f"<ifed entry {model_class.__name__} {digest}>"
-  return define_module(mod_name, source, origin).Entry
+  module = define_module(mod_name, source, origin)
+  cls = module.Entry
+  if "Entry" in vars(module):
+    publish_class(module, cls, clear_source=True)
+  return cls
 
 
 def build(model_class, analysis):
