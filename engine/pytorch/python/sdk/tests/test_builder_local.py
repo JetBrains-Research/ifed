@@ -65,7 +65,11 @@ class OneLogit(nn.Module):
 
 
 def source(data: Iris) -> Dict[str, torch.Tensor]:
-  return data.tensors()
+  out = data.tensors()
+  out["x"] = torch.stack([
+    out["sepal_length"], out["sepal_width"], out["petal_length"], out["petal_width"],
+  ], dim=1)
+  return out
 
 
 def _floor(**kwargs):
@@ -304,7 +308,7 @@ def test_a_metrics_accumulator_reports_its_own_columns_for_free():
 # --- source= as a Dataset class ---
 
 def test_a_dataset_class_as_source_trains_like_a_written_source():
-  state = _run(ifed.build_train(net=MyNet(), source=Iris, loss=Loss.cross_entropy), iterations=2)
+  state = _run(ifed.build_train(net=MyNet(), source=Iris, target="species", loss=Loss.cross_entropy), iterations=2)
   assert state.round == 2
   assert set(state.metrics.scalars) == {"n", "loss"}
   MyNet().load_state_dict(state.params)
@@ -313,19 +317,19 @@ def test_a_dataset_class_as_source_trains_like_a_written_source():
 def test_a_dataset_class_and_a_written_source_reach_the_same_loss():
   # same seed, same data, same features: the synthesized source has to be the written one
   written = _run(_floor(), iterations=2)
-  klass = _run(ifed.build_train(net=MyNet(), source=Iris, loss=Loss.cross_entropy), iterations=2)
+  klass = _run(ifed.build_train(net=MyNet(), source=Iris, target="species", loss=Loss.cross_entropy), iterations=2)
   assert klass.metrics.scalars["loss"] == pytest.approx(written.metrics.scalars["loss"])
 
 
 def test_a_written_source_may_compute_a_feature_the_file_does_not_carry():
   def widened(data: Iris) -> Dict[str, torch.Tensor]:
     out = data.tensors()
-    out["ratio"] = out["petal_length"] / out["sepal_length"].clamp_min(1e-6)
+    ratio = out["petal_length"] / out["sepal_length"].clamp_min(1e-6)
+    out["x"] = torch.stack([ratio, out["sepal_width"], out["petal_width"], out["petal_length"]], dim=1)
     return out
 
   plan = ifed.build_train(
     net=MyNet(), source=widened, loss=Loss.cross_entropy, target="species",
-    features=["ratio", "sepal_width", "petal_width", "petal_length"],
   )
   state = _run(plan, iterations=2)
   assert state.metrics.scalars["loss"] > 0.0
@@ -693,7 +697,7 @@ def five_source(data: Iris) -> Dict[str, torch.Tensor]:
 
 def test_a_net_naming_numeric_columns_is_handed_them_apart():
   plan = ifed.build_train(
-    net=TwoColumnNet(), source=Iris, target="species", loss=Loss.cross_entropy,
+    net=TwoColumnNet(), source=source, target="species", loss=Loss.cross_entropy,
   )
   state = _run(plan, iterations=2)
   assert set(state.params) == {"fc.bias", "fc.weight"}
@@ -803,7 +807,7 @@ class StatefulSource(ifed.Source):
 
   def forward(self, data: Iris) -> Dict[str, torch.Tensor]:
     return {
-      "features": torch.stack([
+      "x": torch.stack([
         data.sepal_length.tensor(), data.sepal_width.tensor(),
         data.petal_length.tensor(), data.petal_width.tensor(),
       ], dim=1) + self.offset,
@@ -813,7 +817,7 @@ class StatefulSource(ifed.Source):
 
 def test_stateful_source_module_compiles():
   plan = ifed.build_train(
-    net=MyNet(), source=StatefulSource(), target="species", features=["features"],
+    net=MyNet(), source=StatefulSource(), target="species",
     loss=Loss.cross_entropy,
   )
   torch.jit.script(plan.model())

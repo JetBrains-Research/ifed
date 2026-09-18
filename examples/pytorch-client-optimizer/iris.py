@@ -74,10 +74,10 @@ class ClientOptimizer:
 def source(data: Iris) -> Dict[str, torch.Tensor]:
   """One optimizer step per iteration, so the features are scaled to help it along."""
   return {
-    "sepal_length": data.sepal_length.tensor() / 8.0,
-    "sepal_width": data.sepal_width.tensor() / 4.5,
-    "petal_length": data.petal_length.tensor() / 7.0,
-    "petal_width": data.petal_width.tensor() / 2.5,
+    "x": torch.stack([
+      data.sepal_length.tensor() / 8.0, data.sepal_width.tensor() / 4.5,
+      data.petal_length.tensor() / 7.0, data.petal_width.tensor() / 2.5,
+    ], dim=1),
     "species": data.species.tensor(),
   }
 

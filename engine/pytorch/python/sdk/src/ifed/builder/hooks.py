@@ -82,22 +82,6 @@ def _source_template(count: int, kind: str):
   ))
 
 
-def _template_forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
-  columns: List[torch.Tensor] = []
-  for name in self.features:
-    column = data[name]
-    columns.append(column.reshape([column.size(0), -1]).float())
-  return self.net(torch.cat(columns, dim=1))
-
-
-def _template_forward_first(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
-  columns: List[torch.Tensor] = []
-  for name in self.features:
-    column = data[name]
-    columns.append(column.reshape([column.size(0), -1]).float())
-  return self.net(torch.cat(columns, dim=1))[0]
-
-
 def _collect_source_template(count: int, kind: str):
   """``source`` for a collect flow: run the map over the datasets and stash what it returned."""
   params = ", ".join(f'd{index}: "_IFED_D{index}"' for index in range(count))
@@ -126,6 +110,24 @@ def _collect_load_template():
     f"{_GENERATED_HEAD}"
     f'def load(self, state: "_IFED_STATS") -> None:\n'
     f"  pass\n"
+  ))
+
+
+def _tabular_forward_template(columns: List[str], unwrap: bool):
+  """Flatten numeric fields per row and concatenate in schema declaration order."""
+  lines = []
+  for index, column in enumerate(columns):
+    lines += [
+      f"  c{index} = data[{column!r}]",
+      f"  c{index} = c{index}.unsqueeze(1) if c{index}.dim() == 1 else c{index}.flatten(1)",
+    ]
+  args = ", ".join(f"c{index}.float()" for index in range(len(columns)))
+  first = "[0]" if unwrap else ""
+  lines.append(f"  return self.net(torch.cat([{args}], dim=1)){first}")
+  return _define("forward", (
+    f"{_GENERATED_HEAD}"
+    f"def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:\n"
+    + "\n".join(lines) + "\n"
   ))
 
 

@@ -122,27 +122,69 @@ that its Python state is released.
 
 In the signatures below `Rows` is `Dict[str, torch.Tensor]`, one tensor per column, and `Scores` is `Dict[str, float | List[float]]`, a number per name or bin counts for a histogram. `SourceFn`, `LossFn` and `EvaluateFn` are plain functions of the shapes each bullet gives — none of them takes `self`.
 
-### `build_train`
+For a custom Source, each network argument reads the output tensor of the same name. Source owns reshaping, stacking, and dtype conversion. For example,
+`forward(x)` reads `source_output["x"]`; `nn.Linear.forward(input)` reads `source_output["input"]`.
+For multiple arguments, `forward(input_ids, mask)` reads those keys regardless of dictionary
+order. Names come from the Python signature or TorchScript schema. Every declared argument
+must have a matching key; extra tensors remain available to loss and evaluation callbacks.
+A Dataset class as Source concatenates every numeric field except the target into one float
+matrix, in declaration order. Vector and matrix fields flatten per row in row-major order.
+String fields are rejected by name, and the network must accept exactly one tensor argument.
 
-**`build_train(*, net: nn.Module, source: type[Dataset] | SourceFn | Source, loss: LossFn, target: str | None = None, features: list[str] | None = None, batch_size: int | None = 32, shuffle: bool = True, evaluate: Evaluate | EvaluateFn | None = None, metrics: Metrics | None = None, strategy: Strategy = FedAvg(), input_dir: str | None = None) -> Plan`** — assemble a training plan around a plain `nn.Module`. Every keyword, and the two shapes `net.forward` may have: [builder example](../../../examples/pytorch-builder/README.md).
+For tabular data, no Source function is needed:
 
 ```python
-plan = ifed.build_train(net=IrisNet(), source=Iris, loss=ifed.Loss.cross_entropy)
+class Samples(ifed.Dataset):
+  input = ifed.Float(4)
+  target = ifed.Float()
+
+plan = ifed.build_train(
+  net=torch.nn.Linear(4, 1), source=Samples, loss=ifed.Loss.mse,
+)
+```
+
+`nn.Linear.forward(input)` receives the concatenated matrix, and loss reads `target`. The target defaults
+to `"target"` for every Source form; field order never selects it. Use `target="label"` for a
+different name. Changing field declaration order changes the input layout. The network argument name does
+not affect the Dataset shortcut.
+
+To migrate a custom Source that relied on `features=` or automatic concatenation, construct
+the matrix in Source and return it under the network's argument name:
+
+```python
+def source(data: Iris) -> ifed.Rows:
+  return {
+    "x": torch.stack([
+      data.sepal_length.tensor(), data.sepal_width.tensor(),
+      data.petal_length.tensor(), data.petal_width.tensor(),
+    ], dim=1),
+    "species": data.species.tensor(),
+  }
+```
+
+`features=` is removed, and there is no binding-mode option.
+
+### `build_train`
+
+**`build_train(*, net: nn.Module, source: type[Dataset] | SourceFn | Source, loss: LossFn, target: str = "target", batch_size: int | None = 32, shuffle: bool = True, evaluate: Evaluate | EvaluateFn | None = None, metrics: Metrics | None = None, strategy: Strategy = FedAvg(), input_dir: str | None = None) -> Plan`** — assemble a training plan around a plain `nn.Module`. Every keyword and the named-input contract: [builder example](../../../examples/pytorch-builder/README.md).
+
+```python
+plan = ifed.build_train(net=IrisNet(), source=source, target="species",
+                        loss=ifed.Loss.cross_entropy)
 ```
 
 The round reports two numbers of its own under no stage prefix, read with `bundle.overall(...)`: `loss`, the row-weighted mean of every `loss()` call, and `n`, the rows the agent holds. `n` is the first dataset's row count, taken before `source()` returns — so a filtering `source()` reports the pre-filter count, a holdout is counted in, and with several datasets it is the first one's length. `FedAvg` weights the average by it.
 
 ### `build_evaluate`
 
-**`build_evaluate(*, net: nn.Module, source: type[Dataset] | SourceFn | Source, evaluate: EvaluateFn, target: str | None = None, features: list[str] | None = None, batch_size: int | None = 1024, metrics: Metrics | None = None, strategy: Strategy = MetricAgg(), input_dir: str | None = None) -> Plan`** — assemble a measuring plan: every agent scores `net` on its own rows, nothing trains.
+**`build_evaluate(*, net: nn.Module, source: type[Dataset] | SourceFn | Source, evaluate: EvaluateFn, target: str = "target", batch_size: int | None = 1024, metrics: Metrics | None = None, strategy: Strategy = MetricAgg(), input_dir: str | None = None) -> Plan`** — assemble a measuring plan: every agent scores `net` on its own rows, nothing trains.
 
 The weights measured are the ones `net=` carries into the compiled `model.pt`, so load a checkpoint into it before the build to score that checkpoint. The net's parameters are neither sent nor aggregated, so every agent scores exactly those weights, and no holdout is drawn — every row `source()` returns is scored. Nothing carries forward, so `ifed.submit` defaults this plan to **one** iteration: a second round would measure the same weights and its pool would replace the first round's. It is the same round a hand-written `Flow.Evaluate` plan expresses, assembled for you.
 
-- `net` — the `nn.Module` to measure, and the plan's name. Reads its columns the way `build_train`'s does: one parameter takes the `features` columns cat'd into one float tensor, two or more take the columns their own names match.
+- `net` — the `nn.Module` to measure, and the plan's name. Each forward parameter receives the Source output tensor of the same name, unchanged.
 - `source` — a `Dataset` class, a `source(data: MyDataset) -> Rows` function, or an [`ifed.Source`](#with-build_train) instance whose `forward` is that function.
 - `evaluate` — `evaluate(output, target) -> Scores`, plus a `data: Rows` parameter by name for the rest of `source()`'s columns. Required, since it is the only thing the round produces, and a bare function: `Evaluate(fn, holdout=..., at=...)` is refused, because `holdout=` and `at=` belong to training. It must return the same names for every agent, every round: the round keeps the largest group of agents whose names match exactly and skips the rest, so a name emitted only when the data asks for it — `if hot > 0: scores["rare"] = ...` — drops whichever agents did not hit that branch. Record every name unconditionally.
-- `target` — the field `evaluate` reads, and the one field left out of the features. Defaults to the last numeric field when `source` is a `Dataset` class.
-- `features` — the fields cat'd into the net's input, in order. Defaults to every numeric field except `target`, and is refused when the net reads its columns by name.
+- `target` — the Source output tensor `evaluate` reads; it cannot also be a network input. Defaults to `"target"` for every source.
 - `batch_size` — rows per forward pass, or `None` for the whole dataset in one batch, which copies it: the agent holds the rows twice at peak. A throughput knob here, not a training knob: nothing steps an optimizer, so the batch only decides how many rows one pass carries, which is why the default is 1024 where `build_train`'s is 32. It is a trade, not a free win: the pass takes no gradient, but 1024 rows still hold ~32x the activations of 32 on agent hardware you do not pick, so lower it for a net whose layers are wide.
 - `metrics` — the accumulator `evaluate` measures into. Every name `evaluate` returns is registered on it first, and that registration is what says how the score pools across agents. The default `Metrics()` registers nothing, so it is refused: pass `Metrics().register(avg=["acc"])`, or a `BinaryMetrics`/`MulticlassMetrics(n)`/`RegressionMetrics` whose own `update()` names its keys.
 - `strategy` — the object owning the four server phases. Defaults to [`MetricAgg()`](#metricagg), which pools the metrics and carries no parameters. A strategy that averages parameters — `FedAvg`, `FedSgd` — is not just a poor default: this round sends none, so it finds every agent unusable and the round fails on the server in round one.
@@ -153,7 +195,7 @@ def accuracy(output: Output, target: Target) -> Scores:
   return {"acc": float((output.argmax(dim=1) == target.long()).float().mean())}
 
 
-plan = ifed.build_evaluate(net=IrisNet(), source=Iris, evaluate=accuracy,
+plan = ifed.build_evaluate(net=IrisNet(), source=source, target="species", evaluate=accuracy,
                            metrics=ifed.Metrics().register(avg=["acc"]))
 ```
 
@@ -1088,7 +1130,7 @@ import ifed
 
 class Samples(ifed.Dataset):
     x = ifed.Float()
-    y = ifed.Float()
+    target = ifed.Float()
 
 class ScaledSource(ifed.Source):
     def __init__(self):
@@ -1097,7 +1139,7 @@ class ScaledSource(ifed.Source):
 
     def forward(self, data: Samples) -> ifed.Rows:
         return {
-            "x": data.x.tensor().reshape(-1, 1) @ self.scale,
+            "input": data.x.tensor().reshape(-1, 1) @ self.scale,
             "y": data.y.tensor(),
         }
 
@@ -1117,40 +1159,20 @@ makes that placement explicit.
 
 #### Binding text columns
 
-`TextNet.forward` must read the columns apart, because the cat'd tensor is float and token ids
-are int64. Naming them as its parameters is how it does that — the shape a text model off the
-shelf already has:
+Each argument receives the tensor of exactly the same name from Source. Both of these work
+without reshaping or dtype conversion:
 
 ```python
+def forward(self, input_ids: torch.Tensor) -> torch.Tensor: ...
+
 def forward(self, input_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor: ...
 ```
 
-A parameter reads the column of exactly its own name, or none, however many there are. With
-`source=` a `Dataset` class they are filled from the front, filling stops at the first parameter
-naming no column, and the ones left over keep their defaults. With a written `source()` the
-columns are not knowable here, so every parameter is bound by its own name unchecked:
-`forward(input_ids, token_type_ids=None)` binds both, and `token_type_ids` fails when it is read
-mid-round unless `source()` returns a column of that name. This shape refuses `features=`, since
-the net picks the columns itself.
+Integer token IDs therefore reach `nn.Embedding` as integers. Source must return the tensors
+in the shape and dtype the network expects.
 
-With a written `source()` — a function or a module — **one** parameter is the cat'd tensor.
-`build_train` cannot know which columns such a source returns, so it cannot tell `forward(x)`
-(every feature, cat'd) from `forward(input_ids)` (one column); it reads a lone parameter as the
-first, and refuses one that names a numeric field of the dataset rather than guess. A net that
-needs one column takes a second parameter and ignores it in the body:
-
-```python
-def forward(self, input_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
-    return self.fc(self.emb(input_ids).mean(dim=1))   # the mask column exists, the body skips it
-```
-
-`features=` is not the way out for ids: the cat'd tensor is `.float()`, so int64 ids named there
-build fine and then reach `nn.Embedding` as floats mid-round. It is a way out only for float
-columns. With `source=` a `Dataset` class the columns are the fields, which `build_train` does
-know, so there a lone parameter does read the field of its own name.
-
-`forward(self, data: Dict[str, torch.Tensor])` is `FederatedModel`'s own contract, not a shape
-`build_train` fills; it is refused, and that model is written by hand.
+A custom Source must supply all declared arguments, including optional ones. A Dataset
+class instead assembles a tabular matrix and requires a single network argument. Additional tensors can be used by loss or evaluation without being network inputs.
 
 A model `torch.jit.script` cannot compile — a Hugging Face class, or anything taking `**kwargs`
 — goes in traced, and the trace keeps its argument names so they still bind:

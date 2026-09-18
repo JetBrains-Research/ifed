@@ -3,9 +3,9 @@
 Run it as `uv run python iris.py [target]`, where target is "local" (train and measure on
 iris.parquet here), "prod", "stgn" or a base URL (submit to that driver).
 
-The floor is four arguments:
+The evaluation plan:
 
-    plan = ifed.build_evaluate(net=IrisNet(), source=Iris, evaluate=accuracy,
+    plan = ifed.build_evaluate(net=IrisNet(), source=Iris, target="species", evaluate=accuracy,
                                metrics=ifed.Metrics().register(avg=["acc"]))
 
 The weights measured are the ones `net=` carries into model.pt, so this script trains first
@@ -50,6 +50,7 @@ class IrisNet(nn.Module):
     return self.fc2(torch.relu(self.fc1(x)))
 
 
+
 def accuracy(output: Output, target: Target) -> Scores:
   """What a measuring round produces: one score per agent, pooled under the name it returns."""
   hits = float((output.argmax(dim=1) == target.long()).sum().item())
@@ -61,7 +62,7 @@ def train(store) -> Dict[str, torch.Tensor]:
   """FedAvg over five rounds, scoring nothing: the weights come back in `state.params`."""
   plan = ifed.build_train(
     net=IrisNet(),
-    source=Iris,
+    source=Iris, target="species",
     loss=Loss.cross_entropy,
     strategy=FedAvg(optimizer=Optimizer.Sgd(lr=0.05, momentum=0.9), local_epochs=5),
   )
@@ -78,7 +79,7 @@ def measure(params: Dict[str, torch.Tensor], store):
   net.load_state_dict(params)
   plan = ifed.build_evaluate(
     net=net,
-    source=Iris,
+    source=Iris, target="species",
     # the function itself, not Evaluate(fn, holdout=...): nothing schedules a measuring round
     evaluate=accuracy,
     # a typed accumulator adds `n` and the per-class tallies on top of the score

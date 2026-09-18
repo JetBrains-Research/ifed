@@ -40,9 +40,17 @@ class MyNet(nn.Module):
     return self.fc2(torch.relu(self.fc1(x)))
 
 
+
+def source(data: Iris) -> Dict[str, torch.Tensor]:
+  out = data.tensors()
+  out["x"] = torch.stack([
+    out["sepal_length"], out["sepal_width"], out["petal_length"], out["petal_width"],
+  ], dim=1)
+  return out
+
 def _plan(**kwargs):
   kwargs.setdefault("net", MyNet())
-  kwargs.setdefault("source", Iris)
+  kwargs.setdefault("source", source)
   kwargs.setdefault("target", "species")
   kwargs.setdefault("loss", Loss.cross_entropy)
   kwargs.setdefault("batch_size", None)

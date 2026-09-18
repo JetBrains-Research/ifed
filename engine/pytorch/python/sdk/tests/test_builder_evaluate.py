@@ -54,7 +54,11 @@ class MyNet(nn.Module):
 
 
 def source(data: Iris) -> Dict[str, torch.Tensor]:
-  return data.tensors()
+  out = data.tensors()
+  out["x"] = torch.stack([
+    out["sepal_length"], out["sepal_width"], out["petal_length"], out["petal_width"],
+  ], dim=1)
+  return out
 
 
 def accuracy(output: torch.Tensor, target: torch.Tensor) -> Dict[str, float]:
@@ -106,16 +110,12 @@ def test_the_other_folded_flags_are_final_bools_too():
   assert annotations["from_obj"] == Final[bool]
 
 
-def test_the_features_reach_the_net_in_schema_order():
-  # the pinned net reads index 2 as petal_length, which is what makes HITS land
-  assert _floor().model().features == [
-    "sepal_length", "sepal_width", "petal_length", "petal_width",
-  ]
+def test_source_constructs_the_network_input():
+  assert not hasattr(_floor().model(), "features")
 
 
 def test_final_annotations_are_present_on_the_model_class():
   annotations = _floor().model.__annotations__
-  assert annotations["features"] == Final[List[str]]
   assert annotations["target"] == Final[str]
   assert annotations["prefix"] == Final[str]
 
@@ -190,7 +190,7 @@ def test_evaluation_can_read_a_dataset_field_named_len():
     net.weight.fill_(1.0)
     net.bias.zero_()
   plan = build_evaluate(
-    net=net, source=LengthRows, evaluate=mean_output,
+    net=net, source=LengthRows, target="target", evaluate=mean_output,
     metrics=Metrics().register(avg=["mean"]),
   )
   data = LengthRows.from_rows([{"len": 1.0, "target": 0.0}, {"len": 5.0, "target": 0.0}])

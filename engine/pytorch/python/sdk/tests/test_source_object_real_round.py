@@ -55,7 +55,8 @@ class FrozenAndBufferedSource(ifed.Source):
     self.register_buffer("scale", torch.tensor([3.0]))
 
   def forward(self, data: Xs) -> Dict[str, torch.Tensor]:
-    return data.tensors()
+    return {"x": torch.stack([data.a.tensor(), data.b.tensor()], dim=1),
+            "species": data.species.tensor()}
 
 
 XS_ROWS = [{"a": 0.1 * i, "b": 0.2 * i, "species": i % 3} for i in range(30)]
@@ -95,7 +96,8 @@ class FlipSource(ifed.Source):
   def forward(self, data: Xs) -> Dict[str, torch.Tensor]:
     self.leak.requires_grad_(True)
     self.leak.copy_(data.a.tensor()[:6])
-    return data.tensors()
+    return {"x": torch.stack([data.a.tensor(), data.b.tensor()], dim=1),
+            "species": data.species.tensor()}
 
 
 def test_a_source_that_flips_a_frozen_parameter_trainable_at_runtime_never_reaches_the_wire():
@@ -149,7 +151,8 @@ class CollidingSource(ifed.Source):
 
   def forward(self, data: Xs) -> Dict[str, torch.Tensor]:
     self.w.requires_grad_(True)
-    return data.tensors()
+    return {"x": torch.stack([data.a.tensor(), data.b.tensor()], dim=1),
+            "species": data.species.tensor()}
 
 
 def test_a_sources_parameter_with_the_nets_own_leaf_name_does_not_overwrite_it_on_the_wire():
@@ -177,6 +180,7 @@ class NonTensorStateSource(ifed.Source):
     # every one of the three is read, so none can be an attribute TorchScript quietly dropped
     width = float(len(self.synonyms["1"][0]))
     out[self.order[0]] = out[self.order[0]] * float(self.scale) + width
+    out["x"] = torch.stack([out["a"], out["b"]], dim=1)
     return out
 
 

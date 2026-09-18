@@ -3,29 +3,31 @@
 [IFED](../../README.md) / [Examples](../../docs/examples/README.md) / Builder
 
 `iris.py` builds a federated plan with `ifed.build_train()`. `IrisNet` is a plain `nn.Module` —
-no IFED base class — and the server phases come from a strategy object. Nothing is generated:
-`build_train` assembles an ordinary `FederatedModel` and an ordinary `ifed.Plan`, the same two
-objects [Script Submit](../pytorch-script/README.md) writes by hand.
+no IFED base class — and the server phases come from a strategy object. `build_train` assembles
+an ordinary `FederatedModel` and an ordinary `ifed.Plan`, the same two objects [Script Submit](../pytorch-script/README.md) writes by hand.
 
 ## The floor
 
-A dataset, a net and a loss:
+A Source prepares the tensors the net reads:
 
 ```python
-plan = ifed.build_train(net=IrisNet(), source=Iris, loss=ifed.Loss.cross_entropy)
+plan = ifed.build_train(
+  net=IrisNet(), source=source, target="species", loss=ifed.Loss.cross_entropy,
+)
 ```
 
-`source=Iris` means "every column of `Iris`", the last numeric field becomes the target, the rest
-become the features, and `FedAvg()` runs the four server phases. There is nothing else to fill in.
+The `source()` in `iris.py` constructs `x`, a five-column matrix, and retains `species` for
+loss and the other tensors used by evaluation. `IrisNet.forward(x)` receives that matrix
+unchanged. `FedAvg()` supplies the four server phases.
 
 ## The ladder
 
-Each rung is one keyword. `iris.py` turns every one of them on; drop any and the plan still runs.
+The builder accepts the following configuration:
 
 | Keyword | What it replaces |
 |---|---|
 | `source=` a function or an `ifed.Source` | `data.tensors()`, when a column has to be computed, two datasets joined, or the transform holds data of its own |
-| `target=` / `features=` | the columns picked by declaration order |
+| `target=` | the Source output used as the label; defaults to `"target"` for every source |
 | `loss=` | `Loss.cross_entropy`, `Loss.mse`, `Loss.bce` |
 | `evaluate=` | no measurement; `Evaluate(fn, holdout=, at=)` sets the split and the stages |
 | `metrics=` | `Metrics()`; a subclass adds `update()`, and `register()` picks how a score reduces |
@@ -45,55 +47,59 @@ def evaluate(output: Output, target: Target, data: Rows) -> Scores: ...
 
 ## What the net is handed
 
-`forward`'s own signature decides. Both shapes an `nn.Module` off the shelf has are filled, and
-the net is never wrapped in anything you have to write.
-
-**One parameter** — vision and tabular models. The columns `features=` names are flattened and
-cat'd into one float tensor:
+For a Source function or `ifed.Source` instance, each `forward` argument reads the tensor
+of the same name. A Dataset class uses the tabular shortcut described below.
 
 ```python
 def forward(self, x: torch.Tensor) -> torch.Tensor: ...
+# receives source_output["x"]
+
+def forward(self, input_ids: torch.Tensor) -> torch.Tensor: ...
+# receives source_output["input_ids"], preserving integer dtype
 ```
 
-**Named parameters** — text models. Each one reads the column of its own name, so a model
-written for `input_ids, attention_mask` runs as it is:
+Source owns preparation: stacking, reshaping, casting, tokenization, and feature selection.
+For a tabular matrix, construct it in Source and return it under the network's argument name:
 
 ```python
-def forward(self, input_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor: ...
+def source(data: Iris) -> Rows:
+  return {
+    "x": torch.stack([data.petal_length.tensor(), data.petal_width.tensor()], dim=1),
+    "species": data.species.tensor(),
+  }
 ```
 
-Nothing is cat'd and nothing is cast: each column arrives with its own shape and dtype. A
-parameter reads the column of exactly its own name, or none — so `source()` is what has to name
-its columns `input_ids` and `attention_mask`. However many parameters the net has, all are filled.
+A stock `nn.Linear` names its argument `input`, so its Source must return `"input"`.
+`source=Iris` constructs one float matrix from every numeric field except the target. Fields
+follow declaration order; vector and matrix fields flatten per row in row-major order. This
+shortcut requires exactly one network argument, whose name does not matter. String fields
+produce an error asking for a Source function to encode or exclude them.
 
-With `source=` a `Dataset` class the columns are known here, so parameters are filled from the
-front, filling stops at the first one that names no column, and a parameter left unfilled keeps
-its default. With a `source()` of your own the names are not knowable, so every parameter is
-bound to the column of its own name unchecked: `forward(self, input_ids, token_type_ids=None)`
-binds both, the default never applies, and reading `token_type_ids` fails mid-round unless
-`source()` returns that column too. Declare only the parameters the source supplies.
-
-Naming the columns is the second shape's own job, so `features=` is an error with it, and a
-parameter named after the target is refused — that column is the label.
-
-The two shapes are told apart by whether the names match, not by how many there are — except at
-one parameter, where they cannot be told apart at all. With `source=` a `Dataset` class the
-columns are the fields, so a lone parameter naming a field reads that field. With a `source()`
-of your own — a function or a module — the column names are unknowable here, so a lone parameter
-is the cat'd tensor, and one that names a numeric field of the dataset is refused outright rather
-than guessed. A net that wants one column takes a second parameter and ignores it in the body:
+For tabular data, the Dataset shortcut is enough:
 
 ```python
-def forward(self, input_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
-  return self.fc(self.emb(input_ids).mean(dim=1))   # the mask column exists, the body skips it
+class Samples(ifed.Dataset):
+  input = ifed.Float(4)
+  target = ifed.Float()
+
+plan = ifed.build_train(net=torch.nn.Linear(4, 1), source=Samples, loss=ifed.Loss.mse)
 ```
 
-`features=` is not the way out for token ids: the cat'd tensor is `.float()`, so int64 ids named
-there build fine and then reach `nn.Embedding` as floats mid-round. It names float columns only.
+Loss reads `target` by default for every Source form. Set `target=` to use another name;
+the builder never chooses a label by field order.
 
-`forward(self, data: Dict[str, torch.Tensor])` is not a third shape: it is
-[`FederatedModel`](../../docs/tasks/pytorch/model.md)'s own contract, no library ships it, and
-`build_train` refuses it. Write that model by hand.
+A custom Source must supply every declared network argument, including optional ones. Extra outputs
+remain available to loss and evaluation but are not passed to the network.
+Argument names come from the Python signature or TorchScript schema, including traced models.
+For `forward(input_ids, mask)`, returning `{"mask": mask, "target": labels, "input_ids": ids}`
+calls `net(ids, mask)`; dictionary order does not affect binding.
+
+**Migration:** `features=` is removed. Custom Sources must do their own selection, reshape,
+and float conversion. Dataset classes still concatenate numeric fields as described above.
+There is no binding-mode parameter.
+
+`forward(self, data: Dict[str, torch.Tensor])` belongs to the hand-written
+`FederatedModel` API; builders expect named tensor arguments.
 
 ## A model off the shelf
 

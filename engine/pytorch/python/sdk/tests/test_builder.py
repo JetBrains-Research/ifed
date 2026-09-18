@@ -45,7 +45,11 @@ class MyNet(nn.Module):
 
 
 def source(data: Iris) -> Dict[str, torch.Tensor]:
-  return data.tensors()
+  out = data.tensors()
+  out["x"] = torch.stack([
+    out["sepal_length"], out["sepal_width"], out["petal_length"], out["petal_width"],
+  ], dim=1)
+  return out
 
 
 def accuracy(output: torch.Tensor, target: torch.Tensor) -> Dict[str, float]:
@@ -83,7 +87,6 @@ def test_the_model_class_and_the_plan_are_named_after_the_net():
 
 def test_final_annotations_are_present_on_the_model_class():
   annotations = _floor().model.__annotations__
-  assert annotations["features"] == Final[List[str]]
   assert annotations["target"] == Final[str]
   assert annotations["prefix"] == Final[str]
   assert annotations["trains"] == Final[bool]
@@ -156,57 +159,17 @@ def test_two_builds_do_not_overwrite_each_others_class():
 
 # --- Dataset resolution ---
 
-def test_default_features_are_derived_from_the_schema_minus_target():
-  instance = _floor().model()
-  assert instance.features == ["sepal_length", "sepal_width", "petal_length", "petal_width"]
 
-
-def test_default_features_exclude_string_fields():
-  class Notes(Dataset):
-    text = String(); score = Float(); label = Integer()
-
-  def notes_source(data: Notes) -> Dict[str, torch.Tensor]:
-    return data.tensors()
-
-  plan = build_train(
-    net=MyNet(), source=notes_source, loss=Loss.cross_entropy, target="label",
-  )
-  assert plan.model().features == ["score"]
-
-
-def test_explicit_features_are_honoured_in_order():
-  instance = _floor(features=["petal_width", "sepal_length"]).model()
-  assert instance.features == ["petal_width", "sepal_length"]
-
-
-def test_a_dataset_class_as_source_defaults_the_target_to_its_last_numeric_field():
-  instance = build_train(net=MyNet(), source=Iris, loss=Loss.cross_entropy).model()
+def test_a_dataset_class_as_source_uses_the_explicit_target():
+  instance = build_train(net=MyNet(), source=Iris, target="species", loss=Loss.cross_entropy).model()
   assert instance.target == "species"
-  assert instance.features == ["sepal_length", "sepal_width", "petal_length", "petal_width"]
 
 
 def test_a_dataset_class_as_source_installs_a_method_named_source():
-  model = build_train(net=MyNet(), source=Iris, loss=Loss.cross_entropy).model
+  model = build_train(net=MyNet(), source=Iris, target="species", loss=Loss.cross_entropy).model
   assert model.source.__name__ == "source"
   annotated = [v for k, v in model.source.__annotations__.items() if k != "return"]
   assert annotated == [Iris]
-
-
-def test_source_annotating_two_datasets_derives_features_from_their_union():
-  class Extra(Dataset):
-    weight = Float(); flag = Integer()
-
-  def joined(iris: Iris, extra: Extra) -> Dict[str, torch.Tensor]:
-    out = iris.tensors()
-    out.update(extra.tensors())
-    return out
-
-  instance = build_train(
-    net=MyNet(), source=joined, loss=Loss.cross_entropy, target="species",
-  ).model()
-  assert instance.features == [
-    "sepal_length", "sepal_width", "petal_length", "petal_width", "weight", "flag",
-  ]
 
 
 @pytest.mark.parametrize("bad", [42, "Iris", object()])
@@ -285,11 +248,11 @@ def test_source_annotating_the_same_dataset_twice_raises():
     build_train(net=MyNet(), source=twice, loss=Loss.cross_entropy, target="species")
 
 
-# --- target= and features= ---
+# --- target= ---
 
-def test_a_written_source_needs_the_target_named():
-  with pytest.raises(ValueError, match="only defaults when source= is a Dataset class"):
-    build_train(net=MyNet(), source=source, loss=Loss.cross_entropy)
+def test_a_written_source_defaults_to_target():
+  plan = build_train(net=MyNet(), source=source, loss=Loss.cross_entropy)
+  assert plan.model().target == "target"
 
 
 def test_a_dataset_class_as_source_refuses_a_target_it_does_not_declare():
@@ -317,75 +280,7 @@ def test_a_string_target_raises_instead_of_a_missing_key_on_the_agent():
     return data.tensors()
 
   with pytest.raises(ValueError, match="string field"):
-    build_train(net=MyNet(), source=notes_source, loss=Loss.mse, target="text")
-
-
-def test_a_dataset_class_as_source_refuses_a_feature_it_does_not_declare():
-  with pytest.raises(ValueError, match="does not\ndeclare|does not declare"):
-    build_train(
-      net=MyNet(), source=Iris, loss=Loss.cross_entropy, features=["nope", "sepal_width"],
-    )
-
-
-def test_a_written_source_may_name_a_feature_it_computes():
-  def computed(data: Iris) -> Dict[str, torch.Tensor]:
-    out = data.tensors()
-    out["big"] = out["petal_length"] * 2.0
-    return out
-
-  instance = build_train(
-    net=MyNet(), source=computed, loss=Loss.cross_entropy, target="species",
-    features=["big", "sepal_width"],
-  ).model()
-  assert instance.features == ["big", "sepal_width"]
-
-
-def test_a_string_field_named_as_a_feature_raises_instead_of_a_missing_key():
-  class Notes(Dataset):
-    text = String(); score = Float(); label = Integer()
-
-  def notes_source(data: Notes) -> Dict[str, torch.Tensor]:
-    return data.tensors()
-
-  with pytest.raises(ValueError, match="string field"):
-    build_train(
-      net=MyNet(), source=notes_source, loss=Loss.cross_entropy, target="label",
-      features=["text"],
-    )
-
-
-def test_duplicate_feature_names_raise():
-  with pytest.raises(ValueError, match="more than once"):
-    _floor(features=["sepal_width", "sepal_width"])
-
-
-def test_features_as_a_bare_string_raises_instead_of_being_read_per_character():
-  with pytest.raises(TypeError, match="takes a list of field names"):
-    _floor(features="sepal_width")
-
-
-def test_target_named_inside_explicit_features_raises():
-  with pytest.raises(ValueError, match="names target"):
-    _floor(features=["sepal_width", "species"])
-
-
-def test_empty_derived_feature_list_raises():
-  class OneField(Dataset):
-    only = Integer()
-
-  def one(data: OneField) -> Dict[str, torch.Tensor]:
-    return data.tensors()
-
-  with pytest.raises(ValueError, match="empty feature list"):
-    build_train(net=MyNet(), source=one, loss=Loss.cross_entropy, target="only")
-
-
-def test_a_dataset_class_source_whose_only_field_is_the_target_raises_pass_features():
-  class OnlyLabel(Dataset):
-    label = Integer()
-
-  with pytest.raises(ValueError, match="Pass features= naming numeric fields"):
-    build_train(net=MyNet(), source=OnlyLabel, loss=Loss.cross_entropy, target="label")
+    build_train(net=MyNet(), source=Notes, loss=Loss.mse, target="text")
 
 
 # --- what forward is handed ---
@@ -401,24 +296,7 @@ class RowsNet(nn.Module):
     return self.fc(torch.stack([data["petal_length"], data["petal_width"]], dim=1))
 
 
-def test_a_tensor_net_cats_the_feature_columns():
-  from ifed.builder.hooks import _template_forward
-
-  assert _floor().model.forward.__code__ is _template_forward.__code__
-
-
-def test_one_parameter_naming_no_column_is_still_the_cat():
-  class Plain(nn.Module):
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-      return x
-
-  assert _with_net(Plain(), source=Iris).model().features == [
-    "sepal_length", "sepal_width", "petal_length", "petal_width",
-  ]
-
-
-def test_a_lone_parameter_that_names_a_source_field_is_refused_as_ambiguous():
-  # the keys a written source() returns are unknowable, so a lone name cannot be trusted
+def test_a_lone_parameter_reads_the_named_source_tensor():
   def rename(data: Iris) -> Dict[str, torch.Tensor]:
     out = data.tensors()
     return {"sepal_length": out["sepal_length"], "species": out["species"]}
@@ -427,8 +305,9 @@ def test_a_lone_parameter_that_names_a_source_field_is_refused_as_ambiguous():
     def forward(self, sepal_length: torch.Tensor) -> torch.Tensor:
       return sepal_length
 
-  with pytest.raises(ValueError, match=r"one parameter 'sepal_length' names a field of Iris"):
-    build_train(net=Named(), source=rename, target="species", loss=Loss.cross_entropy)
+  plan = build_train(net=Named(), source=rename, target="species", loss=Loss.cross_entropy)
+  values = torch.tensor([1.0, 2.0])
+  assert plan.model()({"sepal_length": values}) is values
 
 
 def test_a_dict_annotated_net_is_refused():
@@ -469,53 +348,8 @@ def _args(plan, count):
 
 
 def test_a_multi_parameter_net_reads_the_columns_its_parameters_name():
-  plan = _with_net(TwoColumnNet(), source=Iris)
+  plan = _with_net(TwoColumnNet())
   assert _args(plan, 2) == ["petal_length", "petal_width"]
-
-
-def test_a_single_parameter_net_still_gets_the_cat_d_tensor():
-  from ifed.builder.hooks import _template_forward
-
-  # unchanged: one parameter is the old contract, whatever it is called
-  plan = _with_net(MyNet())
-  assert plan.model().features == ["sepal_length", "sepal_width", "petal_length", "petal_width"]
-  assert plan.model.forward.__code__ is _template_forward.__code__
-
-
-def test_a_lone_parameter_over_a_dataset_class_source_binds_by_name_not_the_cat():
-  class OneColumnNet(nn.Module):
-    def forward(self, petal_length: torch.Tensor) -> torch.Tensor:
-      return petal_length
-
-  plan = _with_net(OneColumnNet(), source=Iris)
-  assert _body(plan, "forward") == "return self.net(data['petal_length'])"
-  assert _args(plan, 1) == ["petal_length"]
-
-
-def test_a_name_bound_net_refuses_features():
-  with pytest.raises(ValueError, match="Nothing would read features="):
-    _with_net(TwoColumnNet(), features=["petal_length"])
-
-
-def test_a_parameter_naming_no_column_raises():
-  class Wrong(nn.Module):
-    def forward(self, petal_length: torch.Tensor, nope: torch.Tensor) -> torch.Tensor:
-      return petal_length
-
-  with pytest.raises(ValueError, match="'nope' matches none of"):
-    _with_net(Wrong(), source=Iris)
-
-
-def test_a_parameter_the_old_field_param_suffix_rule_would_have_matched_now_raises():
-  class NearMiss(nn.Module):
-    def forward(self, length: torch.Tensor, petal_length: torch.Tensor) -> torch.Tensor:
-      return petal_length
-
-  with pytest.raises(
-    ValueError,
-    match=r"takes 'length', which matches no column, before \['petal_length'\], which do",
-  ):
-    _with_net(NearMiss(), source=Iris)
 
 
 def test_a_parameter_reading_the_target_raises():
@@ -527,7 +361,7 @@ def test_a_parameter_reading_the_target_raises():
     _with_net(Leaks())
 
 
-def test_trailing_parameters_with_defaults_are_left_at_their_defaults():
+def test_custom_sources_supply_declared_optional_arguments_too():
   class Optional3(nn.Module):
     def __init__(self):
       super().__init__()
@@ -539,17 +373,7 @@ def test_trailing_parameters_with_defaults_are_left_at_their_defaults():
       right = petal_width.reshape([petal_width.size(0), 1]).float()
       return self.fc(torch.cat([left, right], dim=1))
 
-  assert _args(_with_net(Optional3(), source=Iris), 2) == ["petal_length", "petal_width"]
-
-
-def test_a_missing_parameter_before_a_named_one_is_not_skipped():
-  class Gap(nn.Module):
-    def forward(self, nope: torch.Tensor = None,
-                petal_width: torch.Tensor = None) -> torch.Tensor:
-      return petal_width
-
-  with pytest.raises(ValueError, match="cannot skip one"):
-    _with_net(Gap(), source=Iris)
+  assert _args(_with_net(Optional3()), 3) == ["petal_length", "petal_width", "token_type_ids"]
 
 
 def test_a_nine_parameter_net_binds_every_column_by_name():
@@ -603,7 +427,7 @@ class ObjSource(ifed.Source):
   """State in __init__, columns out of forward(): the object shape's whole point."""
 
   def forward(self, data: Iris) -> Dict[str, torch.Tensor]:
-    return data.tensors()
+    return source(data)
 
 
 class LinearNet(nn.Module):
@@ -624,7 +448,7 @@ class FrozenParamSource(ifed.Source):
     self.register_buffer("scale", torch.ones(1))
 
   def forward(self, data: Iris) -> Dict[str, torch.Tensor]:
-    return data.tensors()
+    return source(data)
 
 
 def test_a_dataset_class_source_builds_and_scripts():
@@ -863,18 +687,6 @@ def test_plan_loss_on_another_device_does_not_move_the_callers_source_object():
   plan.loss(plan.init().params, ifed.BuiltInDataset("Iris", rows), device="mps")
   assert src.scale.device.type == "cpu"
   assert plan.model._ifed_local.model.src.scale.device.type == "mps"
-
-
-def test_a_lone_parameter_with_a_written_source_does_not_advise_bare_features():
-  class OneField(Dataset):
-    only = Integer()
-
-  def one(data: OneField) -> Dict[str, torch.Tensor]:
-    return data.tensors()
-
-  with pytest.raises(ValueError, match="Give the net a second parameter") as excinfo:
-    build_train(net=MyNet(), source=one, loss=Loss.cross_entropy, target="only")
-  assert "Pass features=" not in str(excinfo.value)
 
 
 def test_tokenizer_kwarg_is_gone():
@@ -1590,7 +1402,7 @@ def test_a_strategy_input_dir_attribute_is_not_read(tmp_path):
 
 def test_net_must_be_an_nn_module():
   with pytest.raises(TypeError, match="nn.Module"):
-    build_train(net=MyNet, source=Iris, loss=Loss.cross_entropy)
+    build_train(net=MyNet, source=Iris, target="species", loss=Loss.cross_entropy)
 
 
 @pytest.mark.parametrize("bad", [0, -1, 1.5, True, "32"])
@@ -2350,12 +2162,12 @@ def test_an_off_the_shelf_net_cannot_be_scripted_but_can_be_traced():
 
 
 def test_a_traced_net_reads_its_column_names_off_its_schema():
-  plan = _with_net(_traced(OffTheShelf()), source=Iris)
+  plan = _with_net(_traced(OffTheShelf()))
   assert _args(plan, 2) == ["petal_length", "petal_width"]
 
 
 def test_a_traced_net_keeps_its_own_class_name():
-  assert _with_net(_traced(OffTheShelf()), source=Iris).model.__name__ == "OffTheShelf"
+  assert _with_net(_traced(OffTheShelf())).model.__name__ == "OffTheShelf"
 
 
 def test_a_traced_net_returning_a_dict_says_how_to_make_it_a_tuple():
@@ -2365,7 +2177,7 @@ def test_a_traced_net_returning_a_dict_says_how_to_make_it_a_tuple():
 
   traced = torch.jit.trace(Keyed(), (torch.ones(4, 1), torch.ones(4, 1)), strict=False)
   with pytest.raises(ValueError, match="return_dict=False"):
-    _with_net(traced, source=Iris)
+    _with_net(traced)
 
 
 def test_a_traced_net_binds_every_column_its_schema_names():

@@ -6,7 +6,7 @@ Measure a model against data you cannot see. Every agent scores the same weights
 rows and reports the numbers; the server pools them. No gradient, no weights on the wire.
 
 ```python
-plan = ifed.build_evaluate(net=net, source=Iris, evaluate=accuracy,
+plan = ifed.build_evaluate(net=net, source=Iris, target="species", evaluate=accuracy,
                            metrics=ifed.Metrics().register(avg=["acc"]))
 ```
 

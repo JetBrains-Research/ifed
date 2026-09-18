@@ -7,7 +7,6 @@ its validation only: the model methods it installs are in ``hooks``, the strateg
 to is in ``strategies``, and the states they pass around are in ``states``.
 """
 
-import collections
 import copy
 import inspect
 import itertools
@@ -27,8 +26,7 @@ from ifed.config import (
 )
 from ifed.builder.hooks import (
   _asis, _collect_dump_template, _collect_load_template, _collect_source_template,
-  _named_forward_template, _permute, _source_template, _template_dump, _template_eval,
-  _template_forward, _template_forward_first,
+  _named_forward_template, _tabular_forward_template, _permute, _source_template, _template_dump, _template_eval,
   _template_load, _template_loss, _template_no_loss, _template_track,
   _template_track_update,
 )
@@ -172,8 +170,7 @@ _METRIC_AGG = MetricAgg()
 def build_train(*, net: torch.nn.Module,
                 source: Union[SourceFn, Source, Type[Dataset]],
                 loss: LossFn,
-                target: Optional[str] = None,
-                features: Optional[List[str]] = None,
+                target: str = "target",
                 batch_size: Optional[int] = 32,
                 shuffle: bool = True,
                 evaluate: Union[Evaluate, EvaluateFn, None] = None,
@@ -182,25 +179,25 @@ def build_train(*, net: torch.nn.Module,
                 input_dir: Union[str, "os.PathLike", None] = None) -> Plan:
   """Assemble a training ``Plan`` around ``net``, which knows nothing about IFED.
 
-  The floor is a dataset, a net and a loss::
+  Source prepares the named tensors the network reads::
 
-    plan = ifed.build_train(net=MyNet(), source=Iris, loss=Loss.cross_entropy)
+    plan = ifed.build_train(net=MyNet(), source=source, target="label", loss=Loss.cross_entropy)
 
   Args:
     net: The ``nn.Module`` to train, and the plan's name. One instance per build; it becomes
       the ``net`` submodule, and the prefix is stripped again on the wire so the parameters a
       task returns load straight into a fresh ``net`` of the same class. Its own ``forward``
-      decides what it is handed, so nothing about the module has to be written for IFED: one
-      parameter reads the ``features`` columns cat'd into one float tensor, and two or more
-      read the columns their own names match. A model TorchScript cannot compile -- one with
+      parameters read tensors of the same names from a custom Source without reshaping or casting.
+      A model TorchScript cannot compile -- one with
       ``**kwargs``, or a Hugging Face class -- can be handed over already traced:
       ``torch.jit.trace`` keeps its argument names, so the columns still bind by name, and a
       tuple output is read as its first element.
     source: A ``Dataset`` class, a ``source(data: MyDataset) -> Rows`` function, or an
-      ``ifed.Source`` instance whose ``forward`` is that function. A class gets you
-      ``return data.tensors()``, plus ``target`` defaulting to its last numeric field; write
-      a function when you join datasets, rename, or compute a column, and name ``target=``
-      yourself. Subclass ``ifed.Source`` when the transform has data behind it -- a tokenizer,
+      ``ifed.Source`` instance whose ``forward`` is that function. A Dataset class selects
+      every numeric field except ``target``, flattens each row, and concatenates in declaration
+      order into one float tensor. It requires one network argument and rejects string fields.
+      Write a function when you join datasets, encode text, or choose different features.
+      Subclass ``ifed.Source`` when the transform has data behind it -- a tokenizer,
       a vocabulary, a lookup table, a buffer: the instance becomes the ``src`` submodule, so
       everything it holds is baked into the compiled model and travels to every agent. Its
       parameters are not trained -- ``net=`` is what trains and what travels -- so a
@@ -210,11 +207,8 @@ def build_train(*, net: torch.nn.Module,
       the rest of ``source()``'s columns. ``Loss.cross_entropy``, ``Loss.mse`` and
       ``Loss.bce`` are shipped. No ``self``: the row count and the mean loss the server
       needs are counted around the call.
-    target: The schema field the loss reads, and the one field left out of the features.
-      Defaults to the last numeric field when ``source`` is a ``Dataset`` class.
-    features: The schema fields concatenated into the net's input, in order. Defaults to
-      every numeric field except ``target``, and is refused when the net reads the columns
-      by name.
+    target: The source output tensor the loss reads; it cannot be a network input.
+      Defaults to ``"target"`` for every source; set it explicitly for another output name.
     batch_size: Samples per batch. ``None`` is the whole dataset in one batch.
     shuffle: Shuffle the training data each epoch.
     evaluate: ``Evaluate(fn, holdout=..., at=...)``, or a bare ``fn`` for its defaults.
@@ -255,8 +249,8 @@ def build_train(*, net: torch.nn.Module,
       "evaluate", evaluate.fn, _EVALUATE_SHAPE, 2, _EVALUATE_EXTRAS, caller,
     )
 
-  target, feature_names, bound, unwrap = _resolve_columns(
-    net, from_class, datasets, target, features, caller,
+  target, bound, unwrap = _resolve_columns(
+    net, from_class, datasets, target, caller,
   )
   metrics = _resolve_metrics(metrics, evaluate is not None, caller)
   phases, optimizer, local_epochs = _resolve_training_strategy(strategy, net, caller)
@@ -297,8 +291,9 @@ def build_train(*, net: torch.nn.Module,
   )
   _validate_flow(flow)
 
+  forward = _tabular_forward_template if from_class else _named_forward_template
   methods = {
-    "forward": _install("forward", _forward_template(bound, unwrap)),
+    "forward": _install("forward", forward(bound, unwrap)),
     "loss": _install("loss", _template_loss, {"_IFED_USER_LOSS": loss}),
     "load": _install("load", _template_load),
     "dump": _install("dump", _template_dump),
@@ -331,7 +326,6 @@ def build_train(*, net: torch.nn.Module,
     source_obj=source_obj,
     metrics=metrics,
     target=target,
-    features=feature_names,
     batch_size=batch_size,
     loss_arity=loss_arity,
     evaluate_extras=evaluate_extras,
@@ -343,8 +337,7 @@ def build_train(*, net: torch.nn.Module,
 def build_evaluate(*, net: torch.nn.Module,
                    source: Union[SourceFn, Source, Type[Dataset]],
                    evaluate: EvaluateFn,
-                   target: Optional[str] = None,
-                   features: Optional[List[str]] = None,
+                   target: str = "target",
                    batch_size: Optional[int] = 1024,
                    metrics: Optional[Metrics] = None,
                    strategy: Strategy = _METRIC_AGG,
@@ -355,7 +348,7 @@ def build_evaluate(*, net: torch.nn.Module,
   pooled across the agents::
 
     plan = ifed.build_evaluate(
-      net=MyNet(), source=Iris, evaluate=accuracy,
+      net=MyNet(), source=source, target="label", evaluate=accuracy,
       metrics=ifed.Metrics().register(avg=["acc"]),
     )
 
@@ -375,9 +368,8 @@ def build_evaluate(*, net: torch.nn.Module,
 
   Args:
     net: The ``nn.Module`` to measure, and the plan's name. Its parameters are not sent and
-      not aggregated, so every agent scores exactly these weights. Reads its columns the same
-      way ``build_train``'s does -- one parameter for the ``features`` cat'd into one tensor,
-      two or more for the columns their own names match.
+      not aggregated, so every agent scores exactly these weights. Each forward parameter reads
+      the tensor of the same name from a custom Source, as in ``build_train``.
     source: A ``Dataset`` class, a ``source(data: MyDataset) -> Rows`` function, or an
       ``ifed.Source`` instance whose ``forward`` is that function, exactly as in
       ``build_train``. No holdout is drawn: every row ``source()`` returns is scored.
@@ -388,11 +380,8 @@ def build_evaluate(*, net: torch.nn.Module,
       round keeps the largest group of agents whose names match exactly and skips the rest, so
       a name emitted only when the data asks for it -- ``if hot > 0: scores['rare'] = ...`` --
       drops whichever agents did not hit that branch. Record every name unconditionally.
-    target: The schema field ``evaluate`` reads, and the one field left out of the features.
-      Defaults to the last numeric field when ``source`` is a ``Dataset`` class.
-    features: The schema fields concatenated into the net's input, in order. Defaults to
-      every numeric field except ``target``, and is refused when the net reads the columns
-      by name.
+    target: The source output tensor ``evaluate`` reads; it cannot be a network input.
+      Defaults to ``"target"`` for every source; set it explicitly for another output name.
     batch_size: Rows per forward pass. ``None`` is the whole dataset in one batch, which
       copies it -- the agent holds the rows twice at peak. A throughput knob here, not a
       training knob -- nothing steps an optimizer, so the batch only sets how many passes
@@ -425,8 +414,8 @@ def build_evaluate(*, net: torch.nn.Module,
     "evaluate", evaluate, _EVALUATE_SHAPE, 2, _EVALUATE_EXTRAS, caller,
   )
 
-  target, feature_names, bound, unwrap = _resolve_columns(
-    net, from_class, datasets, target, features, caller,
+  target, bound, unwrap = _resolve_columns(
+    net, from_class, datasets, target, caller,
   )
   metrics = _resolve_metrics(metrics, True, caller)
   phases = _resolve_strategy(strategy, caller)
@@ -441,11 +430,12 @@ def build_evaluate(*, net: torch.nn.Module,
     datasets, _IFED_USER_SOURCE=source_fn, _IFED_PERMUTE=_asis,
   )
 
+  forward = _tabular_forward_template if from_class else _named_forward_template
   methods = {
     "source": _install(
       "source", _source_template(len(datasets), shape), injected, annotations,
     ),
-    "forward": _install("forward", _forward_template(bound, unwrap)),
+    "forward": _install("forward", forward(bound, unwrap)),
     "loss": _install("loss", _template_no_loss),
     "_track": _install(
       "_track",
@@ -466,7 +456,6 @@ def build_evaluate(*, net: torch.nn.Module,
     source_obj=source_obj,
     metrics=metrics,
     target=target,
-    features=feature_names,
     batch_size=batch_size,
     loss_arity=2,
     evaluate_extras=evaluate_extras,
@@ -614,27 +603,22 @@ def _source_injections(datasets, **named):
   return injected, {f"d{i}": dataset for i, dataset in enumerate(datasets)}
 
 
-def _resolve_columns(net, from_class: bool, datasets, target: Optional[str],
-                     features: Optional[List[str]], caller: str):
-  """The target column, the feature list, and what ``forward``'s own parameters read."""
+def _resolve_columns(net, from_class: bool, datasets, target: str, caller: str):
+  """Resolve the target and the named tensors passed to the network."""
   name = _net_name(net)
   schema = _field_names(datasets, tensors_only=False)
   tensor_names = _field_names(datasets, tensors_only=True)
-  if target is None and from_class and tensor_names:
-    target = tensor_names[-1]
-  if target is None:
-    raise ValueError(
-      f"{caller} needs target=<field name>: the loss reads that field, and it is the one "
-      f"field left out of the features. {_label(datasets)} declares {schema}. It only defaults "
-      f"when source= is a Dataset class."
-    )
+  if not isinstance(target, str):
+    raise TypeError(f"{caller}(target=...) takes a tensor name, got {type(target).__name__}.")
+  if not target:
+    raise ValueError(f"{caller}(target=...) needs a non-empty tensor name.")
   # a written source() can compute a column, so only the names it cannot produce are refused
   if from_class and target not in schema:
     raise ValueError(
       f"{caller}(target={target!r}) is not a field of {_label(datasets)}, whose fields "
       f"are {schema}, and source= is that class, so source() returns exactly those."
     )
-  if target in schema and target not in tensor_names:
+  if from_class and target in schema and target not in tensor_names:
     raise ValueError(
       f"{caller}(target={target!r}) is a string field of {_label(datasets)}, and "
       f"data.tensors() does not return those, so the agent would fail looking the name up. "
@@ -649,84 +633,26 @@ def _resolve_columns(net, from_class: bool, datasets, target: Optional[str],
     )
   unwrap = _net_returns_tuple(net, name, caller)
   net_params = _forward_params(net)
-  bound: List[str] = []
-  if len(net_params) == 1 and not from_class and net_params[0][0] in tensor_names:
-    param = net_params[0][0]
-    raise ValueError(
-      f"{name}.forward's one parameter {param!r} names a field of {_label(datasets)}, and "
-      f"source= is a source() of your own, whose columns {caller} cannot know -- so it "
-      f"cannot tell whether {param!r} asks for the column of that name or for every feature "
-      f"cat'd into one tensor, which is what a lone parameter is handed. Give the net a second "
-      f"parameter and each one binds to the column of its own name, with the body free to "
-      f"ignore either; or rename {param!r} if the cat'd tensor was what you meant."
-    )
-  known = tensor_names if from_class else None
-  # A custom source hides its names, so its lone net parameter always gets the cat'd tensor.
-  lone_column = len(net_params) == 1 and known is not None and net_params[0][0] in known
-  if len(net_params) > 1 or lone_column:
-    bound = _bind_forward(name, net_params, known, target, caller)
-  if bound:
-    if features is not None:
-      how = f"names its columns itself: its parameters read {bound}"
+  if from_class:
+    strings = [field for field in schema if field not in tensor_names]
+    if strings:
       raise ValueError(
-        f"{caller}(features=...) names the columns that are cat'd into the one tensor "
-        f"forward reads, and {name}.forward {how}. Nothing would read features=, so drop it "
-        f"and pick the columns in {name}.forward, or stop returning them from source()."
+        f"{caller}(source={_label(datasets)}) cannot concatenate string fields {strings}. "
+        f"Use a Source function or instance to encode or exclude them."
       )
-    feature_names = []
-  elif features is None:
-    feature_names = [f for f in tensor_names if f != target]
+    if len(net_params) != 1:
+      raise ValueError(
+        f"{caller}(source={_label(datasets)}) needs a network with exactly one tensor argument; "
+        f"{name}.forward takes {len(net_params)}. Use a Source function or instance for named inputs."
+      )
+    bound = [field for field in tensor_names if field != target]
+    if not bound:
+      raise ValueError(
+        f"{caller}(source={_label(datasets)}) has no feature fields after excluding target={target!r}."
+      )
   else:
-    if not isinstance(features, (list, tuple)):
-      raise TypeError(
-        f"{caller}(features=...) takes a list of field names, got "
-        f"{type(features).__name__}. Write features=['one_name'] even for a single field."
-      )
-    unknown = [f for f in features if f not in schema]
-    if from_class and unknown:
-      raise ValueError(
-        f"{caller}(features=...) names {unknown}, which {_label(datasets)} does not "
-        f"declare; its fields are {schema}. source= is that class, so source() returns "
-        f"exactly those; pass a source() of your own to compute a column."
-      )
-    text = [f for f in features if f in schema and f not in tensor_names]
-    if text:
-      raise ValueError(
-        f"{caller}(features=...) names {text}, which {_label(datasets)} declares as string "
-        f"fields. data.tensors() does not return them, so the agent would fail looking the "
-        f"name up. Declare numeric fields for them, or compute them in source()."
-      )
-    if target in features:
-      raise ValueError(
-        f"{caller}(features=...) names target={target!r} as a feature, so the net would "
-        f"read the label it is asked to predict. Drop it from features=."
-      )
-    repeated = sorted(f for f, n in collections.Counter(features).items() if n > 1)
-    if repeated:
-      raise ValueError(
-        f"{caller}(features=...) names {repeated} more than once, so the net would read the "
-        f"same column twice instead of the field you meant. Name each field once."
-      )
-    feature_names = list(features)
-  if not bound and not feature_names:
-    empty = (
-      f"{caller} resolved an empty feature list, so the net would have nothing to read: "
-      f"{_label(datasets)} declares {schema}, target={target!r} is excluded, and string fields "
-      f"do not reach data.tensors(). "
-    )
-    # a written source()'s keys are unknowable, so features= is the wrong advice for one parameter
-    if not from_class and len(net_params) == 1:
-      param = net_params[0][0]
-      raise ValueError(
-        f"{empty}{name}.forward's one parameter {param!r} cannot be bound by name either: "
-        f"source= is a source() of your own, whose columns {caller} cannot know, so a lone "
-        f"parameter is always the cat'd tensor. Give the net a second parameter and both bind "
-        f"to the columns of their own names, with the body free to ignore either one, as long as "
-        f"source() returns both. features= names float columns only: the cat'd tensor is "
-        f".float(), so int64 ids would reach an nn.Embedding as floats."
-      )
-    raise ValueError(f"{empty}Pass features= naming numeric fields.")
-  return target, feature_names, bound, unwrap
+    bound = _bind_forward(name, net_params, target)
+  return target, bound, unwrap
 
 
 def _resolve_metrics(metrics, needs_registered: bool, caller: str):
@@ -1052,7 +978,7 @@ def _empty_value(cls, field: str, hint, caller: str, server_state: bool):
 
 
 def _assemble_net(*, flow, caller: str, name: str, net, methods: dict, datasets, source_obj,
-                  metrics, target: str, features: List[str], batch_size: Optional[int],
+                  metrics, target: str, batch_size: Optional[int],
                   loss_arity: int, evaluate_extras: tuple,
                   phases: dict, input_dir) -> Plan:
   """Assemble the model state used by training and evaluation."""
@@ -1065,7 +991,6 @@ def _assemble_net(*, flow, caller: str, name: str, net, methods: dict, datasets,
       _refuse_trainable_source(source_obj, caller)
       self.src = source_obj
     self.metrics = metrics
-    self.features = list(features)
     self.target = target
     self.prefix = _PREFIX
     self.eval_data = "data" in evaluate_extras
@@ -1078,7 +1003,6 @@ def _assemble_net(*, flow, caller: str, name: str, net, methods: dict, datasets,
       self.register_buffer("seen", torch.zeros(1))
 
   annotations = {
-    "features": Final[List[str]],
     # Final, so each name is a constant the dict lookup in forward compiles against
     "target": Final[str],
     "prefix": Final[str],
@@ -1203,13 +1127,6 @@ def _refuse_trainable_source(source: torch.nn.Module, caller: str) -> None:
   )
 
 
-def _forward_template(bound: List[str], unwrap: bool):
-  """``forward``'s two shapes: the columns its parameters name, or one cat'd feature tensor."""
-  if bound:
-    return _named_forward_template(bound, unwrap)
-  return _template_forward_first if unwrap else _template_forward
-
-
 def _net_schema(net):
   """A scripted or traced net carries its signature as a TorchScript schema, not a Python one."""
   return getattr(getattr(net, "forward", None), "schema", None)
@@ -1241,12 +1158,11 @@ def _net_returns_tuple(net, name: str, caller: str) -> bool:
   )
 
 
-def _forward_params(net) -> List[Tuple[str, bool]]:
-  """``forward``'s parameters after ``self``, each with whether it has a default."""
+def _forward_params(net) -> List[str]:
+  """The positional tensor arguments of the network's forward method."""
   schema = _net_schema(net)
   if schema is not None:
-    # a trace keeps only the arguments it was traced with, so every one of them is required
-    return [(a.name, a.has_default_value()) for a in schema.arguments[1:]]
+    return [a.name for a in schema.arguments[1:]]
   forward = getattr(type(net), "forward", None)
   if forward is None:
     return []
@@ -1255,52 +1171,21 @@ def _forward_params(net) -> List[Tuple[str, bool]]:
   except Exception:
     return []
   return [
-    (p.name, p.default is not inspect.Parameter.empty)
-    for p in params
+    p.name for p in params
     if p.name != "self" and p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
   ]
 
 
-def _bind_forward(name: str, params: List[Tuple[str, bool]], columns: Optional[List[str]],
-                  target: str, caller: str) -> List[str]:
-  """The column each of ``forward``'s parameters reads, by its own name.
-
-  ``columns`` is None for a ``source()`` of your own, whose keys are not knowable here, and the
-  parameter names are then taken as the column names unchecked.
-  """
-  resolved = [param if columns is None or param in columns else None for param, _ in params]
-  taken = 0
-  while taken < len(resolved) and resolved[taken] is not None:
-    taken += 1
-  later = [params[i][0] for i in range(taken, len(params)) if resolved[i] is not None]
-  if later:
-    raise ValueError(
-      f"{name}.forward takes {params[taken][0]!r}, which matches no column, before {later}, "
-      f"which do. {caller} fills the parameters in order and cannot skip one, so move the "
-      f"unmatched ones last, or name the column {params[taken][0]!r} in source()."
-    )
-  unmatched = [
-    param for index, (param, has_default) in enumerate(params)
-    if resolved[index] is None and not has_default
-  ]
-  if unmatched:
-    param = unmatched[0]
-    raise ValueError(
-      f"{name}.forward reads its columns by parameter name, and {param!r} matches none of "
-      f"{sorted(columns or [])}. Rename the parameter, or return {param!r} from source()."
-    )
-  bound = [column for column in resolved[:taken] if column is not None]
-  if not bound:
-    raise ValueError(
-      f"{name}.forward resolved no columns at all, so the net would read nothing. Name its "
-      f"parameters after the columns source() returns."
-    )
-  if target in bound:
+def _bind_forward(name: str, params: List[str], target: str) -> List[str]:
+  """Custom Sources supply one tensor per declared network argument."""
+  if not params:
+    raise ValueError(f"{name}.forward needs at least one named tensor argument.")
+  if target in params:
     raise ValueError(
       f"{name}.forward takes a parameter that reads target={target!r}, so the net would be "
       f"handed the label it is asked to predict. Drop that parameter."
     )
-  return bound
+  return params
 
 
 def _net_takes_rows(net) -> bool:

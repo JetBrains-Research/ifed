@@ -3,9 +3,9 @@
 Run it as `uv run python iris.py [target]`, where target is "local" (train here on
 iris.parquet), "prod", "stgn" or a base URL (submit to that driver).
 
-The floor is three arguments:
+The floor is a net, a source, a target, and a loss:
 
-    plan = ifed.build_train(net=IrisNet(), source=Iris, loss=ifed.Loss.cross_entropy)
+    plan = ifed.build_train(net=IrisNet(), source=source, target="species", loss=ifed.Loss.cross_entropy)
 
 Everything past that line is optional. This file turns each option on once, so the whole
 ladder is visible in one place; drop any of them and the plan still runs.
@@ -46,10 +46,13 @@ class IrisNet(nn.Module):
 
 
 def source(data: Iris) -> Rows:
-  """The columns the round trains on. `source=Iris` gets `data.tensors()` without this."""
+  """Prepare the network input and retain tensors used by loss and evaluation."""
   out = data.tensors()
-  # a column of your own is just another entry; name it in features= to have the net read it
   out["petal_area"] = data.petal_length.tensor() * data.petal_width.tensor()
+  out["x"] = torch.stack([
+    out["sepal_length"], out["sepal_width"], out["petal_length"], out["petal_width"],
+    out["petal_area"],
+  ], dim=1)
   return out
 
 
@@ -90,7 +93,6 @@ def build() -> ifed.Plan:
     net=IrisNet(),
     source=source,
     target="species",
-    features=["sepal_length", "sepal_width", "petal_length", "petal_width", "petal_area"],
     loss=loss,
     evaluate=ifed.Evaluate(evaluate, holdout=0.2),
     metrics=metrics,

@@ -112,9 +112,17 @@ class Embed(nn.Module):
     return self.fc(pooled)
 
 
+def iris_source(data: Iris) -> Dict[str, torch.Tensor]:
+  out = data.tensors()
+  out["x"] = torch.stack([
+    out["sepal_length"], out["sepal_width"], out["petal_length"], out["petal_width"],
+  ], dim=1)
+  return out
+
+
 def _plan(**kwargs):
   kwargs.setdefault("net", MyNet())
-  kwargs.setdefault("source", Iris)
+  kwargs.setdefault("source", iris_source)
   kwargs.setdefault("target", "species")
   kwargs.setdefault("loss", Loss.cross_entropy)
   kwargs.setdefault("strategy", FedSgd())
@@ -262,7 +270,7 @@ class StatefulSource(ifed.Source):
     if bool((data.value.tensor() < 0).any()):
       raise ValueError("negative input")
     return {
-      "value": data.value.tensor() + self.calls + self.offset + len(self.history),
+      "input": (data.value.tensor() + self.calls + self.offset + len(self.history)).unsqueeze(1),
       "target": data.target.tensor(),
     }
 
@@ -344,7 +352,7 @@ def test_a_source_of_your_own_runs_here_too():
   """The rows go through the plan's own source(), so a filter in it moves the number the same
   way it moves the round's."""
   def source(data: Iris) -> Dict[str, torch.Tensor]:
-    return data.filter(data.sepal_length.tensor() > 5.0).tensors()
+    return iris_source(data.filter(data.sepal_length.tensor() > 5.0))
 
   plan = _plan(source=source)
   seed = plan.init().params
@@ -357,6 +365,7 @@ def test_a_source_that_reads_two_datasets_runs_here_too():
   def source(iris: Iris, extra: Extra) -> Dict[str, torch.Tensor]:
     out = iris.tensors()
     out["bonus"] = extra.bonus.tensor()
+    out["x"] = torch.stack([out["sepal_length"], out["sepal_width"], out["petal_length"], out["petal_width"], out["bonus"]], dim=1)
     return out
 
   plan = _plan(net=FiveColumn(), source=source)
@@ -380,8 +389,7 @@ def test_a_categorical_column_reads_here_as_it_does_in_the_agent():
   metadata tells the agent's reader to."""
   def source(data: Grouped) -> Dict[str, torch.Tensor]:
     return {
-      "value": data.value.tensor(),
-      "group": data.group.tensor().to(torch.float32),
+      "x": torch.stack([data.value.tensor(), data.group.tensor().float()], dim=1),
       "species": data.species.tensor(),
     }
 
@@ -522,10 +530,17 @@ def test_a_column_wider_than_the_plan_declares_is_refused_with_a_way_out(tmp_pat
 
 
 def test_both_ways_out_of_a_double_column_score_the_original_file(tmp_path):
-  """The two the message names -- declare the field at the file's width, or cast the column --
-  reach the same number as the float32 file, since source() cats its columns as float."""
+  def wide_source(data: Wide) -> Dict[str, torch.Tensor]:
+    return {
+      "x": torch.stack([
+        data.sepal_length.tensor(), data.sepal_width.tensor(),
+        data.petal_length.tensor(), data.petal_width.tensor(),
+      ], dim=1).float(),
+      "species": data.species.tensor(),
+    }
+
   path = _double(tmp_path)
-  wide = _plan(source=Wide)
+  wide = _plan(source=wide_source)
   narrow = _plan()
   seed = narrow.init().params
   declared = wide.loss(wide.init().params, ifed.ParquetDataset("Wide", path=path))

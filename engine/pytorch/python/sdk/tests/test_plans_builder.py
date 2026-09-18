@@ -321,7 +321,9 @@ EVALUATE_PLAN = '''\
 
 
   def source(data: Held) -> Dict[str, torch.Tensor]:
-    return data.tensors()
+    out = data.tensors()
+    out["x"] = out["feat"].unsqueeze(1)
+    return out
 
 
   def score(output: torch.Tensor, target: torch.Tensor) -> Dict[str, float]:

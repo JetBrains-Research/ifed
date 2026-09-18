@@ -29,7 +29,7 @@ class Net(torch.nn.Module):
 
 class Source(ifed.Source):
   def forward(self, data: LifetimeRows) -> Dict[str, torch.Tensor]:
-    return data.tensors()
+    return {"inputs": data.x.tensor().unsqueeze(1), "y": data.y.tensor()}
 
 
 def loss(output: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
@@ -59,7 +59,7 @@ def build(flow):
     plan = ifed.build_collect(map=state, reduce=total)
   else:
     state = Source()
-    args = dict(net=Net(), source=state, target="y", features=["x"])
+    args = dict(net=Net(), source=state, target="y")
     if flow == "train":
       plan = ifed.build_train(**args, loss=loss)
     else:
