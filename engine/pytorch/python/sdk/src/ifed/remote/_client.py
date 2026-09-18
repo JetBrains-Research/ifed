@@ -194,10 +194,15 @@ def _upload(driver: Driver, files: dict) -> dict:
 
 
 def _runtime() -> dict:
-  """Python is the venv, so the runtime envelope is read here rather than probed."""
+  """Describe the agent runtime selected by the driver.
+
+  The runtime ABI is the native agent bridge ABI, while server-plan compatibility
+  remains internal to ``ifed_server_abi``.
+  """
+  from importlib.metadata import version as distribution_version
   import ifed_server_abi
   return {
-    "abi": ifed_server_abi.abi_tag(),
+    "abi": distribution_version("ifed-agent-abi"),
     "python": ifed_server_abi.python_tag(),
     "torch": ifed_server_abi.torch_tag(),
   }

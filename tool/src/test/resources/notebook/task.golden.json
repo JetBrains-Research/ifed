@@ -19,7 +19,7 @@
     "engine": {
       "type": "PYTORCH",
       "runtime": {
-        "abi": "2.0.0",
+        "abi": "3.0.1",
         "python": "3.13",
         "torch": "2.14"
       }

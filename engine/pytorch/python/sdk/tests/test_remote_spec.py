@@ -323,7 +323,7 @@ def test_metrics_spec_defaults_project_to_the_sanitized_model_class_name():
 
 _TASK_KWARGS = dict(
   population="/jetbrains/nightly", cardinality=2, version="*",
-  runtime={"abi": "2.0.0", "python": "3.13", "torch": "2.14"},
+  runtime={"abi": "3.0.1", "python": "3.13", "torch": "2.14"},
   server_plan=_spec.EMPTY_REF, agent_plan=_spec.EMPTY_REF, source_state=_spec.EMPTY_REF,
   data_availability=[], assign_separation=None, require={}, iterations=2,
 )
