@@ -22,6 +22,7 @@ class PytorchToolCommandTest {
     val taskDir = tmpDir.resolve("pytorch-task")
     ifed("task pytorch $taskDir")
     ifed("task play $taskDir")
+    assertTrue(taskDir.resolve("model.pt").toFile().length() > 0)
   }
 
   @Test

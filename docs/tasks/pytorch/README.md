@@ -2,27 +2,37 @@
 
 [IFED](../../../README.md) / [Docs](../../README.md) / [Tasks](../README.md) / PyTorch
 
-A PyTorch plan is `plan.py` containing exactly one `FederatedModel` subclass plus server-side callbacks. Agent-side training runs in a C++ libtorch sandbox; server-side callbacks run in embedded CPython on the executor.
+Create a plan with `ifed.build_train`, `ifed.build_evaluate` or `ifed.build_collect`,
+then execute it from Python with `ifed.submit()` or `ifed.session()`. Builders
+assemble the agent model and server callbacks from ordinary PyTorch networks and
+functions; see [plan builders](sdk-reference.md#plan-builders).
 
-Or none of that is written by hand: `ifed.build_train`, `ifed.build_evaluate` and `ifed.build_collect` assemble the model and the four callbacks out of an `nn.Module` and plain functions — see [plan builders](sdk-reference.md#plan-builders).
-
-## Create
+## Create and run
 
 ```bash
 ifed task pytorch my_task
+cd my_task
+uv run python plan.py                       # local sample data
+uv run python plan.py --server stgn          # staging agents
 ```
 
-The scaffolded `my_task/` directory contains:
+The scaffold contains:
 
 | File | Role |
 |---|---|
-| `plan.py` | One `FederatedModel` subclass (with `source`, `forward`, `loss`, `load`, `dump`) plus server callbacks (`init`, `prepare`, `aggregate`, `finalize`) and `Dataset` subclasses. |
-| `task.yaml` | Task config — iterations, agent population, dataset declarations, GPU requirements. |
-| `simulation.yaml` | Per-agent dataset bindings used by `ifed task run --server simulation` to feed simulated agents. |
-| `pyproject.toml` | Python deps for `plan.py` — catalog packages plus any extras you add. See [dependencies](dependencies.md). |
-| `type` | Engine marker — contains `PYTORCH`. Drives engine routing in the CLI. |
+| `plan.py` | Iris dataset, `build_train()` and explicit `submit()` execution. |
+| `pyproject.toml` | Python dependencies. |
+| `Makefile` | `make play`, `make stgn` and `make prod` shortcuts. |
+| `type` | `PYTORCH` marker for CLI tools such as `ifed task play`. |
 
-A plan may also be split across several `.py` files in the task directory — the compiler loads all of them, so callbacks, the model, and `Dataset` subclasses can live wherever you like. Files (and package directories) whose names start with `_` are ignored by the loader; use that for local helper scripts that are not part of the plan (see [pitfalls](pitfalls.md#helper-scripts-run-at-compile-time--prefix-them-with-_)).
+The script defaults to an in-process run with `LocalDatastore`. Passing a remote
+server uses `FederatedDatastore`. Settings live in Python; the scaffold does not
+use `task.yaml` or `simulation.yaml`. `ifed task run` supports Kotlin tasks only.
+
+Run `uv run python plan.py --help` for population, dataset policy, hardware, version
+and metrics options previously configured in `task.yaml`. The result is saved as `model.pt`. To split the plan into multiple modules, use
+normal Python imports. Handwritten `FederatedModel` classes and explicit `Plan`
+callbacks remain available for advanced tasks.
 
 ## Plans that are not a directory
 
@@ -39,8 +49,8 @@ Compiler(output_dir="build").compile(
 )
 ```
 
-`ifed.player.play` stays path-based on purpose: it rehearses how a plan is really executed,
-discovery included, so what it runs is what a submitted task runs.
+For local execution, pass the same explicit `Plan` to `ifed.submit(plan, LocalDatastore(...))`
+or `ifed.player.play_plan(plan, ...)`.
 
 Nothing is inferred from the layout in this mode: no directory is globbed, the working
 directory is not consulted, and the model may sit in any package alongside any other
@@ -50,10 +60,10 @@ imports. Two consequences follow.
 resolves it against the working directory, so state one:
 
 ```python
-Compiler(output_dir="build", assets_dir="/where/the/assets/live")
+Compiler(output_dir="build", input_dir="/where/the/assets/live")
 ```
 
-In directory mode that is filled in for you — the plan directory is its own assets directory.
+The legacy directory compiler uses the plan directory as its default input directory.
 
 **The bundle carries your code.** Everything the callbacks reach travels inside the bundle
 by value, except `cloudpickle`, `ifed_server_abi`, `numpy` and `torch`, which the executor
@@ -63,9 +73,9 @@ server. Pass `verify=False` to skip that check.
 
 Walkthrough with sample data and assertions: [quickstart](../quickstart.md#pytorch-quickstart).
 
-## Example
+## Advanced model example
 
-A minimal `plan.py` that classifies Iris flowers using federated SGD with FedAvg:
+The low-level equivalent defines its own model and server callbacks:
 
 ```python
 import torch

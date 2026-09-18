@@ -1,69 +1,65 @@
 # PyTorch federated task
 
-A federated learning task using the IFED PyTorch engine. Agent-side training runs in a libtorch C++ sandbox; server-side callbacks run in embedded CPython.
-
-## File structure
-
-| File              | Purpose                                                 |
-|-------------------|---------------------------------------------------------|
-| `plan.py`         | Model class + server callbacks.                         |
-| `task.yaml`       | Task config: population, iterations, datasets, GPU.     |
-| `simulation.yaml` | Simulation agents config.                               |
-| `pyproject.toml`  | Python deps (for IDE support; runtime uses sandbox libtorch). |
-| `Makefile`        | `make play` / `make simulate` / `make stgn` / `make prod`. |
-
-## Setup
-
-Run `uv sync` when you want to create the task-local `.venv` for editing or IDE support.
-`ifed task run` creates or reuses that `.venv` before compiling the plan.
-Local simulator service files live under `~/.ifed/pytorch/env/sim/`.
-
-## Quick start
+`plan.py` builds an Iris classifier with `ifed.build_train()` and runs it with
+`ifed.submit()`. The network is an ordinary PyTorch `nn.Sequential`.
 
 ```bash
-make play       # eager-mode smoke test of plan.py's test()
-make simulate   # full local simulation with synthetic agents
-make stgn       # run against staging
-make prod       # run against production
+uv run python plan.py                         # local check with synthetic data
+uv run python plan.py --server stgn          # staging agents
+uv run python plan.py --server prod          # production agents
+uv run python plan.py --server stgn --iterations 5
 ```
 
-Equivalent CLI commands:
+`make play`, `make stgn` and `make prod` provide the same shortcuts. Run `uv sync`
+to prepare the environment for your editor; `uv run` also prepares it automatically.
+
+The local check uses `LocalDatastore` in the Python process. Remote execution uses
+`FederatedDatastore`; command-line options configure its population, agent count and requirements.
+You can also pass a server URL. `ifed task run` is for Kotlin tasks.
+
+Run `uv run python plan.py --help` to list all options. Settings previously in
+`task.yaml` are available directly:
+
+| Previous setting | Script argument |
+|---|---|
+| `population`, `cardinality`, `version` | `--population`, `--cardinality`, `--version` |
+| `iterations` | `--iterations` |
+| `assignSeparation.iterationDelta` | `--assign-separation` |
+| `datasets` | Repeat `--dataset '<JSON object>'` |
+| `cpuCount`, `memoryMb`, `diskAvailableMb` | `--cpu-count`, `--memory-mb`, `--disk-available-mb` |
+| `gpu`, `gpuMemoryMb`, `gpuName` | `--gpu true\|false`, `--gpu-memory-mb`, `--gpu-name` |
+| `sandboxHeapMb` | `--sandbox-heap-mb` |
+| `os`, `arch` | `--os`, `--arch` |
+| `engineVersion`, `runtimeVersion` | `--engine-version`, `--runtime-version` |
+| `metrics.backend`, `metrics.project` | `--metrics`, `--metrics-project` |
+
+List options (`--os`, `--arch`, `--gpu-name`, `--engine-version`) take comma-separated
+values. Quote version wildcards. Dataset objects use SDK field names: `name`,
+`min_count` (formerly `minCount`), `slice`, `version`, and optional `alias`.
+Omit `--dataset` to infer policies from the plan.
 
 ```bash
-ifed task play .
-ifed task run . --server simulation
-ifed task run .                      # production (the default)
-ifed task run . --server stgn
+uv run python plan.py --server stgn --population /hive --cardinality 4 \
+  --iterations 5 --assign-separation 1 --gpu false --memory-mb 4096 \
+  --dataset '{"name":"Iris","min_count":10,"slice":100,"version":"1.*"}' \
+  --metrics trackio --metrics-project iris-demo
 ```
 
-## Plan structure (recap)
+Remote settings require a remote `--server`; the local smoke test accepts
+`--iterations` and `--cardinality`. Metrics reporting is off unless `--metrics`
+is supplied. The default agent runtime range is `*`; the agent ABI version is
+pinned automatically unless `--engine-version` is supplied.
 
-```python
-from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
+The script waits for completion, prints metrics and saves weights to `model.pt`.
+Leaving the `with ifed.submit(...)` block cleans scratch files and cancels an
+unfinished remote task.
 
-class Iris(Dataset):
-  sepal_length = Float()
-  species = Integer()
-  # ...
+- `plan.py`: dataset, plan builder and execution settings.
+- `pyproject.toml`: Python dependencies.
+- `Makefile`: local and remote execution shortcuts.
+- `type`: engine marker for CLI tools such as `ifed task play`.
 
-class IrisClassifier(FederatedModel):
-  def __init__(self):
-    super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)), batch_size=32)
-    # ... layers ...
+Task settings live in Python; this scaffold does not use `task.yaml` or
+`simulation.yaml`. The local check runs in-process and does not start service infrastructure.
 
-  def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
-    return {"features": ..., "label": iris.species.tensor()}
-
-  def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor: ...
-  def loss(self, output, data: Dict[str, torch.Tensor]) -> torch.Tensor: ...
-  def load(self, state): load_params(state.params)
-  def dump(self): return AgentState(params=dump_params(), metrics={})
-```
-
-The model subclasses `FederatedModel` and declares its training config in `__init__`. `source()` turns the raw dataset into the `Dict[str, Tensor]` the model trains on — `forward()`/`loss()` consume that dict. The loss is a method you define, not a config field.
-
-## Documentation
-
-For the full PyTorch engine guide — model class, datasets, data transformation in `source()`, metrics, GPU support, RL recipes, pitfalls — see `docs/tasks/pytorch/` in the IFED repository:
-
-https://github.com/JetBrains-Research/ifed/tree/main/docs/tasks/pytorch
+See https://github.com/JetBrains-Research/ifed/tree/main/docs/tasks/pytorch.

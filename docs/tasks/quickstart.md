@@ -4,7 +4,7 @@
 
 Install the CLI, scaffold a task, run it in simulation. Two parallel paths follow — pick the one that matches your engine.
 
-`ifed task run` targets production unless told otherwise. Everything below stays local: `ifed task play` needs no server, and `ifed task run --server simulation` runs the whole stack on your machine.
+The PyTorch scaffold runs locally by default using Python. Kotlin tasks use `ifed task run`, which targets production unless passed `--server simulation`.
 
 ## Install
 
@@ -24,68 +24,31 @@ The "hello world" PyTorch task is an Iris classifier: 4 features → 3 species, 
 ifed task pytorch my_task
 ```
 
-This creates a `my_task/` directory with `plan.py`, `task.yaml`, `simulation.yaml`, `pyproject.toml` (declaring Python dependencies — see [dependencies](pytorch/dependencies.md)), and a `type` marker.
+This creates `plan.py`, `pyproject.toml`, a `Makefile`, and a `type` marker.
+The script defines an Iris dataset and uses `ifed.build_train()` with an ordinary
+`nn.Sequential` network. Task settings live in Python.
 
-### Plan structure
-
-`plan.py` defines:
-
-```python
-from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, MetricsBundle, load_params, dump_params
-
-class Iris(Dataset):
-  sepal_length = Float()
-  sepal_width = Float()
-  petal_length = Float()
-  petal_width = Float()
-  species = Integer()
-
-class IrisClassifier(FederatedModel):
-  def __init__(self):
-    super().__init__(
-      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9)),
-      batch_size=32,
-    )
-    self.fc1 = nn.Linear(4, 16)
-    self.fc2 = nn.Linear(16, 3)
-
-  def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
-    features = torch.stack([
-      iris.sepal_length.tensor(), iris.sepal_width.tensor(),
-      iris.petal_length.tensor(), iris.petal_width.tensor(),
-    ], dim=1)
-    return {"features": features, "label": iris.species.tensor()}
-
-  def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
-    return self.fc2(torch.relu(self.fc1(data["features"])))
-
-  def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
-    return torch.nn.functional.cross_entropy(output, data["label"].long())
-
-  def load(self, state: AgentState) -> None:
-    load_params(state.params)
-
-  def dump(self) -> AgentState:
-    sc: Dict[str, float] = {}
-    hist: Dict[str, List[float]] = {}
-    return AgentState(params=dump_params(), metrics=MetricsBundle(scalars=sc, histograms=hist))
-```
-
-Plus the four server callbacks `init`, `prepare`, `aggregate`, `finalize` (see [PyTorch server callbacks](pytorch/server-callbacks.md)).
-
-The model subclasses `FederatedModel` and declares its training config in `__init__`. `source()` turns the raw `Iris` dataset into the `Dict[str, Tensor]` the model trains on; `forward()`/`loss()` consume that dict.
-
-### Smoke test (no infrastructure)
+### Run locally
 
 ```bash
-ifed task play my_task     # runs plan.py's __main__ (play mode) in eager mode
+cd my_task
+uv run python plan.py
 ```
 
-### Run in simulation
+The default uses two local agents with synthetic data through `LocalDatastore`.
+The script prints training metrics and saves weights to `model.pt`.
+
+### Run on federated agents
 
 ```bash
-ifed task run my_task --server simulation   # spins up local Temporal + agents
+uv run python plan.py --server stgn --iterations 5
 ```
+
+The script switches to `FederatedDatastore` and calls the same `ifed.submit()` API.
+Use `--server prod` for production, or pass a server URL. `make play`, `make stgn`
+and `make prod` provide shortcuts. Use `--help` for all task settings, including
+agent requirements, dataset policies and metrics reporting. PyTorch tasks execute directly in Python;
+`ifed task run` is for Kotlin.
 
 ### Next steps
 
