@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Callable, NoReturn, Optional, Union
 
+from ifed.agent_schema import AgentSchema, _bind_agent_schema, _resolve_agent_schema
+
 if TYPE_CHECKING:
   from ifed.remote import Session, Task
 
@@ -38,6 +40,7 @@ class Plan:
   # model's __init__ read their files relative to it. The CLI's --input sets it; None
   # compiles where the caller stands.
   input_dir: Optional[str] = None
+  agent_schema: Optional[AgentSchema] = None
 
   def __post_init__(self) -> None:
     if self.model is None:
@@ -52,6 +55,9 @@ class Plan:
         "init= is required: PyTorch's serverComputesInitialState is false, so the initial server "
         "state is computed at compile time and uploaded as sourceState."
       )
+    schema = _resolve_agent_schema(self.model, self.aggregate, self.agent_schema)
+    object.__setattr__(self, "agent_schema", schema)
+    object.__setattr__(self, "aggregate", _bind_agent_schema(self.aggregate, schema))
 
   @property
   def name(self) -> str:

@@ -170,18 +170,20 @@ def source(data: Iris) -> ifed.Rows:
 
 ### `build_train`
 
-**`build_train(*, net: nn.Module, source: type[Dataset] | SourceFn | Source, loss: LossFn, target: str = "target", batch_size: int | None = 32, shuffle: bool = True, evaluate: Evaluate | EvaluateFn | None = None, metrics: Metrics | None = None, strategy: Strategy = FedAvg(), input_dir: str | None = None) -> Plan`** — assemble a training plan around a plain `nn.Module`. Every keyword and the named-input contract: [builder example](../../../examples/pytorch-builder/README.md).
+**`build_train(*, net: nn.Module, source: type[Dataset] | SourceFn | Source, loss: LossFn, target: str = "target", batch_size: int | None = 32, shuffle: bool = True, evaluate: Evaluate | EvaluateFn | None = None, metrics: Metrics | None = None, strategy: Strategy | None = None, input_dir: str | None = None) -> Plan`** — assemble a training plan around a plain `nn.Module`. Every keyword and the named-input contract: [builder example](../../../examples/pytorch-builder/README.md).
 
 ```python
 plan = ifed.build_train(net=IrisNet(), source=source, target="species",
                         loss=ifed.Loss.cross_entropy)
 ```
 
+`strategy=None` creates a fresh `FedAvg()` for each build.
+
 The round reports two numbers of its own under no stage prefix, read with `bundle.overall(...)`: `loss`, the row-weighted mean of every `loss()` call, and `n`, the rows the agent holds. `n` is the first dataset's row count, taken before `source()` returns — so a filtering `source()` reports the pre-filter count, a holdout is counted in, and with several datasets it is the first one's length. `FedAvg` weights the average by it.
 
 ### `build_evaluate`
 
-**`build_evaluate(*, net: nn.Module, source: type[Dataset] | SourceFn | Source, evaluate: EvaluateFn, target: str = "target", batch_size: int | None = 1024, metrics: Metrics | None = None, strategy: Strategy = MetricAgg(), input_dir: str | None = None) -> Plan`** — assemble a measuring plan: every agent scores `net` on its own rows, nothing trains.
+**`build_evaluate(*, net: nn.Module, source: type[Dataset] | SourceFn | Source, evaluate: EvaluateFn, target: str = "target", batch_size: int | None = 1024, metrics: Metrics | None = None, strategy: Strategy | None = None, input_dir: str | None = None) -> Plan`** — assemble a measuring plan: every agent scores `net` on its own rows, nothing trains.
 
 The weights measured are the ones `net=` carries into the compiled `model.pt`, so load a checkpoint into it before the build to score that checkpoint. The net's parameters are neither sent nor aggregated, so every agent scores exactly those weights, and no holdout is drawn — every row `source()` returns is scored. Nothing carries forward, so `ifed.submit` defaults this plan to **one** iteration: a second round would measure the same weights and its pool would replace the first round's. It is the same round a hand-written `Flow.Evaluate` plan expresses, assembled for you.
 
@@ -191,7 +193,7 @@ The weights measured are the ones `net=` carries into the compiled `model.pt`, s
 - `target` — the Source output tensor `evaluate` reads; it cannot also be a network input. Defaults to `"target"` for every source.
 - `batch_size` — rows per forward pass, or `None` for the whole dataset in one batch, which copies it: the agent holds the rows twice at peak. A throughput knob here, not a training knob: nothing steps an optimizer, so the batch only decides how many rows one pass carries, which is why the default is 1024 where `build_train`'s is 32. It is a trade, not a free win: the pass takes no gradient, but 1024 rows still hold ~32x the activations of 32 on agent hardware you do not pick, so lower it for a net whose layers are wide.
 - `metrics` — the accumulator `evaluate` measures into. Every name `evaluate` returns is registered on it first, and that registration is what says how the score pools across agents. The default `Metrics()` registers nothing, so it is refused: pass `Metrics().register(avg=["acc"])`, or a `BinaryMetrics`/`MulticlassMetrics(n)`/`RegressionMetrics` whose own `update()` names its keys.
-- `strategy` — the object owning the four server phases. Defaults to [`MetricAgg()`](#metricagg), which pools the metrics and carries no parameters. A strategy that averages parameters — `FedAvg`, `FedSgd` — is not just a poor default: this round sends none, so it finds every agent unusable and the round fails on the server in round one.
+- `strategy` — the object owning the four server phases. `None` creates a fresh [`MetricAgg()`](#metricagg), which pools the metrics and carries no parameters. A strategy that averages parameters — `FedAvg`, `FedSgd` — is not just a poor default: this round sends none, so it finds every agent unusable and the round fails on the server in round one.
 - `input_dir` — the directory the build reads from. Must exist. Defaults to the caller's directory.
 
 ```python
@@ -324,15 +326,75 @@ No parameters travel in any of the four phases. `prepare` sends none, so every a
 
 An agent whose metrics the round cannot pool is skipped with a `RuntimeWarning` instead of failing the round — an avg weight, or a row count `n` where the round reports one, that is negative or not finite, or a set of metric keys the majority of the round disagrees with. An agent that reports no rows is pooled, not skipped: an empty shard is a measurement, and nothing here weights by the count. Past `max_skipped` of the round, and on a round where nothing is poolable, it fails instead.
 
-`MetricAgg`, `FedAvg` and `FedSgd` reject invalid row counts and average weights, and any scalar
-metric or histogram bin count containing `NaN` or infinity, before choosing the majority
-metric schema. The agent's entire contribution is skipped, including its parameters when
-training. Those rejected agents still count toward `max_skipped`; a tie between the remaining
-schemas fails instead of choosing one arbitrarily.
+`FedAvg`, `FedSgd`, and `MetricAgg` reject invalid row counts and average weights, and
+non-finite scalar values or histogram counts. They also check declared scalar reductions
+and histogram boundaries against the plan's metric schema. For example, a metric registered
+with `avg=["accuracy"]` must arrive as `accuracy_avg`, not `accuracy_sum`. A scalar cannot
+replace a declared histogram, or vice versa. Stage prefixes are handled separately from the
+metric name. Declarations do not require every metric to appear in each contribution;
+consistency of the reported key sets is still checked across contributions.
+
+Histogram boundaries must be finite, strictly increasing, and have one more entry than the
+bin counts. Missing or different declared boundaries reject the contribution. Histograms
+registered without an axis must arrive without boundaries. Names not declared by the
+accumulator remain subject to the existing value and majority-schema checks.
+
+An invalid metric skips the entire agent contribution, including its model update. Metric
+and parameter rejections share one `max_skipped` budget measured against the original
+contribution count. Both reductions use the same surviving agents, without filtering again.
+
+The builder creates one `AgentSchema`, available as `plan.agent_schema`. The server uses
+its state type to validate incoming data, and passes the same schema to strategy callbacks
+with the required signature `aggregate(states, *, agent_schema)`. Built-in strategies use it
+to select valid contributions. Custom overrides must accept the keyword and forward it to
+`super().aggregate()` when using built-in validation. The builder rejects strategies that
+do not accept it. A bound `plan.aggregate(states)` supplies the schema automatically.
+Strategies store no schema and receive no `Metrics` accumulator.
 
 ```python
 strategy = ifed.MetricAgg(max_skipped=0.0)   # one unusable agent fails the round
 ```
+
+### `AgentSchema`
+
+**`AgentSchema(state_type, params=None, metrics={})`** — the declared
+structure and constraints of an agent's output state.
+
+- `state_type`: the `dump()` return type, which must agree with the element type of the
+  aggregate callback's input. The `load()` input describes the opposite direction and may differ.
+- `params`: parameter names mapped to `(shape, dtype)`, for example
+  `{"weight": ((2, 3), torch.float32)}`. `None` means unknown constraints; `{}` expects no
+  parameters. The training builder includes only trainable `net` parameters, for both weights
+  and gradients. Evaluation expects no parameters. Frozen parameters and buffers are excluded.
+- `metrics`: unprefixed scalar reductions and histogram boundaries from `metrics.metric_schema()`.
+  Training and evaluation share this registration: the training builder requires `n` to be a
+  sum and `loss` to be a weighted average. A conflicting declaration fails when building the
+  plan. To report a sum of evaluation losses, use a distinct name such as `total_loss`.
+
+`dump()` uses the same accumulator's `track()` and `collect()` methods. One metric name has
+one reduction across all stages; no separate training accumulator or schema is needed.
+
+Parameter names, shapes, and dtypes are checked against the plan even when most agents report
+something different. A mismatch skips the whole contribution within the same `max_skipped`
+budget as metric failures. Structural type errors still fail when decoding incoming state.
+
+Handwritten plans infer only the output-state type from annotations. Supply richer constraints
+explicitly with `Plan(..., agent_schema=schema)` or `Compiler(...).compile(..., agent_schema=schema)`;
+the SDK does not execute `dump()` or infer metric meanings from arbitrary model code.
+Direct strategy calls must pass a schema:
+
+```python
+schema = ifed.AgentSchema(
+    state_type=ifed.AgentState,
+    params={"weight": ((2, 3), torch.float32)},
+    metrics=metrics.metric_schema(),
+)
+result = strategy.aggregate(agent_states, agent_schema=schema)
+```
+
+Without declared constraints, the existing majority rules apply, including histogram
+boundaries; an ambiguous histogram tie fails. Histograms with no boundaries on any
+contribution remain supported.
 
 ---
 
@@ -1265,6 +1327,13 @@ metrics = ifed.Metrics().register(
 
 **`registered(self) -> List[str]`** — the names `track` accepts, which is what `evaluate` is allowed to return.
 
+**`metric_schema(self) -> Dict[str, Union[str, Tuple[float, ...], None]]`** — a build-time snapshot of unprefixed metric definitions. A scalar maps to its reduction (`"avg"`, `"sum"`, `"min"`, or `"max"`); a histogram maps to a tuple of boundaries, or `None` for an axis-free histogram. Weighted and unweighted averages both use the `"avg"` wire reduction. Built-in accumulators include their own scalar definitions; `BinaryMetrics` also includes ROC histograms when `auc_bins > 0`. Custom accumulators can override this method and extend `super().metric_schema()`. The method runs in Python, outside TorchScript.
+
+```python
+metrics = ifed.Metrics().register(avg=["accuracy"], histogram={"age": [0.0, 10.0, 20.0]})
+metrics.metric_schema()  # {"accuracy": "avg", "age": (0.0, 10.0, 20.0)}
+```
+
 **`track_avg(self, name: str, value: float, ctx: EvalContext, weight: float = 1.0) -> None`** — track a mean: `sum(value * weight) / sum(weight)`.
 
 - `name` — the metric name (becomes part of the collected key).
@@ -1392,7 +1461,9 @@ Each `*_metrics` function derives one group per stage prefix — no prefix, `bef
 
 **`aggregate_metrics(metrics_list: list[MetricsBundle]) -> tuple[MetricsBundle, list[float]]`** — merge per-agent bundles: `scalars` by suffix (`_sum`→sum, `_avg`→avg, `_min`→min, `_max`→max, suffixes stripped), `histograms` element-wise sum (mismatched lengths raise `ValueError`). Returns the pooled raw counts; turn them into metrics with a `*_metrics` function.
 
-- `metrics_list` — the per-agent bundles (`[s.metrics for s in agent_states]`). Every bundle must carry the same `scalars`, `histograms` and `avg_weights` key sets; a ragged bundle raises `ValueError` naming the divergent keys and which bundles hold or lack them.
+- `metrics_list` — the per-agent bundles (`[s.metrics for s in agent_states]`). Every bundle must carry the same `histograms` key set; surviving bundles must also agree on `scalars` and `avg_weights` keys. A ragged bundle raises `ValueError` naming the divergent keys and which bundles hold or lack them.
+- Histogram boundaries must be finite, strictly increasing, and have one more entry than the bin counts. Malformed boundaries skip the entire bundle with a `RuntimeWarning`. Among valid bundles, only the largest group agreeing on boundaries is pooled; a tie or no survivors raises `ValueError`. Missing boundaries form their own group. This helper has no plan reference; builder strategies validate declared boundaries before calling it.
+- Returned weights keep the original input order, with `0.0` for each skipped bundle, so passing them to `weighted_fedavg` also excludes that agent's model update. Zero-weight agents do not vote on the parameter schema when positive-weight agents survive.
 - `_avg` pooling is `sum(value * weight) / sum(weight)` over the bundles' `avg_weights` denominators (`collect()` fills them); a bundle with no weight for a key counts as weight `1.0`, so bundles that carry none at all (hand-built) pool to an equal-weight mean. A non-finite or negative weight raises `ValueError` naming the bundle index.
 - **Returns** — a `(bundle, weights)` tuple: the aggregated `MetricsBundle` plus the per-agent `weights`. The weights are **raw sample counts**, not normalized — each is the agent's `n`, and only an `n` tracked with `track_sum` (i.e. an `n_sum` key) qualifies. The round's own `n` — the count the gradient was taken over — wins; the latest evaluation stage's `n` stands in only when no agent reports a round `n`, and it tracks dataset size only while every agent evaluates the same fraction. An `n` tracked with any other reduction is ignored and the whole population falls back to uniform `1.0` weights. Pass them straight into `weighted_fedavg`, which normalizes them to sum to 1 internally.
 

@@ -235,8 +235,13 @@ class Prepare(_Adapter):
 
 
 class Aggregate(_Adapter):
+  def __init__(self, callback):
+    super().__init__(callback)
+    self.agent_schema = getattr(callback, "_ifed_agent_schema", None)
+
   def run(self, plan_dir, paths) -> None:
-    agent_state_cls = _resolve_agent_state_cls(self.callback)
+    schema = getattr(self, "agent_schema", None)
+    agent_state_cls = schema.state_type if schema is not None else _resolve_agent_state_cls(self.callback)
     agent_states = [_load_agent_state(p, agent_state_cls) for p in paths["agent_state_paths"]]
     save_python_state(self.callback(agent_states), paths["aggr_state_path"])
 

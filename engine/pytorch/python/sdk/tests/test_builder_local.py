@@ -438,8 +438,8 @@ def test_fedsgd_moves_weights_from_the_seed():
 
 def test_a_fedavg_subclass_overriding_aggregate_trains_and_the_caller_saves_the_result(tmp_path):
   class Clipped(FedAvg):
-    def aggregate(self, agent_states: list[AgentState]) -> AggrState:
-      out = super().aggregate(agent_states)
+    def aggregate(self, agent_states: list[AgentState], *, agent_schema) -> AggrState:
+      out = super().aggregate(agent_states, agent_schema=agent_schema)
       clipped = {key: value.clamp(-0.5, 0.5) for key, value in out.params.items()}
       return AggrState(params=clipped, metrics=out.metrics)
 
@@ -488,7 +488,7 @@ def test_a_strategy_of_your_own_that_is_not_a_fedavg_at_all():
       return (AgentState(params=server_state.params, metrics=_EMPTY),
               InterState(round=server_state.round))
 
-    def aggregate(self, agent_states: list[AgentState]) -> AggrState:
+    def aggregate(self, agent_states: list[AgentState], *, agent_schema) -> AggrState:
       bundle, _ = aggregate_metrics([state.metrics for state in agent_states])
       merged = weighted_fedavg([state.params for state in agent_states],
                                [1.0] * len(agent_states))
@@ -821,3 +821,16 @@ def test_stateful_source_module_compiles():
     loss=Loss.cross_entropy,
   )
   torch.jit.script(plan.model())
+
+
+def test_distinct_training_and_evaluation_metrics_share_one_accumulator():
+  def measured_rows(output: torch.Tensor, target: torch.Tensor) -> Dict[str, float]:
+    return {"total_loss": float(target.numel())}
+
+  plan = _floor(evaluate=Evaluate(measured_rows, holdout=0.4),
+                metrics=Metrics().register(sum=["total_loss"]))
+  state = _run(plan, iterations=2)
+  assert state.metrics.overall("loss") > 0.0
+  assert state.metrics.overall("loss") != state.metrics.after_train("total_loss")
+  assert state.metrics.after_train("total_loss") == pytest.approx(ROWS * 0.4)
+  assert state.metrics.overall("n") == ROWS

@@ -210,8 +210,8 @@ def _template_dump(self) -> AgentState:
     ctx = EvalContext(0, -1, False, False, False)
     loss_rows = float(self.rows.item())
     # source() counts the rows this agent holds once per round, whatever the loss later sums
-    self.metrics._add_sum("n", float(self.seen.item()), ctx)
-    self.metrics.track_avg("loss", _loss_avg(self.rows, self.loss_sum), ctx, loss_rows)
+    self.metrics.track("n", float(self.seen.item()), ctx)
+    self.metrics.track("loss", _loss_avg(self.rows, self.loss_sum), ctx, loss_rows)
     cut = len(self.prefix)
     # a source submodule's parameters are cut to the same length, so only net.* travels
     for key, value in dump_params().items():

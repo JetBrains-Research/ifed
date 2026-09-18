@@ -1,4 +1,4 @@
-from typing import Dict, List, NamedTuple, Optional, Union
+from typing import Dict, List, NamedTuple, Optional, Tuple, Union
 
 import torch
 import torch.nn as nn
@@ -84,6 +84,9 @@ class Metrics(nn.Module):
     ...
   def registered(self) -> List[str]:
     """The names ``track`` accepts, which is what ``evaluate()`` is allowed to return."""
+    ...
+  def metric_schema(self) -> Dict[str, Union[str, Tuple[float, ...], None]]:
+    """Build-time metric definitions: scalar reductions, histogram edges, or None for axis-free bins."""
     ...
   def track(
       self, name: str, value: Union[float, int, List[float]], ctx: EvalContext,
@@ -378,9 +381,13 @@ def aggregate_metrics(
   Strips suffixes from result keys. Histograms sum element-wise across agents
   (raising ``ValueError`` on mismatched lengths).
 
-  Every bundle must carry the same ``scalars``, ``histograms`` and ``avg_weights``
-  key sets; a ragged bundle raises ``ValueError`` naming the divergent keys and
-  the bundles that hold or lack them.
+  Every bundle must carry the same ``histograms`` keys; surviving bundles must
+  also agree on ``scalars`` and ``avg_weights`` keys.
+
+  Malformed histogram boundaries skip the entire bundle with a ``RuntimeWarning``.
+  Boundaries must be finite, strictly increasing, and have ``len(counts) + 1`` entries.
+  Only the largest group agreeing on boundaries is pooled; a tie or no survivors
+  raises ``ValueError``. Missing boundaries form their own group.
 
   Raises ``ValueError`` if the same base name has different suffixes
   (e.g., both ``x_sum`` and ``x_avg``).
@@ -391,7 +398,8 @@ def aggregate_metrics(
   the latest evaluation stage's ``n`` as a proxy, which tracks dataset size
   only while every agent evaluates the same fraction. An ``n`` tracked with
   any other reduction does not qualify, and the whole population falls back
-  to uniform ``1.0`` weights.
+  to uniform ``1.0`` weights. Weights retain input order, with ``0.0`` for skipped
+  bundles, so ``weighted_fedavg`` excludes their model updates too.
 
   Example::
 
@@ -418,7 +426,8 @@ def weighted_fedavg(
   Normalizes ``weights`` to sum to 1, then returns a weighted sum of
   the parameter dicts.
 
-  Weights are row counts, one per agent in the same order.
+  Weights are row counts, one per agent in the same order. Zero-weight agents
+  are skipped before selecting a parameter schema if positive-weight agents survive.
 
   An agent result the average cannot use is skipped, with a
   ``RuntimeWarning`` naming which and why, so one broken agent cannot fail

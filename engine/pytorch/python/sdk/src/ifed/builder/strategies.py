@@ -1,14 +1,14 @@
 """``Strategy``: the four server phases, plus the ``FedAvg`` and ``FedSgd`` you get for free."""
 
-import math
 import numbers
 from typing import Dict, List, Optional, Protocol, Tuple, TypeVar, runtime_checkable
 
 import torch
 
 from ifed.config import Optimizer
-from ifed.metrics import (MetricsBundle, _report_skips, _usable_results, aggregate_metrics,
-                          weighted_fedavg)
+from ifed.agent_schema import AgentSchema, _parameter_problem
+from ifed.metrics import (MetricsBundle, _average_parameters, _metric_contributors,
+                          _reduce_metrics, _report_skips, _usable_results)
 from ifed.states import AggrState, AgentState, InterState, ServerState
 
 S = TypeVar("S")
@@ -31,6 +31,10 @@ class Strategy(Protocol[S, G, I]):
 
   A strategy may also carry ``optimizer``, ``local_epochs`` and ``seed``; ``build_train``
   reads each one if it is there and defaults it if not.
+
+  An aggregate callback requires ``agent_schema`` as a keyword argument.
+  The builder supplies the plan's declared agent-state structure, parameters, and metrics.
+  Overrides can forward it to ``super().aggregate()`` to use the built-in validation.
   """
 
   def init(self) -> S: ...
@@ -38,7 +42,7 @@ class Strategy(Protocol[S, G, I]):
   def prepare(self, server_state: S) -> Tuple[AgentState, I]: ...
 
   # the executor reads the agent-state class off this annotation, so an override has to keep it
-  def aggregate(self, agent_states: List[AgentState]) -> G: ...
+  def aggregate(self, agent_states: List[AgentState], *, agent_schema: AgentSchema) -> G: ...
 
   def finalize(self, aggr_state: G, inter_state: I) -> S: ...
 
@@ -55,58 +59,6 @@ def _rows_reported(metrics: MetricsBundle) -> Optional[float]:
     return float(metrics.overall("n"))
   except KeyError:
     return None
-
-
-def _bundle_keys(metrics: MetricsBundle) -> tuple:
-  return (
-    tuple(sorted(metrics.scalars)),
-    tuple(sorted((key, len(value)) for key, value in metrics.histograms.items())),
-    tuple(sorted(metrics.avg_weights or {})),
-  )
-
-
-def _poolable(agent_states: list, strategy: str) -> Tuple[List[int], Dict[int, str]]:
-  """One agent's metrics must not fail the round either, so its whole result is skipped."""
-  skipped: Dict[int, str] = {}
-  groups: Dict[tuple, List[int]] = {}
-  for i, state in enumerate(agent_states):
-    weights = state.metrics.avg_weights or {}
-    bad = {k: w for k, w in weights.items() if not math.isfinite(w) or w < 0.0}
-    bad_scalars = [key for key, value in state.metrics.scalars.items() if not math.isfinite(value)]
-    bad_histograms = [
-      key for key, values in state.metrics.histograms.items()
-      if any(not math.isfinite(value) for value in values)
-    ]
-    n = _rows_reported(state.metrics)
-    if bad:
-      skipped[i] = f"reported an avg weight that cannot pool ({bad})"
-    elif n is not None and not math.isfinite(n):
-      skipped[i] = f"reported an 'n' that is not finite ({n})"
-    elif n is not None and n < 0.0:
-      skipped[i] = f"reported a negative 'n' ({n})"
-    elif bad_scalars:
-      skipped[i] = f"reported scalar metrics that are not finite: {bad_scalars}"
-    elif bad_histograms:
-      skipped[i] = f"reported histogram counts that are not finite: {bad_histograms}"
-    else:
-      groups.setdefault(_bundle_keys(state.metrics), []).append(i)
-
-  ranked = sorted(groups.values(), key=len, reverse=True)
-  if len(ranked) > 1 and len(ranked[0]) == len(ranked[1]):
-    # two metric schemas and no majority is a task bug, so let aggregate_metrics name it exactly
-    kept = sorted(i for group in ranked for i in group)
-  else:
-    kept = ranked[0] if ranked else []
-    for group in ranked[1:]:
-      for i in group:
-        skipped[i] = "off the majority metric keys"
-
-  if not kept:
-    raise ValueError(
-      f"{strategy} has no agent metrics it can pool: of the {len(agent_states)} agents "
-      f"in this round none reported a bundle the round could merge, as {skipped}."
-    )
-  return kept, skipped
 
 
 def _check_max_skipped(value: float) -> float:
@@ -147,15 +99,27 @@ def _row_weights(agent_states: list, weighted: bool,
   return [i for i, _ in kept], [weight for _, weight in kept], skipped
 
 
-def _contributors(agent_states: list, weighted: bool, strategy: str,
-                  max_skipped: float) -> Tuple[list, List[float]]:
-  """Skipping is all or nothing: an agent the round drops contributes no metrics either."""
-  live = list(range(len(agent_states)))
-  reasons: Dict[int, str] = {}
-
-  kept, why = _poolable([agent_states[i] for i in live], strategy)
+def _poolable(agent_states: list, strategy: str, agent_schema: AgentSchema):
+  live, reasons = [], {}
+  for i, state in enumerate(agent_states):
+    problem = _parameter_problem(state.params, agent_schema.params)
+    if problem:
+      reasons[i] = problem
+    else:
+      live.append(i)
+  if not live and reasons:
+    _report_skips(strategy, len(agent_states), live, reasons)
+  kept, why = _metric_contributors(
+    [agent_states[i].metrics for i in live], strategy,
+    agent_schema.metrics,
+  )
   reasons.update({live[i]: reason for i, reason in why.items()})
-  live = [live[i] for i in kept]
+  return [live[i] for i in kept], reasons
+
+
+def _contributors(agent_states: list, weighted: bool, strategy: str,
+                  max_skipped: float, agent_schema: AgentSchema) -> Tuple[list, List[float]]:
+  live, reasons = _poolable(agent_states, strategy, agent_schema)
 
   kept, weights, why = _row_weights([agent_states[i] for i in live], weighted, strategy)
   reasons.update({live[i]: reason for i, reason in why.items()})
@@ -165,7 +129,6 @@ def _contributors(agent_states: list, weighted: bool, strategy: str,
   reasons.update({live[i]: reason for i, reason in why.items()})
   live = [live[i] for i in kept]
 
-  # one report for the whole round, so an index in it is the agent's place in agent_states
   _report_skips(strategy, len(agent_states), live, reasons, max_skipped, stacklevel=4)
   return [agent_states[i] for i in live], [weights[i] for i in kept]
 
@@ -178,7 +141,8 @@ class FedAvg:
 
   An agent result the round cannot use is skipped with a warning rather than failing the
   round: no params at all or an empty params dict, a nan or inf in parameters or metric values,
-  a parameter schema or metric keys the majority disagrees with, a row count it cannot weight by,
+  a parameter schema or metric keys the majority disagrees with, invalid or mismatched
+  histogram boundaries, a row count it cannot weight by,
   or a row count a millionfold over the round's own median. Skipping is all or nothing -- a
   skipped agent's metrics stay out of the round's bundle too, so the reported ``n`` counts
   the rows that shaped the model. Past ``max_skipped`` of the round, and on a round where
@@ -222,11 +186,11 @@ class FedAvg:
       InterState(round=server_state.round),
     )
 
-  def aggregate(self, agent_states: list[AgentState]) -> AggrState:
+  def aggregate(self, agent_states: list[AgentState], *, agent_schema: AgentSchema) -> AggrState:
     contributors, weights = _contributors(
-      agent_states, self.weighted, type(self).__name__, self.max_skipped)
-    bundle, _ = aggregate_metrics([state.metrics for state in contributors])
-    params = weighted_fedavg([state.params for state in contributors], weights)
+      agent_states, self.weighted, type(self).__name__, self.max_skipped, agent_schema)
+    bundle, _ = _reduce_metrics([state.metrics for state in contributors])
+    params = _average_parameters([state.params for state in contributors], weights)
     return AggrState(params=params, metrics=bundle)
 
   def finalize(self, aggr_state: AggrState, inter_state: InterState) -> ServerState:
@@ -276,14 +240,6 @@ class FedSgd(FedAvg):
       ),
       InterState(round=server_state.round, params=server_state.params),
     )
-
-  def aggregate(self, agent_states: list[AgentState]) -> AggrState:
-    contributors, weights = _contributors(
-      agent_states, self.weighted, type(self).__name__, self.max_skipped)
-    bundle, _ = aggregate_metrics([state.metrics for state in contributors])
-    grads = weighted_fedavg([state.params for state in contributors], weights)
-    # AggrState.params is the wire slot; under FedSgd what travels in it is the averaged gradient
-    return AggrState(params=grads, metrics=bundle)
 
   def finalize(self, aggr_state: AggrState, inter_state: InterState) -> ServerState:
     previous = inter_state.params
@@ -356,11 +312,11 @@ class MetricAgg:
       InterState(round=server_state.round),
     )
 
-  def aggregate(self, agent_states: list[AgentState]) -> AggrState:
+  def aggregate(self, agent_states: list[AgentState], *, agent_schema: AgentSchema) -> AggrState:
     name = type(self).__name__
-    kept, skipped = _poolable(agent_states, name)
+    kept, skipped = _poolable(agent_states, name, agent_schema)
     _report_skips(name, len(agent_states), kept, skipped, self.max_skipped, stacklevel=3)
-    bundle, _ = aggregate_metrics([agent_states[i].metrics for i in kept])
+    bundle, _ = _reduce_metrics([agent_states[i].metrics for i in kept])
     return AggrState(params=None, metrics=bundle)
 
   def finalize(self, aggr_state: AggrState, inter_state: InterState) -> ServerState:

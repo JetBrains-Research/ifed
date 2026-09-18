@@ -271,8 +271,12 @@ def test_prepare_sends_an_empty_stats_and_carries_the_server_state_past_the_agen
   assert inter is server
 
 
-def test_aggregate_is_the_reduce_that_was_passed():
-  assert _floor().aggregate is total
+def test_aggregate_calls_the_reduce_that_was_passed():
+  plan = _floor()
+  states = [Counts(rows=2, sums={"sepal_width": torch.tensor(4.0)}),
+            Counts(rows=3, sums={"sepal_width": torch.tensor(6.0)})]
+  assert plan.aggregate(states) == total(states)
+  assert plan.agent_schema.state_type is Counts
 
 
 def test_finalize_hands_back_what_reduce_produced():

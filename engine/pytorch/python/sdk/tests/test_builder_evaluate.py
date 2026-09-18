@@ -149,12 +149,20 @@ def test_the_model_scripts():
 
 
 def test_the_strategy_defaults_to_pool():
-  assert _floor().aggregate.__func__ is MetricAgg.aggregate
+  assert _floor().prepare.__func__ is MetricAgg.prepare
 
 
 def test_a_strategy_of_your_own_replaces_pool():
   plan = _floor(strategy=FedAvg())
-  assert plan.aggregate.__func__ is FedAvg.aggregate
+  assert plan.prepare.__func__ is FedAvg.prepare
+
+
+def test_default_evaluation_builds_have_independent_strategies():
+  first = _floor().prepare.__self__
+  second = _floor().prepare.__self__
+  assert first is not second
+  first.max_skipped = 0.0
+  assert second.max_skipped == 0.5
 
 
 @pytest.mark.parametrize("attribute", ["optimizer", "local_epochs", "seed"])
@@ -164,7 +172,7 @@ def test_evaluation_does_not_read_training_strategy_options(attribute):
 
   strategy = type("MeasuringStrategy", (MetricAgg,), {attribute: property(unexpected)})()
   plan = _floor(strategy=strategy)
-  assert plan.aggregate.__self__ is strategy
+  assert plan.prepare.__self__ is strategy
 
 
 def test_evaluation_cannot_bind_keyword_only_data_positionally():

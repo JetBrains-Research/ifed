@@ -32,6 +32,7 @@ from ifed.builder.hooks import (
 )
 from ifed.builder import local as _local
 from ifed.metrics import Metrics
+from ifed.agent_schema import AgentSchema
 from ifed.builder.strategies import FedAvg, MetricAgg, Strategy
 from ifed.task import Plan
 from ifed.types import Dataset
@@ -63,7 +64,7 @@ _UNSET = object()
 _PHASES = {
   "init": ("init() -> ServerState", 0),
   "prepare": ("prepare(server_state) -> (AgentState, inter_state)", 1),
-  "aggregate": ("aggregate(agent_states) -> AggrState", 1),
+  "aggregate": ("aggregate(agent_states, *, agent_schema) -> AggrState", 1),
   "finalize": ("finalize(aggr_state, inter_state) -> ServerState", 2),
 }
 
@@ -162,11 +163,6 @@ class Evaluate:
     self.at = at
 
 
-# read-only config, so one instance is the default for every build
-_FEDAVG = FedAvg()
-_METRIC_AGG = MetricAgg()
-
-
 def build_train(*, net: torch.nn.Module,
                 source: Union[SourceFn, Source, Type[Dataset]],
                 loss: LossFn,
@@ -175,7 +171,7 @@ def build_train(*, net: torch.nn.Module,
                 shuffle: bool = True,
                 evaluate: Union[Evaluate, EvaluateFn, None] = None,
                 metrics: Optional[Metrics] = None,
-                strategy: Strategy = _FEDAVG,
+                strategy: Optional[Strategy] = None,
                 input_dir: Union[str, "os.PathLike", None] = None) -> Plan:
   """Assemble a training ``Plan`` around ``net``, which knows nothing about IFED.
 
@@ -214,8 +210,8 @@ def build_train(*, net: torch.nn.Module,
     evaluate: ``Evaluate(fn, holdout=..., at=...)``, or a bare ``fn`` for its defaults.
       Holding rows out re-orders ``source()``'s rows at random each round, so the holdout
       is not one end of a sorted column.
-    metrics: The accumulator ``evaluate`` measures into, and the one the round's own
-      ``n_sum``/``loss_avg`` are added to. Defaults to ``Metrics()``; pass
+    metrics: The accumulator for training and evaluation metrics. The builder registers
+      ``n`` as a sum and ``loss`` as a weighted average. Defaults to ``Metrics()``; pass
       ``BinaryMetrics()``, ``MulticlassMetrics(n)`` or ``RegressionMetrics()`` to get a
       confusion matrix or an error sum from ``evaluate`` for free. Its
       ``register(avg=[...], sum=..., min=..., max=..., histogram=...)`` declares every name
@@ -253,6 +249,8 @@ def build_train(*, net: torch.nn.Module,
     net, from_class, datasets, target, caller,
   )
   metrics = _resolve_metrics(metrics, evaluate is not None, caller)
+  if strategy is None:
+    strategy = FedAvg()
   phases, optimizer, local_epochs = _resolve_training_strategy(strategy, net, caller)
   batch_size = _resolve_batch_size(batch_size, caller)
   if not isinstance(shuffle, bool):
@@ -340,7 +338,7 @@ def build_evaluate(*, net: torch.nn.Module,
                    target: str = "target",
                    batch_size: Optional[int] = 1024,
                    metrics: Optional[Metrics] = None,
-                   strategy: Strategy = _METRIC_AGG,
+                   strategy: Optional[Strategy] = None,
                    input_dir: Union[str, "os.PathLike", None] = None) -> Plan:
   """Assemble a measuring ``Plan``: every agent scores ``net`` on its own rows, nothing trains.
 
@@ -418,6 +416,8 @@ def build_evaluate(*, net: torch.nn.Module,
     net, from_class, datasets, target, caller,
   )
   metrics = _resolve_metrics(metrics, True, caller)
+  if strategy is None:
+    strategy = MetricAgg()
   phases = _resolve_strategy(strategy, caller)
   batch_size = _resolve_batch_size(batch_size, caller)
   input_dir = _resolve_input_dir(input_dir, caller)
@@ -678,11 +678,6 @@ def _resolve_metrics(metrics, needs_registered: bool, caller: str):
 
 def _resolve_training_strategy(strategy, net, caller: str):
   """The four server phases off the strategy object, plus the three agent-side slots it owns."""
-  # Keep the signature defaults descriptive without sharing their mutable state across plans.
-  if strategy is _FEDAVG:
-    strategy = copy.copy(strategy)
-    strategy.optimizer = copy.copy(strategy.optimizer)
-
   # Copy before deriving a seed because one strategy instance may build several plans.
   if getattr(strategy, "seed", _UNSET) is None:
     strategy = copy.copy(strategy)
@@ -706,8 +701,6 @@ def _resolve_training_strategy(strategy, net, caller: str):
 
 def _resolve_strategy(strategy, caller: str):
   """Resolve and validate the four server phase callbacks."""
-  if strategy is _METRIC_AGG:
-    strategy = copy.copy(strategy)
   phases = {}
   for phase, (shape, arity) in _PHASES.items():
     fn = getattr(strategy, phase, None)
@@ -983,6 +976,8 @@ def _assemble_net(*, flow, caller: str, name: str, net, methods: dict, datasets,
                   phases: dict, input_dir) -> Plan:
   """Assemble the model state used by training and evaluation."""
   trains = isinstance(flow, Flow.Train)
+  if trains:
+    metrics._register_required({"n": "sum", "loss": "avg"})
 
   def __init__(self):
     FederatedModel.__init__(self, flow=flow, batch_size=batch_size)
@@ -1025,14 +1020,20 @@ def _assemble_net(*, flow, caller: str, name: str, net, methods: dict, datasets,
   if trains:
     attributes["_ifed_local"] = _local.Spec(datasets=tuple(datasets), batch_size=batch_size)
     attributes["_ifed_loss"] = classmethod(_local.loss)
+  schema = AgentSchema(
+    state_type=get_type_hints(methods["dump"])["return"],
+    params={name: (tuple(value.shape), value.dtype)
+            for name, value in net.named_parameters() if trains and value.requires_grad},
+    metrics=metrics.metric_schema(),
+  )
   return _assemble(
     caller=caller, name=name, methods=methods, datasets=datasets, attributes=attributes,
-    phases=phases, input_dir=input_dir,
+    phases=phases, input_dir=input_dir, agent_schema=schema,
   )
 
 
 def _assemble(*, caller: str, name: str, methods: dict, datasets, attributes: dict,
-              phases: dict, input_dir) -> Plan:
+              phases: dict, input_dir, agent_schema=None) -> Plan:
   """Create the generated model class and attach its server callbacks to a plan."""
   module = _new_module(name)
   attributes = {
@@ -1051,7 +1052,7 @@ def _assemble(*, caller: str, name: str, methods: dict, datasets, attributes: di
     prepare=phases["prepare"],
     aggregate=phases["aggregate"],
     finalize=phases["finalize"],
-    input_dir=input_dir,
+    input_dir=input_dir, agent_schema=agent_schema,
   )
 
 
@@ -1270,13 +1271,13 @@ def _free_fn_arity(kw: str, fn, shape: str, arities: Optional[Tuple[int, ...]],
 
 
 def _require_positional_call(what: str, signature: inspect.Signature, arity: int,
-                             shape: str) -> None:
+                             shape: str, **kwargs) -> None:
   try:
-    signature.bind(*([None] * arity))
+    signature.bind(*([None] * arity), **kwargs)
   except TypeError as error:
     raise ValueError(
       f"{what} is called as '{shape}' with {arity} positional arguments: {error}. "
-      f"Use the shown positional signature."
+      f"Use the shown signature."
     ) from None
 
 
@@ -1329,7 +1330,7 @@ def _require_agent_state_annotation(fn) -> None:
     f"the aggregate phase decodes each agent's state from its own annotation, so its first "
     f"parameter takes a generic like 'list[AgentState]'; "
     f"{getattr(fn, '__qualname__', fn)} annotates it {hint!r}. Write "
-    f"'def aggregate(self, agent_states: list[AgentState]) -> AggrState'."
+    f"'def aggregate(self, agent_states: list[AgentState], *, agent_schema) -> AggrState'."
   )
 
 
@@ -1339,7 +1340,8 @@ def _require_phase_arity(phase: str, fn, shape: str, arity: int) -> None:
     signature = inspect.signature(fn)
   except (TypeError, ValueError):
     return
-  _require_positional_call(f"the {phase} phase", signature, arity, shape)
+  kwargs = {"agent_schema": None} if phase == "aggregate" else {}
+  _require_positional_call(f"the {phase} phase", signature, arity, shape, **kwargs)
 
 
 def _new_module(name: str) -> types.ModuleType:

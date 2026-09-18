@@ -295,6 +295,9 @@ def test_auc_torchscript():
   assert result.scalars["after_train_n_sum"] == 8.0
   assert len(result.histograms["after_train_roc_pos"]) == 16
   assert len(result.histograms["after_train_roc_neg"]) == 16
+  for name, edges in BinaryMetrics(auc_bins=16).metric_schema().items():
+    if isinstance(edges, tuple):
+      assert result.histogram_edges[f"after_train_{name}"] == list(edges)
 
 
 def _strip_sum(bundle: MetricsBundle) -> MetricsBundle:
@@ -1346,7 +1349,7 @@ def test_metricsbundle_two_arg_construction_backward_compat():
   assert bundle.histogram_edges is None
 
 
-# --- aggregate_metrics carries edges (take-any, not summed) ---
+# --- aggregate_metrics keeps histogram boundaries consistent ---
 
 def test_aggregate_metrics_carries_edges_both_agents_have_them():
   edges = [0.0, 0.25, 0.5, 0.75, 1.0]
@@ -1374,12 +1377,12 @@ def test_aggregate_metrics_edges_not_summed_across_agents():
   assert result.histogram_edges["after_train_h"] == edges
 
 
-def test_aggregate_metrics_carries_edges_from_single_agent():
+def test_aggregate_metrics_rejects_an_ambiguous_mix_of_present_and_missing_edges():
   edges = [0.0, 0.5, 1.0]
   m1 = MetricsBundle({}, {"after_train_h": [1.0, 2.0]}, {"after_train_h": edges})
   m2 = MetricsBundle({}, {"after_train_h": [3.0, 4.0]})
-  result, _ = aggregate_metrics([m1, m2])
-  assert result.histogram_edges["after_train_h"] == edges
+  with pytest.raises(ValueError, match="boundaries differ.*no majority"):
+    aggregate_metrics([m1, m2])
 
 
 def test_aggregate_metrics_counts_no_edges_gives_empty_edges():
@@ -1394,28 +1397,34 @@ def test_aggregate_metrics_skips_invalid_edges_adopts_valid_ones():
   good = [0.0, 0.5, 1.0]
   m1 = MetricsBundle({}, {"after_train_h": [1.0, 2.0]}, {"after_train_h": [1.0, 1.0, 0.0]})
   m2 = MetricsBundle({}, {"after_train_h": [3.0, 4.0]}, {"after_train_h": good})
-  result, _ = aggregate_metrics([m1, m2])
+  with pytest.warns(RuntimeWarning, match="histogram.*boundaries"):
+    result, weights = aggregate_metrics([m1, m2])
+  assert weights == [0.0, 1.0]
   assert result.histogram_edges["after_train_h"] == good
-  assert result.histograms["after_train_h"] == [4.0, 6.0]
+  assert result.histograms["after_train_h"] == [3.0, 4.0]
 
 
 def test_aggregate_metrics_skips_wrong_length_edges_adopts_valid_ones():
   good = [0.0, 0.5, 1.0]
   m1 = MetricsBundle({}, {"after_train_h": [1.0, 2.0]}, {"after_train_h": [0.0, 1.0]})
   m2 = MetricsBundle({}, {"after_train_h": [3.0, 4.0]}, {"after_train_h": good})
-  result, _ = aggregate_metrics([m1, m2])
+  with pytest.warns(RuntimeWarning, match="histogram.*boundaries"):
+    result, weights = aggregate_metrics([m1, m2])
+  assert weights == [0.0, 1.0]
   assert result.histogram_edges["after_train_h"] == good
-  assert result.histograms["after_train_h"] == [4.0, 6.0]
+  assert result.histograms["after_train_h"] == [3.0, 4.0]
 
 
-def test_aggregate_metrics_only_bad_edges_falls_back_to_index_axis():
+def test_aggregate_metrics_invalid_edges_do_not_contribute_to_an_index_axis():
   m1 = MetricsBundle({"acc_avg": 0.9}, {"after_train_h": [1.0, 2.0]}, {"after_train_h": [1.0, 1.0, 0.0]})
   m2 = MetricsBundle({"acc_avg": 0.7}, {"after_train_h": [3.0, 4.0]})
-  result, _ = aggregate_metrics([m1, m2])
+  with pytest.warns(RuntimeWarning, match="histogram.*boundaries"):
+    result, weights = aggregate_metrics([m1, m2])
+  assert weights == [0.0, 1.0]
   edges = result.histogram_edges or {}
   assert "after_train_h" not in edges
-  assert result.histograms["after_train_h"] == [4.0, 6.0]
-  assert result.scalars["acc"] == pytest.approx(0.8)
+  assert result.histograms["after_train_h"] == [3.0, 4.0]
+  assert result.scalars["acc"] == pytest.approx(0.7)
 
 
 # --- BinaryMetrics emits real edges ---

@@ -5,6 +5,7 @@ from ifed.types import (
   Integer, Float, Boolean, String, Categorical,
 )
 from ifed.errors import DriverError, TaskFailed
+from ifed.agent_schema import AgentSchema
 from ifed.tokenizer import Tokenizer
 from ifed.config import (
   EvalContext, EvalStage, FederateConfig, FederatedModel, Flow, Optimizer, TrainEvaluate,

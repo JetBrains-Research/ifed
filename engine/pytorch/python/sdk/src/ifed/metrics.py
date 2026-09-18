@@ -2,7 +2,7 @@ import math
 import re
 import statistics
 import warnings
-from typing import Dict, List, NamedTuple, Optional, Union
+from typing import Dict, List, NamedTuple, Optional, Tuple, Union
 
 import torch
 import torch.nn as nn
@@ -285,12 +285,35 @@ class Metrics(nn.Module):
     self._reduce_edges = boundaries
     return self
 
+  @torch.jit.unused
+  def _register_required(self, definitions: Dict[str, str]) -> None:
+    for declared in (self.metric_schema(), self._reduce):
+      for name, reduction in definitions.items():
+        existing = declared.get(name, reduction)
+        if existing != reduction:
+          raise ValueError(
+            f"Training requires metric '{name}' to use '{reduction}', but it is declared as "
+            f"'{existing}'. Use a different name for the evaluation metric."
+          )
+    self._reduce.update(definitions)
+
   def registered(self) -> List[str]:
     """The names ``track`` accepts, which is what ``evaluate()`` is allowed to return."""
     out: List[str] = []
     for name in self._reduce:
       out.append(name)
     return out
+
+  @torch.jit.unused
+  def metric_schema(self) -> Dict[str, Union[str, Tuple[float, ...], None]]:
+    """Build-time metric definitions: scalar reductions, histogram edges, or None for axis-free bins."""
+    schema = {}
+    for name, reduction in self._reduce.items():
+      if reduction == "histogram":
+        schema[name] = tuple(self._reduce_edges[name]) if name in self._reduce_edges else None
+      else:
+        schema[name] = "avg" if reduction == "avg_unweighted" else reduction
+    return schema
 
   def track(self, name: str, value: Union[float, int, List[float]], ctx: EvalContext,
             weight: float = 1.0) -> None:
@@ -329,7 +352,9 @@ class Metrics(nn.Module):
     elif how == "avg_unweighted":
       self.track_avg(name, score, ctx, 1.0)
     elif how == "sum":
-      self.track_sum(name, score, ctx)
+      if ctx.stage != 0:
+        self._validate_name(name)
+      self._add_sum(name, score, ctx)
     elif how == "min":
       self.track_min(name, score, ctx)
     else:
@@ -487,6 +512,21 @@ class BinaryMetrics(Metrics):
       "roc_pos": True, "roc_neg": True,
     }
 
+  @torch.jit.unused
+  def metric_schema(self) -> Dict[str, Union[str, Tuple[float, ...], None]]:
+    schema = super().metric_schema()
+    schema.update({name: "sum" for name in ("n", "tp", "fp", "tn", "fn")})
+    if self.auc_bins > 0:
+      edges = tuple(self._auc_edges())
+      schema.update(roc_pos=edges, roc_neg=edges)
+    return schema
+
+  def _auc_edges(self) -> List[float]:
+    edges: List[float] = []
+    for j in range(self.auc_bins + 1):
+      edges.append(float(j) / float(self.auc_bins))
+    return edges
+
   def update(self, logits: torch.Tensor, targets: torch.Tensor, ctx: EvalContext) -> None:
     pred = (logits > self.threshold).float()
     n = float(targets.numel())
@@ -510,9 +550,7 @@ class BinaryMetrics(Metrics):
           in_bin = (probs >= lo) & (probs < float(j + 1) / float(self.auc_bins))
         pos_counts.append(float((in_bin & pos).sum().item()))
         neg_counts.append(float((in_bin & neg).sum().item()))
-      edges: List[float] = []
-      for j in range(self.auc_bins + 1):
-        edges.append(float(j) / float(self.auc_bins))
+      edges = self._auc_edges()
       self._add_histogram("roc_pos", pos_counts, ctx, edges)
       self._add_histogram("roc_neg", neg_counts, ctx, edges)
 
@@ -538,6 +576,14 @@ class MulticlassMetrics(Metrics):
       reserved["fp_" + str(c)] = True
       reserved["fn_" + str(c)] = True
     self._reserved: Dict[str, bool] = reserved
+
+  @torch.jit.unused
+  def metric_schema(self) -> Dict[str, Union[str, Tuple[float, ...], None]]:
+    schema = super().metric_schema()
+    schema.update(n="sum", correct="sum")
+    for c in range(self.num_classes):
+      schema.update({f"{name}_{c}": "sum" for name in ("tp", "fp", "fn")})
+    return schema
 
   def update(self, logits: torch.Tensor, targets: torch.Tensor, ctx: EvalContext) -> None:
     pred = logits.argmax(dim=1)
@@ -568,6 +614,12 @@ class RegressionMetrics(Metrics):
     self._reserved: Dict[str, bool] = {
       "n": True, "se": True, "ae": True, "target_sum": True, "target_sq_sum": True,
     }
+
+  @torch.jit.unused
+  def metric_schema(self) -> Dict[str, Union[str, Tuple[float, ...], None]]:
+    schema = super().metric_schema()
+    schema.update({name: "sum" for name in ("n", "se", "ae", "target_sum", "target_sq_sum")})
+    return schema
 
   def update(self, predictions: torch.Tensor, targets: torch.Tensor, ctx: EvalContext) -> None:
     diff = predictions - targets
@@ -803,11 +855,154 @@ def _pooled_avg(key: str, metrics_list: list[MetricsBundle]) -> float:
   return weighted / total
 
 
+def _histogram_problem(bundle: MetricsBundle, expected: Optional[dict] = None) -> Optional[str]:
+  expected = expected or {}
+  for key, counts in bundle.histograms.items():
+    edges = (bundle.histogram_edges or {}).get(key)
+    label = f"histogram '{key[:_MAX_KEY_CHARS]}'"
+    if edges is not None:
+      if len(edges) != len(counts) + 1:
+        return f"reported {label} boundaries with the wrong length"
+      if any(not _numeric(edge) or not math.isfinite(edge) for edge in edges):
+        return f"reported {label} boundaries that are not finite numbers"
+      if any(left >= right for left, right in zip(edges, edges[1:])):
+        return f"reported {label} boundaries that are not strictly increasing"
+    name = key[_STAGE_PREFIX_RE.match(key).end():]
+    if name in expected:
+      if isinstance(expected[name], str):
+        return f"reported {label} for a declared scalar"
+      actual = None if edges is None else tuple(edges)
+      if actual != expected[name]:
+        return f"reported {label} boundaries different from the plan"
+  return None
+
+
+def _metric_schema_problem(bundle: MetricsBundle, expected: Optional[dict]) -> Optional[str]:
+  problem = _histogram_problem(bundle, expected)
+  if problem:
+    return problem
+  expected = expected or {}
+  for key in bundle.scalars:
+    raw = key[_STAGE_PREFIX_RE.match(key).end():]
+    name, reduction = raw, None
+    for suffix in _SUFFIXES:
+      if raw.endswith(suffix):
+        name, reduction = raw[:-len(suffix)], suffix[1:]
+        break
+    if name not in expected and raw in expected:
+      name, reduction = raw, None
+    if name in expected and (not isinstance(expected[name], str) or reduction != expected[name]):
+      return f"reported scalar '{key[:_MAX_KEY_CHARS]}' with a reduction different from the plan"
+  return None
+
+
+def _histogram_schema(bundle: MetricsBundle) -> tuple:
+  edges = bundle.histogram_edges or {}
+  return tuple((key, tuple(edges[key]) if key in edges else None) for key in sorted(bundle.histograms))
+
+
+def _bundle_keys(metrics: MetricsBundle) -> tuple:
+  return (
+    tuple(sorted(metrics.scalars)),
+    tuple(sorted((key, len(value)) for key, value in metrics.histograms.items())),
+    tuple(sorted(metrics.avg_weights or {})),
+    _histogram_schema(metrics),
+  )
+
+
+def _metric_contributors(metrics_list: list[MetricsBundle], who: str, metric_schema=None) -> Tuple[List[int], Dict[int, str]]:
+  """One agent's metrics must not fail the round either, so its whole result is skipped."""
+  skipped: Dict[int, str] = {}
+  groups: Dict[tuple, List[int]] = {}
+  for i, metrics in enumerate(metrics_list):
+    weights = metrics.avg_weights or {}
+    bad = {k: w for k, w in weights.items() if not math.isfinite(w) or w < 0.0}
+    bad_scalars = [key for key, value in metrics.scalars.items() if not math.isfinite(value)]
+    bad_histograms = [
+      key for key, values in metrics.histograms.items()
+      if any(not math.isfinite(value) for value in values)
+    ]
+    try:
+      n = float(metrics.overall("n"))
+    except KeyError:
+      n = None
+    schema_problem = _metric_schema_problem(metrics, metric_schema)
+    if bad:
+      skipped[i] = f"reported an avg weight that cannot pool ({bad})"
+    elif n is not None and not math.isfinite(n):
+      skipped[i] = f"reported an 'n' that is not finite ({n})"
+    elif n is not None and n < 0.0:
+      skipped[i] = f"reported a negative 'n' ({n})"
+    elif bad_scalars:
+      skipped[i] = f"reported scalar metrics that are not finite: {bad_scalars}"
+    elif bad_histograms:
+      skipped[i] = f"reported histogram counts that are not finite: {bad_histograms}"
+    elif schema_problem:
+      skipped[i] = schema_problem
+    else:
+      groups.setdefault(_bundle_keys(metrics), []).append(i)
+
+  ranked = sorted(groups.values(), key=len, reverse=True)
+  if len(ranked) > 1 and len(ranked[0]) == len(ranked[1]):
+    kept = sorted(i for group in ranked for i in group)
+    _require_uniform_keys([set(metrics_list[i].histograms) for i in kept], "histogram")
+    if len({_histogram_schema(metrics_list[i]) for i in kept}) > 1:
+      raise ValueError("Histogram boundaries differ across agents with no majority to select; "
+                       "declare histogram boundaries in the plan's Metrics.register(histogram=...).")
+  else:
+    kept = ranked[0] if ranked else []
+    for group in ranked[1:]:
+      for i in group:
+        if _histogram_schema(metrics_list[i]) != _histogram_schema(metrics_list[kept[0]]):
+          skipped[i] = "off the majority histogram boundaries"
+        else:
+          skipped[i] = "off the majority metric keys"
+
+  if not kept:
+    raise ValueError(
+      f"{who} has no agent metrics it can pool: of the {len(metrics_list)} agents "
+      f"in this round none reported a bundle the round could merge, as {skipped}."
+    )
+  return kept, skipped
+
+
+def _histogram_contributors(metrics_list: list[MetricsBundle]) -> tuple[list[int], dict[int, str]]:
+  groups: dict[tuple, list[int]] = {}
+  skipped: dict[int, str] = {}
+  for i, bundle in enumerate(metrics_list):
+    problem = _histogram_problem(bundle)
+    if problem:
+      skipped[i] = problem
+    else:
+      groups.setdefault(_histogram_schema(bundle), []).append(i)
+  ranked = sorted(groups.values(), key=len, reverse=True)
+  if len(ranked) > 1 and len(ranked[0]) == len(ranked[1]):
+    raise ValueError("Histogram boundaries differ across agents with no majority to select; "
+                     "declare histogram boundaries in the plan's Metrics.register(histogram=...).")
+  kept = ranked[0] if ranked else []
+  for group in ranked[1:]:
+    for i in group:
+      skipped[i] = "reported histogram boundaries different from the majority"
+  return kept, skipped
+
+
 def aggregate_metrics(
     metrics_list: list[MetricsBundle],
 ) -> tuple[MetricsBundle, list[float]]:
-  all_keys = _require_uniform_keys([set(m.scalars.keys()) for m in metrics_list], "scalar")
   _require_uniform_keys([set(m.histograms.keys()) for m in metrics_list], "histogram")
+  total = len(metrics_list)
+  kept, skipped = _histogram_contributors(metrics_list)
+  if skipped:
+    _report_skips("aggregate_metrics", total, kept, skipped, stacklevel=3)
+  bundle, weights = _reduce_metrics([metrics_list[i] for i in kept])
+  aligned_weights = [0.0] * total
+  for i, weight in zip(kept, weights):
+    aligned_weights[i] = weight
+  return bundle, aligned_weights
+
+
+def _reduce_metrics(metrics_list: list[MetricsBundle]) -> tuple[MetricsBundle, list[float]]:
+  all_keys = _require_uniform_keys([set(m.scalars.keys()) for m in metrics_list], "scalar")
   _require_uniform_keys([set(m.avg_weights or {}) for m in metrics_list], "avg weight")
 
   base_names: dict[str, str] = {}
@@ -849,14 +1044,9 @@ def aggregate_metrics(
 
   carried_edges: dict[str, list[float]] = {}
   for key in hist_keys:
-    expected = len(summed_histograms[key]) + 1
-    for m in metrics_list:
-      edges = (m.histogram_edges or {}).get(key)
-      if edges is None or len(edges) != expected:
-        continue
-      if all(edges[i] < edges[i + 1] for i in range(len(edges) - 1)):
-        carried_edges[key] = list(edges)
-        break
+    edges = (metrics_list[0].histogram_edges or {}).get(key)
+    if edges is not None:
+      carried_edges[key] = list(edges)
 
   bundle = MetricsBundle(
     scalars=reduced_scalars, histograms=summed_histograms, histogram_edges=carried_edges,
@@ -944,10 +1134,13 @@ def _usable_results(
     else:
       candidates.append(i)
 
-  cap = _weight_cap([weights[i] for i in candidates])
+  cap = _weight_cap([weights[i] for i in candidates if weights[i] > 0.0])
   groups: dict[tuple, list[int]] = {}
+  positive = any(weights[i] > 0.0 for i in candidates)
   for i in candidates:
-    if weights[i] > cap:
+    if positive and weights[i] == 0.0:
+      skipped[i] = "has zero weight"
+    elif weights[i] > cap:
       skipped[i] = f"has a weight far over the round's median ({weights[i]} over {cap})"
     else:
       groups.setdefault(_schema(param_dicts[i]), []).append(i)
@@ -999,22 +1192,28 @@ def weighted_fedavg(
     max_skipped: float = 1.0,
 ) -> dict[str, torch.Tensor]:
   _check_weights(len(param_dicts), weights)
-  kept, skipped, keys = _usable_results(param_dicts, weights)
+  kept, skipped, _ = _usable_results(param_dicts, weights)
   _report_skips("weighted_fedavg", len(param_dicts), kept, skipped, max_skipped, stacklevel=3)
-  total = sum(weights[i] for i in kept)
+  return _average_parameters([param_dicts[i] for i in kept], [weights[i] for i in kept])
+
+
+def _average_parameters(param_dicts: list[dict[str, torch.Tensor]], weights: list[float]
+                        ) -> dict[str, torch.Tensor]:
+  total = sum(weights)
   if not math.isfinite(total):
     raise ValueError(
-      f"weighted_fedavg got weights that overflow a float when summed over the {len(kept)} "
+      f"weighted_fedavg got weights that overflow a float when summed over the {len(param_dicts)} "
       f"agent results it could average, so every share would be zero and every averaged "
       f"parameter with it. Most of this round reported an 'n' that counts no rows anything "
       f"could hold."
     )
   if total == 0.0:
     raise ValueError(
-      f"weighted_fedavg got weights that sum to zero across the {len(kept)} agent results it "
+      f"weighted_fedavg got weights that sum to zero across the {len(param_dicts)} agent results it "
       f"could average, so every averaged parameter would be zero. Either none of them trained "
       f"on anything, or the 'n' they reported counts something else."
     )
-  shares = {i: weights[i] / total for i in kept}
+  shares = [weight / total for weight in weights]
   # the keys every kept agent agreed on, so submission order decides neither them nor their order
-  return {key: sum(param_dicts[i][key] * shares[i] for i in kept) for key in keys}
+  return {key: sum(params[key] * share for params, share in zip(param_dicts, shares))
+          for key in sorted(param_dicts[0])}
