@@ -32,8 +32,7 @@ class Extra(Dataset):
 
 
 class Wide(Dataset):
-  """Iris declared at the width a pandas-written file carries, under its own name: two Dataset
-  classes of one name share one generated view, so the schema of the last one declared wins."""
+  """Iris declared at the width a pandas-written file carries."""
 
   sepal_length = Float(bits=64); sepal_width = Float(bits=64)
   petal_length = Float(bits=64); petal_width = Float(bits=64); species = Integer()

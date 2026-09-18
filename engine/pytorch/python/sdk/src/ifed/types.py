@@ -170,7 +170,9 @@ class _DatasetMeta(type):
 
     from ifed import _viewgen
 
-    view = _viewgen.build(name, [(f.name, f.dtype) for f in fields])
+    view = _viewgen.build(name, fields)
+    if vars(view).get("_ifed_dataset") is True:
+      return view
     view.schema = fields
     view._ifed_dataset = True
     # after the build: the generated view has its own namespace, and this one is not scripted

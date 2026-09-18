@@ -11,6 +11,7 @@ generated surface from drifting apart.
 
 import ast
 import hashlib
+import json
 import pathlib
 
 _ACCESSOR_BY_DTYPE = {
@@ -123,8 +124,10 @@ def render(name: str, fields) -> str:
 
 def build(name: str, fields):
   """Return the generated view class for a Dataset subclass."""
-  source = render(name, fields)
-  digest = hashlib.sha256(source.encode()).hexdigest()[:16]
+  source = render(name, [(f.name, f.dtype) for f in fields])
+  schema = [(f.name, f.dtype, f.shape, f.bits, f.tags) for f in fields]
+  identity = json.dumps((source, schema), separators=(",", ":"))
+  digest = hashlib.sha256(identity.encode()).hexdigest()[:16]
   mod_name = f"_ifed_view_{name}_{digest}"
 
   # the generated annotations name torch.classes.ifed.Dataset, so the bridge
