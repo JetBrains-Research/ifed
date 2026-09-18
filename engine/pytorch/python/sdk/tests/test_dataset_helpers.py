@@ -25,9 +25,7 @@ class Reviews(ifed.Dataset):
 def _plan(*datasets) -> Plan:
   model = type("Model", (), {})
   if datasets:
-    from ifed.builder import _local
-
-    model._ifed_local = _local.Spec(datasets=tuple(datasets))
+    model._ifed_datasets = tuple(datasets)
   callbacks = {name: (lambda *a: None) for name in ("init", "prepare", "aggregate", "finalize")}
   return Plan(model=model, **callbacks)
 
@@ -201,10 +199,15 @@ def test_a_matching_local_datastore_passes():
   assert submit(_plan(Iris), store) is not None
 
 
-def test_a_federated_override_naming_an_unknown_dataset_is_rejected():
+@pytest.mark.parametrize("run", [submit, session])
+def test_a_federated_override_naming_an_unknown_dataset_is_rejected(run, monkeypatch):
+  def unexpected_submission(*args, **kwargs):
+    pytest.fail("Invalid dataset names must be rejected before driver submission.")
+
+  monkeypatch.setattr("ifed.remote._client.submit_to_driver", unexpected_submission)
   store = FederatedDatastore(datasets=[FederatedDataset("Petals", min_count=5)])
   with pytest.raises(ValueError, match="Unknown dataset"):
-    submit(_plan(Iris), store)
+    run(_plan(Iris), store)
 
 
 def test_a_federated_override_carrying_the_alias_passes():
