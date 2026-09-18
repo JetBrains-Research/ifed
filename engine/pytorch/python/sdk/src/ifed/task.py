@@ -388,11 +388,13 @@ class LocalTask:
   metrics_url: Optional[str] = None
 
   def __init__(
-    self, *, plan: Plan, datastore: LocalDatastore, iterations: int, keep: bool = False
+    self, *, plan: Plan, datastore: LocalDatastore, iterations: int, keep: bool = False,
+    device: str = "auto",
   ) -> None:
     self._plan = plan
     self._datastore = datastore
     self._iterations = iterations
+    self._device = device
     self._keep = keep
     self._work_dir: Optional[str] = None
     self._state: Any = None
@@ -460,6 +462,7 @@ class LocalTask:
       work_dir=self._work_dir,
       input_dir=self._plan.input_dir,
       announce=False,
+      device=self._device,
     )
     self._done = True
     if self._keep:
@@ -473,10 +476,12 @@ class LocalSession:
   url: Optional[str] = None
   metrics_url: Optional[str] = None
 
-  def __init__(self, *, plan: Plan, datastore: LocalDatastore, keep: bool = False) -> None:
+  def __init__(self, *, plan: Plan, datastore: LocalDatastore, keep: bool = False,
+               device: str = "auto") -> None:
     self._plan = plan
     self._datastore = datastore
     self._keep = keep
+    self._device = device
     self._work_dir: Optional[str] = None
     self._run: Any = None
     self._state: Any = None
@@ -566,6 +571,7 @@ class LocalSession:
       agents=agents,
       work_dir=self._work_dir,
       input_dir=self._plan.input_dir,
+      device=self._device,
     )
     return self._run
 
@@ -603,6 +609,7 @@ def submit(
   metrics: Optional[str] = None,
   metrics_project: Optional[str] = None,
   keep: bool = False,
+  device: str = "auto",
 ) -> Union["Task", LocalTask]:
   """Run ``plan`` over ``datastore`` for ``iterations`` iterations, and return a handle.
 
@@ -611,6 +618,8 @@ def submit(
 
   ``metrics`` names a metrics backend for the driver to report to. Who contributes and how
   often is the datastore's own business: see ``FederatedDatastore``.
+
+  ``device`` selects local execution: auto (default), cpu, mps, or cuda.
   """
   _check_plan(plan, "submit")
   _check_datasets(plan, datastore, "submit")
@@ -621,8 +630,10 @@ def submit(
     )
   if isinstance(datastore, LocalDatastore):
     _reject_driver_settings(metrics, metrics_project)
-    return LocalTask(plan=plan, datastore=datastore, iterations=iterations, keep=keep)
+    return LocalTask(plan=plan, datastore=datastore, iterations=iterations, keep=keep, device=device)
   if isinstance(datastore, FederatedDatastore):
+    if device != "auto":
+      raise ValueError("device= selects local execution only; use FederatedDatastore(gpu=...) for remote runs.")
     from ifed.remote import _client
 
     return _client.submit_to_driver(
@@ -645,19 +656,24 @@ def session(
   metrics: Optional[str] = None,
   metrics_project: Optional[str] = None,
   keep: bool = False,
+  device: str = "auto",
 ) -> Union["Session", LocalSession]:
   """Open ``plan`` over ``datastore`` with no iteration count: ``step()`` runs one iteration.
 
   Each step returns the server state that iteration produced, and the next step continues from
   it — or from a state passed as ``step(state)``. A remote session is a client-driven task
   (``iterationCount = 0``) and runs until ``close()`` ends it.
+
+  ``device`` selects local execution: auto (default), cpu, mps, or cuda.
   """
   _check_plan(plan, "session")
   _check_datasets(plan, datastore, "session")
   if isinstance(datastore, LocalDatastore):
     _reject_driver_settings(metrics, metrics_project)
-    return LocalSession(plan=plan, datastore=datastore, keep=keep)
+    return LocalSession(plan=plan, datastore=datastore, keep=keep, device=device)
   if isinstance(datastore, FederatedDatastore):
+    if device != "auto":
+      raise ValueError("device= selects local execution only; use FederatedDatastore(gpu=...) for remote runs.")
     from ifed.remote import _client
 
     return _client.submit_to_driver(

@@ -108,6 +108,10 @@ Three entry points assemble a model and the four server phases into an `ifed.Pla
 hand-written models. Pass `iterations=N` to run more, or use `ifed.session` to step through
 iterations yourself.
 
+For a `LocalDatastore`, both accept `device="auto"` (default), `"cpu"`, `"mps"`,
+or `"cuda"`; explicit unavailable devices fail before compilation. See
+[local device selection](gpu.md#local-execution) for examples and remote settings.
+
 Discarded, unscripted plans can be garbage-collected along with their network, Source or
 Mapper, and any copies cached by `plan.loss()`, once no other references remain. Keeping
 `plan.model` or one of its instances keeps that state available. TorchScript compilation
@@ -1439,12 +1443,13 @@ metrics += multiclass_metrics(metrics, 10)
 
 From the `ifed.player` package — eager-mode helpers for play mode and ad-hoc runs. See [server callbacks — play mode](server-callbacks.md#play-mode).
 
-**`play(plan_dir_or_file: str, agents: int | list[dict[str, list | str]] | None = None, iterations: int = 1, work_dir: str | None = None) -> ServerState`** — compile the plan and run the full pipeline (`init` → `prepare` → agent training → `aggregate` → `finalize`) in one process.
+**`play(plan_dir_or_file: str, agents: int | list[dict[str, list | str]] | None = None, iterations: int = 1, work_dir: str | None = None, *, device: str = "auto") -> ServerState`** — compile the plan and run the full pipeline (`init` → `prepare` → agent training → `aggregate` → `finalize`) in one process.
 
 - `plan_dir_or_file` — path to the plan file (`__file__`) or its directory.
 - `agents` — the agents to simulate, in one of two forms. A number is that many agents holding no data of their own (`agents=2`, for a plan whose datasets generate their rows). A list is one `{dataset_name: source}` dict per agent, so its length is the agent count; a `source` is either `[record_dict, ...]` written here or a path to a parquet file. One agent can hold both kinds, one per dataset. With no `agents` at all, one agent holding nothing.
 - `iterations` — number of rounds to run.
 - `work_dir` — directory to keep artifacts in; a temp dir is used when `None`.
+- `device` — `"auto"` (default), `"cpu"`, `"mps"`, or `"cuda"`. Explicit devices must be available. The same option is supported by `play_plan`, `run_plan`, and local `ifed.submit`/`ifed.session`; see [local device selection](gpu.md#local-execution).
 - **Returns** — the final `ServerState` after the last iteration (inspect `.params`/`.metrics` at the call site).
 
 ```python
@@ -1454,7 +1459,7 @@ if __name__ == "__main__":
   ]}], iterations=2)
 ```
 
-**`play_agent(plan_dir_or_file: str, agent_state: AgentState, dataset: tuple[str, list]) -> AgentState`** — run just one agent's training loop once.
+**`play_agent(plan_dir_or_file: str, agent_state: AgentState, dataset: tuple[str, list], *, device: str = "auto") -> AgentState`** — run just one agent's training loop once, with the same device choices as `play`.
 
 - `plan_dir_or_file` — path to the plan file (`__file__`) or its directory.
 - `agent_state` — the incoming `AgentState` (use `AgentState(params={}, metrics=MetricsBundle(scalars={}, histograms={}))` to start fresh). An empty `params` going *in* means "no weights to load"; an agent sending one *back* is an unusable result the round skips, as `weighted_fedavg` above describes.

@@ -316,10 +316,26 @@ def _run_agents(model_pt, config_json, agent_state_path, agent_dirs, work_dir, d
   return agent_result_paths
 
 
-def play_agent(task_dir: str, agent_state, dataset: tuple[str, list]):
+def _resolve_device(device: str) -> str:
+  if not isinstance(device, str) or device not in ("auto", "cpu", "mps", "cuda"):
+    raise ValueError(f"device={device!r}: choose 'auto', 'cpu', 'mps', or 'cuda'.")
+  if device == "cpu":
+    return device
+  available = detect_device()
+  if device == "auto":
+    return available
+  if device != available:
+    raise ValueError(
+      f"device={device!r} is unavailable in the local runtime (detected {available!r}). "
+      "Choose device='auto' or device='cpu'."
+    )
+  return device
+
+
+def play_agent(task_dir: str, agent_state, dataset: tuple[str, list], *, device: str = "auto"):
+  device = _resolve_device(device)
   plan_path = os.path.abspath(task_dir)
   work_dir = tempfile.mkdtemp(prefix="ifed-play-agent-")
-  device = detect_device()
 
   model_pt, config_json, server_dir, _, _ = _compile(plan_path, work_dir)
 
@@ -356,7 +372,7 @@ def play_agent(task_dir: str, agent_state, dataset: tuple[str, list]):
 
 def play(task_dir: str | None = None, agents: Agents = None, iterations: int = 1,
          work_dir: str | None = None, input_dir: str | None = None,
-         output_dir: str | None = None) -> Any:
+         output_dir: str | None = None, *, device: str = "auto") -> Any:
   """Rehearses how a plan is really executed, discovery over the task directory included.
 
   With no argument the task directory is found from the script being run, so a plan says
@@ -365,13 +381,13 @@ def play(task_dir: str | None = None, agents: Agents = None, iterations: int = 1
   plan_path = os.path.abspath(task_dir) if task_dir is not None else _project_dir()
   return _play(
     lambda work: _compile(plan_path, work, input_dir=input_dir),
-    agents=agents, iterations=iterations, work_dir=work_dir, output_dir=output_dir,
+    agents=agents, iterations=iterations, work_dir=work_dir, output_dir=output_dir, device=device,
   )
 
 
 def play_plan(plan: Any, agents: Agents = None, iterations: int = 1,
               work_dir: str | None = None, input_dir: str | None = None,
-              output_dir: str | None = None, announce: bool = True) -> Any:
+              output_dir: str | None = None, announce: bool = True, *, device: str = "auto") -> Any:
   """play() for a plan held as live objects — notebook cells, a script — with no task directory.
 
   `plan` is anything carrying `model`, `init`, `prepare`, `aggregate`, `finalize` and `export`.
@@ -380,7 +396,7 @@ def play_plan(plan: Any, agents: Agents = None, iterations: int = 1,
   return _play(
     lambda work: _compile_plan(plan, work, input_dir=input_dir),
     agents=agents, iterations=iterations, work_dir=work_dir, output_dir=output_dir,
-    announce=announce,
+    announce=announce, device=device,
   )
 
 
@@ -442,13 +458,13 @@ def _is_parquet(source) -> bool:
 class Run:
   """A compiled plan with its agents materialized, stepped one iteration at a time."""
 
-  def __init__(self, compile_fn, *, agents: Agents = None, work_dir: str):
+  def __init__(self, compile_fn, *, agents: Agents = None, work_dir: str, device: str = "auto"):
     import shutil
 
     held_by = _agent_specs(agents)
+    self.device = _resolve_device(device)
     os.makedirs(work_dir, exist_ok=True)
     self.work_dir = work_dir
-    self.device = detect_device()
     self.iteration = 0
     model_pt, config_json, server_dir, init_state, export_fn = compile_fn(work_dir)
     self._model_pt = model_pt
@@ -522,21 +538,22 @@ class Run:
 
 
 def run_plan(plan: Any, *, agents: Agents = None, work_dir: str,
-             input_dir: str | None = None) -> Run:
+             input_dir: str | None = None, device: str = "auto") -> Run:
   """A Run over a plan held as live objects: compiled and materialized, not yet stepped."""
   return Run(
     lambda work: _compile_plan(plan, work, input_dir=input_dir),
-    agents=agents, work_dir=work_dir,
+    agents=agents, work_dir=work_dir, device=device,
   )
 
 
 def _play(compile_fn, *, agents: Agents, iterations: int,
-          work_dir: str | None, output_dir: str | None, announce: bool = True):
+          work_dir: str | None, output_dir: str | None, announce: bool = True,
+          device: str = "auto"):
   """The pipeline itself: materialize the agents, then prepare/train/aggregate/finalize."""
   cleanup = work_dir is None
   if work_dir is None:
     work_dir = tempfile.mkdtemp(prefix="ifed-play-")
-  run = Run(compile_fn, agents=agents, work_dir=work_dir)
+  run = Run(compile_fn, agents=agents, work_dir=work_dir, device=device)
 
   for i in range(iterations):
     print(f"iteration {i + 1}/{iterations}")

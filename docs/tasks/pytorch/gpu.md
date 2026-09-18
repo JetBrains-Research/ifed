@@ -24,6 +24,32 @@ gpu: true     # force GPU; fails if unavailable
 
 The agent reports its detected device at startup. The assigner uses `gpu` to filter eligible agents.
 
+## Local execution
+
+Use `device=` with `ifed.submit()` or `ifed.session()` and a `LocalDatastore`:
+
+```python
+with ifed.submit(plan, local_data, device="cpu") as task:
+    state = task.wait().result()
+
+with ifed.session(plan, local_data, device="mps") as session:
+    state = session.step(None)
+```
+
+| Value | Behavior |
+|-------|----------|
+| `"auto"` (default) | Use CUDA, then MPS, otherwise CPU, as detected by the native runtime. |
+| `"cpu"` | Always use CPU. |
+| `"mps"` | Require Apple MPS. |
+| `"cuda"` | Require NVIDIA CUDA. |
+
+An unavailable explicit device fails before compilation; it never falls back to CPU.
+Selection happens when the local task runs or the session first steps. The player
+functions `play`, `play_plan`, `play_agent`, and `run_plan` accept the same option.
+For remote runs, use `FederatedDatastore(gpu=...)`; a non-default `device=` is rejected.
+This option selects model execution. Source preprocessing keeps the CPU-state
+convention described below.
+
 ## Linux agent setup
 
 Set `IFED_ALLOW_PYTORCH_CUDA=true` to download the CUDA-enabled libtorch variant. Without this flag, Linux agents always use CPU-only libtorch even if a GPU is present:
