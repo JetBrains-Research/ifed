@@ -187,6 +187,10 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
 
   override fun execute() = runBlocking {
     val taskDir = Path.of(taskDirPath)
+    require(TaskPlan.parseEngineType(taskDir) != ExecutionEngineType.PYTORCH) {
+      "PyTorch tasks must now be run directly as Python scripts. " +
+        "Run 'uv run python plan.py' from the task directory, using ifed.submit() or ifed.session()."
+    }
     runDir.createDirectories()
     setLogDir(runDir)
     val tmpDir = taskDir.resolve(".build").also {

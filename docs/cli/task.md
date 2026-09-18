@@ -22,6 +22,10 @@ ifed task pytorch my_task
 
 ## `task run`
 
+PyTorch tasks now run directly as Python scripts: from the task directory, use
+`uv run python plan.py` and call `ifed.submit()` or `ifed.session()` in the script.
+`ifed task run` supports Kotlin tasks only.
+
 Execute a task against a remote server or in a local simulation.
 
 `--server` defaults to `prod`, so a bare `ifed task run my_task` submits a real task to production. Pass `--server simulation` to run the whole stack locally instead — embedded Temporal plus the agents declared in [`simulation.yaml`](../tasks/simulation-yaml.md).
