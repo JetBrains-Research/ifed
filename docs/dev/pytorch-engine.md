@@ -63,6 +63,31 @@ The check runs a real forward+backward pass on the device to prove it works (not
 
 `LIBTORCH_VARIANT` (Gradle property or env var) is read by the build; `IFED_ALLOW_PYTORCH_CUDA=true` is read by the agent at runtime to opt into the CUDA libtorch download.
 
+## Incoming agent state limits
+
+The executor limits each agent-state download to 16 GiB while streaming from
+artifact storage. Exceeding the limit removes the partial file and fails the
+aggregation without retrying. This is an executor download limit; it does not
+limit direct uploads to GCS or other artifact-storage backends.
+
+Before decoding an agent state, the PyTorch server engine streams its ZIP
+contents into a regenerated archive with a 16 GiB total unpacked-byte limit.
+This covers both TorchScript archives and the ZIP payload inside IFED states.
+It counts actual decompressed bytes across all entries, including strings and
+tensor data, rather than trusting archive size metadata. Plain CPKL states are
+bounded by their byte size. Temporary checked copies are removed after the phase,
+including on failure. Regenerating the archive avoids handing unchecked ZIP data
+to PyTorch and uses a 64 KiB copy buffer. IFED payloads also need a temporary copy
+without their eight-byte header so Java can read PyTorch's ZIP64 offsets.
+
+These are per-submission byte limits, not a round-wide disk budget or a bound on
+decoded Python/PyTorch memory. Linux production workers use a cgroup memory limit
+(`IFED_SANDBOX_MEMORY_LIMIT_MB`) that includes native allocations. macOS and Linux
+without delegated cgroups only set JVM limits, which do not bound PyTorch memory.
+Direct SDK/local Python execution does not pass through these server checks.
+The SDK validates incoming field types but does not impose container-element or
+string-specific budgets.
+
 ## See also
 
 - [Engine factories](engine-factories.md) — Inproc vs Sandbox dispatch.

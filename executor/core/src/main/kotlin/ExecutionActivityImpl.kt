@@ -23,6 +23,7 @@ import java.util.concurrent.ConcurrentHashMap
 class ExecutionActivityImpl(
   private val engines: ServerEngineFactory,
   private val tmpDir: Path,
+  private val maxAgentStateBytes: Long = MAX_AGENT_STATE_BYTES,
 ) : ExecutionActivity, AutoCloseable {
   companion object {
     val log: Logger = LoggerFactory.getLogger(ExecutionActivityImpl::class.java)
@@ -35,6 +36,7 @@ class ExecutionActivityImpl(
     storageCache.computeIfAbsent(spec) { createArtifactStorage(it) }
 
   init {
+    require(maxAgentStateBytes > 0) { "maxAgentStateBytes must be positive" }
     GcsStorageProvider.register()
   }
 
@@ -168,7 +170,7 @@ class ExecutionActivityImpl(
       val aggrStatePath = tmpDir.resolve("aggr.state")
       val metricsSinkPath = if (args.collectMetrics) tmpDir.resolve("metrics.json") else null
       val (agentStatePaths, planPath) = coroutineScope {
-        val states = async { args.agentStates.download(storage, tmpDir) }
+        val states = async { args.agentStates.download(storage, tmpDir, maxBytes = maxAgentStateBytes) }
         val pp = async { getCachedPlan(storage, args.plan, tmpDir) }
         states.await() to pp.await()
       }
