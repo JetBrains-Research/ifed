@@ -3,6 +3,7 @@
 import subprocess
 import sys
 import textwrap
+from pathlib import Path
 
 import pytest
 
@@ -78,9 +79,9 @@ print("OK")
 '''
 
 
-def _dumped(tmp_path, monkeypatch):
+def _dumped(tmp_path, monkeypatch, source=_PLAN):
   src = tmp_path / "plan_selfcontained.py"
-  src.write_text(textwrap.dedent(_PLAN))
+  src.write_text(textwrap.dedent(source))
   monkeypatch.syspath_prepend(str(tmp_path))
   import importlib
 
@@ -106,6 +107,43 @@ def test_bundle_loads_with_no_sdk_on_the_reader(tmp_path, monkeypatch):
 def test_bundle_bytes_carry_no_oauth_client_secret(tmp_path, monkeypatch):
   bundle = _dumped(tmp_path, monkeypatch)
   assert b"GOCSPX" not in bundle.read_bytes()
+
+
+def test_dry_run_timeout_stops_the_child_and_removes_scratch_files(tmp_path, monkeypatch):
+  from ifed import _dryrun
+
+  marker = tmp_path / "callback-started"
+  source = "import time\n" + _PLAN.replace(
+    "def prepare(server_state: ServerState):",
+    "def prepare(server_state: ServerState):\n"
+    f"  with open({str(marker)!r}, 'w') as f:\n    f.write('started')\n"
+    "  time.sleep(60)",
+  )
+  bundle = _dumped(tmp_path, monkeypatch, source)
+  processes = []
+  popen = subprocess.Popen
+
+  def start(*args, **kwargs):
+    process = popen(*args, **kwargs)
+    processes.append(process)
+    return process
+
+  monkeypatch.setattr(subprocess, "Popen", start)
+  monkeypatch.setattr(_dryrun, "_TIMEOUT_SECONDS", 5)
+  with pytest.raises(TimeoutError, match="Callback verification timed out after 5 seconds") as error:
+    verify(str(bundle))
+
+  assert marker.read_text() == "started"
+  assert str(bundle) in str(error.value)
+  assert "verify=False" in str(error.value)
+  process, = processes
+  assert process.returncode is not None
+  assert process.returncode != 0
+  assert not Path(process.args[4]).exists()
+
+
+def test_dry_run_without_a_blocking_callback_returns(tmp_path, monkeypatch):
+  verify(str(_dumped(tmp_path, monkeypatch)))
 
 
 def test_dump_rejects_a_call_time_sdk_import(tmp_path, monkeypatch):

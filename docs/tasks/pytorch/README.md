@@ -67,9 +67,12 @@ The legacy directory compiler uses the plan directory as its default input direc
 
 **The bundle carries your code.** Everything the callbacks reach travels inside the bundle
 by value, except `cloudpickle`, `ifed_server_abi`, `numpy` and `torch`, which the executor
-already has. Compiling then dry-runs the bundle with the SDK uninstalled, so a reference to
-something only your machine has fails at compile time rather than mid-iteration on the
-server. Pass `verify=False` to skip that check.
+already has. Compilation also runs the server callbacks on synthetic state in a subprocess
+where the SDK cannot be imported. This catches SDK imports reached by that state; other
+callback errors can stop the check early, so it does not validate every execution path.
+The subprocess has a 30-second timeout. If it times out, compilation raises
+`TimeoutError` and stops the subprocess. Check for blocking server callbacks, or pass
+`verify=False` to `Compiler` to skip this dry-run.
 
 Walkthrough with sample data and assertions: [quickstart](../quickstart.md#pytorch-quickstart).
 
