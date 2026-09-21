@@ -260,7 +260,7 @@ Any DP noise, clipping or aggregation threshold must be implemented inside the s
 
 The Python SDK implements this contract: `ifed.session(plan, datastore)` creates the task with
 `iterationCount: 0` and `Session.step(state)` requests one iteration and waits for it — see
-[Manual Iterations](../../examples/pytorch-session/README.md).
+[Manual Iterations](../../examples/pytorch-client-optimizer/README.md).
 
 ## Not for `ifed task run`
 

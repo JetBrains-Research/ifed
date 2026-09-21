@@ -116,10 +116,10 @@ and the simulation refuses to run a task venv whose minor differs from its own w
 `the task venv reports python=3.12, simulation runs 3.13`.
 
 The `huge` tier runs the example suite with `--smoke`, so each of its three modes (`test`,
-`simulation`, `docker`) runs `kotlin-counter` and `pytorch-inline-values` and nothing else: one
+`simulation`, `docker`) runs `kotlin-counter` and `pytorch-text-session` and nothing else: one
 example per engine, both carrying their data inline, which is what a deployment check needs. The
 `stgn` and `prod` modes restrict themselves the same way with or without the flag, so `verify-stgn`
-and `verify-prod` submit two tasks instead of 34. A `--filter` names the examples itself and wins
+and `verify-prod` run two examples instead of 18. A `--filter` names the examples itself and wins
 over the smoke set, and a plain local `./examples/test.sh` still runs the full matrix.
 
 `:engine:sandbox:agent:service:processResources` compiles a diagnostic plan with the test venv, so
@@ -367,18 +367,16 @@ stays silent.
 
 ## Verify gate
 
-`examples/test.sh` exits 0 whenever nothing failed, and it records a failed `setup.sh`, an
-unreachable server or a not-applicable mode as `SKIP`. A run that verified nothing is therefore
-a green run, and prod would promote on it. `script/ci/check-examples.sh <log> <env>` reads the
+`examples/test.sh` fails on task or setup errors; an explicitly unsupported mode is `SKIP`.
+The verification gate also rejects a run that verified nothing. `script/ci/check-examples.sh <log> <env>` reads the
 suite's own summary line and fails when it is missing, appears more than once, reports zero
-passes, or reports any skip at all. The smoke set holds nothing `should_skip` drops — `pytorch-gpu`,
-the one example that never runs against a remote, is not in it — so a skip there means a broken
-`setup.sh`. Both `verify-stgn` and `verify-prod` pipe the suite through `tee` and then run it.
+passes, or reports any skip at all. Neither smoke example declines remote execution,
+so a skip in that set indicates incomplete verification. Both `verify-stgn` and `verify-prod` pipe the suite through `tee` and then run it.
 Putting a remote-skipping example in the smoke set means raising `MAX_SKIPS` in that script.
 
 The suite also has to fail inside the job's 90 minutes. Each submit gets `REMOTE_SUBMIT_TIMEOUT`
 (600s), so the two-example smoke set costs at most twenty minutes against an unreachable server;
-the full 34 would spend 5h40m and the job would be killed mid-list, with no summary for
+the full 18 could spend three hours and the job would be killed mid-list, with no summary for
 `check-examples.sh` to read. After `REMOTE_MAX_STUCK_SUBMITS` (3) submits in a row that never
 return, `examples/test.sh` stops, records the rest as `ERROR` and prints the summary, so the stage
 fails with the reason visible however long the list grows.

@@ -18,7 +18,7 @@ def _repo_root() -> Path:
   raise RuntimeError("could not locate repo root above " + __file__)
 
 
-IRIS_PATH = str(_repo_root() / "examples" / "pytorch-script" / "iris.parquet")
+IRIS_PATH = str(_repo_root() / "examples" / "pytorch-builder" / "iris.parquet")
 IRIS = ifed.ParquetDataset("Iris", path=IRIS_PATH)
 
 
@@ -144,7 +144,7 @@ class TextSource(ifed.Source):
 
 def _text_plan():
   tokenizer = ifed.Tokenizer.from_file(
-    str(_repo_root() / "examples" / "pytorch-text-classification" / "tokenizer.json"), 16,
+    str(_repo_root() / "examples" / "pytorch-text-session" / "tokenizer.json"), 16,
   )
   return _plan(
     net=Embed(tokenizer.vocab_size(), tokenizer.pad_id()), source=TextSource(tokenizer),

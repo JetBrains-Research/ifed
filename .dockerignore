@@ -17,4 +17,5 @@ temporal/certs/
 examples/
 docs/
 **/*.md
+!engine/pytorch/python/sdk/README.md
 gha-creds-*.json

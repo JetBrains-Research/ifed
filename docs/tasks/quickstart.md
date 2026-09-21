@@ -55,7 +55,7 @@ agent requirements, dataset policies and metrics reporting. PyTorch tasks execut
 - [PyTorch model](pytorch/model.md) — `FederatedModel`, `source()`, TorchScript constraints, loss method.
 - [Datasets](pytorch/datasets.md) — `Dataset` subclasses with column descriptors and the `source()` column API.
 - [Federate config](pytorch/federate-config.md) — optimizers, batch size, epochs.
-- Hello-world example: [`examples/pytorch-iris-classification/`](../../examples/pytorch-iris-classification/README.md).
+- Hello-world example: [`examples/pytorch-builder/`](../../examples/pytorch-builder/README.md).
 
 ## Kotlin quickstart
 

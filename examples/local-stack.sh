@@ -21,7 +21,7 @@ start_local_stack() {
   [[ -n "$server" ]] || { cat "$work/server.log" >&2; return 1; }
   # `ifed agent` is a single agent, so the population's cardinality decides how many to start.
   for ((i = 1; i <= agents; i++)); do
-    ifed agent "$store" --server "$server" --population /hive >"$work/agent-$i.log" 2>&1 &
+    ifed agent "$store" --server "$server" --population "${IFED_POPULATION:-/hive}" >"$work/agent-$i.log" 2>&1 &
     PIDS+=($!)
   done
 }

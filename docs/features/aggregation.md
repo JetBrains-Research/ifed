@@ -57,7 +57,7 @@ The same pattern extends to medians, top-k, mixture-of-experts gating, or anythi
 
 ## Examples
 
-- [pytorch-iris-classification](../../examples/pytorch-iris-classification/README.md) — minimal `aggregate()` (mean across agents).
+- [pytorch-builder](../../examples/pytorch-builder/README.md) — built-in FedAvg with declared metric reductions.
 - [kotlin-weighted-average](../../examples/kotlin-weighted-average/README.md) — agents with asymmetric dataset sizes; aggregator combines per-agent means.
 
 ## Reference

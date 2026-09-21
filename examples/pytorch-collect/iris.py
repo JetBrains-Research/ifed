@@ -1,16 +1,3 @@
-"""Federated statistics through `build_collect`: every agent measures, the server reduces.
-
-Run it as `uv run python iris.py [target]`, where target is "local" (measure iris.parquet
-here), "prod", "stgn" or a base URL (submit to that driver).
-
-The floor is two arguments:
-
-    plan = ifed.build_collect(map=my_map, reduce=my_reduce)
-
-There is no net, no loss and no forward: a collecting round reads rows and reports numbers.
-`reduce` returns the final server state, so nothing is exported -- this script saves it.
-"""
-
 import json
 import os
 import sys
@@ -22,7 +9,6 @@ import torch
 import ifed
 from ifed import Dataset, Float, Integer
 
-
 class Iris(Dataset):
   sepal_length = Float()
   sepal_width = Float()
@@ -30,9 +16,7 @@ class Iris(Dataset):
   petal_width = Float()
   species = Integer()
 
-
 class Stats(NamedTuple):
-  """What one agent reports. Any NamedTuple works; these fields are this task's choice."""
 
   rows: int
   sums: Dict[str, float]
@@ -40,9 +24,7 @@ class Stats(NamedTuple):
   highs: Dict[str, float]
   classes: Dict[str, float]
 
-
 class Scale(NamedTuple):
-  """The final server state. `reduce` returns it; there is no finalize step after this."""
 
   rows: int
   means: Dict[str, float]
@@ -50,9 +32,7 @@ class Scale(NamedTuple):
   highs: Dict[str, float]
   classes: Dict[str, float]
 
-
 class StatsMapper(ifed.Mapper):
-  """A mapper carrying state: the column and class names are baked into model.pt."""
 
   columns: List[str]
   classes: List[str]
@@ -73,16 +53,13 @@ class StatsMapper(ifed.Mapper):
       lows[name] = float(column.min().item())
       highs[name] = float(column.max().item())
     labels = raw.species.tensor()
-    # one pass over the rows for every class at once, not one comparison per class
     tally = torch.bincount(labels.long(), minlength=len(self.classes))
     counts: Dict[str, float] = {}
     for i in range(len(self.classes)):
       counts[self.classes[i]] = float(tally[i].item())
     return Stats(rows=raw.len(), sums=sums, lows=lows, highs=highs, classes=counts)
 
-
 def reduce(states: List[Stats]) -> Scale:
-  """Ordinary Python on the server: one list in, the final state out."""
   rows = 0
   sums: Dict[str, float] = {}
   lows: Dict[str, float] = {}
@@ -107,18 +84,14 @@ def reduce(states: List[Stats]) -> Scale:
     classes=classes,
   )
 
-
 def datastore(target: str):
-  """Where the data is: "local" is this machine's parquet, anything else is a server's agents."""
   if target == "local":
-    # One file per agent, so listing it twice is what makes two agents.
     iris = Iris.from_parquet(Path(__file__).with_name("iris.parquet"))
     return ifed.LocalDatastore(datasets=[iris, iris])
-  return ifed.FederatedDatastore(server=target, population="/hive", cardinality=2)
-
+  return ifed.FederatedDatastore(server=target, population=os.environ.get("IFED_POPULATION", "/hive"), cardinality=2)
 
 def main(argv: list) -> int:
-  target = argv[1] if len(argv) > 1 else os.environ.get("IFED_SERVER", "prod")
+  target = argv[1] if len(argv) > 1 else os.environ.get("IFED_SERVER", "local")
   plan = ifed.build_collect(
     map=StatsMapper(["setosa", "versicolor", "virginica"]),
     reduce=reduce,
@@ -135,7 +108,6 @@ def main(argv: list) -> int:
   out.write_text(json.dumps(scale._asdict(), indent=2))
   print(f"wrote {out.name}")
   return 0
-
 
 if __name__ == "__main__":
   raise SystemExit(main(sys.argv))

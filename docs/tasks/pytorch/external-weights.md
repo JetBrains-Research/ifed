@@ -93,10 +93,9 @@ my-task/
 The `.pt` files are read at compile time only — they are not shipped to
 agents or the server.
 
-Generate them however you like — the `setup.sh` scripts in
-[`pytorch-dpo`](../../../examples/pytorch-dpo/),
-[`pytorch-drpo`](../../../examples/pytorch-drpo/), and
-[`pytorch-kto`](../../../examples/pytorch-kto/) show the pattern.
+Generate checkpoint files with `torch.save(model.state_dict(), path)`. The
+[custom-state example](../../../examples/pytorch-custom-state/README.md) shows both a
+builder with a frozen reference and explicit callbacks carrying reference weights.
 
 ## Comparison: baked weights vs. ServerState vs. `--input`
 
@@ -114,4 +113,4 @@ ships each iteration.
 
 - [Model](model.md) — `FederatedModel` contract and TorchScript constraints.
 - [RL recipes](rl-recipes.md) — DPO / DRPO / KTO use frozen ref models.
-- Examples: [`pytorch-dpo`](../../../examples/pytorch-dpo/README.md), [`pytorch-drpo`](../../../examples/pytorch-drpo/README.md), [`pytorch-kto`](../../../examples/pytorch-kto/README.md).
+- [Custom state and frozen references](../../../examples/pytorch-custom-state/README.md).

@@ -97,4 +97,3 @@ See [Data sources](data-sources.md) for the comparison table and trade-offs.
 - [task.yaml](task-yaml.md) — task-level config (what data shape the plan needs).
 - [Data sources](data-sources.md) — comparison of `values` / `path` / `url` / `ifed`.
 - [Running tasks](running.md) — `ifed task run`.
-- Examples for each format: [`pytorch-inline-values/`](../../examples/pytorch-inline-values/README.md), [`pytorch-parquet-url/`](../../examples/pytorch-parquet-url/README.md), [`pytorch-parquet-local/`](../../examples/pytorch-parquet-local/README.md), [`pytorch-safetensors/`](../../examples/pytorch-safetensors/README.md), [`pytorch-ifed-store/`](../../examples/pytorch-ifed-store/README.md).

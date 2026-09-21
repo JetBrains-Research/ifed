@@ -26,7 +26,7 @@ REMOTE_PER_TASK_TIMEOUT=120
 # Stuck submits in a row before giving up: a broken server costs the full budget per example.
 : "${REMOTE_MAX_STUCK_SUBMITS:=3}"
 # What --smoke, stgn and prod run: one example per engine, both free of external data.
-SMOKE_EXAMPLES=(kotlin-counter pytorch-inline-values)
+SMOKE_EXAMPLES=(kotlin-counter pytorch-text-session)
 
 # Colors
 RED='\033[0;31m'
@@ -51,8 +51,8 @@ while [[ $# -gt 0 ]]; do
       echo "Usage: $0 [test] [simulation] [stgn] [prod] [docker] [--filter <pattern>] [--fresh] [--smoke]"
       echo ""
       echo "Modes (default: test, simulation, stgn — 'prod' and 'docker' must be opted in):"
-      echo "  test         Run ifed task play for each example"
-      echo "  simulation   Run ifed task run (local simulation)"
+      echo "  test         Run Python scripts locally / Kotlin task play"
+      echo "  simulation   Run against a local server and agents"
       echo "  stgn         Run ifed task run on staging (parallel, polled)"
       echo "  prod         Run ifed task run on production (parallel, polled)"
       echo "  docker       Start docker-compose, run tasks against it, tear down"
@@ -262,20 +262,6 @@ cleanup_example() {
   rm -rf "$SCRIPT_DIR/$name/runs" "$SCRIPT_DIR/$name"/*/runs
 }
 
-# A `gpu: true` task fails on an agent without one: MPS ships with macOS arm64, CUDA needs
-# both the opt-in and a real device.
-gpu_available() {
-  [[ "$(uname -s)" == "Darwin" && "$(uname -m)" == "arm64" ]] && return 0
-  [[ "${IFED_ALLOW_PYTORCH_CUDA:-}" == "true" ]] && nvidia-smi -L >/dev/null 2>&1
-}
-
-should_skip() {
-  local name="$1" mode="$2"
-  [[ "$name" != "pytorch-gpu" ]] && return 1
-  [[ "$mode" == "stgn" || "$mode" == "prod" || "$mode" == "docker" ]] && return 0
-  [[ "$mode" == "simulation" ]] && ! gpu_available
-}
-
 declare -a FAILURE_LOGS=()
 declare -A MODE_FIRST
 for mode in "${MODES[@]}"; do MODE_FIRST[$mode]=true; done
@@ -316,7 +302,7 @@ run_one() {
   elif [[ "$mode" == "simulation" ]]; then
     # Success marker in plain mode is the `Result: <path>` line printed after the
     # task finishes and the result state is downloaded. Only emitted on success.
-    if grep -q "^Result: " "$outfile" 2>/dev/null; then status="PASS"; else status="FAIL"; fi
+    if [[ "$rc" -eq 0 ]] && grep -q "^Result: " "$outfile" 2>/dev/null; then status="PASS"; else status="FAIL"; fi
   else
     if [[ "$rc" -eq 0 ]]; then status="PASS"; else status="FAIL"; fi
   fi
@@ -373,14 +359,9 @@ run_remote() {
       done
       break
     fi
-    if should_skip "$name" "$mode"; then
-      RESULTS["$name:$mode"]="SKIP:0"
-      printf "    ${CYAN}SKIP${NC}  %s\n" "$name"
-      continue
-    fi
     if ! setup_output=$(setup_example "$name"); then
-      RESULTS["$name:$mode"]="SKIP:0"
-      printf "    ${CYAN}SKIP${NC}  %s  (%s)\n" "$name" "$setup_output"
+      RESULTS["$name:$mode"]="FAIL:0"
+      printf "    ${RED}FAIL${NC}  %s  (%s)\n" "$name" "$setup_output"
       continue
     fi
 
@@ -389,7 +370,7 @@ run_remote() {
     local output rc=0
     # `--plain` forces line-based output (Mordant otherwise stays in pretty mode
     # under shell capture, which buries the task id in the panel title).
-    example_argv remote "$server"
+    example_argv "$mode" "$server"
     output=$(timeout --foreground "$REMOTE_SUBMIT_TIMEOUT" "${EXAMPLE_ARGV[@]}" 2>&1) || rc=$?
     if [[ "$rc" -eq 124 ]]; then stuck=$((stuck + 1)); else stuck=0; fi
     local tid
@@ -627,6 +608,19 @@ for mode in "${MODES[@]}"; do
   planned=0
   for name in "${EXAMPLES[@]}"; do [[ -n "${PLANNED[$name:$mode]:-}" ]] && planned=$((planned + 1)); done
   printf "${BOLD}── %s (%d examples) ──${NC}\n" "$mode" "$planned"
+  if [[ "$mode" == "docker" ]]; then
+    previous_failed=false
+    for result in "${RESULTS[@]}"; do
+      case "$result" in FAIL:*|TIMEOUT:*|ERROR:*) previous_failed=true ;; esac
+    done
+    if [[ "$previous_failed" == true ]]; then
+      echo "  Skipping Docker because an earlier mode failed."
+      for name in "${EXAMPLES[@]}"; do
+        [[ -n "${PLANNED[$name:docker]:-}" ]] && RESULTS["$name:docker"]="SKIP:0"
+      done
+      continue
+    fi
+  fi
   activate_mode "$mode"
   if [[ "$mode" == "docker" ]]; then
     if [[ "$DOCKER_UP" != "true" ]] && ! docker_start; then
@@ -648,14 +642,9 @@ for mode in "${MODES[@]}"; do
   else
     for name in "${EXAMPLES[@]}"; do
       [[ -n "${PLANNED[$name:$mode]:-}" ]] || continue
-      if should_skip "$name" "$mode"; then
-        RESULTS["$name:$mode"]="SKIP:0"
-        printf "  ${CYAN}SKIP${NC}  %-40s %s\n" "$name" "$mode"
-        continue
-      fi
       if ! setup_output=$(setup_example "$name"); then
-        RESULTS["$name:$mode"]="SKIP:0"
-        printf "  ${CYAN}SKIP${NC}  %-40s %s  (%s)\n" "$name" "$mode" "$setup_output"
+        RESULTS["$name:$mode"]="FAIL:0"
+        printf "  ${RED}FAIL${NC}  %-40s %s  (%s)\n" "$name" "$mode" "$setup_output"
         continue
       fi
       run_one "$name" "$mode"

@@ -1,7 +1,0 @@
-# Each agent fetches the real Iris parquet from a public URL (works locally and on the server).
-- datasets:
-    - url: 'https://huggingface.co/datasets/hitorilabs/iris/resolve/main/data/train-00000-of-00001-e6f8777399c691a5.parquet'
-      name: Iris
-  split: true
-  instances: 2
-  population: /hive

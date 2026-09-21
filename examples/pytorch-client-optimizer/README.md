@@ -1,121 +1,21 @@
-# Client-Side Optimizer
+# Sessions and client-side optimization
 
-[IFED](../../README.md) / [Examples](../../docs/examples/README.md) / Client-Side Optimizer
+`ifed.session` gives the script control over each round. A `FedSgd` override returns averaged gradients, and client-side `torch.optim.Adam` updates the weights. The loop can stop when the gradient norm is small. It loads the final weights into the network and saves `model.pt`.
 
-`iris.py` moves the optimizer out of the server. The strategy is FedSGD without its step, so
-each `step()` returns the **averaged gradient**; a plain `torch.optim.Adam` in this script
-applies it and hands the new weights to the next iteration.
+## Run
 
-Nothing new is generated for this: `Gradients` is a four-line subclass of the shipped `FedSgd`,
-and the loop is the same [`ifed.session()`](../pytorch-session/README.md) loop.
-
-## What This Demonstrates
-
-- **`step()` returning gradients** — `finalize` passes the aggregate through instead of stepping it
-- **The optimizer on the client** — any `torch.optim`, any scheduler, moments that never leave here
-- **Feeding a state back** — `step(state)` uploads the weights this script just computed
-- **`FedSgd` as a base** — `optimizer=None` is what makes agents send raw gradients
-
-## The two halves
-
-`FedSgd` already asks the agents for gradients: it sets `optimizer=None`, so an agent runs no
-optimizer, accumulates over its batches and sends the raw gradient in the params slot. Only its
-`finalize` applies a step, and that is the one method to drop:
-
-```python
-class Gradients(FedSgd):
-  def finalize(self, aggr_state: AggrState, inter_state: InterState) -> ServerState:
-    return ServerState(params=aggr_state.params, round=inter_state.round + 1,
-                       metrics=aggr_state.metrics)
-```
-
-The client owns the rest. `params` is a wire slot, not a promise about content: gradients travel
-out in it, and stepped weights travel back in.
-
-```python
-weights = {name: p.detach().clone().requires_grad_(True) for name, p in net.named_parameters()}
-optimizer = torch.optim.Adam(list(weights.values()), lr=0.1)
-
-state = run.step(state)                       # state.params are gradients
-for name, tensor in weights.items():
-  tensor.grad = state.params[name]
-optimizer.step()                              # the moments live in this process
-state = ServerState(params={n: t.detach().clone() for n, t in weights.items()},
-                    round=state.round, metrics=state.metrics)
-```
-
-`build_train` seeds round zero from the same `net=` this script holds, so both sides start on
-equal weights without passing anything.
-
-## What it buys
-
-The server never holds the optimizer, so the schedule is yours: swap Adam for LBFGS, decay the
-learning rate on a metric, clip the gradient, skip a bad round, or keep two candidate weight
-sets and try both. The moments and the weights stay in this process; the agents only ever see
-the weights an iteration is trained from.
-
-The price is one optimizer step per federated round. That is real FedSGD, and it is why the
-`source()` here scales the four Iris columns — with one step per round, feature scale decides
-how many rounds it takes.
-
-## The numbers
-
-`acc` is measured on a fresh 25% holdout each round, with the weights that round was handed,
-so it reports the state *before* the step that follows it. `|grad|` is the norm of what came
-back — it shrinks as the loop converges, which is the direct signal that the aggregate is a
-gradient and not a weight.
-
-## Setup
+From this directory:
 
 ```bash
-./setup.sh          # download iris.parquet
+uv sync
+./setup.sh
+uv run python iris.py local
 ```
 
-The first federated `ifed.session()` opens a Google device-flow prompt and caches the credentials
-in `~/.ifed/credentials.json`, the same file the `ifed` CLI uses. A local run needs no credentials.
-
-## Running
+For a local server and two agents:
 
 ```bash
-uv run python iris.py local      # this process, over iris.parquet
-uv run python iris.py            # prod
-uv run python iris.py stgn
-IFED_SERVER=stgn uv run python iris.py
+./run.sh simulation
 ```
 
-```
-iteration 1: acc=0.303, |grad|=0.1721
-iteration 2: acc=0.395, |grad|=0.2612
-the trained model is here, not on the server: 4 tensors
-```
-
-The last line is the point: the task ends holding gradients, and the trained weights are the
-ones this script stepped. `ITERATIONS` is two so the example stays quick — iris needs roughly
-eight to clear 90%, so raise it to watch the accuracy climb.
-
-## Checking the example still runs
-
-```bash
-./setup.sh              # download iris.parquet
-./run.sh test           # LocalDatastore: this process, no server, no agents
-./run.sh simulation     # local `ifed server` + two `ifed agent` processes, no cluster
-./run.sh stgn           # a real server ('prod' or a base URL also work); needs credentials
-```
-
-`test` steps in this process: the same compile and the same prepare/train/aggregate/finalize
-loop, with no driver, no assigner and no agent processes. `simulation` is a real client-driven
-task — a real driver parking between iterations, two real agents reading `datastore.yaml`, and
-every gradient downloaded and every weight uploaded by this script.
-
-A local target (`test`, `simulation`, `docker`) prefers this checkout over the published packages
-and falls back when it has nothing built: `run.sh` installs from `engine/pytorch/python/dist` if
-wheels are there, and uses `engine/pytorch/agent/build/native-libs` as the bridge if that directory
-exists. A remote target always installs the published packages, so it exercises them the way a
-consumer's install does.
-
-## See also
-
-- [Manual Iterations](../pytorch-session/README.md) — the same client-driven loop with the server stepping.
-- [Builder](../pytorch-builder/README.md) — every `build_train` keyword, and strategies as a whole.
-- [Off-the-Shelf Encoder](../pytorch-text-session/README.md) — a traced HF model and native tokenization in a session.
-- [Aggregation](../../docs/features/aggregation.md) — what the server does with what the agents send.
+For an existing federation, pass `stgn`, `prod`, or a server URL in place of `local`. Its agents must provide the declared datasets. `IFED_POPULATION` defaults to `/hive`.

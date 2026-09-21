@@ -2,21 +2,15 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Features](../../README.md#features) / Optimizers
 
-PyTorch tasks pick an optimizer in the model constructor. Three are built in: `Sgd`, `Adam`, `AdamW`.
+Builder-based tasks select the agent optimizer through their strategy. Three are built in: `Sgd`, `Adam`, and `AdamW`.
 
 ## How to use
 
-Pass one to `super().__init__()`:
-
 ```python
-from ifed import FederatedModel, Flow, Optimizer
-
-class MyModel(FederatedModel):
-  def __init__(self):
-    super().__init__(
-      flow=Flow.Train(optimizer=Optimizer.AdamW(lr=0.001, weight_decay=0.01)),
-    )
-    ...
+plan = ifed.build_train(
+    net=net, source=MyDataset, target="label", loss=ifed.Loss.cross_entropy,
+    strategy=ifed.FedAvg(optimizer=ifed.Optimizer.AdamW(lr=0.001, weight_decay=0.01)),
+)
 ```
 
 Constructors and defaults:
@@ -31,7 +25,7 @@ All three accept `weight_decay`. `AdamW` decouples it (decoupled weight decay re
 
 ## Example
 
-[pytorch-adamw](../../examples/pytorch-adamw/README.md) — deeper Iris classifier using AdamW with weight decay and tuned hyperparameters.
+[pytorch-builder](../../examples/pytorch-builder/README.md) — deeper Iris classifier using AdamW with weight decay and tuned hyperparameters.
 
 ## Reference
 

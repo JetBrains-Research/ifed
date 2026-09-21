@@ -1,7 +1,0 @@
-# Regression over the shared Iris dataset: predict sepal_width from sepal_length.
-- datasets:
-    - path: './iris.parquet'
-      name: Iris
-  split: true
-  instances: 2
-  population: /hive

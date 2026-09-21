@@ -195,7 +195,7 @@ def test_a_source_holding_a_dict_a_list_and_an_int_trains_through_a_real_round()
 
 # --- a tokenizer travels inside model.pt through a real round, with no side-car file ---
 
-TOK_JSON = str(_repo_root() / "examples" / "pytorch-text-classification" / "tokenizer.json")
+TOK_JSON = str(_repo_root() / "examples" / "pytorch-text-session" / "tokenizer.json")
 
 
 class Reviews(Dataset):

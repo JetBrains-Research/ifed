@@ -30,7 +30,7 @@ def _repo_root() -> Path:
   raise RuntimeError("could not locate repo root above " + __file__)
 
 
-IRIS_PATH = str(_repo_root() / "examples" / "pytorch-script" / "iris.parquet")
+IRIS_PATH = str(_repo_root() / "examples" / "pytorch-builder" / "iris.parquet")
 STORE = ifed.LocalDatastore(datasets=[
   ifed.ParquetDataset("Iris", path=IRIS_PATH), ifed.ParquetDataset("Iris", path=IRIS_PATH),
 ])
@@ -515,7 +515,7 @@ def test_two_plans_built_in_one_process_both_compile_and_run():
 
 # --- source= an object, holding a tokenizer ---
 
-TOK_JSON = str(_repo_root() / "examples" / "pytorch-text-classification" / "tokenizer.json")
+TOK_JSON = str(_repo_root() / "examples" / "pytorch-text-session" / "tokenizer.json")
 # a module-level store needs the file before any fixture runs, so the dir outlives no test
 _TEXT_DIR = tempfile.mkdtemp(prefix="ifed-builder-text-")
 atexit.register(shutil.rmtree, _TEXT_DIR, True)

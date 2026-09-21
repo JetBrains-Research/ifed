@@ -1117,7 +1117,7 @@ class Sentiment(FederatedModel):
         return {"input_ids": input_ids, "attention_mask": attention_mask, "label": data.label.tensor()}
 ```
 
-Runnable plan: [pytorch-text-classification](../../examples/README.md#pytorch).
+Runnable plan: [pytorch-text-session](../../examples/README.md#pytorch).
 
 ### With `build_train`
 

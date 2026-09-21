@@ -28,7 +28,7 @@ def _repo_root() -> Path:
   raise RuntimeError("could not locate repo root above " + __file__)
 
 
-IRIS_PATH = str(_repo_root() / "examples" / "pytorch-script" / "iris.parquet")
+IRIS_PATH = str(_repo_root() / "examples" / "pytorch-builder" / "iris.parquet")
 IRIS_AGENTS = '[{"Iris": "%s"}, {"Iris": "%s"}]' % (IRIS_PATH, IRIS_PATH)
 AGENTS = 2
 ROWS = 300  # two agents over the same 150-row file

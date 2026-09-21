@@ -1,9 +1,17 @@
 # IFED examples
 
-[IFED](../README.md) / Examples
+PyTorch examples run directly as Python scripts using `ifed.build_train`, `ifed.build_collect`, `ifed.build_evaluate`, `ifed.submit`, and `ifed.session`. They default to local execution.
 
-This directory contains self-contained federated task examples. Each example runs via `ifed task play <dir>` (single process, no infrastructure) or `ifed task run <dir> --server simulation` (full local stack). `--server` defaults to `prod`, so omitting it submits the example to production.
+```bash
+cd examples/pytorch-builder
+uv sync
+./setup.sh
+uv run python iris.py local
+./run.sh simulation
+```
 
-`pytorch-notebook` and `pytorch-script` are the exceptions: they call `ifed.submit(plan, datastore)` from Python — a Jupyter notebook and a plain script — so there is no plan directory for `ifed task` to play. A `FederatedDatastore` submits to a driver, a `LocalDatastore` runs the same plan in that process. Each ships a `run.sh` that starts a local stack for its own simulation mode.
+Kotlin examples use `ifed task play <dir>` or `ifed task run <dir> --server simulation`.
 
-For the full catalog with feature matrix and reading order, see [`docs/examples/README.md`](../docs/examples/README.md).
+See the [catalog](../docs/examples/README.md) for the nine PyTorch examples and their feature coverage.
+
+Run `./examples/test.sh test simulation docker` from the repository root. The harness shares environment and local-stack setup through `run-python.sh`; Docker is skipped if an earlier mode fails.

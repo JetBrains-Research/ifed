@@ -222,7 +222,7 @@ PyTorch-specific knobs in the model constructor / `Flow`:
 - [Optimizers](../../features/optimizers.md) — `Optimizer.Sgd` / `Adam` / `AdamW`.
 - [Multi-epoch local training](../../features/multi-epoch.md) — `local_epochs=N` to trade communication for compute.
 - [Reinforcement learning](../../features/reinforcement-learning.md) — PPO, DPO, DRPO, KTO with auxiliary tensors and auto-detected frozen reference policies.
-- [Text tokenization](sdk-reference.md#tokenizer) — `ifed.Tokenizer.from_file` + `StringColumn.tokenize` for native (no-Python) HuggingFace tokenization; see the [pytorch-text-classification example](../../examples/README.md#pytorch).
+- [Text tokenization](sdk-reference.md#tokenizer) — `ifed.Tokenizer.from_file` + `StringColumn.tokenize` for native (no-Python) HuggingFace tokenization; see the [pytorch-text-session example](../../examples/README.md#pytorch).
 
 ## See also
 

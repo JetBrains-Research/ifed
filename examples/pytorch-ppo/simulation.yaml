@@ -1,4 +1,0 @@
-# No physical datasets needed — each agent generates synthetic experiences
-# via Experience.make() (see plan.py).
-- instances: 2
-  population: /hive

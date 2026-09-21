@@ -85,5 +85,5 @@ serialization details.
 - [Model](model.md) — TorchScript constraints (apply identically on CPU and GPU).
 - [task.yaml](../task-yaml.md) — `gpu` field.
 - [CLI: agent](../../cli/agent.md) — how to start an agent.
-- Example: [`examples/pytorch-gpu/`](../../../examples/pytorch-gpu/README.md).
+- Example: [`examples/pytorch-builder/`](../../../examples/pytorch-builder/README.md).
 - Internals: [`docs/dev/pytorch-engine.md`](../../dev/pytorch-engine.md).

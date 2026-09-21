@@ -1,16 +1,4 @@
-"""Iris classification through `build_train`: a plain nn.Module, a source() and a loss.
-
-Run it as `uv run python iris.py [target]`, where target is "local" (train here on
-iris.parquet), "prod", "stgn" or a base URL (submit to that driver).
-
-The floor is a net, a source, a target, and a loss:
-
-    plan = ifed.build_train(net=IrisNet(), source=source, target="species", loss=ifed.Loss.cross_entropy)
-
-Everything past that line is optional. This file turns each option on once, so the whole
-ladder is visible in one place; drop any of them and the plan still runs.
-"""
-
+import argparse
 import os
 import sys
 from pathlib import Path
@@ -24,7 +12,6 @@ from ifed import (
   Scores, ServerState, Target,
 )
 
-
 class Iris(Dataset):
   sepal_length = Float()
   sepal_width = Float()
@@ -32,9 +19,7 @@ class Iris(Dataset):
   petal_width = Float()
   species = Integer()
 
-
 class IrisNet(nn.Module):
-  """An ordinary net: no IFED base class, no phases, no metrics, nothing to unlearn."""
 
   def __init__(self):
     super().__init__()
@@ -44,48 +29,44 @@ class IrisNet(nn.Module):
   def forward(self, x: torch.Tensor) -> torch.Tensor:
     return self.fc2(torch.relu(self.fc1(x)))
 
-
 def source(data: Iris) -> Rows:
-  """Prepare the network input and retain tensors used by loss and evaluation."""
   out = data.tensors()
-  out["petal_area"] = data.petal_length.tensor() * data.petal_width.tensor()
+  valid = out["petal_width"] > 0
+  out = {name: values[valid] for name, values in out.items()}
+  out["petal_area"] = out["petal_length"] * out["petal_width"]
   out["x"] = torch.stack([
     out["sepal_length"], out["sepal_width"], out["petal_length"], out["petal_width"],
     out["petal_area"],
   ], dim=1)
   return out
 
-
 def loss(output: Output, target: Target) -> torch.Tensor:
-  """`ifed.Loss.cross_entropy` is this exact function; write your own when it is not."""
   return torch.nn.functional.cross_entropy(output, target.long())
 
-
 def evaluate(output: Output, target: Target, data: Rows) -> Scores:
-  """Measured on the held-out rows. Drop `data` when output and target are enough."""
   labels = target.long()
   hits = float((output.argmax(dim=1) == labels).sum().item())
   out: Scores = {
     "acc": hits / float(target.size(0)),
     "hits": hits,
     "petal": float(data["petal_area"].mean().item()),
-    # a list of numbers is a histogram: bin counts, added up across agents
     "classes": [float((labels == c).sum().item()) for c in range(3)],
   }
   return out
 
-
 class Rounds(FedAvg):
-  """A strategy is an ordinary object: subclass one and override the phase you want."""
 
   def finalize(self, aggr_state: AggrState, inter_state: InterState) -> ServerState:
     state = super().finalize(aggr_state, inter_state)
     print(f"round {state.round}: acc={state.metrics.after_train('acc'):.3f}")
     return state
 
-
-def build() -> ifed.Plan:
-  # every name evaluate() records is registered once, with how it reduces across agents
+def build(optimizer="sgd") -> ifed.Plan:
+  optimizers = {
+    "sgd": Optimizer.Sgd(lr=0.05, momentum=0.9),
+    "adam": Optimizer.Adam(lr=0.01),
+    "adamw": Optimizer.AdamW(lr=0.01, weight_decay=0.01),
+  }
   metrics = Metrics().register(
     avg=["acc"], sum=["hits"], max=["petal"], histogram={"classes": [0.0, 1.0, 2.0, 3.0]},
   )
@@ -97,31 +78,37 @@ def build() -> ifed.Plan:
     evaluate=ifed.Evaluate(evaluate, holdout=0.2),
     metrics=metrics,
     batch_size=32,
-    strategy=Rounds(optimizer=Optimizer.Sgd(lr=0.05, momentum=0.9), local_epochs=2),
+    strategy=Rounds(optimizer=optimizers[optimizer], local_epochs=2),
   )
 
-
-def datastore(target: str):
-  """Where the data is: "local" is this machine's parquet, anything else is a server's agents."""
+def datastore(target: str, gpu=None):
   if target == "local":
-    # One file per agent, so listing it twice is what makes two agents.
     iris = Iris.from_parquet(Path(__file__).with_name("iris.parquet"))
     return ifed.LocalDatastore(datasets=[iris, iris])
-  return ifed.FederatedDatastore(server=target, population="/hive", cardinality=2)
-
+  return ifed.FederatedDatastore(server=target, population=os.environ.get("IFED_POPULATION", "/hive"), cardinality=2, gpu=gpu)
 
 def main(argv: list) -> int:
-  target = argv[1] if len(argv) > 1 else os.environ.get("IFED_SERVER", "prod")
-  # Leaving the `with` block stops the task and deletes the scratch dir it compiled in.
-  with ifed.submit(build(), datastore(target), iterations=3) as task:
+  parser = argparse.ArgumentParser(description="Training with preprocessing, metrics, and device selection")
+  parser.add_argument("server", nargs="?", default=os.environ.get("IFED_SERVER", "local"))
+  parser.add_argument("--optimizer", choices=["sgd", "adam", "adamw"], default="adamw")
+  parser.add_argument("--device", choices=["auto", "cpu", "mps", "cuda"], default="auto")
+  parser.add_argument("--gpu", action=argparse.BooleanOptionalAction, default=None)
+  args = parser.parse_args(argv[1:])
+  if args.server == "local" and args.gpu is not None:
+    parser.error("--gpu selects remote agents; use --device for local execution")
+  if args.server != "local" and args.device != "auto":
+    parser.error("--device selects local execution; use --gpu/--no-gpu for remote agents")
+  with ifed.submit(build(args.optimizer), datastore(args.server, args.gpu),
+                   iterations=3, device=args.device) as task:
     task.wait()
     state = task.result()
+  assert state.round == 3 and state.params
+  torch.save(state.params, Path(__file__).with_name("model.pt"))
   print("hits:", state.metrics.after_train("hits"))
   print("classes:", state.metrics.histogram("classes"))
   for name, tensor in (state.params or {}).items():
     print(name, tuple(tensor.shape))
   return 0
-
 
 if __name__ == "__main__":
   raise SystemExit(main(sys.argv))

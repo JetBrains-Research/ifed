@@ -51,4 +51,3 @@ ifed data read ./datasets/Iris --limit 10
 
 - [Data sources](../tasks/data-sources.md) — choosing between inline / parquet / safetensors / `ifed`.
 - [Agent SDK](../dev/agent-sdk.md) — pushing typed data from a JVM agent.
-- Example: [`examples/pytorch-ifed-store/`](../../examples/pytorch-ifed-store/README.md).

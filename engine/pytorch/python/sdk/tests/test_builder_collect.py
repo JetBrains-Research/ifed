@@ -19,7 +19,7 @@ def _repo_root() -> Path:
   raise RuntimeError("could not locate repo root above " + __file__)
 
 
-IRIS_PATH = str(_repo_root() / "examples" / "pytorch-script" / "iris.parquet")
+IRIS_PATH = str(_repo_root() / "examples" / "pytorch-builder" / "iris.parquet")
 IRIS = ifed.ParquetDataset("Iris", path=IRIS_PATH)
 STORE = ifed.LocalDatastore(datasets=[IRIS, IRIS])
 AGENTS = 2  # two agents over the same 150-row file

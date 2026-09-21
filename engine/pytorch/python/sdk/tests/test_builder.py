@@ -25,7 +25,7 @@ from ifed.config import _federated_configs
 # tests/ -> sdk/ -> python/ -> pytorch/ -> engine/ -> repo root
 _TOK_JSON = os.path.normpath(os.path.join(
   os.path.dirname(os.path.abspath(__file__)),
-  "../../../../../examples/pytorch-text-classification/tokenizer.json",
+  "../../../../../examples/pytorch-text-session/tokenizer.json",
 ))
 
 

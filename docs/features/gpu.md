@@ -6,13 +6,10 @@ Run training on a GPU instead of CPU. **CUDA** on Linux x86_64 (opt-in via `IFED
 
 ## How to use
 
-In `task.yaml`:
-
-```yaml
-gpu: true       # force GPU (CUDA on Linux, MPS on macOS); fail if unavailable
-# gpu: false    # force CPU even on GPU-capable agents
-# (omit) auto-detect: GPU if available, else CPU (default)
-```
+For a local Python run, use `ifed.submit(plan, store, device="auto")` or explicitly
+select `"cpu"`, `"mps"`, or `"cuda"`. For remote execution, set
+`ifed.FederatedDatastore(..., gpu=True)` to require GPU agents, `False` for CPU,
+or omit it for automatic selection.
 
 On a Linux agent, opt into the CUDA-enabled libtorch variant:
 
@@ -26,7 +23,7 @@ The agent reports its detected device at startup; the assigner uses `gpu` to fil
 
 ## Example
 
-[pytorch-gpu](../../examples/pytorch-gpu/README.md) — `gpu: true` task.
+[pytorch-builder](../../examples/pytorch-builder/README.md) — local `--device` and remote `--gpu`/`--no-gpu` options.
 
 ## Reference
 

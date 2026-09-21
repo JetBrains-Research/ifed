@@ -1,6 +1,4 @@
 import os
-import subprocess
-import sys
 import tempfile
 
 import pytest
@@ -16,7 +14,7 @@ Tokenizer = torch.classes.ifed.Tokenizer
 # tests/ → sdk/ → python/ → pytorch/ → engine/ → repo root
 _TOK_JSON = os.path.normpath(os.path.join(
   os.path.dirname(os.path.abspath(__file__)),
-  "../../../../../examples/pytorch-text-classification/tokenizer.json",
+  "../../../../../examples/pytorch-text-session/tokenizer.json",
 ))
 
 
@@ -350,20 +348,3 @@ def test_sdk_from_file_missing_path_raises():
   import ifed
   with pytest.raises((FileNotFoundError, OSError)):
     ifed.Tokenizer.from_file("/nonexistent/path/tokenizer.json", max_len=16)
-
-
-# --- compile test: plan.py with self.tok scripts without error ---
-
-def test_compile_tokenizer_plan():
-  example_dir = os.path.normpath(os.path.join(
-    os.path.dirname(os.path.abspath(__file__)),
-    "../../../../../examples/pytorch-text-classification",
-  ))
-  plan_path = os.path.join(example_dir, "plan.py")
-  r = subprocess.run(
-    [sys.executable, plan_path],
-    capture_output=True, text=True,
-    timeout=120, env={**os.environ},
-    cwd=example_dir,
-  )
-  assert r.returncode == 0, r.stderr

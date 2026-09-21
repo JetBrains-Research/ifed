@@ -54,7 +54,7 @@ The root `./test.sh` wraps the tiers; pass one or more flags (they run in sequen
 ```
 
 `--huge` ends with the example suite, run as `examples/test.sh test simulation docker --smoke`:
-the smoke set is `kotlin-counter` and `pytorch-inline-values`, one example per engine, which is
+the smoke set is `kotlin-counter` and `pytorch-text-session`, one example per engine, which is
 also what `stgn` and `prod` run. A plain `./examples/test.sh` runs all of them.
 
 ## Local prerequisites
@@ -74,6 +74,13 @@ Temporal UI: [https://localhost:55007](https://localhost:55007) (self-signed cer
 ## Test layering preference
 
 Prefer unit + tool tests over driver E2E. The driver E2E is the slowest layer and exercises Temporal containers; unit tests on the engine factories and `tool/`-level tests cover most behavior at lower cost.
+
+The five-source reader integration test creates inline, Parquet, HTTP Parquet, Safetensors, and IFED datastore fixtures locally and checks that their schemas, rows, and totals agree. It requires no deployed agents or external downloads:
+
+```bash
+./gradlew :agent:hive:test --tests "DataFormatsIntegrationTest"
+```
+
 
 ## See also
 
