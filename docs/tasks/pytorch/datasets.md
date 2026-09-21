@@ -30,6 +30,8 @@ The dataset name in `task.yaml` and `simulation.yaml` is the class name verbatim
 | `Categorical()` | `int64` | scalar | Integer category indices for embedding lookup; `Categorical(N)` for a sequence. |
 | `String()` | (string column) | variable-length UTF-8 | Read via `StringColumn` methods in `source()`. |
 
+`Dataset.from_rows()` and `Dataset.from_columns()` use these declared dtypes and shapes when materialized for local execution or scoring. For example, `Float(bits=64)` preserves Python double precision, and `Integer(bits=8)` accepts values from -128 to 127. Integer fields require integer values; Boolean fields require booleans. Mismatched shapes and numeric overflow raise an error naming the dataset and field. Existing tensor inputs cannot recover precision already lost before they reach the SDK.
+
 All descriptors accept `tags=[...]` — arbitrary string labels you can use to group columns programmatically:
 
 ```python

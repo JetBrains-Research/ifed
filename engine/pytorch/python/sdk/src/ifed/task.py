@@ -232,8 +232,8 @@ class ParquetDataset:
 class BuiltInDataset:
   """A dataset one local agent holds as rows written in the script, strings included.
 
-  ``rows`` is one ``{field: value}`` per record; a column's type comes from its first value,
-  so a ``str`` field arrives as text and needs no parquet on disk.
+  ``rows`` is one ``{field: value}`` per record. Local execution materializes declared
+  fields at their schema dtype and shape; undeclared fields infer their type from values.
 
   ``schema`` is the field descriptors the rows must carry -- ``Iris.schema``, which
   ``Iris.from_rows(rows)`` passes. Given, the rows are checked against it right here, where

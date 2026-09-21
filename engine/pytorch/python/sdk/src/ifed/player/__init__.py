@@ -5,6 +5,7 @@ import os
 import tempfile
 from typing import Any, Union
 
+import numpy as np
 import torch
 from safetensors.torch import save_file
 
@@ -26,9 +27,12 @@ _SCHEMA_DTYPE_MAP = {
 
 
 class _DatasetMeta:
-  def __init__(self, categoricals: set[str], dtypes: dict[str, torch.dtype]):
+  def __init__(self, categoricals: set[str], dtypes: dict[str, torch.dtype],
+               shapes: dict[str, tuple], strings: set[str]):
     self.categoricals = categoricals
     self.dtypes = dtypes
+    self.shapes = shapes
+    self.strings = strings
 
 
 def _read_dataset_meta(config_json_path: str) -> dict[str, _DatasetMeta]:
@@ -45,7 +49,11 @@ def _read_dataset_meta(config_json_path: str) -> dict[str, _DatasetMeta]:
       dt = _SCHEMA_DTYPE_MAP.get(f.get("type", ""))
       if dt is not None:
         dtypes[f["name"]] = dt
-    result[ds_name] = _DatasetMeta(categoricals=cats, dtypes=dtypes)
+    result[ds_name] = _DatasetMeta(
+      categoricals=cats, dtypes=dtypes,
+      shapes={f["name"]: tuple(f.get("shape", ())) for f in fields},
+      strings={f["name"] for f in fields if f.get("type") == "string"},
+    )
   return result
 
 
@@ -58,7 +66,11 @@ def _meta_from_schema(dataset_class: Any) -> _DatasetMeta:
     if dtype is not None:
       dtypes[field.name] = dtype
   cats = {f.name for f in fields if f.dtype == "categorical"}
-  return _DatasetMeta(categoricals=cats, dtypes=dtypes)
+  return _DatasetMeta(
+    categoricals=cats, dtypes=dtypes,
+    shapes={f.name: tuple(f.shape) for f in fields},
+    strings={f.name for f in fields if f.dtype == "string"},
+  )
 
 
 def _encode_string_column(values: list[str]) -> tuple[torch.Tensor, torch.Tensor]:
@@ -196,21 +208,65 @@ def _materialize_parquet(
   save_file(tensors, os.path.join(out_dir, f"{ds_name}.safetensors"), metadata=metadata)
 
 
-def _row_tensors(rows: list[dict]):
-  """One tensor per column of hand-written rows, plus the columns that hold text.
+def _numeric_row_column(values: list, dtype: torch.dtype, shape: tuple, field: str):
+  normalized = []
+  for value in values:
+    if isinstance(value, torch.Tensor):
+      value = value.detach().cpu()
+      if value.dtype == torch.bfloat16:
+        value = value.float()
+      value = value.numpy()
+    normalized.append(value)
+  try:
+    column = np.asarray(normalized)
+  except (TypeError, ValueError) as error:
+    raise ValueError(f"{field}: expected shape {shape} per row: {error}") from None
+  expected = (len(values), *shape)
+  if column.shape != expected:
+    raise ValueError(f"{field}: expected column shape {expected}, got {column.shape}")
+  kinds = "fiu" if dtype.is_floating_point else "b" if dtype == torch.bool else "iu"
+  if not dtype.is_floating_point and dtype != torch.bool and column.size:
+    limits = torch.iinfo(dtype)
+    integers = column.dtype.kind in "iu" or (
+      column.dtype.kind == "O" and all(isinstance(value, int) for value in column.flat))
+    if integers and (int(column.min()) < limits.min or int(column.max()) > limits.max):
+      raise ValueError(f"{field}: value outside {dtype} range [{limits.min}, {limits.max}]")
+  if column.size and column.dtype.kind not in kinds:
+    raise TypeError(f"{field}: expected {dtype} values, got {column.dtype}")
+  tensor = torch.tensor(column, dtype=dtype)
+  if dtype.is_floating_point and np.any(np.isfinite(column) & ~np.isfinite(tensor.numpy())):
+    raise ValueError(f"{field}: finite value overflows {dtype}")
+  return tensor
 
-  A column's type comes from its first value, which is the contract BuiltInDataset states.
-  """
+
+def _row_tensors(ds_name: str, rows: list[dict], meta: _DatasetMeta | None):
+  """One tensor per row column, using declared types and shapes when available."""
   columns: dict[str, list] = {}
-  for row in rows:
+  declared = set(meta.shapes) if meta else set()
+  for index, row in enumerate(rows):
+    missing = declared.difference(row)
+    if missing:
+      raise ValueError(f"dataset '{ds_name}' row {index}: missing fields {sorted(missing)}")
     for k, v in row.items():
       columns.setdefault(k, []).append(v)
   tensors = {}
   string_col_names = []
   for name, values in columns.items():
-    if isinstance(values[0], str):
+    field = f"dataset '{ds_name}' column '{name}'"
+    if len(values) != len(rows):
+      raise ValueError(f"{field}: must be present in every row")
+    dtype = meta.dtypes.get(name) if meta else None
+    is_text = isinstance(values[0], str) and (dtype is None or name in meta.categoricals)
+    if is_text or (meta and name in meta.strings):
+      if meta and meta.shapes.get(name, ()):
+        raise ValueError(f"{field}: text requires scalar shape, got {meta.shapes[name]}")
+      for index, value in enumerate(values):
+        if not isinstance(value, str):
+          raise TypeError(f"{field} row {index}: expected string, got {type(value).__name__}")
       tensors[f"{name}.__offsets__"], tensors[f"{name}.__data__"] = _encode_string_column(values)
       string_col_names.append(name)
+    elif dtype is not None:
+      tensors[name] = _numeric_row_column(values, dtype, meta.shapes[name], field)
     elif isinstance(values[0], torch.Tensor):
       tensors[name] = torch.stack(values)
     elif isinstance(values[0], bool):
@@ -229,7 +285,7 @@ def _materialize_agent(agent_data: dict[str, list], out_dir: str, meta_map: dict
     if not rows:
       continue
     meta = (meta_map or {}).get(ds_name)
-    tensors, string_col_names = _row_tensors(rows)
+    tensors, string_col_names = _row_tensors(ds_name, rows, meta)
     metadata = _dataset_metadata(tensors, string_col_names, [], meta)
     save_file(tensors, os.path.join(out_dir, f"{ds_name}.safetensors"), metadata=metadata)
 
@@ -247,7 +303,7 @@ def dataset_columns(
     table = _read_table(ds_name, os.fspath(source), getattr(source, "transform", None))
     tensors, string_col_names, null_col_names = _parquet_tensors(ds_name, table, meta.dtypes)
   else:
-    tensors, string_col_names = _row_tensors(source)
+    tensors, string_col_names = _row_tensors(ds_name, source, meta)
     null_col_names = []
   return tensors, _dataset_metadata(tensors, string_col_names, null_col_names, meta)
 

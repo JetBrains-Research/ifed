@@ -4,6 +4,8 @@ The same function builds what ``plan.loss`` scores and what a local run writes t
 tensor a column becomes -- its width, its nulls, its text -- is asserted here once.
 """
 
+from typing import List, NamedTuple
+
 import pytest
 import torch
 
@@ -185,3 +187,171 @@ def test_float_lists_remain_float32_with_a_different_torch_default():
   finally:
     torch.set_default_dtype(previous)
   assert columns["values"].dtype == torch.float32
+
+
+@pytest.fixture(params=["memory", "disk"])
+def row_columns(request, tmp_path):
+  from safetensors.torch import load_file
+  from ifed.player import _materialize_agent, _meta_from_schema
+
+  def materialize(dataset, rows):
+    if request.param == "memory":
+      return dataset_columns(dataset.__name__, rows, dataset)[0]
+    _materialize_agent({dataset.__name__: rows}, str(tmp_path),
+                       {dataset.__name__: _meta_from_schema(dataset)})
+    return load_file(str(tmp_path / f"{dataset.__name__}.safetensors"))
+  return materialize
+
+
+@pytest.mark.parametrize("bits", [16, 32, 64])
+@pytest.mark.parametrize("constructor", ["from_rows", "from_columns"])
+def test_declared_float_precision_survives_materialization(row_columns, bits, constructor):
+  class Precise(Dataset):
+    value = Float(bits=bits)
+
+  value = 16777217.0 if bits == 64 else 1.5
+  data = (Precise.from_rows([{"value": value}]) if constructor == "from_rows"
+          else Precise.from_columns(value=[value]))
+  column = row_columns(Precise, data._source)["value"]
+  assert column.dtype == getattr(torch, f"float{bits}")
+  assert column.item() == value
+
+
+@pytest.mark.parametrize("bits", [8, 16, 32, 64])
+@pytest.mark.parametrize("tensor_input", [False, True])
+def test_integer_boundaries_survive_materialization(row_columns, bits, tensor_input):
+  class Bounded(Dataset):
+    value = Integer(bits=bits)
+
+  dtype = getattr(torch, f"int{bits}")
+  limits = torch.iinfo(dtype)
+  values = [limits.min, limits.max]
+  data = Bounded.from_columns(value=torch.tensor(values) if tensor_input else values)
+  column = row_columns(Bounded, data._source)["value"]
+  assert column.dtype == dtype
+  assert column.tolist() == values
+
+
+@pytest.mark.parametrize("value", [128, -129, torch.tensor(128), torch.tensor(-129)])
+def test_integer_overflow_is_rejected_before_casting(row_columns, value):
+  class Bounded(Dataset):
+    value = Integer(bits=8)
+
+  with pytest.raises(ValueError, match=r"Bounded.*value.*outside torch.int8 range"):
+    row_columns(Bounded, [{"value": value}])
+
+
+@pytest.mark.parametrize("bits", [8, 16, 32, 64])
+@pytest.mark.parametrize("side", ["min", "max"])
+def test_python_integers_outside_declared_range_are_rejected(row_columns, bits, side):
+  class Bounded(Dataset):
+    value = Integer(bits=bits)
+
+  limits = torch.iinfo(getattr(torch, f"int{bits}"))
+  value = limits.min - 1 if side == "min" else limits.max + 1
+  with pytest.raises(ValueError, match=rf"Bounded.*value.*outside torch.int{bits} range"):
+    row_columns(Bounded, [{"value": value}])
+
+
+@pytest.mark.parametrize("value, descriptor", [
+  (1.5, Integer()), (torch.tensor(1.5), Integer()),
+  (1, Boolean()), (None, Float()), (1 + 2j, Float()),
+])
+def test_incompatible_numeric_values_are_rejected(row_columns, value, descriptor):
+  class Typed(Dataset):
+    value = descriptor
+
+  with pytest.raises(TypeError, match=r"Typed.*value.*expected torch"):
+    row_columns(Typed, [{"value": value}])
+
+
+@pytest.mark.parametrize("value, shape", [
+  ([1, 2], ()), ([1], (2,)), ([[1, 2]], (2,)),
+  ([[1, 2], [3]], (2, 2)), (torch.ones(2, 1), (2,)),
+])
+def test_row_shape_must_match_the_declaration(row_columns, value, shape):
+  class Shaped(Dataset):
+    value = Float(*shape)
+
+  with pytest.raises(ValueError, match=r"Shaped.*value.*shape"):
+    row_columns(Shaped, [{"value": value}])
+
+
+def test_double_tensor_vectors_keep_precision_and_do_not_mutate_input(row_columns):
+  class Precise(Dataset):
+    value = Float(2, bits=64)
+
+  values = torch.tensor([[16777217.0, 0.123456789]], dtype=torch.float64, requires_grad=True)
+  original = values.detach().clone()
+  column = row_columns(Precise, Precise.from_columns(value=values)._source)["value"]
+  torch.testing.assert_close(column, original, rtol=0, atol=0)
+  column.zero_()
+  torch.testing.assert_close(values, original, rtol=0, atol=0)
+
+
+def test_float_overflow_is_rejected(row_columns):
+  class Half(Dataset):
+    value = Float(bits=16)
+
+  with pytest.raises(ValueError, match=r"Half.*value.*overflows torch.float16"):
+    row_columns(Half, [{"value": 100000.0}])
+
+
+def test_strings_and_text_categories_keep_utf8_encoding(row_columns):
+  class Text(Dataset):
+    value = String()
+    category = ifed.Categorical()
+
+  columns = row_columns(Text, [{"value": "héllo", "category": "猫"}, {"value": "", "category": ""}])
+  assert bytes(columns["value.__data__"].tolist()).decode() == "héllo"
+  assert columns["value.__offsets__"].tolist() == [0, 6, 6]
+  assert bytes(columns["category.__data__"].tolist()).decode() == "猫"
+
+
+def test_invalid_later_string_row_is_reported(row_columns):
+  class Text(Dataset):
+    value = String()
+
+  with pytest.raises(TypeError, match=r"Text.*value.*row 1.*string"):
+    row_columns(Text, [{"value": "valid"}, {"value": 7}])
+
+
+def test_compiled_schema_preserves_width_and_shape(tmp_path):
+  import json
+  from safetensors.torch import load_file
+  from ifed.player import _materialize_agent, _read_dataset_meta
+
+  config = tmp_path / "config.json"
+  config.write_text(json.dumps({"datasets": {"Precise": {"fields": [
+    {"name": "value", "type": "float64", "shape": [2]},
+  ]}}}))
+  meta = _read_dataset_meta(str(config))
+  _materialize_agent({"Precise": [{"value": [16777217.0, 1.5]}]}, str(tmp_path), meta)
+  column = load_file(str(tmp_path / "Precise.safetensors"))["value"]
+  assert column.dtype == torch.float64
+  assert column.tolist() == [[16777217.0, 1.5]]
+  with pytest.raises(ValueError, match="shape"):
+    _materialize_agent({"Precise": [{"value": [1.0]}]}, str(tmp_path), meta)
+
+
+class PreciseRows(Dataset):
+  value = Float(bits=64)
+
+
+class PreciseTotal(NamedTuple):
+  value: float
+
+
+def precise_sum(data: PreciseRows) -> PreciseTotal:
+  return PreciseTotal(float(data.value.tensor().sum().item()))
+
+
+def combine_precise(states: List[PreciseTotal]) -> PreciseTotal:
+  return PreciseTotal(sum(state.value for state in states))
+
+
+def test_double_precision_survives_a_real_collection_round():
+  plan = ifed.build_collect(map=precise_sum, reduce=combine_precise)
+  store = ifed.LocalDatastore(datasets=[PreciseRows.from_rows([{"value": 16777217.0}])])
+  with ifed.submit(plan, store) as task:
+    assert task.wait().result().value == 16777217.0

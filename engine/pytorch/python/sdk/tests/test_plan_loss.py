@@ -463,7 +463,7 @@ def test_a_bare_row_list_is_refused():
 def test_a_field_the_plan_reads_and_the_rows_do_not_carry_is_refused():
   plan = _plan()
   rows = [{name: value for name, value in row.items() if name != "petal_width"} for row in _rows()]
-  with pytest.raises(ValueError, match="carries no such column"):
+  with pytest.raises(ValueError, match="Iris.*row 0.*missing fields.*petal_width"):
     plan.loss(plan.init().params, ifed.BuiltInDataset("Iris", rows))
 
 
@@ -471,21 +471,21 @@ def test_a_row_that_omits_a_field_is_refused():
   plan = _plan()
   rows = _rows()
   rows[0] = {name: value for name, value in rows[0].items() if name != "petal_width"}
-  with pytest.raises(ValueError, match="does not carry the same number of every column"):
+  with pytest.raises(ValueError, match="Iris.*row 0.*missing fields.*petal_width"):
     plan.loss(plan.init().params, ifed.BuiltInDataset("Iris", rows))
 
 
 def test_a_string_where_a_tensor_column_is_expected_is_refused():
   plan = _plan()
   rows = [{**row, "petal_width": str(row["petal_width"])} for row in _rows()]
-  with pytest.raises(ValueError, match="carries text there"):
+  with pytest.raises(TypeError, match="Iris.*petal_width.*expected torch.float32"):
     plan.loss(plan.init().params, ifed.BuiltInDataset("Iris", rows))
 
 
 def test_a_number_where_a_string_field_is_declared_is_refused():
   plan = _text_plan()
   rows = [{**row, "text": index} for index, row in enumerate(REVIEWS)]
-  with pytest.raises(ValueError, match="carries numbers there"):
+  with pytest.raises(TypeError, match="Reviews.*text.*expected string"):
     plan.loss(plan.init().params, ifed.BuiltInDataset("Reviews", rows))
 
 
