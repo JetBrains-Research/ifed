@@ -402,6 +402,12 @@ contribution remain supported.
 
 See [federate config](federate-config.md).
 
+Builders and handwritten models validate configuration during construction and again
+before serialization. `local_epochs` and `batch_size` require positive integers
+(`batch_size=None` selects one full batch); booleans, strings and fractional counts
+are rejected. `shuffle` requires a boolean, and evaluation stages require a nonzero
+bitmask of `EvalStage` values.
+
 ### `Flow`
 
 What the agent does each round. Passed as `super().__init__(flow=...)`.
@@ -433,6 +439,9 @@ super().__init__(flow=Flow.Collect())
 ### `Optimizer`
 
 Local optimizers. Optimizer state (momentum, Adam moments) resets every round.
+
+All optimizer values must be finite numbers, excluding booleans. Learning rate,
+momentum and weight decay must be nonnegative; Adam/AdamW betas must be in `[0, 1)`.
 
 **`Optimizer.Sgd(lr: float = 0.01, momentum: float = 0.0, weight_decay: float = 0.0)`**
 

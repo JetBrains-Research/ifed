@@ -888,7 +888,7 @@ def test_holdout_must_be_a_fraction(bad):
 
 
 def test_at_none_would_schedule_nothing_and_raises():
-  with pytest.raises(ValueError, match="never run"):
+  with pytest.raises(ValueError, match="stage.*1..7"):
     _floor(evaluate=Evaluate(accuracy, at=EvalStage.NONE))
 
 
@@ -899,7 +899,7 @@ def test_at_takes_a_combination_of_stages():
 
 
 def test_at_must_be_an_eval_stage():
-  with pytest.raises((TypeError, ValueError), match="at="):
+  with pytest.raises((TypeError, ValueError), match="Evaluate.at"):
     _floor(evaluate=Evaluate(accuracy, at="after_train"))
 
 
@@ -1293,7 +1293,7 @@ def test_two_strategies_do_not_share_one_default_optimizer():
 def test_the_strategys_optimizer_must_be_an_optimizer_instance(bad):
   strategy = FedAvg()
   strategy.optimizer = bad
-  with pytest.raises(TypeError, match="strategy.optimizer"):
+  with pytest.raises(TypeError, match="optimizer"):
     _floor(strategy=strategy)
 
 
@@ -1408,7 +1408,7 @@ def test_net_must_be_an_nn_module():
 
 @pytest.mark.parametrize("bad", [0, -1, 1.5, True, "32"])
 def test_batch_size_must_be_a_positive_int_or_none(bad):
-  with pytest.raises(TypeError, match="batch_size="):
+  with pytest.raises(TypeError, match="batch_size"):
     _floor(batch_size=bad)
 
 
@@ -1418,8 +1418,29 @@ def test_batch_size_none_is_one_full_batch():
 
 
 def test_shuffle_must_be_a_bool():
-  with pytest.raises(TypeError, match="shuffle="):
+  with pytest.raises(TypeError, match="shuffle"):
     _floor(shuffle=1)
+
+
+@pytest.mark.parametrize("epochs", [True, 1.0, 1.9, "3", None, float("nan"), float("inf")])
+def test_builder_rejects_invalid_epochs_before_returning_a_plan(epochs):
+  with pytest.raises(ValueError, match="local_epochs"):
+    _floor(strategy=FedAvg(local_epochs=epochs))
+
+
+@pytest.mark.parametrize("optimizer", [
+  Optimizer.Sgd(lr=-0.1), Optimizer.Adam(lr=float("nan")),
+  Optimizer.AdamW(beta2=1.0), Optimizer.Sgd(momentum=True), "adam",
+])
+def test_builder_rejects_invalid_optimizer_before_returning_a_plan(optimizer):
+  with pytest.raises((TypeError, ValueError), match="optimizer"):
+    _floor(strategy=FedAvg(optimizer=optimizer))
+
+
+@pytest.mark.parametrize("stage", [True, 1.0, 1.9, "3", None])
+def test_builder_does_not_coerce_evaluation_stages(stage):
+  with pytest.raises(TypeError, match="Evaluate.at"):
+    _floor(evaluate=Evaluate(accuracy, at=stage))
 
 
 # --- FedAvg in isolation ---

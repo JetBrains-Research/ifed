@@ -21,8 +21,8 @@ import torch
 
 from ifed._codegen import publish_class
 from ifed.config import (
-  EvalStage, FederatedModel, Flow, Optimizer, TrainEvaluate, _OptimizerBase,
-  _validate_flow,
+  EvalStage, FederatedModel, Flow, Optimizer, TrainEvaluate,
+  _validate_batch_size, _validate_flow,
 )
 from ifed.builder.hooks import (
   _asis, _collect_dump_template, _collect_load_template, _collect_source_template,
@@ -252,33 +252,11 @@ def build_train(*, net: torch.nn.Module,
   if strategy is None:
     strategy = FedAvg()
   phases, optimizer, local_epochs = _resolve_training_strategy(strategy, net, caller)
-  batch_size = _resolve_batch_size(batch_size, caller)
-  if not isinstance(shuffle, bool):
-    raise TypeError(
-      f"build_train(shuffle=...) takes True or False, got {shuffle!r}; anything else reaches "
-      f"the wire as bool(...), so a truthy value would shuffle after you asked it not to."
-    )
+  _validate_batch_size(batch_size)
   input_dir = _resolve_input_dir(input_dir, caller)
 
   train_evaluate = None
   if evaluate is not None:
-    if not isinstance(evaluate.holdout, float) or not (0.0 < evaluate.holdout < 1.0):
-      raise ValueError(
-        f"Evaluate(holdout=...) is the fraction of each agent's rows kept out of training and "
-        f"evaluated instead, so it takes a float in (0, 1), got {evaluate.holdout!r}."
-      )
-    try:
-      stage = int(evaluate.at)
-    except (TypeError, ValueError):
-      raise TypeError(
-        f"Evaluate(at=...) takes EvalStage values combined with '|', got {evaluate.at!r}."
-      ) from None
-    if stage < 1 or stage > 7:
-      raise ValueError(
-        f"Evaluate(at=...) takes EvalStage.BEFORE_TRAIN, EvalStage.AFTER_EPOCH, "
-        f"EvalStage.AFTER_TRAIN, or those combined with '|', got {evaluate.at!r}. "
-        f"EvalStage.NONE would schedule nothing, so evaluate= would never run."
-      )
     train_evaluate = TrainEvaluate(stage=evaluate.at, dataset_frac=evaluate.holdout)
 
   flow = Flow.Train(
@@ -419,7 +397,7 @@ def build_evaluate(*, net: torch.nn.Module,
   if strategy is None:
     strategy = MetricAgg()
   phases = _resolve_strategy(strategy, caller)
-  batch_size = _resolve_batch_size(batch_size, caller)
+  _validate_batch_size(batch_size)
   input_dir = _resolve_input_dir(input_dir, caller)
 
   flow = Flow.Evaluate()
@@ -690,12 +668,6 @@ def _resolve_training_strategy(strategy, net, caller: str):
   optimizer = Optimizer.Sgd() if optimizer is _UNSET else optimizer
   local_epochs = getattr(strategy, "local_epochs", 1)
 
-  if optimizer is not None and not isinstance(optimizer, _OptimizerBase):
-    raise TypeError(
-      f"strategy.optimizer takes an Optimizer instance like Optimizer.Sgd(lr=0.01), got "
-      f"{optimizer!r}. None is FedSGD, as everywhere else in the SDK -- agents send raw "
-      f"gradients -- which is what FedSgd sets."
-    )
   return _resolve_strategy(strategy, caller), optimizer, local_epochs
 
 
@@ -715,18 +687,6 @@ def _resolve_strategy(strategy, caller: str):
   _require_agent_state_annotation(phases["aggregate"])
 
   return phases
-
-
-def _resolve_batch_size(batch_size, caller: str) -> Optional[int]:
-  """Rows per forward pass, or ``None`` for the whole dataset in one batch."""
-  # bool is an int, and 0 or a negative reach the wire as one full batch, same as None
-  if batch_size is not None and (isinstance(batch_size, bool)
-                                 or not isinstance(batch_size, int) or batch_size < 1):
-    raise TypeError(
-      f"{caller}(batch_size=...) takes a positive int or None for one full batch, got "
-      f"{batch_size!r}."
-    )
-  return batch_size
 
 
 def _resolve_input_dir(input_dir, caller: str):

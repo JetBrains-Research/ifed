@@ -271,7 +271,7 @@ def test_an_accumulator_with_nothing_registered_is_refused():
 
 @pytest.mark.parametrize("bad", [0, -1, 1.5, True, "32"])
 def test_a_batch_size_that_is_not_a_positive_int_is_refused(bad):
-  with pytest.raises(TypeError, match=r"build_evaluate\(batch_size=\.\.\.\)"):
+  with pytest.raises(TypeError, match="batch_size"):
     _floor(batch_size=bad)
 
 
