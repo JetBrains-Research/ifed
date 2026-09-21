@@ -1181,6 +1181,10 @@ Local scoring snapshots the source state on the first `plan.loss` call and uses 
 for each score. Source mutations during scoring do not affect later calls or the original
 source object, including when a call fails.
 
+Every tensor returned by `source()` must have the same number of rows. When filtering,
+apply the same filter to features, targets and any extra columns. `plan.loss()` checks
+row counts before batching and reports mismatched columns, as the agent runtime does.
+
 What `source=` a module refuses, each with the fix in the message:
 
 - a parameter with `requires_grad`. Only `net=` parameters participate in training and

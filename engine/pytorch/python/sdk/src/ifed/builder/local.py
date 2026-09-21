@@ -48,7 +48,16 @@ def _forward(
   model, data, batch_size, device,
 ) -> Iterator[Tuple[torch.Tensor, Dict[str, torch.Tensor]]]:
   """Each batch's forward output with the batch it came from; a future predict() reads the same."""
-  count = int(next(iter(data.values())).size(0))
+  if not data:
+    raise ValueError("source() returned an empty Dict[str, Tensor]")
+  row_counts = {name: column.size(0) for name, column in data.items()}
+  count = next(iter(row_counts.values()))
+  if any(rows != count for rows in row_counts.values()):
+    columns = ", ".join(f"{name}={rows}" for name, rows in row_counts.items())
+    raise ValueError(
+      f"source() returned tensors with inconsistent row counts: {columns}. "
+      "Every tensor in the source() dict must have the same number of rows (size in dim 0)."
+    )
   if batch_size is None:
     step = max(count, 1)
   else:

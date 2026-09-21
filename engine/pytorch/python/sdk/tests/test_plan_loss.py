@@ -251,6 +251,58 @@ class StatefulRows(Dataset):
   target = Float()
 
 
+@pytest.mark.parametrize("input_count,target_count", [(2, 3), (3, 2), (0, 3), (3, 0)])
+@pytest.mark.parametrize("target_first", [False, True])
+@pytest.mark.parametrize("batch_size", [None, 1])
+def test_mismatched_source_rows_fail_before_forward(input_count, target_count, target_first, batch_size):
+  class MustNotRun(nn.Linear):
+    def forward(self, input: torch.Tensor) -> torch.Tensor:
+      raise AssertionError("forward must not run on inconsistent source rows")
+
+  def source(data: StatefulRows) -> ifed.Rows:
+    features = data.value.tensor()[:input_count].unsqueeze(1)
+    labels = data.target.tensor()[:target_count]
+    if target_first:
+      return {"target": labels, "input": features}
+    return {"input": features, "target": labels}
+
+  plan = ifed.build_train(net=MustNotRun(1, 1), source=source, loss=Loss.mse, batch_size=batch_size)
+  data = StatefulRows.from_rows([
+    {"value": 1.0, "target": 1.0}, {"value": 2.0, "target": 2.0},
+    {"value": 3.0, "target": 1000.0},
+  ])
+  with pytest.raises(ValueError, match="inconsistent row counts") as error:
+    plan.loss(plan.init_state.params, data)
+  assert f"input={input_count}" in str(error.value)
+  assert f"target={target_count}" in str(error.value)
+
+
+@pytest.mark.parametrize("count,expected", [(0, 0.0), (2, 2.5)])
+@pytest.mark.parametrize("batch_size", [None, 1])
+def test_filtering_all_source_columns_together_still_scores(count, expected, batch_size):
+  def source(data: StatefulRows) -> ifed.Rows:
+    return {"input": data.value.tensor()[:count].unsqueeze(1),
+            "target": data.target.tensor()[:count]}
+
+  plan = ifed.build_train(net=nn.Linear(1, 1), source=source, loss=Loss.mse, batch_size=batch_size)
+  params = {"weight": torch.zeros(1, 1), "bias": torch.zeros(1)}
+  data = StatefulRows.from_rows([
+    {"value": 1.0, "target": 1.0}, {"value": 2.0, "target": 2.0},
+    {"value": 3.0, "target": 1000.0},
+  ])
+  assert plan.loss(params, data) == pytest.approx(expected)
+
+
+def test_source_returning_no_columns_has_a_clear_error():
+  def source(data: StatefulRows) -> ifed.Rows:
+    return {}
+
+  plan = ifed.build_train(net=nn.Linear(1, 1), source=source, loss=Loss.mse)
+  data = StatefulRows.from_rows([{"value": 1.0, "target": 1.0}])
+  with pytest.raises(ValueError, match=r"source\(\) returned an empty Dict"):
+    plan.loss(plan.init_state.params, data)
+
+
 class StatefulSource(ifed.Source):
   history: List[float]
 
