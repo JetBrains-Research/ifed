@@ -7,7 +7,7 @@ import torch
 import ifed
 from ifed.compiler import Compiler
 from ifed.phases import load_state
-from ifed._wire import save_python_state
+from ifed._wire import IFED_MAGIC, as_plain_tuples, write_blob
 from ifed_server_abi import ServerAbi
 
 
@@ -427,14 +427,15 @@ def test_compiled_server_callback_keeps_the_agent_schema(tmp_path, invalid):
     aggregate=plan.aggregate, finalize=plan.finalize,
   )
   paths = []
+  bad = _agent(100)
   bad = {
-    "scalar": _scalar_agent(100, "score_sum"),
+    "scalar": bad._replace(metrics=bad.metrics._replace(scalars={"n_sum": 100.0, "score_sum": 100.0})),
     "histogram": _agent(100, (0.0, 50.0, 100.0)),
-    "parameter": _agent(100)._replace(params={"wrong": torch.ones(2)}),
+    "parameter": bad._replace(params={"wrong": torch.ones(2)}),
   }[invalid]
   for index, state in enumerate([bad, _agent(2)]):
     path = str(tmp_path / f"agent-{index}.state")
-    save_python_state(state, path)
+    write_blob(path, IFED_MAGIC, torch._C._pickle_save(as_plain_tuples(state)))
     paths.append(path)
   result_path = str(tmp_path / "result.state")
   abi = ServerAbi(str(tmp_path / "build/server/callbacks.pkl"))

@@ -63,6 +63,11 @@ Each iteration threads four state types through the four callbacks. `ServerState
 - **`InterState`** stays on the server. Use it for anything `prepare()` computes that `finalize()` will need but agents must not see — LR schedules, privacy budgets, per-iteration scratch.
 - **`AggrState`** is the immediate output of `aggregate()`. Consumed once by `finalize()`.
 
+Incoming agent contributions must use the native `IFED` format emitted by the agent engine.
+Python pickle (`CPKL`) and TorchScript archives are rejected before decoding contributions;
+those formats remain available for plan-owned state. Decoded contributions are checked
+against the declared agent state type before `aggregate()` runs.
+
 ## State shapes
 
 State types are user-defined. The common convention (used by the scaffold) is a `NamedTuple` per state, with `AgentState`/`AggrState` carrying a `params` dict plus a `metrics` bundle (`MetricsBundle`, the return of `collect()`):

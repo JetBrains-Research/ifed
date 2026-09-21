@@ -2,13 +2,12 @@
 
 They own the state format, so it travels with the plan rather than living in the ABI.
 
-Every state is an 8-byte magic header followed by a payload:
+State formats:
 
-- ``IFED`` + torch pickle — the agent-bound state, the one the C++ bridge reads.
-- ``CPKL`` + cloudpickle — server, inter and aggregate states, which only Python
-  touches, so they carry arbitrary structures and survive state classes that have
-  no importable source.
-- ``PK\x03\x04`` — legacy scripted ``_StateWrapper`` archives, still readable.
+- ``IFED`` + native torch pickle — incoming agent contributions, with an 8-byte header.
+- ``CPKL`` + Python pickle — plan-owned server, inter and aggregate states,
+  with an 8-byte header.
+- ``PK\x03\x04`` — scripted state archives; accepted only for plan-owned state.
 """
 import inspect
 import json
@@ -48,14 +47,18 @@ def _write_metrics_sink(path, envelope):
   os.replace(tmp, path)
 
 
-def _load_state(path, expected_cls=None):
+def _state_magic(path):
   size = os.path.getsize(path)
   if size > MAX_STATE_FILE_BYTES:
     raise ValueError(
       f"state file too large: {size} bytes (cap: {MAX_STATE_FILE_BYTES})"
     )
   with open(path, "rb") as f:
-    magic = f.read(4)
+    return f.read(4)
+
+
+def _load_state(path, expected_cls=None):
+  magic = _state_magic(path)
 
   if magic == ZIP_MAGIC:
     module = jit_load(path, map_location="cpu")
@@ -87,7 +90,10 @@ def _load_state(path, expected_cls=None):
 
 
 def _load_agent_state(path, expected_cls):
-  loaded = _load_state(path)
+  magic = _state_magic(path)
+  if magic != IFED_MAGIC:
+    raise ValueError(f"Invalid agent state at {path!r}: expected IFED format, got magic={magic!r}")
+  loaded = torch._C._pickle_load_obj(payload_of(path, IFED_MAGIC))
   try:
     result = _validate_agent_value(loaded, expected_cls, getattr(expected_cls, "__name__", "state"))
   except ValueError as error:

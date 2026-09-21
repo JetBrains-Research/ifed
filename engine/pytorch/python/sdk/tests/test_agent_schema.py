@@ -5,7 +5,7 @@ import torch
 
 import ifed
 from ifed._adapters import Aggregate
-from ifed._wire import save_python_state
+from ifed._wire import IFED_MAGIC, write_blob
 
 
 class Output(NamedTuple):
@@ -85,11 +85,11 @@ def test_unannotated_callback_inherits_dump_output_type(tmp_path):
   adapter = Aggregate(task.aggregate)
   source = str(tmp_path / "agent.state")
   paths = {"agent_state_paths": [source], "aggr_state_path": str(tmp_path / "result.state")}
-  save_python_state(Output("bad"), source)
+  write_blob(source, IFED_MAGIC, torch._C._pickle_save(("bad",)))
   with pytest.raises(ValueError, match="Output.value: expected float, got str"):
     adapter.run(str(tmp_path), paths)
   assert received == []
-  save_python_state(Output(2), source)
+  write_blob(source, IFED_MAGIC, torch._C._pickle_save((2,)))
   adapter.run(str(tmp_path), paths)
   assert received == [Output(2.0)]
   assert type(received[0].value) is float

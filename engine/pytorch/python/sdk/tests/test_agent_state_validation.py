@@ -1,11 +1,13 @@
+import pickle
 import re
 from typing import Dict, List, NamedTuple, Optional, Tuple
 
 import pytest
 import torch
 
-from ifed._adapters import Aggregate, _load_state
-from ifed._wire import IFED_MAGIC, as_plain_tuples, save_python_state, write_blob
+from ifed import _adapters
+from ifed._adapters import Aggregate, _load_agent_state, _load_state
+from ifed._wire import CPKL_MAGIC, IFED_MAGIC, as_plain_tuples, save_python_state, write_blob
 from ifed.compiler.codec import save_state
 from ifed.states import AgentState
 
@@ -109,9 +111,8 @@ class WrongRecord(NamedTuple):
   score: str
 
 
-@pytest.mark.parametrize("encoding", ["ifed", "cpkl", "archive"])
-def test_every_accepted_format_is_validated(tmp_path, encoding):
-  paths = _write_state(tmp_path, WrongRecord(1, True, "sample", "bad"), encoding)
+def test_native_state_is_validated(tmp_path):
+  paths = _write_state(tmp_path, WrongRecord(1, True, "sample", "bad"))
   adapter, received = _adapter(Record)
 
   with pytest.raises(ValueError, match="Record.score: expected float, got str"):
@@ -119,14 +120,85 @@ def test_every_accepted_format_is_validated(tmp_path, encoding):
   assert received == []
 
 
-@pytest.mark.parametrize("encoding", ["ifed", "cpkl", "archive"])
-def test_valid_state_loads_from_every_accepted_format(tmp_path, encoding):
+def test_valid_native_state_loads(tmp_path):
   record = Record(1, True, "sample", 2.0)
-  paths = _write_state(tmp_path, record, encoding)
+  paths = _write_state(tmp_path, record)
   adapter, received = _adapter(Record)
   adapter.run(str(tmp_path), paths)
   assert received == [record]
   assert isinstance(received[0], Record)
+
+
+@pytest.mark.parametrize("encoding", ["ifed", "cpkl", "archive"])
+def test_plan_owned_state_still_loads_from_every_format(tmp_path, encoding):
+  record = Record(1, True, "sample", 2.0)
+  paths = _write_state(tmp_path, record, encoding)
+  assert _load_state(paths["agent_state_paths"][0], Record) == record
+
+
+@pytest.mark.parametrize("encoding", ["cpkl", "archive"])
+def test_executable_formats_are_rejected_before_decoding(tmp_path, monkeypatch, encoding):
+  import cloudpickle
+
+  paths = _write_state(tmp_path, Record(1, True, "sample", 2.0), encoding)
+  adapter, received = _adapter(Record)
+
+  def unexpected_decode(*args, **kwargs):
+    pytest.fail("Agent contributions must not use executable decoders")
+
+  monkeypatch.setattr(_adapters, "jit_load", unexpected_decode)
+  monkeypatch.setattr(cloudpickle, "loads", unexpected_decode)
+  with pytest.raises(ValueError, match="expected IFED format") as error:
+    adapter.run(str(tmp_path), paths)
+  assert paths["agent_state_paths"][0] in str(error.value)
+  assert received == []
+  assert not (tmp_path / "aggregate.state").exists()
+
+
+class PrintDuringDecode:
+  def __reduce__(self):
+    return print, ("Agent pickle hook executed",)
+
+
+@pytest.mark.parametrize("magic", [CPKL_MAGIC, IFED_MAGIC])
+def test_python_pickle_hook_is_never_executed(tmp_path, capsys, magic):
+  path = str(tmp_path / "agent.state")
+  write_blob(path, magic, pickle.dumps(PrintDuringDecode()))
+  with pytest.raises((ValueError, RuntimeError)):
+    _load_agent_state(path, Record)
+  assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("content,message", [
+  (b"", "expected IFED format"),
+  (b"IFE", "expected IFED format"),
+  (b"nope1234", "expected IFED format"),
+  (IFED_MAGIC, "shorter than the 8-byte header"),
+  (IFED_MAGIC + b"\x00\x00\x00", "shorter than the 8-byte header"),
+])
+def test_invalid_headers_are_rejected_before_native_decoding(tmp_path, monkeypatch, content, message):
+  path = tmp_path / "agent.state"
+  path.write_bytes(content)
+
+  def unexpected_decode(*args):
+    pytest.fail("Invalid headers must be rejected before decoding")
+
+  monkeypatch.setattr(torch._C, "_pickle_load_obj", unexpected_decode)
+  with pytest.raises(ValueError, match=message):
+    _load_agent_state(str(path), Record)
+
+
+@pytest.mark.parametrize("loader", [_load_agent_state, _load_state])
+def test_state_size_limit_is_checked_before_decoding(tmp_path, monkeypatch, loader):
+  paths = _write_state(tmp_path, Record(1, True, "sample", 2.0))
+  monkeypatch.setattr(_adapters, "MAX_STATE_FILE_BYTES", 8)
+
+  def unexpected_decode(*args):
+    pytest.fail("Oversized state must be rejected before decoding")
+
+  monkeypatch.setattr(torch._C, "_pickle_load_obj", unexpected_decode)
+  with pytest.raises(ValueError, match="state file too large"):
+    loader(paths["agent_state_paths"][0], Record)
 
 
 class Collected(NamedTuple):
