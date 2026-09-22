@@ -203,6 +203,12 @@ with ifed.session(plan, store, attach_to=task_id, cancel_on_exit=False) as run:
     state = run.result()
 ```
 
+If remote `submit()` or `session()` fails after receiving a task ID but before returning
+its handle, the original exception carries `task_id` and `server` attributes. Python 3.11+
+also displays a recovery note with the attachment call. Reopen that task using the same
+plan and server; the task may still be running. Errors before the SDK receives a task ID
+cannot provide these recovery details.
+
 Both creation and attachment use the supplied local plan. Attachment uses its state type to
 read results; it does not download, compile, or upload a plan, or call `init()`. The remote
 task continues using its already-submitted callbacks, so keep the local state definition

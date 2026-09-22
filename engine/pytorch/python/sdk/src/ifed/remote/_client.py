@@ -91,8 +91,10 @@ def submit_to_driver(
   ))
 
   work_dir = tempfile.mkdtemp(prefix="ifed-submit-")
-  task = None
+  task_id = None
   try:
+    if keep:
+      print(f"Scratch kept at {work_dir}")
     print("Compiling")
     compiled = _compile(plan, work_dir)
     with open(compiled.config_json, encoding="utf-8") as handle:
@@ -120,10 +122,11 @@ def submit_to_driver(
       data_availability=policies,
       **common,
     ))
+    task_id = status["taskId"]
     kind = Session if client_driven else Task
     extra = {"source": refs[STATE_NAME], "initial_state": plan._initial} if client_driven else {}
     task = kind(
-      task_id=status["taskId"],
+      task_id=task_id,
       driver=driver,
       work_dir=work_dir,
       prepare=plan.prepare,
@@ -133,16 +136,24 @@ def submit_to_driver(
       cancel_on_exit=cancel_on_exit,
       **extra,
     )
-  finally:
-    if keep:
-      print(f"Scratch kept at {work_dir}")
-    elif task is None:
+    print(f"Task created: {task.task_id}")
+    if task.url:
+      print(task.url)
+    return task
+  except BaseException as error:
+    if task_id is not None:
+      error.task_id = task_id
+      error.server = store.server
+      if hasattr(error, "add_note"):
+        opener = "session" if client_driven else "submit"
+        error.add_note(
+          f"Remote task {task_id!r} was created on {store.server!r}.\n"
+          f"Resume with ifed.{opener}(plan, datastore, attach_to={task_id!r}) "
+          "using the same plan and server."
+        )
+    if not keep:
       shutil.rmtree(work_dir, ignore_errors=True)
-
-  print(f"Task created: {task.task_id}")
-  if task.url:
-    print(task.url)
-  return task
+    raise
 
 
 def resolve_server(server: str) -> str:

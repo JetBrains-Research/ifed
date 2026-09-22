@@ -444,7 +444,7 @@ def test_submit_rejects_an_unknown_dataset_name_after_compiling_but_uploads_noth
   assert len(stub.validate_bodies) == 1
 
 
-# --- submit()'s own finally: block honors keep= after work_dir exists but the task fails ---
+# --- submission failure recovery and scratch cleanup ---
 
 # Compiler's own dryrun mkdtemp self-cleans already, so pick the ifed-submit- dir, not the last one.
 def _scratch_dir(created):
@@ -474,6 +474,67 @@ def test_submit_failure_after_compiling_respects_keep_for_the_scratch_dir(plan, 
   assert os.path.isdir(scratch) is keep
   if keep:
     shutil.rmtree(scratch, ignore_errors=True)
+
+
+@pytest.mark.parametrize("opener, failure_point, keep", [
+  (submit, "handle", False),
+  (session, "interrupt", False),
+  (submit, "created_message", False),
+  (session, "created_message", True),
+  (submit, "task_url", True),
+])
+def test_failure_after_creation_preserves_recovery_details(
+  plan, stub, mkdtemp_spy, monkeypatch, opener, failure_point, keep,
+):
+  task_id = stub.create_response["taskId"]
+  stub.create_response["taskUrl"] = "https://example.test/task/" + task_id
+  failure = KeyboardInterrupt() if failure_point == "interrupt" else BrokenPipeError("Output pipe closed")
+  if hasattr(failure, "add_note"):
+    failure.add_note("Existing context")
+
+  def fail_handle(**kwargs):
+    raise failure
+
+  def progress(message):
+    if ((failure_point == "created_message" and message.startswith("Task created:"))
+        or (failure_point == "task_url" and message == stub.create_response["taskUrl"])):
+      raise failure
+
+  if failure_point in ("handle", "interrupt"):
+    monkeypatch.setattr(_client, "Session" if opener is session else "Task", fail_handle)
+  else:
+    monkeypatch.setattr(_client, "print", progress, raising=False)
+  local_plan = Plan(model=plan.TinyModel, init=plan.init, prepare=plan.prepare,
+                    aggregate=plan.aggregate, finalize=plan.finalize)
+  with pytest.raises(type(failure)) as caught:
+    opener(local_plan, FederatedDatastore(server=stub.endpoint), keep=keep)
+  assert caught.value is failure
+  assert failure.task_id == task_id
+  assert failure.server == stub.endpoint
+  if hasattr(failure, "add_note"):
+    assert failure.__notes__[0] == "Existing context"
+    assert f"ifed.{opener.__name__}(" in failure.__notes__[-1]
+    assert f"attach_to={task_id!r}" in failure.__notes__[-1]
+    assert stub.endpoint in failure.__notes__[-1]
+  assert len(stub.create_bodies) == 1
+  assert stub.cancel_calls == []
+  scratch = _scratch_dir(mkdtemp_spy)
+  assert os.path.isdir(scratch) is keep
+  if keep:
+    shutil.rmtree(scratch)
+
+
+def test_rejected_creation_does_not_claim_a_task_was_created(plan, stub, mkdtemp_spy):
+  from ifed.errors import DriverError
+
+  stub.create_status = 400
+  with pytest.raises(DriverError) as caught:
+    _submit(plan, stub)
+  assert not hasattr(caught.value, "task_id")
+  assert not hasattr(caught.value, "server")
+  assert not getattr(caught.value, "__notes__", [])
+  assert len(stub.create_bodies) == 1
+  assert not os.path.exists(_scratch_dir(mkdtemp_spy))
 
 
 # --- Task.close()/keep=/context manager: the same code regardless of how the Task was built ---
