@@ -6,7 +6,6 @@ import os
 import shutil
 import sys
 import tempfile
-import time
 import urllib.parse
 import warnings
 import weakref
@@ -18,6 +17,7 @@ from typing import Any, Callable, NoReturn, Optional
 from ifed._steps import RemoteFuture, Steps
 from ifed.errors import DriverError, TaskFailed
 from ifed.remote._http import Driver, download, upload
+from ifed.remote._deadline import Deadline, DeadlineExceeded
 
 # A create that lands before the task parks for requests is dropped and answered with 409.
 CREATE_ATTEMPTS = 5
@@ -75,20 +75,23 @@ class Task:
 
   def wait(self, timeout: Optional[float] = None, poll: float = 2.0) -> "Task":
     """Block until the task finishes, rendering progress in one place."""
+    deadline = Deadline(timeout)
+    if not math.isfinite(poll) or poll < 0:
+      raise ValueError("poll must be finite and nonnegative")
     render, finish = _renderer()
-    deadline = None if timeout is None else time.monotonic() + timeout
     try:
       while True:
-        status = self.status()
+        deadline.remaining()
+        status = self._driver.status(self.task_id, deadline=deadline)
+        deadline.remaining()
+        self._last_status = status
         render(f"{self.task_id}  {_detail(status)}")
         if is_finished(status):
           _raise_if_failed(self.task_id, status)
           return self
-        if deadline is not None and time.monotonic() > deadline:
-          raise TimeoutError(
-            f"stopped waiting for task {self.task_id} after {timeout}s"
-          )
-        time.sleep(poll)
+        deadline.sleep(poll)
+    except DeadlineExceeded as error:
+      raise TimeoutError(f"stopped waiting for task {self.task_id} after {timeout}s") from error
     finally:
       finish()
 

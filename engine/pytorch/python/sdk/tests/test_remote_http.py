@@ -8,7 +8,7 @@ import urllib.error
 
 import pytest
 
-from ifed.remote import _http
+from ifed.remote import _deadline, _http
 from ifed.remote._http import Driver, DriverError
 
 
@@ -90,7 +90,7 @@ def other_server():
 @pytest.fixture(autouse=True)
 def no_real_sleep(monkeypatch):
   # every test in this file is deterministic; only the dedicated backoff tests assert on the delay
-  monkeypatch.setattr(_http.time, "sleep", lambda seconds: None)
+  monkeypatch.setattr(_deadline.time, "sleep", lambda seconds: None)
 
 
 # --- retry policy: which statuses retry, which don't, and how many attempts are made ---
@@ -152,7 +152,7 @@ def test_a_create_whose_response_is_lost_is_sent_again_under_the_same_key(monkey
   """A read timeout says nothing about whether the driver accepted the request."""
   keys = []
 
-  def timed_out(request, timeout):
+  def timed_out(request, timeout, **kwargs):
     keys.append(request.get_header(_http.IDEMPOTENCY_KEY_HEADER))
     raise TimeoutError("read timed out")
 
@@ -190,7 +190,7 @@ def test_a_post_that_creates_nothing_carries_no_key(stub_server, call):
 
 def test_backoff_delay_grows_geometrically_and_caps_at_eight_seconds(monkeypatch):
   delays = []
-  monkeypatch.setattr(_http.time, "sleep", lambda seconds: delays.append(seconds))
+  monkeypatch.setattr(_deadline.time, "sleep", lambda seconds: delays.append(seconds))
   monkeypatch.setattr(_http.random, "randint", lambda a, b: 0)
   for attempt in range(1, 7):
     _http._backoff(attempt)
@@ -199,7 +199,7 @@ def test_backoff_delay_grows_geometrically_and_caps_at_eight_seconds(monkeypatch
 
 def test_backoff_jitter_never_exceeds_250ms(monkeypatch):
   delays = []
-  monkeypatch.setattr(_http.time, "sleep", lambda seconds: delays.append(seconds))
+  monkeypatch.setattr(_deadline.time, "sleep", lambda seconds: delays.append(seconds))
   for _ in range(50):
     _http._backoff(1)
   assert all(0.5 <= delay <= 0.75 for delay in delays)
@@ -438,8 +438,8 @@ def test_json_never_authenticates_when_no_401_ever_occurs(stub_server, monkeypat
 
 
 def test_json_authenticates_on_the_first_401_then_succeeds(stub_server, monkeypatch):
-  monkeypatch.setattr(_http._auth, "bearer", lambda: "TOKEN1")
-  monkeypatch.setattr(_http._auth, "force_bearer", lambda: pytest.fail("must not force re-auth"))
+  monkeypatch.setattr(_http._auth, "bearer", lambda **kwargs: "TOKEN1")
+  monkeypatch.setattr(_http._auth, "force_bearer", lambda **kwargs: pytest.fail("must not force re-auth"))
   stub_server.queue(_Response(401, b"unauthorized"), _Response(200, json.dumps({"ok": True}).encode()))
   driver = Driver(stub_server.endpoint)
   assert driver.status("task-1") == {"ok": True}
@@ -448,8 +448,8 @@ def test_json_authenticates_on_the_first_401_then_succeeds(stub_server, monkeypa
 
 
 def test_json_forces_reauth_on_the_second_401_then_fails(stub_server, monkeypatch):
-  monkeypatch.setattr(_http._auth, "bearer", lambda: "TOKEN1")
-  monkeypatch.setattr(_http._auth, "force_bearer", lambda: "TOKEN2")
+  monkeypatch.setattr(_http._auth, "bearer", lambda **kwargs: "TOKEN1")
+  monkeypatch.setattr(_http._auth, "force_bearer", lambda **kwargs: "TOKEN2")
   stub_server.queue(_Response(401, b"x"), _Response(401, b"x"), _Response(401, b"x"))
   driver = Driver(stub_server.endpoint)
   with pytest.raises(DriverError) as excinfo:
@@ -473,8 +473,8 @@ def test_json_response_with_empty_body_parses_as_empty_dict(stub_server):
 def test_redirect_to_another_authority_does_not_carry_the_bearer_token(
   stub_server, other_server, monkeypatch,
 ):
-  monkeypatch.setattr(_http._auth, "bearer", lambda: "SECRET_TOKEN")
-  monkeypatch.setattr(_http._auth, "force_bearer", lambda: pytest.fail("must not force re-auth"))
+  monkeypatch.setattr(_http._auth, "bearer", lambda **kwargs: "SECRET_TOKEN")
+  monkeypatch.setattr(_http._auth, "force_bearer", lambda **kwargs: pytest.fail("must not force re-auth"))
   stub_server.queue(
     _Response(401, b"unauthorized"),
     _Response(302, b"", headers={"Location": other_server.endpoint + "/driver/v1/tasks/task-1"}),
@@ -487,8 +487,8 @@ def test_redirect_to_another_authority_does_not_carry_the_bearer_token(
 
 
 def test_redirect_to_the_same_authority_keeps_the_bearer_token(stub_server, monkeypatch):
-  monkeypatch.setattr(_http._auth, "bearer", lambda: "SECRET_TOKEN")
-  monkeypatch.setattr(_http._auth, "force_bearer", lambda: pytest.fail("must not force re-auth"))
+  monkeypatch.setattr(_http._auth, "bearer", lambda **kwargs: "SECRET_TOKEN")
+  monkeypatch.setattr(_http._auth, "force_bearer", lambda **kwargs: pytest.fail("must not force re-auth"))
   stub_server.queue(
     _Response(401, b"unauthorized"),
     _Response(302, b"", headers={"Location": stub_server.endpoint + "/driver/v1/tasks/task-1-moved"}),

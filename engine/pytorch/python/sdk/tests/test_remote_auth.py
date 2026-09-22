@@ -176,7 +176,7 @@ def _device_started(**overrides):
 def test_device_flow_keeps_polling_on_authorization_pending(monkeypatch):
   calls = {"n": 0}
 
-  def fake_post(url, form, raise_on_error=True):
+  def fake_post(url, form, raise_on_error=True, **kwargs):
     if url == _auth.DEVICE_CODE_URL:
       return _device_started()
     calls["n"] += 1
@@ -198,7 +198,7 @@ def test_device_flow_slow_down_lengthens_the_poll_interval(monkeypatch):
     {"access_token": "AT", "id_token": "IT", "expires_in": 3600},
   ])
 
-  def fake_post(url, form, raise_on_error=True):
+  def fake_post(url, form, raise_on_error=True, **kwargs):
     if url == _auth.DEVICE_CODE_URL:
       return _device_started(interval=5, expires_in=60)
     return next(responses)
@@ -211,7 +211,7 @@ def test_device_flow_slow_down_lengthens_the_poll_interval(monkeypatch):
 
 
 def test_device_flow_raises_on_any_other_token_error(monkeypatch):
-  def fake_post(url, form, raise_on_error=True):
+  def fake_post(url, form, raise_on_error=True, **kwargs):
     if url == _auth.DEVICE_CODE_URL:
       return _device_started()
     return {"error": "access_denied", "error_description": "user declined"}
@@ -225,7 +225,7 @@ def test_device_flow_raises_on_any_other_token_error(monkeypatch):
 def test_device_flow_gives_up_once_expires_in_elapses(monkeypatch):
   clock = {"t": 0.0}
 
-  def fake_post(url, form, raise_on_error=True):
+  def fake_post(url, form, raise_on_error=True, **kwargs):
     if url == _auth.DEVICE_CODE_URL:
       return _device_started(interval=5, expires_in=10)
     return {"error": "authorization_pending"}
@@ -240,7 +240,7 @@ def test_device_flow_gives_up_once_expires_in_elapses(monkeypatch):
 # --- refresh(): carries forward tokens a refresh response omits ---
 
 def test_refresh_carries_forward_the_id_token_and_refresh_token_the_response_omits(monkeypatch):
-  def fake_post(url, form, raise_on_error=True):
+  def fake_post(url, form, raise_on_error=True, **kwargs):
     assert form["grant_type"] == "refresh_token"
     return {"access_token": "NEW_ACCESS", "expires_in": 3600}
 
@@ -253,7 +253,7 @@ def test_refresh_carries_forward_the_id_token_and_refresh_token_the_response_omi
 
 
 def test_refresh_raises_when_no_id_token_is_available_anywhere(monkeypatch):
-  monkeypatch.setattr(_auth, "_post", lambda url, form, raise_on_error=True: {"access_token": "NEW"})
+  monkeypatch.setattr(_auth, "_post", lambda url, form, raise_on_error=True, **kwargs: {"access_token": "NEW"})
   cached = _credentials(id_token=None)
   with pytest.raises(_auth.AuthError, match="id_token"):
     _auth._refresh(cached)
@@ -277,21 +277,21 @@ def _past_credentials(**overrides):
 
 def test_bearer_uses_the_cached_valid_id_token_without_any_network_call(monkeypatch):
   _auth.save(_future_credentials())
-  monkeypatch.setattr(_auth, "_refresh", lambda cached: pytest.fail("must not refresh a valid token"))
-  monkeypatch.setattr(_auth, "_device_flow", lambda: pytest.fail("must not run the device flow"))
+  monkeypatch.setattr(_auth, "_refresh", lambda cached, **kwargs: pytest.fail("must not refresh a valid token"))
+  monkeypatch.setattr(_auth, "_device_flow", lambda **kwargs: pytest.fail("must not run the device flow"))
   assert _auth.bearer() == "ID"
 
 
 def test_bearer_refreshes_an_expired_token_using_the_refresh_token(monkeypatch):
   _auth.save(_past_credentials())
-  monkeypatch.setattr(_auth, "_refresh", lambda cached: _future_credentials(id_token="REFRESHED_ID"))
+  monkeypatch.setattr(_auth, "_refresh", lambda cached, **kwargs: _future_credentials(id_token="REFRESHED_ID"))
   assert _auth.bearer() == "REFRESHED_ID"
 
 
 def test_bearer_propagates_a_network_fault_during_refresh(monkeypatch):
   _auth.save(_past_credentials())
 
-  def fake_refresh(cached):
+  def fake_refresh(cached, **kwargs):
     raise urllib.error.URLError("connection refused")
 
   monkeypatch.setattr(_auth, "_refresh", fake_refresh)
@@ -303,10 +303,10 @@ def test_bearer_falls_through_to_the_device_flow_on_an_oauth_rejection(monkeypat
   _auth.save(_past_credentials())
   device_flow_called = []
 
-  def fake_refresh(cached):
+  def fake_refresh(cached, **kwargs):
     raise _auth.AuthRejected("invalid_grant - Token has been expired or revoked")
 
-  def fake_device_flow():
+  def fake_device_flow(**kwargs):
     device_flow_called.append(True)
     return _future_credentials(id_token="FRESH_ID")
 
@@ -317,11 +317,11 @@ def test_bearer_falls_through_to_the_device_flow_on_an_oauth_rejection(monkeypat
 
 
 def test_bearer_runs_the_device_flow_when_no_credentials_are_cached(monkeypatch):
-  monkeypatch.setattr(_auth, "_device_flow", lambda: _future_credentials(id_token="FIRST_LOGIN_ID"))
+  monkeypatch.setattr(_auth, "_device_flow", lambda **kwargs: _future_credentials(id_token="FIRST_LOGIN_ID"))
   assert _auth.bearer() == "FIRST_LOGIN_ID"
 
 
 def test_force_bearer_always_runs_the_device_flow_even_with_a_valid_cache(monkeypatch):
   _auth.save(_future_credentials())
-  monkeypatch.setattr(_auth, "_device_flow", lambda: _future_credentials(id_token="FORCED_ID"))
+  monkeypatch.setattr(_auth, "_device_flow", lambda **kwargs: _future_credentials(id_token="FORCED_ID"))
   assert _auth.force_bearer() == "FORCED_ID"

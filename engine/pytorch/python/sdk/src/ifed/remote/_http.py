@@ -5,7 +5,6 @@ import json
 import os
 import random
 import shutil
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -13,6 +12,7 @@ import uuid
 
 from ifed.errors import DriverError
 from ifed.remote import _auth
+from ifed.remote._deadline import Deadline, DeadlineExceeded
 
 RETRIABLE_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
 MAX_ATTEMPTS = 5
@@ -55,8 +55,8 @@ class Driver:
       "POST", "/driver/v1/tasks", task, headers={IDEMPOTENCY_KEY_HEADER: uuid.uuid4().hex},
     )
 
-  def status(self, task_id: str) -> dict:
-    return self._json("GET", "/driver/v1/tasks/" + _segment(task_id))
+  def status(self, task_id: str, *, deadline=None) -> dict:
+    return self._json("GET", "/driver/v1/tasks/" + _segment(task_id), deadline=deadline)
 
   def attachment(self, task_id: str) -> dict:
     return self._json("GET", "/driver/v1/tasks/" + _segment(task_id) + "/attachment")
@@ -88,16 +88,18 @@ class Driver:
   def _iterations(task_id: str) -> str:
     return "/driver/v1/tasks/" + _segment(task_id) + "/iterations"
 
-  def _json(self, method: str, path: str, body=None, headers: dict | None = None):
+  def _json(self, method: str, path: str, body=None, headers: dict | None = None, *, deadline=None):
+    deadline = deadline or Deadline()
     payload = None if body is None else json.dumps(body).encode("utf-8")
     for step in ("anonymous", "authenticate", "reauthenticate"):
+      deadline.remaining()
       if step == "authenticate":
-        self._token = _auth.bearer()
+        self._token = _auth.bearer(deadline=deadline)
       elif step == "reauthenticate":
-        self._token = _auth.force_bearer()
+        self._token = _auth.force_bearer(deadline=deadline)
       try:
         return _parse(
-          _fetch(method, self.endpoint + path, payload, self._headers(payload, headers))
+          _fetch(method, self.endpoint + path, payload, self._headers(payload, headers), deadline=deadline)
         )
       except DriverError as error:
         if error.status != 401 or step == "reauthenticate":
@@ -269,22 +271,28 @@ def _drop_authorization(request) -> None:
       del store[name]
 
 
-def _fetch(method: str, url: str, payload, headers: dict) -> bytes:
+def _fetch(method: str, url: str, payload, headers: dict, *, deadline=None) -> bytes:
+  deadline = deadline or Deadline()
   request = urllib.request.Request(url, data=payload, headers=headers, method=method)
-  return _with_retry(f"{method} {safe_uri(url)}", lambda: _read(request, JSON_TIMEOUT))
+  return _with_retry(
+    f"{method} {safe_uri(url)}",
+    lambda: deadline.call(lambda: _read(request, deadline.remaining(JSON_TIMEOUT), deadline=deadline)),
+    deadline=deadline,
+  )
 
 
-def _read(request, timeout) -> bytes:
-  with _open(request, timeout) as response:
-    return response.read()
+def _read(request, timeout, *, deadline=None) -> bytes:
+  with _open(request, timeout, deadline=deadline) as response:
+    return (deadline or Deadline()).read(response)
 
 
-def _open(request, timeout):
+def _open(request, timeout, *, deadline=None):
   # urllib's HTTPError is a URLError subclass, so make the status explicit before retry sees it.
   try:
     return _OPENER.open(request, timeout=timeout)
   except urllib.error.HTTPError as error:
-    body = error.read().decode("utf-8", "replace")
+    with error:
+      body = (deadline or Deadline()).read(error).decode("utf-8", "replace")
     raise DriverError(
       f"{request.get_method()} {safe_uri(request.full_url)} failed: HTTP {error.code} {body[:500]}",
       status=error.code,
@@ -292,22 +300,28 @@ def _open(request, timeout):
     ) from error
 
 
-def _with_retry(what: str, call):
+def _with_retry(what: str, call, *, deadline=None):
+  deadline = deadline or Deadline()
   for attempt in range(1, MAX_ATTEMPTS + 1):
+    deadline.remaining()
     try:
-      return call()
+      result = call()
+      deadline.remaining()
+      return result
+    except DeadlineExceeded:
+      raise
     except DriverError as error:
       if attempt == MAX_ATTEMPTS or error.status not in RETRIABLE_STATUSES:
         raise
     except _TRANSIENT as error:
       if attempt == MAX_ATTEMPTS:
         raise DriverError(f"{what} failed after {MAX_ATTEMPTS} attempts: {error}") from error
-    _backoff(attempt)
+    _backoff(attempt, deadline=deadline)
 
 
-def _backoff(attempt: int) -> None:
+def _backoff(attempt: int, *, deadline=None) -> None:
   delay = min(BASE_BACKOFF_MS << (attempt - 1), MAX_BACKOFF_MS) + random.randint(0, 250)
-  time.sleep(delay / 1000.0)
+  (deadline or Deadline()).sleep(delay / 1000.0)
 
 
 def _parse(payload: bytes):

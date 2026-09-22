@@ -122,6 +122,13 @@ If waiting times out, this stops waiting and leaves the remote task running.
 unless `keep=True`; `keep` does not control cancellation. This option has no effect on
 local execution. `ifed.session()` accepts the same `cancel_on_exit` option.
 
+For remote managed tasks, `task.wait(timeout=seconds)` bounds the whole wait, including
+status requests, retries, authentication, and polling sleeps. An expired deadline raises
+`TimeoutError` without cancelling the task; call `wait()` again to continue waiting.
+`timeout=0` returns immediately with `TimeoutError` without sending a request. `timeout`
+and `poll` must be finite and nonnegative; omit `timeout` to wait without a deadline.
+If the error exits a `with` block, the handle's `cancel_on_exit` policy still applies.
+
 Save results directly from your script:
 
 ```python
