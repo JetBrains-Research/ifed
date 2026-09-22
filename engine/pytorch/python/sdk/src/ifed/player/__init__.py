@@ -350,7 +350,6 @@ def _compile(task_dir: str, work_dir: str, input_dir: str | None = None):
   report(result)
   return (
     result.model_pt, result.config_json, result.server_dir, result.init_state,
-    plan.export,
   )
 
 
@@ -393,7 +392,7 @@ def play_agent(task_dir: str, agent_state, dataset: tuple[str, list], *, device:
   plan_path = os.path.abspath(task_dir)
   work_dir = tempfile.mkdtemp(prefix="ifed-play-agent-")
 
-  model_pt, config_json, server_dir, _, _ = _compile(plan_path, work_dir)
+  model_pt, config_json, server_dir, _ = _compile(plan_path, work_dir)
 
   # the codec types the write from its own schema, so the caller's class identity is irrelevant
   agent_state_cls = type(agent_state)
@@ -428,7 +427,7 @@ def play_agent(task_dir: str, agent_state, dataset: tuple[str, list], *, device:
 
 def play(task_dir: str | None = None, agents: Agents = None, iterations: int = 1,
          work_dir: str | None = None, input_dir: str | None = None,
-         output_dir: str | None = None, *, device: str = "auto") -> Any:
+         *, device: str = "auto") -> Any:
   """Rehearses how a plan is really executed, discovery over the task directory included.
 
   With no argument the task directory is found from the script being run, so a plan says
@@ -437,21 +436,21 @@ def play(task_dir: str | None = None, agents: Agents = None, iterations: int = 1
   plan_path = os.path.abspath(task_dir) if task_dir is not None else _project_dir()
   return _play(
     lambda work: _compile(plan_path, work, input_dir=input_dir),
-    agents=agents, iterations=iterations, work_dir=work_dir, output_dir=output_dir, device=device,
+    agents=agents, iterations=iterations, work_dir=work_dir, device=device,
   )
 
 
 def play_plan(plan: Any, agents: Agents = None, iterations: int = 1,
               work_dir: str | None = None, input_dir: str | None = None,
-              output_dir: str | None = None, announce: bool = True, *, device: str = "auto") -> Any:
+              announce: bool = True, *, device: str = "auto") -> Any:
   """play() for a plan held as live objects — notebook cells, a script — with no task directory.
 
-  `plan` is anything carrying `model`, `init`, `prepare`, `aggregate`, `finalize` and `export`.
+  `plan` is anything carrying `model`, `init`, `prepare`, `aggregate` and `finalize`.
   `announce` prints where a caller-owned `work_dir` left its artifacts.
   """
   return _play(
     lambda work: _compile_plan(plan, work, input_dir=input_dir),
-    agents=agents, iterations=iterations, work_dir=work_dir, output_dir=output_dir,
+    agents=agents, iterations=iterations, work_dir=work_dir,
     announce=announce, device=device,
   )
 
@@ -482,7 +481,6 @@ def _compile_plan(plan, work_dir: str, input_dir: str | None):
   report(result)
   return (
     result.model_pt, result.config_json, result.server_dir, result.init_state,
-    getattr(plan, "export", None),
   )
 
 
@@ -522,10 +520,9 @@ class Run:
     os.makedirs(work_dir, exist_ok=True)
     self.work_dir = work_dir
     self.iteration = 0
-    model_pt, config_json, server_dir, init_state, export_fn = compile_fn(work_dir)
+    model_pt, config_json, server_dir, init_state = compile_fn(work_dir)
     self._model_pt = model_pt
     self._config_json = config_json
-    self._export_fn = export_fn
     meta_map = _read_dataset_meta(config_json)
 
     self._agent_dirs: list[str] = []
@@ -551,11 +548,6 @@ class Run:
   @property
   def agents(self) -> int:
     return len(self._agent_dirs)
-
-  @property
-  def exports(self) -> bool:
-    """Whether the plan defines export()."""
-    return self._export_fn is not None
 
   def seed(self, state) -> None:
     """Continue from a state built here rather than from the last iteration's."""
@@ -586,12 +578,6 @@ class Run:
     """The current server state, decoded."""
     return load_state(self._server_state_path, server_state_cls(self._abi.bundle_path))
 
-  def export(self, state, out_dir: str) -> None:
-    if self._export_fn is None:
-      raise ValueError("the plan has no export()")
-    os.makedirs(out_dir, exist_ok=True)
-    self._export_fn(state, out_dir)
-
 
 def run_plan(plan: Any, *, agents: Agents = None, work_dir: str,
              input_dir: str | None = None, device: str = "auto") -> Run:
@@ -603,7 +589,7 @@ def run_plan(plan: Any, *, agents: Agents = None, work_dir: str,
 
 
 def _play(compile_fn, *, agents: Agents, iterations: int,
-          work_dir: str | None, output_dir: str | None, announce: bool = True,
+          work_dir: str | None, announce: bool = True,
           device: str = "auto"):
   """The pipeline itself: materialize the agents, then prepare/train/aggregate/finalize."""
   cleanup = work_dir is None
@@ -616,10 +602,6 @@ def _play(compile_fn, *, agents: Agents, iterations: int,
     run.step()
 
   result = run.state()
-
-  if output_dir is not None and run.exports:
-    run.export(result, output_dir)
-    print(f"exported result to {output_dir}")
 
   print(f"done — {iterations} iteration(s), {run.agents} agent(s), device={run.device}")
   if not cleanup and announce:

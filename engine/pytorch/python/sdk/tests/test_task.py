@@ -61,9 +61,9 @@ def test_plan_name_is_the_model_class_name():
   assert _plan().name == "Model"
 
 
-def test_plan_export_and_input_dir_default_to_none():
+def test_plan_input_dir_defaults_to_none():
   plan = _plan()
-  assert (plan.export, plan.input_dir) == (None, None)
+  assert plan.input_dir is None
 
 
 # --- Plan.init_state: init() run once ---
@@ -308,12 +308,6 @@ def test_local_task_reports_a_missing_parquet_before_compiling(tmp_path):
   assert task.work_dir is None
 
 
-def test_local_task_export_without_an_export_callback_says_so():
-  task = submit(_plan(), LocalDatastore())
-  with pytest.raises(ValueError, match="export"):
-    task.export(os.devnull)
-
-
 def test_local_task_cannot_be_cancelled():
   task = submit(_plan(), LocalDatastore())
   with pytest.raises(ValueError, match="cancel"):
@@ -407,16 +401,6 @@ def test_local_task_keep_preserves_the_scratch_dir(fake_player):
   task.close()
   assert os.path.isdir(task.work_dir)
   shutil.rmtree(task.work_dir, ignore_errors=True)
-
-
-def test_local_task_export_runs_the_plans_export_on_the_result(fake_player, tmp_path):
-  calls, store = fake_player
-  exported = []
-  out_dir = tmp_path / "out"
-  with submit(_plan(export=lambda state, d: exported.append((state, d))), store) as task:
-    task.export(str(out_dir))
-  assert exported == [("state", str(out_dir))]
-  assert out_dir.is_dir()
 
 
 # --- session(): the same dispatch, one iteration per step() ---
@@ -590,22 +574,6 @@ def test_local_session_keep_preserves_the_scratch_dir(fake_run):
   handle.close()
   assert os.path.isdir(handle.work_dir)
   shutil.rmtree(handle.work_dir, ignore_errors=True)
-
-
-def test_local_session_export_runs_the_plans_export_on_the_current_state(fake_run, tmp_path):
-  calls, runs, store = fake_run
-  exported = []
-  out_dir = tmp_path / "out"
-  with session(_plan(export=lambda state, d: exported.append((state, d))), store) as handle:
-    handle.step(None).result()
-    handle.export(str(out_dir))
-  assert exported == [("state-1", str(out_dir))]
-  assert out_dir.is_dir()
-
-
-def test_local_session_export_without_an_export_callback_says_so():
-  with pytest.raises(ValueError, match="export"):
-    session(_plan(), LocalDatastore()).export(os.devnull)
 
 
 def test_local_step_is_a_future_and_rejects_overlap(fake_run, monkeypatch):

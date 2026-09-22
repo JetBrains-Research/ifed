@@ -1359,21 +1359,6 @@ def test_a_seed_you_pass_yourself_wins_over_the_net():
   assert _with_net(MyNet(), strategy=FedSgd(chosen)).init().params is chosen
 
 
-def test_an_export_callable_on_the_strategy_is_not_picked_up():
-  def write(state, out_dir):
-    ...
-
-  strategy = FedAvg()
-  strategy.export = write
-  assert _floor(strategy=strategy).export is None
-
-
-def test_a_non_callable_export_on_the_strategy_is_not_rejected_either():
-  strategy = FedAvg()
-  strategy.export = 42
-  assert _floor(strategy=strategy).export is None
-
-
 def test_input_dir_must_be_a_path():
   with pytest.raises(TypeError, match="input_dir"):
     _floor(input_dir=42)

@@ -2,32 +2,47 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Tasks](README.md) / Viewing results
 
-A task's result is the final iteration's `ServerState`. You decide what comes out of it by defining a module-level `export(state, dir)` in the plan. `export` runs in the tool after the task completes — on `task run`, including when you re-attach to a detached task with `--resume`. It receives the final `ServerState` and writes whatever files it wants into `dir`. Point `dir` at a directory with `--output`.
+A task's result is the final iteration's `ServerState`.
 
-## Define `export`
+## PyTorch: save results in your script
+
+`task.result()` returns the decoded state. Use ordinary Python to write weights, metrics,
+or other output:
 
 ```python
-import json, os
+import torch
 
-def export(state: ServerState, dir) -> None:
-  with open(os.path.join(str(dir), "stats.json"), "w") as f:
-    json.dump({"vocabs": dict(state.vocabs), "scale": dict(state.scale)}, f, indent=2)
+with ifed.submit(plan, datastore) as task:
+  state = task.result()
+torch.save(state.params, "model.pt")
 ```
 
-`export` is optional. If the plan defines no `export`, the raw `result.state` blob lands in `--output` instead.
+A client-driven session exposes its latest state through `session.result()`. Each
+`session.step()` returns a Future whose `result()` is that iteration's state.
 
-See the [trigger example](../../../examples/trigger/prepare/server.py) — its `export` writes `stats.json`, which the follow-up training task then reads as a data asset.
+To reopen an existing task, build the local plan and pass its task ID as `attach_to`:
 
-## Run with `--output`
+```python
+with ifed.submit(plan, datastore, attach_to=task_id) as task:
+  state = task.result()
+torch.save(state.params, "model.pt")
+```
 
-`--output <dir>` names the directory results are written into. It works on a fresh `task run` and on `task run --resume`:
+Use `ifed.session(..., attach_to=task_id)` for client-driven tasks. See the
+[SDK reference](pytorch/sdk-reference.md) for cancellation and attachment behavior.
+
+## Kotlin: download the result with the CLI
+
+`--output <dir>` names the directory for the raw `result.state` artifact:
 
 ```bash
 ifed task run my_task --output ./results
 ifed task run my_task --resume <task-id> --output ./results
 ```
 
-Both paths have the local plan (the task directory is always passed), so both run `export`. After the run, `./results` holds whatever `export` produced (`stats.json` above) — or the raw `result.state` blob if the plan defines no `export`.
+`--resume` waits for the existing task and downloads its result without creating another task.
+It requires a remote server; `--server simulation` is not supported because the simulated
+stack lives only as long as the process that started it.
 
 ## Status during the run
 
@@ -37,14 +52,6 @@ ifed task status <task-id> --server stgn
 ```
 
 Returns a snapshot of the task's progress (current iteration, errors-so-far, terminal state). Use `--plain` for one-line output suitable for scripting.
-
-## Re-attach to a detached task
-
-```bash
-ifed task run my_task --resume <task-id> --output ./results
-```
-
-If an earlier run detached before the task finished (it crashed, or you passed `--no-wait`), `--resume` attaches to the existing task by id, blocks until it terminates, then runs `export` into `./results`. It skips upload and task creation but still compiles the local plan to run `export`. Renders the live TUI panel by default; `--plain` disables it. `--resume` needs a remote server — `--server simulation` is rejected, since a simulated stack lives only as long as the run that started it.
 
 ## Logs from agents
 
@@ -62,5 +69,5 @@ GCP project is auto-detected from `gcloud config`. Override with `--project <id>
 
 - [CLI: task](../cli/task.md) — every flag.
 - [Running tasks](running.md) — how to launch one.
-- [Server callbacks](pytorch/server-callbacks.md) — `init` and `export` in the plan lifecycle.
+- [Server callbacks](pytorch/server-callbacks.md) — initialization, iteration callbacks, and reading results.
 - [Troubleshooting](troubleshooting.md) — what error categories surface in `task status`.

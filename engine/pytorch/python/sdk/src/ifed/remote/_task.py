@@ -1,4 +1,4 @@
-"""The handles ``submit()`` and ``session()`` return: poll or step, decode, export, stop."""
+"""The handles ``submit()`` and ``session()`` return: poll or step, decode, stop."""
 
 import html
 import math
@@ -36,8 +36,6 @@ class Task:
     driver: Optional[Driver],
     work_dir: str,
     prepare: Optional[Callable[..., Any]],
-    export: Optional[Callable[[Any, str], None]] = None,
-    name: str = "",
     url: Optional[str] = None,
     metrics_url: Optional[str] = None,
     keep: bool = False,
@@ -48,8 +46,6 @@ class Task:
     self.metrics_url = metrics_url
     self._driver = driver
     self._prepare = prepare
-    self._export = export
-    self._name = name
     self._work_dir = work_dir
     self._result: Any = None
     self._decoded = False
@@ -110,15 +106,6 @@ class Task:
     self._result = self._decode(status["result"])
     self._decoded = True
     return self._result
-
-  def export(self, out_dir: str) -> None:
-    """Run the plan's ``export(state, out_dir)`` on the decoded result."""
-    if self._export is None:
-      raise ValueError(
-        f"plan '{self._name or self.task_id}' has no export(); pass export= to submit()"
-      )
-    os.makedirs(out_dir, exist_ok=True)
-    self._export(self.result(), out_dir)
 
   def cancel(self, force: bool = False) -> dict:
     """Ask the driver to cancel the task."""

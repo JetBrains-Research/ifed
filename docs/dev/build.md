@@ -26,7 +26,7 @@
    java -jar tool/build/libs/tool-1.0.0-all.jar task kotlin .tmp/mytask
    ```
 
-5. Run the task and write results to a directory (the plan's `export()` populates it):
+5. Run the task and download its `result.state` artifact to a directory:
 
    ```bash
    java -jar tool/build/libs/tool-1.0.0-all.jar task run .tmp/mytask --server http://localhost:15080 --output .tmp/mytask/results

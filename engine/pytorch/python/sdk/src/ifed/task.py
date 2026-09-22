@@ -2,7 +2,7 @@
 
 The datastore decides where the run happens: ``FederatedDatastore`` submits to a driver and
 real agents train on their own data; ``LocalDatastore`` runs the same plan in this process
-over parquet files. Both return a handle with ``wait()``, ``result()`` and ``export()``.
+over parquet files. Both return a handle with ``wait()`` and ``result()``.
 
 ``session(plan, datastore)`` runs one iteration at a time: ``step()`` returns a Future
 whose result is the new server state. The next step continues from that state.
@@ -42,7 +42,6 @@ class Plan:
   prepare: Optional[Callable[..., Any]] = None
   aggregate: Optional[Callable[..., Any]] = None
   finalize: Optional[Callable[..., Any]] = None
-  export: Optional[Callable[[Any, str], None]] = None
   # Where the build reads from: the directory the compile step stands in, so init() and the
   # model's __init__ read their files relative to it. The CLI's --input sets it; None
   # compiles where the caller stands.
@@ -429,13 +428,6 @@ class LocalTask:
     self._run()
     return self._state
 
-  def export(self, out_dir: str) -> None:
-    """Run the plan's ``export(state, out_dir)`` on the result."""
-    if self._plan.export is None:
-      raise ValueError(f"plan '{self._plan.name}' has no export(); pass export= to Plan()")
-    os.makedirs(out_dir, exist_ok=True)
-    self._plan.export(self.result(), out_dir)
-
   def cancel(self, force: bool = False) -> NoReturn:
     raise ValueError(
       "a local run has nothing to cancel: it happens inside wait()/result(), so it is either "
@@ -533,13 +525,6 @@ class LocalSession:
     """Wait for the latest step, or return the initial state if no step has started."""
     latest = self._steps.latest
     return latest.result() if latest is not None else deepcopy(self._plan._initial)
-
-  def export(self, out_dir: str) -> None:
-    """Run the plan's ``export(state, out_dir)`` on the current state."""
-    if self._plan.export is None:
-      raise ValueError(f"plan '{self._plan.name}' has no export(); pass export= to Plan()")
-    os.makedirs(out_dir, exist_ok=True)
-    self._plan.export(self.result(), out_dir)
 
   def cancel(self, force: bool = False) -> NoReturn:
     raise ValueError("local iterations cannot be cancelled while running; close() waits for the active step.")

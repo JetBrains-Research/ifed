@@ -203,7 +203,7 @@ class BinaryMetrics(Metrics):
     ``accuracy``, ``precision``, ``recall``, ``f1``, ``fpr``, ``fnr``, ``tnr``
     and ``roc_auc`` + ``pr_auc`` when the histogram is present. The derived bundle
     holds only scalars; the histogram survives on the aggregated bundle across the
-    ``+=`` merge (read it in ``export()`` to plot the curve).
+    ``+=`` merge (read it from ``task.result()`` to plot the curve).
 
   The histogram bins ``sigmoid(logit)`` by label; because the bins sum across
   agents, both pooled AUCs are exact up to bin resolution (≈1e-3 at 100, ≈1e-4

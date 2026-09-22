@@ -122,6 +122,17 @@ If waiting times out, this stops waiting and leaves the remote task running.
 unless `keep=True`; `keep` does not control cancellation. This option has no effect on
 local execution. `ifed.session()` accepts the same `cancel_on_exit` option.
 
+Save results directly from your script:
+
+```python
+with ifed.submit(plan, datastore) as task:
+    state = task.result()
+torch.save(state.params, "model.pt")
+```
+
+`Plan` contains computation callbacks; saving and plotting use ordinary Python after
+`result()`. There is no export callback or handle `export()` method.
+
 `session.step(state=None)` starts one iteration in the background and returns a standard
 `concurrent.futures.Future`. Only one iteration may run per session. Local runs execute
 in sequence within one Python process; remote sessions can run independently:
@@ -1490,7 +1501,7 @@ return AgentState(params=dump_params(), metrics=self.metrics.collect())
 **`BinaryMetrics(threshold: float = 0.0, auc_bins: int = 0)`** — binary classification confusion matrix, optionally with a score histogram for ROC-AUC and PR-AUC. Subclass of `Metrics` (so `track_*`/`collect` are available). Reserves `n`, `tp`, `fp`, `tn`, `fn`, `roc_pos`, `roc_neg` for `update()` — the last two regardless of `auc_bins`.
 
 - `threshold` — decision boundary applied to the raw logits in `update()`: a row is predicted positive when `logit > threshold`. The default `0.0` corresponds to a sigmoid probability of 0.5 (since `sigmoid(0) = 0.5`); raise it to demand more confidence before predicting positive, lower it to predict positive more readily.
-- `auc_bins` — number of equal-width buckets over `sigmoid(logit)` for the score histogram. `0` (default) tracks only the confusion matrix. When `> 0`, `update()` also accumulates one `roc_pos`/`roc_neg` `List[float]` per stage under `collect().histograms` (keys `{stage}roc_pos`/`{stage}roc_neg`), each summed element-wise across agents so [`classification_metrics`](#server-side-aggregation) adds pooled `roc_auc` and `pr_auc` (exact up to bin resolution — ≈1e-3 at 100, ≈1e-4 at 500). The histograms stay in the aggregated bundle and survive the `+=` merge, so `export()` can read them to plot the curve.
+- `auc_bins` — number of equal-width buckets over `sigmoid(logit)` for the score histogram. `0` (default) tracks only the confusion matrix. When `> 0`, `update()` also accumulates one `roc_pos`/`roc_neg` `List[float]` per stage under `collect().histograms` (keys `{stage}roc_pos`/`{stage}roc_neg`), each summed element-wise across agents so [`classification_metrics`](#server-side-aggregation) adds pooled `roc_auc` and `pr_auc` (exact up to bin resolution — ≈1e-3 at 100, ≈1e-4 at 500). The histograms stay in the aggregated bundle and survive the `+=` merge, so your script can read them from `task.result()` to plot the curve.
 
 **`update(self, logits: torch.Tensor, targets: torch.Tensor, ctx: EvalContext) -> None`** — accumulate TP/FP/TN/FN/N, plus the score histogram when `auc_bins > 0`.
 
@@ -1582,7 +1593,7 @@ params = weighted_fedavg([s.params for s in agent_states], weights)
 
 - `bundle` — the aggregated `MetricsBundle` from `aggregate_metrics`.
 - `target_tpr` — when set (requires `auc_bins>0`), also selects an operating point from the pooled ROC histogram: the highest threshold whose pooled TPR still clears `target_tpr`. Adds `tuned_threshold` (the threshold **as a logit**, ready for `BinaryMetrics(threshold=...)`), `tuned_tpr` and `tuned_fpr` per stage — `metrics += classification_metrics(metrics, target_tpr=0.95)`.
-- `roc_auc`/`pr_auc` are `0.0` if a stage saw only one class. The `roc_pos`/`roc_neg` histograms stay in the aggregated bundle and survive the `+=` merge (read them in `export()` to plot the curve).
+- `roc_auc`/`pr_auc` are `0.0` if a stage saw only one class. The `roc_pos`/`roc_neg` histograms stay in the aggregated bundle and survive the `+=` merge (read them from `task.result()` to plot the curve).
 - **Requires** — a non-zero `n` plus at least one of `tp`/`fp`/`tn`/`fn` under the same prefix.
 
 **`multiclass_metrics(bundle: MetricsBundle, num_classes: int) -> MetricsBundle`** — add `accuracy`, per-class `precision_{i}`/`recall_{i}`/`f1_{i}`, and `macro_*` from per-class confusion counts.

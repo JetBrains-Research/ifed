@@ -57,7 +57,7 @@ Pass `auc_bins > 0` to `BinaryMetrics` to also accumulate a score histogram. Eac
 self.metrics = BinaryMetrics(auc_bins=100)   # accuracy/precision/recall/f1 + roc_auc + pr_auc
 ```
 
-The histogram travels as one `List[float]` per stage under `collect().histograms` — keys `{stage}roc_pos` / `{stage}roc_neg`, each `auc_bins` long. `aggregate_metrics` sums those lists element-wise across agents, so the server reconstructs the pooled curves. `classification_metrics` reads them to add the AUC scalars; the histograms stay in the aggregated bundle and survive the `+=` merge, so you can read `state.metrics.histograms["after_train_roc_pos"]` in `export()` to plot the curve. Both AUCs are `0.0` when a stage saw only one class (AUC needs both positives and negatives). Prefer `pr_auc` over `roc_auc` on heavily imbalanced data, where ROC-AUC looks deceptively high.
+The histogram travels as one `List[float]` per stage under `collect().histograms` — keys `{stage}roc_pos` / `{stage}roc_neg`, each `auc_bins` long. `aggregate_metrics` sums those lists element-wise across agents, so the server reconstructs the pooled curves. `classification_metrics` reads them to add the AUC scalars; the histograms stay in the aggregated bundle and survive the `+=` merge, so you can read `state.metrics.histograms["after_train_roc_pos"]` after `task.result()` to plot the curve. Both AUCs are `0.0` when a stage saw only one class (AUC needs both positives and negatives). Prefer `pr_auc` over `roc_auc` on heavily imbalanced data, where ROC-AUC looks deceptively high.
 
 ### Generic tracking
 
@@ -156,7 +156,7 @@ From the pooled binary confusion counts (`tp`/`fp`/`tn`/`fn`/`n`) it adds, per s
 | `fnr` | `fn / (fn + tp)` | false-negative rate (miss rate) |
 | `tnr` | `tn / (tn + fp)` | true-negative rate (specificity) |
 
-`recall` already *is* TPR, so no separate `tpr` key is emitted. When the accumulator carried a score histogram (`BinaryMetrics(auc_bins>0)`) it reads `bundle.histograms` (`{stage}roc_pos` / `{stage}roc_neg`) to add `roc_auc` and `pr_auc` (both `0.0` if a stage saw only one class); those histograms stay in the aggregated bundle and survive the `+=` merge — read them in `export()` to plot the pooled ROC curve.
+`recall` already *is* TPR, so no separate `tpr` key is emitted. When the accumulator carried a score histogram (`BinaryMetrics(auc_bins>0)`) it reads `bundle.histograms` (`{stage}roc_pos` / `{stage}roc_neg`) to add `roc_auc` and `pr_auc` (both `0.0` if a stage saw only one class); those histograms stay in the aggregated bundle and survive the `+=` merge — read them after `task.result()` to plot the pooled ROC curve.
 
 **Operating-point tuning.** Pass `target_tpr` (requires `auc_bins>0`) to also pick a decision threshold from the *pooled* ROC histogram — the highest threshold whose pooled TPR still clears the target. It adds three keys per stage:
 
@@ -174,20 +174,22 @@ metrics += classification_metrics(metrics, target_tpr=0.95)
 
 The tuning reads the pooled histogram, so it needs no agent→server traffic beyond the `auc_bins` you already pay for.
 
-**Plotting the pooled curve.** The summed histogram survives into the final `ServerState` (carry the bundle through `finalize`), so `export()` can sweep it into ROC points:
+**Plotting the pooled curve.** The summed histogram survives into the final `ServerState` (carry the bundle through `finalize`), so your script can sweep it into ROC points after `task.result()`:
 
 ```python
-def export(state: ServerState, dir) -> None:
-  pos = state.metrics.histograms["after_train_roc_pos"]
-  neg = state.metrics.histograms["after_train_roc_neg"]
-  total_pos, total_neg = sum(pos) or 1.0, sum(neg) or 1.0
-  tp = fp = 0.0
-  points = []
-  for k in range(len(pos) - 1, -1, -1):   # sweep threshold high→low
-    tp += pos[k]; fp += neg[k]
-    points.append({"fpr": fp / total_neg, "tpr": tp / total_pos})
-  with open(os.path.join(str(dir), "roc.json"), "w") as f:
-    json.dump(points, f, indent=2)
+import json
+
+state = task.result()
+pos = state.metrics.histograms["after_train_roc_pos"]
+neg = state.metrics.histograms["after_train_roc_neg"]
+total_pos, total_neg = sum(pos) or 1.0, sum(neg) or 1.0
+tp = fp = 0.0
+points = []
+for k in range(len(pos) - 1, -1, -1):   # sweep threshold high→low
+  tp += pos[k]; fp += neg[k]
+  points.append({"fpr": fp / total_neg, "tpr": tp / total_pos})
+with open("roc.json", "w") as f:
+  json.dump(points, f, indent=2)
 ```
 
 #### `multiclass_metrics(metrics, num_classes)`

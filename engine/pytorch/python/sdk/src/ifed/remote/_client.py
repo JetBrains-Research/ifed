@@ -127,8 +127,6 @@ def submit_to_driver(
       driver=driver,
       work_dir=work_dir,
       prepare=plan.prepare,
-      export=plan.export,
-      name=plan.name,
       url=status.get("taskUrl"),
       metrics_url=status.get("metricsUrl"),
       keep=keep,
@@ -235,7 +233,7 @@ def attach_to_driver(plan, store, task_id, *, client_driven, keep=False, cancel_
   work_dir = tempfile.mkdtemp(prefix="ifed-attach-")
   try:
     options = dict(task_id=task_id, driver=driver, work_dir=work_dir, prepare=plan.prepare,
-                   export=plan.export, name=plan.name, keep=keep, cancel_on_exit=cancel_on_exit)
+                   keep=keep, cancel_on_exit=cancel_on_exit)
     if client_driven:
       if snapshot.get("currentStatePath") is None or snapshot.get("currentState") is None:
         raise ValueError(f"task {task_id} has no saved initial or successful state to restore")

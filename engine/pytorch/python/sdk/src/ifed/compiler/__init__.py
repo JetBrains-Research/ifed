@@ -9,12 +9,11 @@ __all__ = ["CompileResult", "Compiler", "LoadedPlan", "compile_plan", "detect", 
 class LoadedPlan:
   """A plan read off disk: the objects the Compiler needs, plus where they came from."""
 
-  def __init__(self, model, plan_dir, callbacks, init, export):
+  def __init__(self, model, plan_dir, callbacks, init):
     self.model = model
     self.plan_dir = plan_dir
     self.callbacks = callbacks
     self.init = init
-    self.export = export
 
 
 def load(*sources: str) -> LoadedPlan:
@@ -30,7 +29,6 @@ def load(*sources: str) -> LoadedPlan:
     plan_dir=plan_dir,
     callbacks=resolve_callbacks(modules),
     init=init,
-    export=_first(modules, "export"),
   )
 
 

@@ -27,7 +27,7 @@ Common flags:
 ```bash
 ifed task run my_task --no-wait        # don't block until completion
 ifed task run my_task --no-cleanup     # keep simulation temp files for debugging
-ifed task run my_task --output ./results  # run the plan's export() into ./results
+ifed task run my_task --output ./results  # download result.state into ./results
 ifed task run my_task --plain          # disable TUI, single-line carriage-return output
 ```
 

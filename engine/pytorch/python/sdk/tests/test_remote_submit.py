@@ -290,7 +290,7 @@ def stub():
   server.close()
 
 
-_PLAN_FIELDS = ("model", "init", "prepare", "aggregate", "finalize", "export", "input_dir")
+_PLAN_FIELDS = ("model", "init", "prepare", "aggregate", "finalize", "input_dir")
 _SUBMIT_ARGS = ("iterations", "metrics", "metrics_project", "keep", "cancel_on_exit", "attach_to")
 
 

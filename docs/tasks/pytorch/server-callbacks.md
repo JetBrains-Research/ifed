@@ -2,25 +2,21 @@
 
 [IFED](../../../README.md) / [Docs](../../README.md) / [Tasks](../README.md) / [PyTorch](README.md) / Server callbacks
 
-Server-side logic in `plan.py` is plain Python — it runs in embedded CPython, not TorchScript. Define three module-level functions plus optional `init` and `export` helpers, and a `__main__` block for [play mode](#play-mode). `prepare`, `aggregate`, and `finalize` run on the executor every iteration; `init` runs once at compile time in the tool and ships its result with the task; `export` runs in the tool after the task completes.
+Server-side callbacks are plain Python, executed in embedded CPython. The builders supply
+these callbacks; a handwritten `ifed.Plan` takes `init`, `prepare`, `aggregate`, and `finalize`.
+`init()` runs locally when compiling a new task and its result is uploaded with the plan.
+`prepare`, `aggregate`, and `finalize` run on the executor every iteration.
 
 ## Required functions
 
 | Function | Signature | Description |
 |---|---|---|
+| `init` | `() -> ServerState` | Create the initial state locally at compile time. |
 | `prepare` | `(ServerState) -> tuple[AgentState, InterState]` | Split server state for agents and server scratch. |
 | `aggregate` | `(list[AgentState]) -> AggrState` | Combine agent contributions (e.g., FedAvg). |
 | `finalize` | `(AggrState, InterState) -> ServerState` | Produce next iteration's server state. |
 
-Optional:
-
-| Function | Signature | Description |
-|---|---|---|
-| `init` | `(dir: Optional[Path]) -> ServerState` | First iteration's state, **computed at compile time in the tool** and shipped with the task. `dir` is the `--input` directory, or `None` when there is none. Omit it to default-seed (see below). |
-| `export` | `(state, dir) -> None` | Runs in the tool after the task completes. Receives the final `ServerState`; writes result files into the `--output` directory. |
-| `test` | `() -> None` | Eager-mode smoke test for `ifed task play`. |
-
-There is no required combination — a plan may define any, all, or none of `init`/`export`.
+Read results with `task.result()` or `session.result()` and save them in your script.
 
 ## State flow
 
@@ -94,31 +90,37 @@ class InterState(NamedTuple):
 
 The field names are arbitrary — pick whatever fits. The platform serializes these via the artifact storage layer (tensors and plain Python data round-trip automatically).
 
-### Default seeding without `init`
+### Initial model weights
 
-Omit `init` and the plan default-seeds: `model_params` starts as `None`. The compiled `load_params` macro skips a `None` param dict, so iteration-1 agents keep the weights baked into `model.pt`. From iteration 2 on, `finalize` writes the aggregated params into `ServerState` and they flow normally. Type the seeded field accordingly:
+To start from the weights baked into `model.pt`, return `None` for the model parameters in
+`init()`. The compiled `load_params` macro skips a `None` parameter dictionary. From the
+second iteration, `finalize` supplies the aggregated parameters:
 
 ```python
 class ServerState(NamedTuple):
   model_params: Optional[Dict[str, torch.Tensor]]
   round: int
+
+def init() -> ServerState:
+  return ServerState(model_params=None, round=0)
 ```
 
 The agent-input `params` field is `Optional[Dict[str, torch.Tensor]]` for the same reason.
 
-### Writing results with `export`
+### Saving results
 
-A task's result is the final `ServerState`. Define `export(state, dir)` to turn it into files — it runs in the tool after the task completes and writes into the `--output` directory:
+A task's result is the final `ServerState`. Save the returned values directly in your script:
 
 ```python
-import json, os
+import torch
 
-def export(state: ServerState, dir) -> None:
-  with open(os.path.join(str(dir), "stats.json"), "w") as f:
-    json.dump({"vocabs": dict(state.vocabs), "scale": dict(state.scale)}, f, indent=2)
+with ifed.submit(plan, datastore) as task:
+  state = task.result()
+torch.save(state.model_params, "model.pt")
 ```
 
-Without `export`, the raw `result.state` blob lands in `--output`. See [viewing results](../viewing-results.md) and the [trigger example](../../../examples/trigger/prepare/server.py).
+A session returns its current state through `session.result()`; each `step()` returns a
+Future whose `result()` is that iteration's state. See [viewing results](../viewing-results.md).
 
 ## FedAvg recipe
 
@@ -223,7 +225,7 @@ class IrisClassifier(FederatedModel):
 
 The mechanism works in two contexts:
 
-- **Server callbacks** (`prepare`, `aggregate`, `finalize` on the executor each iteration, and `init`/`export` in the tool) run as embedded CPython and write to stdout, which the tool/simulator captures and forwards.
+- **Server callbacks** (`prepare`, `aggregate`, `finalize`) run in embedded CPython on the executor and write to stdout, which the simulator captures and forwards. `init()` and result-saving code run in the task script’s Python process.
 - **TorchScript hot path** (`source`, `forward`, `loss`, `evaluate`) compiles `print(...)` to `prim::Print`, which libtorch routes through `std::cout` of the agent worker subprocess. The simulator captures it the same way.
 
 Tracing is only active in simulation mode (`--server simulation`). When the same plan runs against a remote cluster, the workers are remote and their stdout never reaches your terminal — use [agent log streaming](../../features/error-reporting.md) instead.
