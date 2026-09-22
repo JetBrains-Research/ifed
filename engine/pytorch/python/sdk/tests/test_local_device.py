@@ -72,7 +72,7 @@ def test_unavailable_device_fails_before_compilation(monkeypatch, tmp_path, entr
         task.wait()
     else:
       with ifed.session(_plan(), _store(), device=device) as session:
-        session.step(None)
+        session.step(None).result()
 
 
 @pytest.mark.parametrize("entry", [ifed.submit, ifed.session])
@@ -107,8 +107,8 @@ def test_selected_device_reaches_real_native_rounds(monkeypatch, entry, device):
       state = task.wait().result()
   else:
     with ifed.session(_plan(), _store(), device=device) as session:
-      session.step(None)
-      state = session.step(None)
+      session.step(None).result()
+      state = session.step(None).result()
   assert devices == [expected, expected]
   assert state.round == 2
   assert state.metrics.scalars["n"] == 4

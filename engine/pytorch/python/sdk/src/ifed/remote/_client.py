@@ -34,6 +34,7 @@ def submit_to_driver(
   metrics=None,
   metrics_project=None,
   keep: bool = False,
+  cancel_on_exit: bool = True,
 ):
   """Submit a federated task to a remote IFED driver and return a handle.
 
@@ -117,7 +118,7 @@ def submit_to_driver(
       **common,
     ))
     kind = Session if client_driven else Task
-    extra = {"source": refs[STATE_NAME]} if client_driven else {}
+    extra = {"source": refs[STATE_NAME], "initial_state": plan._initial} if client_driven else {}
     task = kind(
       task_id=status["taskId"],
       driver=driver,
@@ -128,6 +129,7 @@ def submit_to_driver(
       url=status.get("taskUrl"),
       metrics_url=status.get("metricsUrl"),
       keep=keep,
+      cancel_on_exit=cancel_on_exit,
       **extra,
     )
   finally:

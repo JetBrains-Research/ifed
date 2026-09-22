@@ -33,7 +33,7 @@ with ifed.submit(plan, local_data, device="cpu") as task:
     state = task.wait().result()
 
 with ifed.session(plan, local_data, device="mps") as session:
-    state = session.step(None)
+    state = session.step().result()
 ```
 
 | Value | Behavior |

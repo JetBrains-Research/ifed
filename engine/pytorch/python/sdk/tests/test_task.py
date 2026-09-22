@@ -2,6 +2,8 @@
 
 import dataclasses
 import os
+from concurrent.futures import Future
+from threading import Event, Thread
 from typing import NamedTuple, Optional
 
 import pytest
@@ -385,9 +387,10 @@ def test_local_run_happens_once_however_often_it_is_asked_for(fake_player):
   assert len(calls) == 1
 
 
-def test_local_task_close_removes_the_scratch_dir(fake_player):
+@pytest.mark.parametrize("cancel_on_exit", [True, False])
+def test_local_task_close_removes_the_scratch_dir(fake_player, cancel_on_exit):
   calls, store = fake_player
-  task = submit(_plan(), store)
+  task = submit(_plan(), store, cancel_on_exit=cancel_on_exit)
   task.wait()
   scratch = task.work_dir
   assert os.path.isdir(scratch)
@@ -451,13 +454,12 @@ def test_local_session_reports_a_missing_parquet_before_compiling(tmp_path):
   missing = str(tmp_path / "absent.parquet")
   handle = session(_plan(), LocalDatastore(datasets=[ParquetDataset("Iris", missing)]))
   with pytest.raises(FileNotFoundError, match="Iris"):
-    handle.step(None)
+    handle.step(None).result()
   assert handle.work_dir is None
 
 
-def test_local_session_result_before_the_first_step_raises():
-  with pytest.raises(ValueError, match="no iteration yet"):
-    session(_plan(), LocalDatastore()).result()
+def test_local_session_result_before_the_first_step_returns_initial_state():
+  assert session(_plan(init=lambda: "initial"), LocalDatastore()).result() == "initial"
 
 
 def test_local_session_cannot_cancel_an_iteration():
@@ -482,13 +484,19 @@ class _FakeRun:
   def __init__(self):
     self.iteration = 0
     self.seeded = []
+    self.current = "initial"
+
+  def state(self):
+    return self.current
 
   def seed(self, state):
     self.seeded.append(state)
+    self.current = state
 
   def step(self):
     self.iteration += 1
-    return f"state-{self.iteration}"
+    self.current = f"state-{self.iteration}"
+    return self.current
 
 
 @pytest.fixture
@@ -515,8 +523,8 @@ def fake_run(monkeypatch, tmp_path):
 def test_local_session_gives_the_player_one_agent_per_file_once(fake_run):
   calls, runs, store = fake_run
   handle = session(_plan(), store)
-  handle.step(None)
-  handle.step(None)
+  handle.step(None).result()
+  handle.step(None).result()
   assert len(calls) == 1
   assert len(calls[0]["agents"]) == 3
   assert list(calls[0]["agents"][0]) == ["Iris"]
@@ -525,8 +533,8 @@ def test_local_session_gives_the_player_one_agent_per_file_once(fake_run):
 def test_local_session_step_returns_each_iterations_state(fake_run):
   calls, runs, store = fake_run
   handle = session(_plan(), store)
-  assert handle.step(None) == "state-1"
-  assert handle.step(None) == "state-2"
+  assert handle.step(None).result() == "state-1"
+  assert handle.step(None).result() == "state-2"
   assert handle.iteration == 2
   assert handle.result() == "state-2"
 
@@ -534,22 +542,21 @@ def test_local_session_step_returns_each_iterations_state(fake_run):
 def test_local_session_step_with_a_state_seeds_the_run(fake_run):
   calls, runs, store = fake_run
   handle = session(_plan(), store)
-  handle.step(None)
-  handle.step("mine")
+  handle.step(None).result()
+  handle.step("mine").result()
   assert runs[0].seeded == ["mine"]
 
 
-def test_local_session_step_requires_a_state_argument(fake_run):
+def test_local_session_step_defaults_to_current_state(fake_run):
   calls, runs, store = fake_run
   handle = session(_plan(), store)
-  with pytest.raises(TypeError):
-    handle.step()
+  assert handle.step().result() == "state-1"
 
 
 def test_local_session_close_removes_the_scratch_dir(fake_run):
   calls, runs, store = fake_run
   handle = session(_plan(), store)
-  handle.step(None)
+  handle.step(None).result()
   scratch = handle.work_dir
   assert os.path.isdir(scratch)
   handle.close()
@@ -559,17 +566,17 @@ def test_local_session_close_removes_the_scratch_dir(fake_run):
 def test_local_session_after_close_starts_no_second_run(fake_run):
   calls, runs, store = fake_run
   handle = session(_plan(), store)
-  handle.step(None)
+  handle.step(None).result()
   handle.close()
   with pytest.raises(ValueError, match="closed"):
-    handle.step(None)
+    handle.step(None).result()
   assert len(calls) == 1
 
 
 def test_local_session_result_survives_close(fake_run):
   calls, runs, store = fake_run
   handle = session(_plan(), store)
-  handle.step(None)
+  handle.step(None).result()
   handle.close()
   assert handle.result() == "state-1"
 
@@ -579,7 +586,7 @@ def test_local_session_keep_preserves_the_scratch_dir(fake_run):
 
   calls, runs, store = fake_run
   handle = session(_plan(), store, keep=True)
-  handle.step(None)
+  handle.step(None).result()
   handle.close()
   assert os.path.isdir(handle.work_dir)
   shutil.rmtree(handle.work_dir, ignore_errors=True)
@@ -590,7 +597,7 @@ def test_local_session_export_runs_the_plans_export_on_the_current_state(fake_ru
   exported = []
   out_dir = tmp_path / "out"
   with session(_plan(export=lambda state, d: exported.append((state, d))), store) as handle:
-    handle.step(None)
+    handle.step(None).result()
     handle.export(str(out_dir))
   assert exported == [("state-1", str(out_dir))]
   assert out_dir.is_dir()
@@ -599,3 +606,147 @@ def test_local_session_export_runs_the_plans_export_on_the_current_state(fake_ru
 def test_local_session_export_without_an_export_callback_says_so():
   with pytest.raises(ValueError, match="export"):
     session(_plan(), LocalDatastore()).export(os.devnull)
+
+
+def test_local_step_is_a_future_and_rejects_overlap(fake_run, monkeypatch):
+  _, runs, store = fake_run
+  entered, release = Event(), Event()
+  original = _FakeRun.step
+
+  def blocked(run):
+    entered.set()
+    assert release.wait(5)
+    return original(run)
+
+  monkeypatch.setattr(_FakeRun, "step", blocked)
+  with session(_plan(), store) as handle:
+    future = handle.step()
+    try:
+      assert isinstance(future, Future)
+      assert entered.wait(5)
+      assert future.running()
+      assert not future.cancel()
+      with pytest.raises(TimeoutError):
+        future.result(timeout=0.01)
+      with pytest.raises(ValueError, match="already has an iteration"):
+        handle.step()
+    finally:
+      release.set()
+    assert future.result(timeout=5) == "state-1"
+    assert handle.step().result(timeout=5) == "state-2"
+    assert future.result() == "state-1"
+
+
+@pytest.mark.parametrize("successful_first", [False, True])
+@pytest.mark.parametrize("error_type", [RuntimeError, KeyboardInterrupt])
+def test_local_failure_is_deferred_and_next_step_uses_last_success(
+  fake_run, monkeypatch, successful_first, error_type
+):
+  _, runs, store = fake_run
+  original = _FakeRun.step
+  with session(_plan(), store) as handle:
+    if successful_first:
+      handle.step().result()
+
+    def broken(run):
+      run.current = "partial output"
+      raise error_type("bad round")
+
+    monkeypatch.setattr(_FakeRun, "step", broken)
+    failed = handle.step("explicit input")
+    with pytest.raises(error_type, match="bad round"):
+      failed.result(timeout=5)
+    with pytest.raises(error_type, match="bad round"):
+      handle.result()
+    assert runs[0].current == ("state-1" if successful_first else "initial")
+    monkeypatch.setattr(_FakeRun, "step", original)
+    assert handle.step().result(timeout=5) == ("state-2" if successful_first else "state-1")
+    with pytest.raises(error_type, match="bad round"):
+      failed.result()
+
+
+def test_local_close_waits_before_removing_active_scratch(fake_run, monkeypatch):
+  _, _, store = fake_run
+  entered, release, closing, closed = Event(), Event(), Event(), Event()
+  original = _FakeRun.step
+
+  def blocked(run):
+    entered.set()
+    assert release.wait(5)
+    return original(run)
+
+  monkeypatch.setattr(_FakeRun, "step", blocked)
+  handle = session(_plan(), store)
+  future = handle.step()
+  assert entered.wait(5)
+  scratch = handle.work_dir
+  original_close = handle._steps.close
+
+  def close_steps():
+    latest = original_close()
+    closing.set()
+    return latest
+
+  monkeypatch.setattr(handle._steps, "close", close_steps)
+
+  def close():
+    handle.close()
+    closed.set()
+
+  thread = Thread(target=close)
+  thread.start()
+  try:
+    assert closing.wait(5)
+    assert not closed.is_set()
+    assert os.path.isdir(scratch)
+    with pytest.raises(ValueError, match="closed"):
+      handle.step()
+  finally:
+    release.set()
+    thread.join(5)
+  assert closed.is_set()
+  assert future.result() == "state-1"
+  assert not os.path.exists(scratch)
+
+
+def test_local_failed_start_cleans_scratch_before_retry(fake_run, monkeypatch):
+  import ifed.player
+
+  _, _, store = fake_run
+  original = ifed.player.run_plan
+
+  def fail(*args, **kwargs):
+    raise RuntimeError("compile failed")
+
+  with session(_plan(), store) as handle:
+    monkeypatch.setattr(ifed.player, "run_plan", fail)
+    with pytest.raises(RuntimeError, match="compile failed"):
+      handle.step().result()
+    assert not os.path.exists(handle.work_dir)
+    monkeypatch.setattr(ifed.player, "run_plan", original)
+    assert handle.step().result() == "state-1"
+
+
+def test_local_sessions_serialize_execution(fake_run, monkeypatch):
+  _, runs, store = fake_run
+  entered, release = Event(), Event()
+  original = _FakeRun.step
+
+  def blocked(run):
+    if not entered.is_set():
+      entered.set()
+      assert release.wait(5)
+    return original(run)
+
+  monkeypatch.setattr(_FakeRun, "step", blocked)
+  with session(_plan(), store) as first, session(_plan(), store) as second:
+    one = first.step()
+    assert entered.wait(5)
+    two = second.step()
+    try:
+      with pytest.raises(TimeoutError):
+        two.result(timeout=0.05)
+      assert len(runs) == 1
+    finally:
+      release.set()
+    assert one.result(timeout=5) == two.result(timeout=5) == "state-1"

@@ -1,4 +1,5 @@
 import hashlib
+from concurrent.futures import CancelledError, Future, ThreadPoolExecutor, as_completed, wait
 import html
 import http.server
 import importlib.util
@@ -286,7 +287,7 @@ def stub():
 
 
 _PLAN_FIELDS = ("model", "init", "prepare", "aggregate", "finalize", "export", "input_dir")
-_SUBMIT_ARGS = ("iterations", "metrics", "metrics_project", "keep")
+_SUBMIT_ARGS = ("iterations", "metrics", "metrics_project", "keep", "cancel_on_exit")
 
 
 def _submit(plan, stub, **overrides):
@@ -500,6 +501,54 @@ def test_task_as_a_context_manager_cleans_up_on_exit(stub, tmp_path):
   assert not work_dir.exists()
 
 
+@pytest.mark.parametrize("kwargs,should_cancel", [({}, True), ({"cancel_on_exit": True}, True),
+                                                  ({"cancel_on_exit": False}, False)])
+def test_submit_controls_cancellation_when_wait_times_out(plan, stub, kwargs, should_cancel):
+  with pytest.raises(TimeoutError, match="stopped waiting for task") as error:
+    with _submit(plan, stub, **kwargs) as task:
+      task.wait(timeout=0, poll=0)
+  assert task.task_id in str(error.value)
+  assert "still running" not in str(error.value)
+  assert stub.cancel_calls == ([(task.task_id, {"force": False})] if should_cancel else [])
+  assert not os.path.exists(task.work_dir)
+
+
+@pytest.mark.parametrize("value", [None, 0, 1, "false"])
+def test_submit_rejects_non_boolean_cancel_on_exit_before_remote_requests(plan, stub, value):
+  with pytest.raises(TypeError, match="cancel_on_exit"):
+    _submit(plan, stub, cancel_on_exit=value)
+  assert stub.requests == []
+
+
+@pytest.mark.parametrize("keep", [False, True])
+def test_close_without_cancellation_only_cleans_local_files(stub, tmp_path, keep):
+  work_dir = tmp_path / "scratch"
+  work_dir.mkdir()
+  task = Task(task_id="detached", driver=Driver(stub.endpoint), work_dir=str(work_dir),
+              prepare=_dummy_prepare, keep=keep, cancel_on_exit=False)
+  task.close()
+  task.close()
+  assert stub.requests == []
+  assert work_dir.exists() is keep
+
+
+def test_submitted_task_can_finish_and_return_its_result_after_context_exit(plan, stub):
+  with _submit(plan, stub, cancel_on_exit=False) as task:
+    pass
+  assert not os.path.exists(task.work_dir)
+  assert stub.cancel_calls == []
+  ref = stub.last_uploads["init_state.pt"]
+  content = stub.artifacts[ref["path"]]
+  stub.status_queue.append({
+    "taskId": task.task_id, "error": None, "cancelled": False,
+    "result": {"storage": {"type": "Http", "endpoint": stub.endpoint},
+               "targetState": {"path": ref["path"], "checksum": hashlib.sha256(content).hexdigest()}},
+  })
+  task.wait()
+  assert task.result() == plan.ServerState(params=None)
+  assert stub.cancel_calls == []
+
+
 def test_result_returns_the_decoded_state_and_still_works_after_close(plan, stub, tmp_path):
   state_path_on_disk = tmp_path / "state.pt"
   save_state(plan.ServerState(params=None), str(state_path_on_disk))
@@ -577,9 +626,11 @@ def test_wait_ends_the_progress_line_even_when_the_task_failed(stub, tmp_path, c
 
 # --- cancel(): posts to the right path with the force flag in the body ---
 
-def test_cancel_posts_to_the_task_specific_path_with_the_force_flag(stub, tmp_path):
+@pytest.mark.parametrize("cancel_on_exit", [True, False])
+def test_cancel_posts_to_the_task_specific_path_with_the_force_flag(stub, tmp_path, cancel_on_exit):
   stub.cancel_response = {"taskId": "t7", "result": None, "error": None, "cancelled": True}
-  task = Task(task_id="t7", driver=Driver(stub.endpoint), work_dir=str(tmp_path), prepare=_dummy_prepare, keep=True)
+  task = Task(task_id="t7", driver=Driver(stub.endpoint), work_dir=str(tmp_path),
+              prepare=_dummy_prepare, keep=True, cancel_on_exit=cancel_on_exit)
   result = task.cancel(force=True)
   assert result == stub.cancel_response
   [(task_id, body)] = stub.cancel_calls
@@ -743,7 +794,7 @@ def test_session_still_uploads_the_compiled_init_state(opened):
 
 def test_session_step_sends_the_init_state_and_decodes_what_the_iteration_produced(opened, plan):
   stub, handle = opened
-  state = handle.step(None, poll=0.01)
+  state = handle.step(None, poll=0.01).result()
   assert state == plan.ServerState(params=None)
   assert handle.iteration == 1
   assert handle.result() == state
@@ -766,21 +817,21 @@ def source_ref(plan, stub, tmp_path):
   return {"path": key, "checksum": hashlib.sha256(content).hexdigest()}
 
 
-def _session_handle(plan, stub, tmp_path, source_ref, task_id="s1"):
+def _session_handle(plan, stub, tmp_path, source_ref, task_id="s1", **kwargs):
   return Session(task_id=task_id, driver=Driver(stub.endpoint), work_dir=str(tmp_path),
-                 prepare=plan.prepare, source=source_ref, keep=True)
+                 prepare=plan.prepare, source=source_ref, initial_state=plan.ServerState(params=None), keep=True, **kwargs)
 
 
 def test_session_step_passes_cardinality_through(plan, stub, tmp_path, source_ref):
   handle = _session_handle(plan, stub, tmp_path, source_ref)
-  handle.step(None, cardinality=7, poll=0.01)
+  handle.step(None, cardinality=7, poll=0.01).result()
   assert stub.iteration_specs[0]["cardinality"] == 7
 
 
 def test_session_second_step_continues_from_the_first_target(plan, stub, tmp_path, source_ref):
   handle = _session_handle(plan, stub, tmp_path, source_ref)
-  handle.step(None, poll=0.01)
-  handle.step(None, poll=0.01)
+  handle.step(None, poll=0.01).result()
+  handle.step(None, poll=0.01).result()
   first, second = stub.iteration_specs
   assert (first["afterIteration"], second["afterIteration"]) == (0, 1)
   assert second["sourceState"] == stub.iteration_records[1]["targetState"]
@@ -790,7 +841,7 @@ def test_session_second_step_continues_from_the_first_target(plan, stub, tmp_pat
 def test_session_step_retries_the_identical_spec_after_a_conflict(plan, stub, tmp_path, source_ref):
   stub.iteration_conflicts = 2
   handle = _session_handle(plan, stub, tmp_path, source_ref)
-  handle.step(None, poll=0.01)
+  handle.step(None, poll=0.01).result()
   assert len(stub.iteration_specs) == 3
   assert stub.iteration_specs[0] == stub.iteration_specs[1] == stub.iteration_specs[2]
 
@@ -802,7 +853,7 @@ def test_session_step_gives_up_after_too_many_conflicts(plan, stub, tmp_path, so
   stub.iteration_conflicts = _task.CREATE_ATTEMPTS
   handle = _session_handle(plan, stub, tmp_path, source_ref)
   with pytest.raises(DriverError) as excinfo:
-    handle.step(None, poll=0.01)
+    handle.step(None, poll=0.01).result()
   assert excinfo.value.status == 409
 
 
@@ -815,9 +866,9 @@ def test_session_step_raises_task_failed_when_the_iteration_fails_and_consumes_i
   }
   handle = _session_handle(plan, stub, tmp_path, source_ref)
   with pytest.raises(TaskFailed, match="agents gone"):
-    handle.step(None, poll=0.01)
+    handle.step(None, poll=0.01).result()
   assert handle.iteration == 1
-  handle.step(None, poll=0.01)
+  handle.step(None, poll=0.01).result()
   assert stub.iteration_specs[-1]["afterIteration"] == 1
 
 
@@ -833,10 +884,10 @@ def test_session_step_spends_the_number_even_when_the_poll_fails(
 
   monkeypatch.setattr(handle, "status", unreachable)
   with pytest.raises(DriverError, match="status poll failed"):
-    handle.step(None, poll=0.01)
+    handle.step(None, poll=0.01).result()
   assert handle.iteration == 1
   monkeypatch.undo()
-  handle.step(None, poll=0.01)
+  handle.step(None, poll=0.01).result()
   assert stub.iteration_specs[-1]["afterIteration"] == 1
 
 
@@ -847,7 +898,7 @@ def test_session_step_rejects_a_source_checksum_it_did_not_upload(plan, stub, tm
   }
   handle = _session_handle(plan, stub, tmp_path, source_ref)
   with pytest.raises(TaskFailed, match="another client"):
-    handle.step(None, poll=0.01)
+    handle.step(None, poll=0.01).result()
 
 
 def test_session_step_polls_until_the_iteration_finishes(plan, stub, tmp_path, source_ref):
@@ -869,7 +920,7 @@ def test_session_step_polls_until_the_iteration_finishes(plan, stub, tmp_path, s
     return original(number)
 
   stub._iteration = once
-  assert handle.step(None, poll=0.01) == plan.ServerState(params=None)
+  assert handle.step(None, poll=0.01).result() == plan.ServerState(params=None)
   assert len(calls) >= 3
 
 
@@ -884,7 +935,7 @@ def test_session_step_raises_when_the_task_itself_dies_under_the_iteration(
                             "cancelled": False})
   handle = _session_handle(plan, stub, tmp_path, source_ref)
   with pytest.raises(TaskFailed, match="worker lost"):
-    handle.step(None, poll=0.01)
+    handle.step(None, poll=0.01).result()
 
 
 def test_session_step_cancels_the_iteration_it_gave_up_on(plan, stub, tmp_path, source_ref):
@@ -893,19 +944,29 @@ def test_session_step_cancels_the_iteration_it_gave_up_on(plan, stub, tmp_path, 
     "sourceChecksum": "", "targetState": None, "error": None,
   }
   handle = _session_handle(plan, stub, tmp_path, source_ref)
-  with pytest.raises(TimeoutError, match="was cancelled"):
-    handle.step(None, timeout=0.05, poll=0.01)
+  future = handle.step(poll=0.01)
+  with pytest.raises(TimeoutError):
+    future.result(timeout=0.05)
+  assert stub.iteration_cancels == []
+  assert future.cancel()
+  assert future.cancelled()
+  assert future.done()
+  assert not future.running()
+  assert wait([future], timeout=1).done == {future}
+  assert list(as_completed([future], timeout=1)) == [future]
+  with pytest.raises(CancelledError):
+    future.result(timeout=5)
   assert stub.iteration_cancels == [1]
   # The task outlives the round, and the cancelled number is spent.
   assert stub.cancel_calls == []
   assert handle.iteration == 1
-  handle.step(None, poll=0.01)
+  handle.step(None, poll=0.01).result()
   assert stub.iteration_specs[-1]["afterIteration"] == 1
 
 
 def test_session_step_uploads_a_state_the_caller_built(plan, stub, tmp_path, source_ref):
   handle = _session_handle(plan, stub, tmp_path, source_ref)
-  state = handle.step(plan.ServerState(params=None), poll=0.01)
+  state = handle.step(plan.ServerState(params=None), poll=0.01).result()
   assert state == plan.ServerState(params=None)
   sent = stub.iteration_specs[0]["sourceState"]
   assert sent["path"] == stub.last_uploads["step_state.pt"]["path"]
@@ -913,16 +974,15 @@ def test_session_step_uploads_a_state_the_caller_built(plan, stub, tmp_path, sou
   assert sent["path"] != source_ref["path"]
 
 
-def test_session_step_requires_a_state_argument(plan, stub, tmp_path, source_ref):
+def test_session_step_defaults_to_current_state(plan, stub, tmp_path, source_ref):
   handle = _session_handle(plan, stub, tmp_path, source_ref)
-  with pytest.raises(TypeError):
-    handle.step()
+  assert handle.step().result() == plan.ServerState(params=None)
 
 
 def test_session_step_re_uploads_a_state_it_returned_earlier(plan, stub, tmp_path, source_ref):
   handle = _session_handle(plan, stub, tmp_path, source_ref)
-  state = handle.step(None, poll=0.01)
-  handle.step(state, poll=0.01)
+  state = handle.step(None, poll=0.01).result()
+  handle.step(state, poll=0.01).result()
   # An in-place edit of a returned state must reach the server, so passing one always uploads.
   assert stub.iteration_specs[1]["sourceState"]["path"] == stub.last_uploads["step_state.pt"]["path"]
 
@@ -935,16 +995,15 @@ def test_session_wait_refuses_because_the_task_never_finishes_on_its_own(
     handle.wait()
 
 
-def test_session_result_before_the_first_step_raises(plan, stub, tmp_path, source_ref):
+def test_session_result_before_the_first_step_returns_initial_state(plan, stub, tmp_path, source_ref):
   handle = _session_handle(plan, stub, tmp_path, source_ref)
-  with pytest.raises(ValueError, match="no iteration yet"):
-    handle.result()
+  assert handle.result() == plan.ServerState(params=None)
 
 
 def test_session_history_returns_the_records_oldest_first(plan, stub, tmp_path, source_ref):
   handle = _session_handle(plan, stub, tmp_path, source_ref)
-  handle.step(None, poll=0.01)
-  handle.step(None, poll=0.01)
+  handle.step(None, poll=0.01).result()
+  handle.step(None, poll=0.01).result()
   history = handle.history()
   assert [record["iterationNumber"] for record in history] == [1, 2]
 
@@ -967,20 +1026,236 @@ def test_session_step_returns_a_state_that_landed_while_the_cancel_was_going_out
   stub._iteration = flip
   handle = _session_handle(plan, stub, tmp_path, source_ref)
   # The round finished before the cancel landed, so its gradients are not thrown away.
-  assert handle.step(None, timeout=0.05, poll=0.01) == plan.ServerState(params=None)
+  future = handle.step(poll=0.01)
+  with pytest.raises(TimeoutError):
+    future.result(timeout=0.05)
+  assert not future.cancel()
+  assert future.result(timeout=5) == plan.ServerState(params=None)
   assert stub.iteration_cancels == [1]
-  handle.step(None, poll=0.01)
+  handle.step(None, poll=0.01).result()
   assert stub.iteration_specs[-1]["sourceState"] == finished["targetState"]
 
 
 def test_session_close_cancels_the_task(plan, stub, tmp_path, source_ref):
   handle = _session_handle(plan, stub, tmp_path, source_ref, task_id="s2")
-  handle.step(None, poll=0.01)
+  handle.step(None, poll=0.01).result()
   handle.close()
   assert stub.cancel_calls == [("s2", {"force": False})]
 
 
 def test_session_repr_shows_the_iteration(plan, stub, tmp_path, source_ref):
   handle = _session_handle(plan, stub, tmp_path, source_ref)
-  handle.step(None, poll=0.01)
+  handle.step(None, poll=0.01).result()
   assert "iteration=1" in repr(handle)
+
+
+def test_remote_future_timeout_does_not_cancel_and_keeps_its_outcome(
+  plan, stub, tmp_path, source_ref
+):
+  stub.iteration_records[1] = {"iterationNumber": 1}
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  with handle:
+    future = handle.step(poll=0.01)
+    assert isinstance(future, Future)
+    with pytest.raises(TimeoutError):
+      future.result(timeout=0.05)
+    with pytest.raises(ValueError, match="already has an iteration"):
+      handle.step()
+    assert future.running()
+    assert stub.iteration_cancels == stub.cancel_calls == []
+    stub.iteration_records[1] = stub.succeeded(1, source_ref)
+    first = future.result(timeout=5)
+    stub.iteration_records[2] = {"iterationNumber": 2, "error": "bad round"}
+    failed = handle.step(poll=0.01)
+    with pytest.raises(TaskFailed, match="bad round"):
+      failed.result(timeout=5)
+    with pytest.raises(TaskFailed, match="bad round"):
+      handle.result()
+    assert future.result() is first
+    assert handle.step(poll=0.01).result(timeout=5) == first
+    assert stub.iteration_specs[-1]["sourceState"] == stub.iteration_records[1]["targetState"]
+    with pytest.raises(TaskFailed, match="bad round"):
+      failed.result()
+
+
+@pytest.mark.parametrize("cancel_on_exit", [True, False])
+def test_remote_close_during_a_step(plan, stub, tmp_path, source_ref, cancel_on_exit):
+  stub.iteration_records[1] = {"iterationNumber": 1}
+  handle = _session_handle(plan, stub, tmp_path, source_ref, cancel_on_exit=cancel_on_exit)
+  future = handle.step(poll=0.01)
+  with pytest.raises(TimeoutError):
+    future.result(timeout=0.05)
+  handle.close()
+  with pytest.raises(ValueError, match="closed"):
+    handle.step()
+  if cancel_on_exit:
+    assert stub.cancel_calls == [("s1", {"force": False})]
+    with pytest.raises(TaskFailed, match="closed"):
+      future.result(timeout=5)
+  else:
+    assert stub.cancel_calls == []
+    stub.iteration_records[1] = stub.succeeded(1, source_ref)
+    assert future.result(timeout=5) == plan.ServerState(params=None)
+
+
+@pytest.mark.parametrize("cancel_on_exit", [True, False])
+def test_session_passes_cancel_on_exit_through_submission(plan, stub, cancel_on_exit):
+  with session(
+    Plan(model=plan.TinyModel, init=plan.init, prepare=plan.prepare,
+         aggregate=plan.aggregate, finalize=plan.finalize),
+    FederatedDatastore(server=stub.endpoint), cancel_on_exit=cancel_on_exit,
+  ) as handle:
+    assert handle.result() == plan.ServerState(params=None)
+  assert stub.cancel_calls == ([(handle.task_id, {"force": False})] if cancel_on_exit else [])
+
+
+@pytest.mark.parametrize("value", [None, 0, 1, "false"])
+def test_session_rejects_invalid_cancel_on_exit_before_requests(plan, stub, value):
+  with pytest.raises(TypeError, match="cancel_on_exit"):
+    session(
+      Plan(model=plan.TinyModel, init=plan.init, prepare=plan.prepare,
+           aggregate=plan.aggregate, finalize=plan.finalize),
+      FederatedDatastore(server=stub.endpoint), cancel_on_exit=value,
+    )
+  assert stub.requests == []
+
+
+def test_remote_background_step_does_not_keep_python_alive():
+  import subprocess
+
+  script = """
+import time
+from threading import Event
+from ifed.remote import Session
+
+started = Event()
+def work(*args):
+  started.set()
+  time.sleep(60)
+handle = Session(task_id="background", driver=None, work_dir="unused", prepare=None,
+                 source={"path": "init.pt", "checksum": "0" * 64}, initial_state=None, keep=True, cancel_on_exit=False)
+handle._step = work
+handle.step()
+assert started.wait(5)
+handle.close()
+"""
+  completed = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=15)
+  assert completed.returncode == 0, completed.stderr
+
+
+def test_future_cancel_waits_for_confirmation_and_notifies_waiters(
+  plan, stub, tmp_path, source_ref, monkeypatch
+):
+  stub.iteration_records[1] = {"iterationNumber": 1}
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  requested, confirm = threading.Event(), threading.Event()
+  original = handle._cancel
+
+  def deferred(number):
+    requested.set()
+    return original(number) if confirm.is_set() else {}
+
+  monkeypatch.setattr(handle, "_cancel", deferred)
+  with handle, ThreadPoolExecutor(max_workers=4) as pool:
+    future = handle.step(poll=60)
+    callbacks = []
+    future.add_done_callback(lambda done: callbacks.append((done.cancelled(), done.cancel())))
+    waiting = pool.submit(wait, [future], timeout=5)
+    completed = pool.submit(lambda: list(as_completed([future], timeout=5)))
+    cancelling = pool.submit(future.cancel)
+    try:
+      assert requested.wait(5)
+      concurrent_cancel = pool.submit(future.cancel)
+      with pytest.raises(TimeoutError):
+        cancelling.result(timeout=0.05)
+      assert future.running()
+      assert not future.done()
+      assert not future.cancelled()
+    finally:
+      confirm.set()
+    assert cancelling.result(timeout=5)
+    assert concurrent_cancel.result(timeout=5)
+    assert waiting.result(timeout=5).done == {future}
+    assert completed.result(timeout=5) == [future]
+    assert callbacks == [(True, True)]
+    with pytest.raises(CancelledError):
+      future.exception()
+    with pytest.raises(CancelledError):
+      handle.result()
+
+
+@pytest.mark.parametrize("old_cancelled", [False, True])
+def test_cancelling_old_future_does_not_cancel_current_round(
+  plan, stub, tmp_path, source_ref, old_cancelled
+):
+  with _session_handle(plan, stub, tmp_path, source_ref) as handle:
+    if old_cancelled:
+      stub.iteration_records[1] = {"iterationNumber": 1}
+    old = handle.step(poll=0.01)
+    if old_cancelled:
+      assert old.cancel()
+    else:
+      old.result(timeout=5)
+    stub.iteration_records[2] = {"iterationNumber": 2}
+    current = handle.step(poll=0.01)
+    assert old.cancel() is old_cancelled
+    with pytest.raises(TimeoutError):
+      current.result(timeout=0.05)
+    assert stub.iteration_cancels == ([1] if old_cancelled else [])
+    stub.iteration_records[2] = stub.succeeded(2, source_ref)
+    assert current.result(timeout=5) == plan.ServerState(params=None)
+    assert not current.cancel()
+
+
+def test_cancel_before_iteration_acceptance_waits_for_its_own_round(
+  plan, stub, tmp_path, source_ref, monkeypatch
+):
+  stub.iteration_records[1] = {"iterationNumber": 1}
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  requested, accept = threading.Event(), threading.Event()
+  original = handle._driver.create_iteration
+
+  def delayed(*args):
+    requested.set()
+    assert accept.wait(5)
+    return original(*args)
+
+  monkeypatch.setattr(handle._driver, "create_iteration", delayed)
+  with handle, ThreadPoolExecutor(max_workers=1) as pool:
+    future = handle.step(poll=0.01)
+    assert requested.wait(5)
+    cancelling = pool.submit(future.cancel)
+    try:
+      with pytest.raises(TimeoutError):
+        cancelling.result(timeout=0.05)
+      assert not future.cancelled()
+      assert stub.iteration_cancels == []
+    finally:
+      accept.set()
+    assert cancelling.result(timeout=5)
+    assert stub.iteration_cancels == [1]
+    assert handle.iteration == 1
+
+
+@pytest.mark.parametrize("network_failure", [False, True])
+def test_cancel_does_not_misreport_another_failure_as_cancellation(
+  plan, stub, tmp_path, source_ref, monkeypatch, network_failure
+):
+  from ifed.errors import DriverError
+
+  stub.iteration_records[1] = {"iterationNumber": 1}
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+
+  def failed(number):
+    if network_failure:
+      raise DriverError("cancel request failed", status=500)
+    return {"iterationNumber": number, "error": "agent failed"}
+
+  monkeypatch.setattr(handle, "_cancel", failed)
+  with handle:
+    future = handle.step(poll=0.01)
+    assert not future.cancel()
+    assert future.done()
+    assert not future.cancelled()
+    with pytest.raises(DriverError if network_failure else TaskFailed):
+      future.result()

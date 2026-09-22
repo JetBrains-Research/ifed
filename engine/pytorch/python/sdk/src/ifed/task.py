@@ -4,23 +4,30 @@ The datastore decides where the run happens: ``FederatedDatastore`` submits to a
 real agents train on their own data; ``LocalDatastore`` runs the same plan in this process
 over parquet files. Both return a handle with ``wait()``, ``result()`` and ``export()``.
 
-``session(plan, datastore)`` runs the same thing one iteration at a time: ``step()`` returns
-the server state each iteration produced, and the next step continues from it.
+``session(plan, datastore)`` runs one iteration at a time: ``step()`` returns a Future
+whose result is the new server state. The next step continues from that state.
 """
 
 import os
 import shutil
 import weakref
+from concurrent.futures import Future, wait
+from copy import deepcopy
 from dataclasses import dataclass, field
 from functools import cached_property
+from threading import Lock
 from typing import TYPE_CHECKING, Any, Callable, NoReturn, Optional, Union
 
+from ifed._steps import Steps
 from ifed.agent_schema import AgentSchema, _bind_agent_schema, _resolve_agent_schema
 
 if TYPE_CHECKING:
   from ifed.remote import Session, Task
 
 PHASES = ("prepare", "aggregate", "finalize")
+
+# Local compilation and phase execution share process-wide state.
+_LOCAL_EXECUTION = Lock()
 
 # absent, as opposed to a state that carries the slot and left it None
 _UNSET = object()
@@ -450,29 +457,30 @@ class LocalTask:
     return f"LocalTask(plan={self._plan.name!r}, finished={self._done})"
 
   def _run(self) -> None:
-    if self._done:
-      return
-    import tempfile
+    with _LOCAL_EXECUTION:
+      if self._done:
+        return
+      import tempfile
 
-    from ifed.player import play_plan
+      from ifed.player import play_plan
 
-    agents = _agent_data(self._datastore)
-    if self._work_dir is None:
-      self._work_dir = tempfile.mkdtemp(prefix="ifed-local-")
-      self._finalizer = weakref.finalize(self, _cleanup, self._work_dir, self._keep)
-    # This handle owns the scratch dir, so the player does not announce it.
-    self._state = play_plan(
-      self._plan,
-      agents=agents,
-      iterations=self._iterations,
-      work_dir=self._work_dir,
-      input_dir=self._plan.input_dir,
-      announce=False,
-      device=self._device,
-    )
-    self._done = True
-    if self._keep:
-      print(f"Scratch kept at {self._work_dir}")
+      agents = _agent_data(self._datastore)
+      if self._work_dir is None:
+        self._work_dir = tempfile.mkdtemp(prefix="ifed-local-")
+        self._finalizer = weakref.finalize(self, _cleanup, self._work_dir, self._keep)
+      # This handle owns the scratch dir, so the player does not announce it.
+      self._state = play_plan(
+        self._plan,
+        agents=agents,
+        iterations=self._iterations,
+        work_dir=self._work_dir,
+        input_dir=self._plan.input_dir,
+        announce=False,
+        device=self._device,
+      )
+      self._done = True
+      if self._keep:
+        print(f"Scratch kept at {self._work_dir}")
 
 
 class LocalSession:
@@ -490,9 +498,8 @@ class LocalSession:
     self._device = device
     self._work_dir: Optional[str] = None
     self._run: Any = None
-    self._state: Any = None
-    self._stepped = False
-    self._closed = False
+    self._steps = Steps()
+    self._iteration = 0
     self._finalizer: Optional[weakref.finalize] = None
 
   @property
@@ -503,28 +510,29 @@ class LocalSession:
   @property
   def iteration(self) -> int:
     """The number of iterations run so far."""
-    return 0 if self._run is None else self._run.iteration
+    return self._iteration
 
-  def step(self, state: Any) -> Any:
-    """Run one iteration from ``state`` and return the server state it produced.
+  def step(self, state: Any = None) -> Future[Any]:
+    """Start one iteration; None continues from the last successful state (initially init())."""
+    return self._steps.start(lambda: self._step(state))
 
-    ``state`` is required, as on a remote session: pass ``None`` to start from what the run
-    already holds — the plan's ``init()`` state before the first step, the last step's state
-    after it. A remote step also takes ``cardinality``, ``timeout`` and ``poll``; none of the
-    three means anything to an in-process iteration, so this one does not take them.
-    """
-    run = self._start()
-    if state is not None:
-      run.seed(state)
-    self._state = run.step()
-    self._stepped = True
-    return self._state
+  def _step(self, state: Any) -> Any:
+    with _LOCAL_EXECUTION:
+      run = self._start()
+      previous = run.state()
+      self._iteration += 1
+      try:
+        if state is not None:
+          run.seed(state)
+        return run.step()
+      except BaseException:
+        run.seed(previous)
+        raise
 
   def result(self) -> Any:
-    """The state the last ``step()`` produced."""
-    if not self._stepped:
-      raise ValueError("this session has run no iteration yet: call step() first.")
-    return self._state
+    """Wait for the latest step, or return the initial state if no step has started."""
+    latest = self._steps.latest
+    return latest.result() if latest is not None else deepcopy(self._plan._initial)
 
   def export(self, out_dir: str) -> None:
     """Run the plan's ``export(state, out_dir)`` on the current state."""
@@ -534,17 +542,16 @@ class LocalSession:
     self._plan.export(self.result(), out_dir)
 
   def cancel(self, force: bool = False) -> NoReturn:
-    raise ValueError(
-      "a local session has nothing to cancel: an iteration happens inside step(), so it is "
-      "either not started or already finished."
-    )
+    raise ValueError("local iterations cannot be cancelled while running; close() waits for the active step.")
 
   def close(self) -> None:
-    """Delete the local scratch dir, unless it was opened with ``keep=True``."""
+    """Wait for active work, then clean scratch files unless keep=True."""
+    latest = self._steps.close()
+    if latest is not None:
+      wait([latest])
     if self._finalizer is not None:
       self._finalizer()
     self._run = None
-    self._closed = True
 
   def __enter__(self) -> "LocalSession":
     return self
@@ -558,11 +565,6 @@ class LocalSession:
   def _start(self):
     if self._run is not None:
       return self._run
-    if self._closed:
-      raise ValueError(
-        "this session is closed, and stepping it would compile the plan again and start it "
-        "over from init(). result() still holds the last state; open a new session to run more."
-      )
     import tempfile
 
     from ifed.player import run_plan
@@ -572,13 +574,17 @@ class LocalSession:
     self._finalizer = weakref.finalize(self, _cleanup, self._work_dir, self._keep)
     if self._keep:
       print(f"Scratch kept at {self._work_dir}")
-    self._run = run_plan(
-      self._plan,
-      agents=agents,
-      work_dir=self._work_dir,
-      input_dir=self._plan.input_dir,
-      device=self._device,
-    )
+    try:
+      self._run = run_plan(
+        self._plan,
+        agents=agents,
+        work_dir=self._work_dir,
+        input_dir=self._plan.input_dir,
+        device=self._device,
+      )
+    except BaseException:
+      self._finalizer()
+      raise
     return self._run
 
 
@@ -615,6 +621,7 @@ def submit(
   metrics: Optional[str] = None,
   metrics_project: Optional[str] = None,
   keep: bool = False,
+  cancel_on_exit: bool = True,
   device: str = "auto",
 ) -> Union["Task", LocalTask]:
   """Run ``plan`` over ``datastore`` for ``iterations`` iterations, and return a handle.
@@ -626,9 +633,15 @@ def submit(
   often is the datastore's own business: see ``FederatedDatastore``.
 
   ``device`` selects local execution: auto (default), cpu, mps, or cuda.
+
+  ``cancel_on_exit`` cancels unfinished remote work when the handle is closed or its
+  context exits (default True). False leaves remote work running; ``cancel()`` still
+  cancels explicitly. Local execution is unaffected. ``keep`` controls scratch files.
   """
   _check_plan(plan, "submit")
   _check_datasets(plan, datastore, "submit")
+  if not isinstance(cancel_on_exit, bool):
+    raise TypeError(f"cancel_on_exit must be True or False; got {cancel_on_exit!r}.")
   if iterations < 1:
     raise ValueError(
       f"iterations must be at least 1, got {iterations}. To run the iterations yourself, "
@@ -649,6 +662,7 @@ def submit(
       metrics=metrics,
       metrics_project=metrics_project,
       keep=keep,
+      cancel_on_exit=cancel_on_exit,
     )
   raise TypeError(
     f"submit() takes a FederatedDatastore or a LocalDatastore, got {type(datastore).__name__}."
@@ -662,18 +676,25 @@ def session(
   metrics: Optional[str] = None,
   metrics_project: Optional[str] = None,
   keep: bool = False,
+  cancel_on_exit: bool = True,
   device: str = "auto",
 ) -> Union["Session", LocalSession]:
   """Open ``plan`` over ``datastore`` with no iteration count: ``step()`` runs one iteration.
 
-  Each step returns the server state that iteration produced, and the next step continues from
-  it — or from a state passed as ``step(state)``. A remote session is a client-driven task
+  Each step returns a ``concurrent.futures.Future`` holding its result or failure. Only one
+  step can run at a time. The next step continues from the last successful state, or from
+  a state passed as ``step(state)``. ``step().result(timeout=...)`` limits the wait without
+  cancelling the iteration. A remote session is a client-driven task
   (``iterationCount = 0``) and runs until ``close()`` ends it.
+
+  ``cancel_on_exit=False`` leaves remote work running after close; local close waits for work.
 
   ``device`` selects local execution: auto (default), cpu, mps, or cuda.
   """
   _check_plan(plan, "session")
   _check_datasets(plan, datastore, "session")
+  if not isinstance(cancel_on_exit, bool):
+    raise TypeError(f"cancel_on_exit must be True or False; got {cancel_on_exit!r}.")
   if isinstance(datastore, LocalDatastore):
     _reject_driver_settings(metrics, metrics_project)
     return LocalSession(plan=plan, datastore=datastore, keep=keep, device=device)
@@ -689,6 +710,7 @@ def session(
       metrics=metrics,
       metrics_project=metrics_project,
       keep=keep,
+      cancel_on_exit=cancel_on_exit,
     )
   raise TypeError(
     f"session() takes a FederatedDatastore or a LocalDatastore, got {type(datastore).__name__}."

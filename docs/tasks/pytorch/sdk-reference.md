@@ -108,6 +108,53 @@ Three entry points assemble a model and the four server phases into an `ifed.Pla
 hand-written models. Pass `iterations=N` to run more, or use `ifed.session` to step through
 iterations yourself.
 
+For remote tasks, `submit(..., cancel_on_exit=True)` (the default) cancels unfinished
+work when `task.close()` is called or the `with` block exits, including on exceptions.
+Use `cancel_on_exit=False` to leave the task running after closing the handle:
+
+```python
+with ifed.submit(plan, remote_store, iterations=100, cancel_on_exit=False) as task:
+  task.wait(timeout=60)
+```
+
+If waiting times out, this stops waiting and leaves the remote task running.
+`task.cancel()` always requests cancellation. Closing still removes local scratch files
+unless `keep=True`; `keep` does not control cancellation. This option has no effect on
+local execution. `ifed.session()` accepts the same `cancel_on_exit` option.
+
+`session.step(state=None)` starts one iteration in the background and returns a standard
+`concurrent.futures.Future`. Only one iteration may run per session. Local runs execute
+in sequence within one Python process; remote sessions can run independently:
+
+```python
+with ifed.session(plan, datastore) as session:
+    initial = session.result()
+    future = session.step()  # Defaults to the saved initial state, then the last success.
+    state = future.result()
+    state = session.step(state).result()
+```
+
+`future.result()` waits and raises that iteration's error if it failed. A later step can
+continue from the last successful state (or the initial state if none succeeded); each
+Future retains its own outcome. `session.result()` waits for the latest Future and reports
+its error too, or returns the initial state before any step. Do not mutate an explicit
+input state until its Future finishes.
+
+`future.result(timeout=...)` only limits waiting. It does not cancel the iteration, and
+calling `future.result()` again can retrieve its eventual outcome. For a remote step,
+`future.cancel()` requests cancellation of that specific iteration and waits for its outcome.
+It returns `True` only when cancellation is confirmed: `future.cancelled()` is then `True`
+and `.result()` raises `concurrent.futures.CancelledError`. If completion or another failure
+wins the race, `cancel()` returns `False` and the Future retains that result or error.
+Cancelling an older Future never cancels a newer iteration. `session.cancel()` cancels the
+whole remote task.
+
+Local iterations cannot be interrupted: their Future's `cancel()` returns `False`, and local
+`close()` waits before cleaning scratch files. Remote `close()` cancels the task by default;
+`cancel_on_exit=False` leaves it running and its Future remains usable while Python is running.
+A timeout that exits the `with` block still triggers this close policy. Closed sessions reject
+new steps.
+
 For a `LocalDatastore`, both accept `device="auto"` (default), `"cpu"`, `"mps"`,
 or `"cuda"`; explicit unavailable devices fail before compilation. See
 [local device selection](gpu.md#local-execution) for examples and remote settings.

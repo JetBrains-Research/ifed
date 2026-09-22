@@ -114,7 +114,7 @@ def main(argv: list) -> int:
   with ifed.session(build(device), store) as run:
     state = None
     for _ in range(ITERATIONS):
-      state = run.step(state)
+      state = run.step(state).result()
       acc = state.metrics.after_train("acc")
       print(f"iteration {run.iteration}: round={state.round}, acc={acc:.3f}")
 

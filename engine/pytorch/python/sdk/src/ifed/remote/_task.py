@@ -1,6 +1,7 @@
 """The handles ``submit()`` and ``session()`` return: poll or step, decode, export, stop."""
 
 import html
+import math
 import os
 import shutil
 import sys
@@ -9,8 +10,12 @@ import time
 import urllib.parse
 import warnings
 import weakref
+from concurrent.futures import CancelledError, Future
+from copy import deepcopy
+from threading import Event
 from typing import Any, Callable, NoReturn, Optional
 
+from ifed._steps import RemoteFuture, Steps
 from ifed.errors import DriverError, TaskFailed
 from ifed.remote._http import Driver, download, upload
 
@@ -22,7 +27,7 @@ STEP_STATE_NAME = "step_state.pt"
 
 
 class Task:
-  """A submitted federated task. Owns the local scratch dir, and stops the task when closed."""
+  """A submitted federated task. Owns local scratch files and cancels on close by default."""
 
   def __init__(
     self,
@@ -36,6 +41,7 @@ class Task:
     url: Optional[str] = None,
     metrics_url: Optional[str] = None,
     keep: bool = False,
+    cancel_on_exit: bool = True,
   ) -> None:
     self.task_id = task_id
     self.url = url
@@ -49,6 +55,7 @@ class Task:
     self._decoded = False
     self._last_status: Optional[dict] = None
     self._stopped = False
+    self._cancel_on_exit = cancel_on_exit
     self._finalizer = weakref.finalize(self, _cleanup, work_dir, keep)
 
   @property
@@ -83,7 +90,7 @@ class Task:
           return self
         if deadline is not None and time.monotonic() > deadline:
           raise TimeoutError(
-            f"task {self.task_id} did not finish within {timeout}s; it is still running remotely"
+            f"stopped waiting for task {self.task_id} after {timeout}s"
           )
         time.sleep(poll)
     finally:
@@ -118,9 +125,10 @@ class Task:
     return self._driver.cancel(self.task_id, force)
 
   def close(self) -> None:
-    """Stop the task unless it has already finished, then delete the local scratch dir."""
+    """Cancel unfinished work if cancel_on_exit=True, then clean scratch files unless keep=True."""
     try:
-      self._stop()
+      if self._cancel_on_exit:
+        self._stop()
     finally:
       self._finalizer()
 
@@ -177,16 +185,17 @@ class Session(Task):
   """A client-driven task: the iteration loop runs here, one ``step()`` at a time.
 
   Each step runs a full ``prepare -> federate -> aggregate -> finalize`` iteration on the driver
-  and returns the server state it produced; the next step continues from that state. The task
-  itself never finishes on its own, so closing the session ends it.
+  and returns a Future holding its server state; the next step continues from that state. The task
+  itself never finishes on its own; closing the session cancels it unless cancel_on_exit=False.
   """
 
-  def __init__(self, *, source: dict, **kwargs) -> None:
+  def __init__(self, *, source: dict, initial_state: Any, **kwargs) -> None:
     super().__init__(**kwargs)
     self._source = source
     self._after = 0
-    self._state: Any = None
-    self._stepped = False
+    self._initial_state = deepcopy(initial_state)
+    self._steps = Steps(daemon=True)
+    self._stop_following = Event()
 
   @property
   def iteration(self) -> int:
@@ -195,34 +204,35 @@ class Session(Task):
 
   def step(
     self,
-    state: Any,
+    state: Any = None,
     *,
     cardinality: Optional[int] = None,
-    timeout: Optional[float] = None,
     poll: float = 2.0,
-  ) -> Any:
-    """Run one iteration from ``state`` and return the server state it produced.
+  ) -> Future[Any]:
+    """Start one iteration, continuing from the last successful state when state is None.
 
-    ``state`` is the iteration's starting point and is required, so every step says where it
-    starts: pass ``None`` to start from what the task already holds — the plan's ``init()`` state
-    before the first step, the last step's state after it. ``cardinality`` overrides how many
-    agents this one iteration wants. ``timeout`` gives the iteration a deadline: reaching it
-    cancels the iteration and raises ``TimeoutError``, unless the iteration finished while the
-    cancel was landing, in which case its state is returned.
+    The returned Future holds this iteration's state or failure. Its result(timeout=...)
+    limits only the wait. future.cancel() waits for round cancellation; session.cancel()
+    cancels the whole task.
     """
-    # Any state passed here is uploaded, mutated in place or not; None reuses what the task holds.
+    from ifed.remote import _spec
+
+    if not math.isfinite(poll) or poll < 0:
+      raise ValueError("poll must be finite and nonnegative")
+    _spec.iteration_spec(after=self._after, source_state=self._source, cardinality=cardinality)
+    future = RemoteFuture()
+    return self._steps.start(
+      lambda: self._step(state, cardinality, poll, future.cancel_requested), future=future,
+    )
+
+  def _step(self, state: Any, cardinality: Optional[int], poll: float, cancelled: Event) -> Any:
     source = self._source if state is None else self._upload(state)
     accepted = self._request(source, cardinality)
     number = accepted.get("iterationNumber") or self._after + 1
-    # the server holds the iteration now, so its number is spent whatever happens from here
     self._after = number
-    try:
-      record = self._follow(number, timeout, poll)
-    except TimeoutError as expired:
-      # A round nobody waits for only spends agent time.
-      record = self._cancel_iteration(number, poll=poll)
-      if not record.get("targetState"):
-        raise TimeoutError(f"{expired}; the iteration was cancelled") from None
+    record = self._follow(number, poll, cancelled)
+    if record.get("error") == "cancelled by client":
+      raise CancelledError()
     if record.get("error"):
       raise TaskFailed(f"task {self.task_id} iteration {number} failed: {record['error']}")
     ran = record.get("sourceChecksum") or ""
@@ -234,16 +244,25 @@ class Session(Task):
     target = record.get("targetState")
     if not target:
       raise TaskFailed(f"task {self.task_id} iteration {number} finished without a state")
+    state = self._decode({"storage": record["storage"], "targetState": target})
     self._source = target
-    self._state = self._decode({"storage": record["storage"], "targetState": target})
-    self._stepped = True
-    return self._state
+    return state
 
   def result(self) -> Any:
-    """The state the last ``step()`` produced."""
-    if not self._stepped:
-      raise ValueError(f"task {self.task_id} has run no iteration yet: call step() first.")
-    return self._state
+    """Wait for the latest step, or return the saved initial state before the first step."""
+    latest = self._steps.latest
+    return latest.result() if latest is not None else deepcopy(self._initial_state)
+
+  def close(self) -> None:
+    """Stop accepting steps and apply the task's cancel_on_exit policy."""
+    latest = self._steps.close()
+    try:
+      super().close()
+    finally:
+      if self._cancel_on_exit:
+        self._stop_following.set()
+        if latest is not None:
+          latest.cancel_requested.set()
 
   def wait(self, timeout: Optional[float] = None, poll: float = 2.0) -> NoReturn:
     raise ValueError(
@@ -263,19 +282,24 @@ class Session(Task):
 
     spec = _spec.iteration_spec(after=self._after, source_state=source, cardinality=cardinality)
     for attempt in range(1, CREATE_ATTEMPTS + 1):
+      self._check_following()
       try:
         return self._driver.create_iteration(self.task_id, spec)
       except DriverError as error:
         # 409 means nothing changed, and a request that lands before the task parks is dropped.
         if error.status != 409 or attempt == CREATE_ATTEMPTS:
           raise
-      time.sleep(min(CREATE_BACKOFF * attempt, 2.0))
+      self._stop_following.wait(min(CREATE_BACKOFF * attempt, 2.0))
 
-  def _follow(self, number: int, timeout: Optional[float], poll: float) -> dict:
+  def _follow(self, number: int, poll: float, cancelled: Event) -> dict:
     render, finish = _renderer()
-    deadline = None if timeout is None else time.monotonic() + timeout
     try:
       while True:
+        self._check_following()
+        if cancelled.is_set():
+          record = self._cancel(number)
+          if _iteration_finished(record):
+            return record
         status = self.status()
         record = status.get("iteration") or {}
         if record.get("iterationNumber") != number:
@@ -285,11 +309,10 @@ class Session(Task):
           return record
         # The task itself can end under a running iteration.
         _raise_if_failed(self.task_id, status)
-        if deadline is not None and time.monotonic() > deadline:
-          raise TimeoutError(
-            f"iteration {number} of task {self.task_id} did not finish within {timeout}s"
-          )
-        time.sleep(poll)
+        if cancelled.is_set():
+          self._stop_following.wait(min(poll, 1.0))
+        else:
+          cancelled.wait(poll)
     finally:
       finish()
 
@@ -297,26 +320,9 @@ class Session(Task):
     """One iteration, or an empty record while the driver has not written it yet."""
     return _unrecorded(lambda: self._driver.iteration(self.task_id, number))
 
-  def _cancel_iteration(self, number: int, *, timeout: float = 60.0, poll: float = 1.0) -> dict:
-    """Give up on one iteration. The task survives it."""
-    deadline = time.monotonic() + timeout
-    while True:
-      # Re-sent each round: cancelling is asynchronous, and the record may not exist yet.
-      record = self._cancel(number)
-      if _iteration_finished(record):
-        break
-      if time.monotonic() > deadline:
-        raise TimeoutError(
-          f"iteration {number} of task {self.task_id} was still running {timeout}s after the "
-          f"cancel; check `ifed task status {self.task_id}`."
-        )
-      time.sleep(poll)
-    # A cancelled iteration consumes its number too.
-    self._after = max(self._after, number)
-    if record.get("targetState"):
-      # It had already finished when the cancel landed, so the next step continues from it.
-      self._source = record["targetState"]
-    return record
+  def _check_following(self) -> None:
+    if self._stop_following.is_set():
+      raise TaskFailed(f"session {self.task_id} was closed while the iteration was running")
 
   def _cancel(self, number: int) -> dict:
     return _unrecorded(lambda: self._driver.cancel_iteration(self.task_id, number))

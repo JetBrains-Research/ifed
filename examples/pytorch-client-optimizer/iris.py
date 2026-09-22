@@ -96,7 +96,7 @@ def main(argv: list) -> int:
   with ifed.session(build(net), datastore(target)) as run:
     state = None
     for _ in range(ITERATIONS):
-      state = run.step(state)
+      state = run.step(state).result()
       acc = state.metrics.after_train("acc")
       gradient_norm = norm(state.params)
       weights = optimizer.apply(state.params)
