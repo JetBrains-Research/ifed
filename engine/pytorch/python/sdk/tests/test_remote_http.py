@@ -429,7 +429,6 @@ def test_json_never_authenticates_when_no_401_ever_occurs(stub_server, monkeypat
     raise AssertionError("auth must not be attempted when no 401 occurs")
 
   monkeypatch.setattr(_http._auth, "bearer", boom)
-  monkeypatch.setattr(_http._auth, "force_bearer", boom)
   stub_server.queue(_Response(200, json.dumps({"ok": True}).encode()))
   driver = Driver(stub_server.endpoint)
   assert driver.status("task-1") == {"ok": True}
@@ -439,7 +438,6 @@ def test_json_never_authenticates_when_no_401_ever_occurs(stub_server, monkeypat
 
 def test_json_authenticates_on_the_first_401_then_succeeds(stub_server, monkeypatch):
   monkeypatch.setattr(_http._auth, "bearer", lambda **kwargs: "TOKEN1")
-  monkeypatch.setattr(_http._auth, "force_bearer", lambda **kwargs: pytest.fail("must not force re-auth"))
   stub_server.queue(_Response(401, b"unauthorized"), _Response(200, json.dumps({"ok": True}).encode()))
   driver = Driver(stub_server.endpoint)
   assert driver.status("task-1") == {"ok": True}
@@ -447,14 +445,15 @@ def test_json_authenticates_on_the_first_401_then_succeeds(stub_server, monkeypa
   assert stub_server.requests[1]["headers"]["authorization"] == "Bearer TOKEN1"
 
 
-def test_json_forces_reauth_on_the_second_401_then_fails(stub_server, monkeypatch):
-  monkeypatch.setattr(_http._auth, "bearer", lambda **kwargs: "TOKEN1")
-  monkeypatch.setattr(_http._auth, "force_bearer", lambda **kwargs: "TOKEN2")
+def test_json_retries_refreshed_credentials_once_then_fails(stub_server, monkeypatch):
+  tokens = iter(["TOKEN1", "TOKEN2"])
+  monkeypatch.setattr(_http._auth, "bearer", lambda **kwargs: next(tokens))
   stub_server.queue(_Response(401, b"x"), _Response(401, b"x"), _Response(401, b"x"))
   driver = Driver(stub_server.endpoint)
   with pytest.raises(DriverError) as excinfo:
     driver.status("task-1")
   assert excinfo.value.status == 401
+  assert "ifed login" in str(excinfo.value)
   assert len(stub_server.requests) == 3
   assert stub_server.requests[1]["headers"]["authorization"] == "Bearer TOKEN1"
   assert stub_server.requests[2]["headers"]["authorization"] == "Bearer TOKEN2"
@@ -474,7 +473,6 @@ def test_redirect_to_another_authority_does_not_carry_the_bearer_token(
   stub_server, other_server, monkeypatch,
 ):
   monkeypatch.setattr(_http._auth, "bearer", lambda **kwargs: "SECRET_TOKEN")
-  monkeypatch.setattr(_http._auth, "force_bearer", lambda **kwargs: pytest.fail("must not force re-auth"))
   stub_server.queue(
     _Response(401, b"unauthorized"),
     _Response(302, b"", headers={"Location": other_server.endpoint + "/driver/v1/tasks/task-1"}),
@@ -488,7 +486,6 @@ def test_redirect_to_another_authority_does_not_carry_the_bearer_token(
 
 def test_redirect_to_the_same_authority_keeps_the_bearer_token(stub_server, monkeypatch):
   monkeypatch.setattr(_http._auth, "bearer", lambda **kwargs: "SECRET_TOKEN")
-  monkeypatch.setattr(_http._auth, "force_bearer", lambda **kwargs: pytest.fail("must not force re-auth"))
   stub_server.queue(
     _Response(401, b"unauthorized"),
     _Response(302, b"", headers={"Location": stub_server.endpoint + "/driver/v1/tasks/task-1-moved"}),
@@ -568,3 +565,21 @@ def test_download_from_fs_raises_on_checksum_mismatch(tmp_path):
   (root / "state.pt").write_bytes(b"tampered")
   with pytest.raises(DriverError, match="Checksum mismatch"):
     _http.download(_fs(root), {"path": "state.pt", "checksum": "0" * 64}, str(tmp_path / "out.pt"))
+
+
+@pytest.mark.parametrize("accepted", [True, False])
+def test_cached_credentials_authentication(stub_server, monkeypatch, tmp_path, accepted):
+  path = tmp_path / "credentials.json"
+  monkeypatch.setattr(_http._auth, "credentials_path", lambda: str(path))
+  _http._auth.save({"client_id": "client", "client_secret": "secret", "access_token": "access",
+                    "id_token": "CACHED", "refresh_token": None, "expiry": "2099-01-01T00:00:00Z"})
+  stub_server.queue(_Response(401, b"x"),
+                    _Response(200, b'{"ok":true}') if accepted else _Response(401, b"x"))
+  driver = Driver(stub_server.endpoint)
+  if accepted:
+    assert driver.status("t1") == {"ok": True}
+  else:
+    with pytest.raises(DriverError, match="ifed login"):
+      driver.status("t1")
+  assert len(stub_server.requests) == 2
+  assert stub_server.requests[1]["headers"]["authorization"] == "Bearer CACHED"

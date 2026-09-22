@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import stat
@@ -24,6 +25,7 @@ def _write_raw(text):
 
 def _credentials(**overrides):
   base = {
+    "client_id": "CLIENT", "client_secret": "CLIENT_SECRET",
     "access_token": "ACCESS", "refresh_token": "REFRESH", "id_token": "ID",
     "expiry": "2099-01-01T00:00:00.000000Z",
   }
@@ -37,11 +39,11 @@ def test_credentials_path_is_under_home_dot_ifed():
   assert _auth.credentials_path() == os.path.join(os.path.expanduser("~"), ".ifed", "credentials.json")
 
 
-def test_save_writes_exactly_the_four_snake_case_keys_the_cli_expects():
+def test_save_writes_the_shared_cli_credential_format():
   _auth.save(_credentials())
   with open(_auth.credentials_path(), encoding="utf-8") as handle:
     on_disk = json.load(handle)
-  assert set(on_disk) == {"access_token", "refresh_token", "id_token", "expiry"}
+  assert set(on_disk) == {"client_id", "client_secret", "access_token", "refresh_token", "id_token", "expiry"}
 
 
 def test_save_sets_owner_only_file_permissions():
@@ -99,17 +101,17 @@ def test_load_returns_none_for_truncated_json():
 
 
 def test_load_returns_none_when_id_token_is_missing():
-  _write_raw(json.dumps({"access_token": "a", "expiry": "2099-01-01T00:00:00.000000Z"}))
+  _write_raw(json.dumps(_credentials(id_token=None)))
   assert _auth.load() is None
 
 
 def test_load_returns_none_when_expiry_is_missing():
-  _write_raw(json.dumps({"access_token": "a", "id_token": "i"}))
+  _write_raw(json.dumps(_credentials(expiry=None)))
   assert _auth.load() is None
 
 
 def test_load_returns_none_for_an_unparsable_expiry_string():
-  _write_raw(json.dumps({"id_token": "i", "expiry": "not-a-date"}))
+  _write_raw(json.dumps(_credentials(expiry="not-a-date")))
   assert _auth.load() is None
 
 
@@ -162,104 +164,34 @@ def test_is_expired_false_when_expiry_is_far_in_the_future():
   assert _auth.is_expired({"expiry": _auth.format_instant(later)}) is False
 
 
-# --- device flow: polling behaviour against a stubbed token endpoint ---
+# --- refresh(): requires a fresh ID token and retains the refresh token ---
 
-def _device_started(**overrides):
-  base = {
-    "device_code": "dc", "user_code": "UC-1234", "interval": 1, "expires_in": 30,
-    "verification_url": "https://example.test/verify",
-  }
-  base.update(overrides)
-  return base
-
-
-def test_device_flow_keeps_polling_on_authorization_pending(monkeypatch):
-  calls = {"n": 0}
-
+def test_refresh_retains_refresh_token_when_response_omits_it(monkeypatch):
   def fake_post(url, form, raise_on_error=True, **kwargs):
-    if url == _auth.DEVICE_CODE_URL:
-      return _device_started()
-    calls["n"] += 1
-    if calls["n"] < 3:
-      return {"error": "authorization_pending"}
-    return {"access_token": "AT", "id_token": "IT", "refresh_token": "RT", "expires_in": 3600}
-
-  monkeypatch.setattr(_auth, "_post", fake_post)
-  monkeypatch.setattr(_auth.time, "sleep", lambda seconds: None)
-  credentials = _auth._device_flow()
-  assert calls["n"] == 3
-  assert credentials["id_token"] == "IT"
-
-
-def test_device_flow_slow_down_lengthens_the_poll_interval(monkeypatch):
-  sleeps = []
-  responses = iter([
-    {"error": "slow_down"},
-    {"access_token": "AT", "id_token": "IT", "expires_in": 3600},
-  ])
-
-  def fake_post(url, form, raise_on_error=True, **kwargs):
-    if url == _auth.DEVICE_CODE_URL:
-      return _device_started(interval=5, expires_in=60)
-    return next(responses)
-
-  monkeypatch.setattr(_auth, "_post", fake_post)
-  monkeypatch.setattr(_auth.time, "sleep", lambda seconds: sleeps.append(seconds))
-  credentials = _auth._device_flow()
-  assert sleeps == [5.0, 10.0]
-  assert credentials["id_token"] == "IT"
-
-
-def test_device_flow_raises_on_any_other_token_error(monkeypatch):
-  def fake_post(url, form, raise_on_error=True, **kwargs):
-    if url == _auth.DEVICE_CODE_URL:
-      return _device_started()
-    return {"error": "access_denied", "error_description": "user declined"}
-
-  monkeypatch.setattr(_auth, "_post", fake_post)
-  monkeypatch.setattr(_auth.time, "sleep", lambda seconds: None)
-  with pytest.raises(_auth.AuthError, match="access_denied"):
-    _auth._device_flow()
-
-
-def test_device_flow_gives_up_once_expires_in_elapses(monkeypatch):
-  clock = {"t": 0.0}
-
-  def fake_post(url, form, raise_on_error=True, **kwargs):
-    if url == _auth.DEVICE_CODE_URL:
-      return _device_started(interval=5, expires_in=10)
-    return {"error": "authorization_pending"}
-
-  monkeypatch.setattr(_auth, "_post", fake_post)
-  monkeypatch.setattr(_auth.time, "monotonic", lambda: clock["t"])
-  monkeypatch.setattr(_auth.time, "sleep", lambda seconds: clock.__setitem__("t", clock["t"] + seconds))
-  with pytest.raises(_auth.AuthError, match="timed out"):
-    _auth._device_flow()
-
-
-# --- refresh(): carries forward tokens a refresh response omits ---
-
-def test_refresh_carries_forward_the_id_token_and_refresh_token_the_response_omits(monkeypatch):
-  def fake_post(url, form, raise_on_error=True, **kwargs):
-    assert form["grant_type"] == "refresh_token"
-    return {"access_token": "NEW_ACCESS", "expires_in": 3600}
+    assert form == {"client_id": "CLIENT", "client_secret": "CLIENT_SECRET",
+                    "refresh_token": "OLD_REFRESH", "grant_type": "refresh_token"}
+    return {"access_token": "NEW_ACCESS", "id_token": "NEW_ID", "expires_in": 3600}
 
   monkeypatch.setattr(_auth, "_post", fake_post)
   cached = _credentials(access_token="OLD_ACCESS", refresh_token="OLD_REFRESH", id_token="OLD_ID")
   refreshed = _auth._refresh(cached)
-  assert refreshed["id_token"] == "OLD_ID"
+  assert refreshed["id_token"] == "NEW_ID"
   assert refreshed["refresh_token"] == "OLD_REFRESH"
   assert refreshed["access_token"] == "NEW_ACCESS"
+  _auth.save(refreshed)
+  saved = _auth.load()
+  assert saved["client_id"] == "CLIENT"
+  assert saved["client_secret"] == "CLIENT_SECRET"
 
 
-def test_refresh_raises_when_no_id_token_is_available_anywhere(monkeypatch):
+def test_refresh_rejects_response_without_fresh_id_token(monkeypatch):
   monkeypatch.setattr(_auth, "_post", lambda url, form, raise_on_error=True, **kwargs: {"access_token": "NEW"})
-  cached = _credentials(id_token=None)
+  cached = _credentials()
   with pytest.raises(_auth.AuthError, match="id_token"):
     _auth._refresh(cached)
 
 
-# --- bearer(): the lazy ladder cache -> refresh -> device flow, and the AuthRejected/network split ---
+# --- bearer(): explicit token, cache, and refresh ---
 
 def _future_credentials(**overrides):
   base = _credentials()
@@ -278,7 +210,6 @@ def _past_credentials(**overrides):
 def test_bearer_uses_the_cached_valid_id_token_without_any_network_call(monkeypatch):
   _auth.save(_future_credentials())
   monkeypatch.setattr(_auth, "_refresh", lambda cached, **kwargs: pytest.fail("must not refresh a valid token"))
-  monkeypatch.setattr(_auth, "_device_flow", lambda **kwargs: pytest.fail("must not run the device flow"))
   assert _auth.bearer() == "ID"
 
 
@@ -299,29 +230,80 @@ def test_bearer_propagates_a_network_fault_during_refresh(monkeypatch):
     _auth.bearer()
 
 
-def test_bearer_falls_through_to_the_device_flow_on_an_oauth_rejection(monkeypatch):
-  _auth.save(_past_credentials())
-  device_flow_called = []
+def test_bearer_reports_rejected_refresh_without_replacing_cache(monkeypatch):
+  cached = _past_credentials()
+  _auth.save(cached)
 
   def fake_refresh(cached, **kwargs):
-    raise _auth.AuthRejected("invalid_grant - Token has been expired or revoked")
-
-  def fake_device_flow(**kwargs):
-    device_flow_called.append(True)
-    return _future_credentials(id_token="FRESH_ID")
+    raise _auth.AuthRejected("secret server response")
 
   monkeypatch.setattr(_auth, "_refresh", fake_refresh)
-  monkeypatch.setattr(_auth, "_device_flow", fake_device_flow)
-  assert _auth.bearer() == "FRESH_ID"
-  assert device_flow_called == [True]
+  with pytest.raises(_auth.AuthError, match="cached refresh token was rejected") as caught:
+    _auth.bearer()
+  assert "secret server response" not in str(caught.value)
+  assert _auth.load() == cached
 
 
-def test_bearer_runs_the_device_flow_when_no_credentials_are_cached(monkeypatch):
-  monkeypatch.setattr(_auth, "_device_flow", lambda **kwargs: _future_credentials(id_token="FIRST_LOGIN_ID"))
-  assert _auth.bearer() == "FIRST_LOGIN_ID"
+def test_missing_credentials_fail_with_setup_instructions_without_network(monkeypatch, capsys):
+  monkeypatch.setattr(_auth, "_post", lambda *args, **kwargs: pytest.fail("must not contact OAuth"))
+  with pytest.raises(_auth.AuthError) as caught:
+    _auth.bearer()
+  message = str(caught.value)
+  for instruction in ("ifed login", "~/.ifed/credentials.json"):
+    assert instruction in message
+  assert caught.value.status == 401
+  assert capsys.readouterr() == ("", "")
 
 
-def test_force_bearer_always_runs_the_device_flow_even_with_a_valid_cache(monkeypatch):
+@pytest.mark.parametrize("field", ["client_id", "client_secret"])
+@pytest.mark.parametrize("value", [None, "", "  ", 123])
+def test_invalid_client_metadata_requires_login_without_refresh(monkeypatch, field, value):
+  cached = _future_credentials()
+  cached[field] = value
+  _write_raw(json.dumps(cached))
+  monkeypatch.setattr(_auth, "_post", lambda *args, **kwargs: pytest.fail("must not refresh invalid credentials"))
+  with pytest.raises(_auth.AuthError, match="ifed login"):
+    _auth.bearer()
+
+
+def test_old_credentials_require_login():
+  cached = _future_credentials()
+  del cached["client_id"]
+  del cached["client_secret"]
+  _write_raw(json.dumps(cached))
+  with pytest.raises(_auth.AuthError, match="ifed login"):
+    _auth.bearer()
+
+
+def test_rejected_cached_token_is_refreshed_before_recorded_expiry(monkeypatch):
   _auth.save(_future_credentials())
-  monkeypatch.setattr(_auth, "_device_flow", lambda **kwargs: _future_credentials(id_token="FORCED_ID"))
-  assert _auth.force_bearer() == "FORCED_ID"
+  monkeypatch.setattr(_auth, "_refresh", lambda cached, **kwargs: _future_credentials(id_token="NEW"))
+  assert _auth.bearer(rejected="ID") == "NEW"
+  assert _auth.load()["id_token"] == "NEW"
+
+
+def test_refresh_cannot_reuse_rejected_token(monkeypatch):
+  _auth.save(_future_credentials())
+  monkeypatch.setattr(_auth, "_refresh", lambda cached, **kwargs: _future_credentials())
+  with pytest.raises(_auth.AuthError, match="did not replace"):
+    _auth.bearer(rejected="ID")
+
+
+def test_expired_cache_without_refresh_fails():
+  _auth.save(_past_credentials(refresh_token=None))
+  with pytest.raises(_auth.AuthError, match="No usable credentials"):
+    _auth.bearer()
+
+
+@pytest.mark.parametrize("status", [400, 401, 500])
+def test_refresh_http_failure_does_not_expose_response_body(monkeypatch, status):
+  def fail(*args, **kwargs):
+    raise urllib.error.HTTPError("https://example.test", status, "error", {},
+                                 io.BytesIO(b'{"error":"SECRET"}'))
+
+  monkeypatch.setattr(_auth.urllib.request, "urlopen", fail)
+  with pytest.raises(_auth.AuthError) as caught:
+    _auth._refresh(_credentials())
+  assert "SECRET" not in str(caught.value)
+  assert "ifed login" in str(caught.value)
+  assert isinstance(caught.value, _auth.AuthRejected) == (status in (400, 401))

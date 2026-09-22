@@ -761,6 +761,24 @@ def test_exit_keeps_the_block_s_own_exception(stub, tmp_path):
   assert stub.cancel_calls == [("t12", {"force": False})]
 
 
+def test_auth_failure_during_close_preserves_original_exception(tmp_path, monkeypatch):
+  from ifed.remote._auth import AuthError
+
+  driver = Driver("http://example.test")
+
+  def rejected(*args, **kwargs):
+    raise AuthError("The server rejected the cached credentials.")
+
+  monkeypatch.setattr(driver, "cancel", rejected)
+  work_dir = tmp_path / "scratch"
+  work_dir.mkdir()
+  with pytest.warns(UserWarning, match="could not stop task t12"):
+    with pytest.raises(ValueError, match="original failure"):
+      with Task(task_id="t12", driver=driver, work_dir=str(work_dir), prepare=_dummy_prepare):
+        raise ValueError("original failure")
+  assert not work_dir.exists()
+
+
 # --- session(): a client-driven task, created without a sourceState and stepped by the client ---
 
 @pytest.fixture(scope="module")

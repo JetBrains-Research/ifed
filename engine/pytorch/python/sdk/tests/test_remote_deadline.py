@@ -142,30 +142,25 @@ def test_poll_sleep_uses_remaining_budget_and_task_can_be_waited_again(tmp_path)
 def auth_cache(monkeypatch, tmp_path):
   path = tmp_path / "credentials.json"
   monkeypatch.setattr(_auth, "credentials_path", lambda: str(path))
-  monkeypatch.setattr(_auth, "_show_link", lambda url: None)
   return path
 
 
-def test_wait_deadline_bounds_device_login_without_starting_a_token_poll(monkeypatch, tmp_path, auth_cache):
+def test_wait_without_credentials_fails_without_starting_login(tmp_path, auth_cache, capsys):
   def respond(handler, _):
-    if handler.path == "/device":
-      reply(handler, {"device_code": "device", "user_code": "code", "interval": 5,
-                      "expires_in": 1800, "verification_url": "https://example.test"})
-    else:
-      reply(handler, {}, status=401)
+    reply(handler, {}, status=401)
 
   with server(respond) as (endpoint, requests), task(endpoint, tmp_path) as handle:
-    monkeypatch.setattr(_auth, "DEVICE_CODE_URL", endpoint + "/device")
-    monkeypatch.setattr(_auth, "TOKEN_URL", endpoint + "/token")
-    assert_wait_times_out(handle)
-    assert requests == ["/driver/v1/tasks/t1", "/device"]
+    with pytest.raises(_auth.AuthError, match="ifed login"):
+      handle.wait(timeout=1)
+    assert requests == ["/driver/v1/tasks/t1"]
     assert not auth_cache.exists()
+    assert capsys.readouterr() == ("", "")
 
 
 def test_wait_deadline_bounds_token_refresh_without_replacing_cached_credentials(
   monkeypatch, tmp_path, auth_cache,
 ):
-  cached = {"id_token": "expired", "access_token": "old", "refresh_token": "refresh",
+  cached = {"client_id": "client", "client_secret": "secret", "id_token": "expired", "access_token": "old", "refresh_token": "refresh",
             "expiry": "2000-01-01T00:00:00Z"}
   _auth.save(cached)
 
@@ -192,7 +187,7 @@ def test_authentication_time_reduces_the_next_status_request_budget(monkeypatch,
     timeouts.append(timeout)
     return original(request, timeout, **kwargs)
 
-  def bearer(*, deadline):
+  def bearer(*, rejected, deadline):
     clock["now"] += 0.4
     return "token"
 

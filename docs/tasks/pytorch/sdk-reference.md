@@ -108,6 +108,27 @@ Three entry points assemble a model and the four server phases into an `ifed.Pla
 hand-written models. Pass `iterations=N` to run more, or use `ifed.session` to step through
 iterations yourself.
 
+Remote SDK authentication is noninteractive. Before your first remote run, sign in
+from a terminal with the CLI:
+
+```bash
+ifed login
+```
+
+Use an authorized Google account (`@jetbrains.com` for the hosted servers). The CLI
+saves credentials in `~/.ifed/credentials.json`; the SDK reuses them and refreshes
+expired ID tokens automatically. Run `ifed login` again to replace revoked credentials
+or switch accounts. The same login works for production and staging.
+
+The file also stores `client_id` and `client_secret`, so both clients refresh using
+the OAuth client that issued the tokens. Run `ifed login` once after upgrading from
+an older version whose credentials file lacks these fields. For CI, supply the
+complete credentials file through your secret store.
+
+Missing or rejected credentials raise `ifed.DriverError` with instructions to run
+`ifed login`; the SDK never opens a login prompt or waits for a device code. Local
+execution and unauthenticated endpoints require no credentials.
+
 For remote tasks, `submit(..., cancel_on_exit=True)` (the default) cancels unfinished
 work when `task.close()` is called or the `with` block exits, including on exceptions.
 Use `cancel_on_exit=False` to leave the task running after closing the handle:

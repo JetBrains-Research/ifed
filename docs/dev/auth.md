@@ -37,7 +37,9 @@ IFED uses three Traefik forwardAuth services: two for human-facing routes and on
 - Use case: CLI/API access via JWT tokens.
 - Flow: validates `Authorization: Bearer <token>` against Google OIDC.
 - Protected routes: `/driver/*`.
-- The CLI initiates the device flow lazily — only when a 401 is returned. Tokens are cached locally; users see a one-time browser prompt.
+- [`ifed login`](../cli/login.md) always starts a fresh device login and saves credentials to `~/.ifed/credentials.json`, shared with the Python SDK.
+- The CLI also initiates the device flow lazily — only when a 401 is returned. Tokens are cached locally; users see a one-time browser prompt.
+- The Python SDK never starts device login. It reuses/refreshes the CLI cache, including its `client_id` and `client_secret`; otherwise it raises an error with [setup instructions](../tasks/pytorch/sdk-reference.md#plan-builders).
 
 ## Agent auth (agent → assigner)
 

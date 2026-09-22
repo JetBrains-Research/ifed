@@ -91,19 +91,18 @@ class Driver:
   def _json(self, method: str, path: str, body=None, headers: dict | None = None, *, deadline=None):
     deadline = deadline or Deadline()
     payload = None if body is None else json.dumps(body).encode("utf-8")
-    for step in ("anonymous", "authenticate", "reauthenticate"):
+    for attempt in range(3):
       deadline.remaining()
-      if step == "authenticate":
-        self._token = _auth.bearer(deadline=deadline)
-      elif step == "reauthenticate":
-        self._token = _auth.force_bearer(deadline=deadline)
       try:
         return _parse(
           _fetch(method, self.endpoint + path, payload, self._headers(payload, headers), deadline=deadline)
         )
       except DriverError as error:
-        if error.status != 401 or step == "reauthenticate":
+        if error.status != 401:
           raise
+        if attempt == 2:
+          raise _auth.AuthError("The server rejected the refreshed credentials.") from None
+        self._token = _auth.bearer(rejected=self._token, deadline=deadline)
 
   def _headers(self, payload, extra: dict | None = None) -> dict:
     headers = {"Accept": "application/json"}

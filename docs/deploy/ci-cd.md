@@ -386,8 +386,11 @@ Google's device OAuth flow, cached in `~/.ifed/credentials.json` — and `auth/b
 `@jetbrains.com` Google identities, so the CD service account's id token is rejected and a runner
 has no browser to answer a device code with. `verify-stgn` and `verify-prod` therefore write
 `IFED_CI_CREDENTIALS` to that file before the suite and delete it after; the CLI refreshes the
-token itself. Without the secret every submit blocks on a device code until `examples/test.sh`
-times it out.
+token itself, as does the Python SDK. Without the secret, Python SDK submissions fail
+immediately with authentication setup instructions; CLI submissions may block on a device
+code until `examples/test.sh` times them out. The credentials JSON must include `client_id`
+and `client_secret` alongside the tokens; replace older `IFED_CI_CREDENTIALS` secrets with
+the complete file saved by a fresh `ifed login`.
 
 ## The first run
 
@@ -451,7 +454,7 @@ Repository **secrets**:
 | `FEDOR_PUBLISH_TOKEN` | CLI channel and bridge uploads to the file repository |
 | `UV_PUBLISH_USERNAME` / `UV_PUBLISH_PASSWORD` | Python index. Also written to `~/.netrc`, but only in the jobs that read the index: `versions` (lock resolution), `deploy-stgn` (the image builds that mount it), and `verify-*` (the example suite) |
 | `SPACE_MAVEN_USERNAME` / `SPACE_MAVEN_PASSWORD` | agent SDK Maven publish |
-| `IFED_CI_CREDENTIALS` | The CLI's `~/.ifed/credentials.json` for a `@jetbrains.com` CI user, written by `verify-stgn` and `verify-prod` so the example suite can submit remote tasks. Refill it from a local `ifed` login when the refresh token stops working; the OAuth client is Internal, so the token has no fixed expiry and is only lost to a revoke or a password change |
+| `IFED_CI_CREDENTIALS` | The CLI's `~/.ifed/credentials.json` for a `@jetbrains.com` CI user, written by `verify-stgn` and `verify-prod` so the example suite can submit remote tasks. Refill it from a local `ifed login` when the refresh token stops working; the OAuth client is Internal, so the token has no fixed expiry and is only lost to a revoke or a password change |
 
 `ensure_gcloud_account` demands an `@jetbrains.com` login, which a federated identity is not; CD sets
 `CLOUDSDK_CORE_ACCOUNT` at workflow level, and the function early-returns.
