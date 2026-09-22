@@ -133,4 +133,15 @@ class ClientDrivenSerializationTest {
         assertEquals(iteration.targetState, restored.targetState)
     }
 
+
+    @Test
+    fun `attachment snapshot round trips without Kotlin module`() {
+        val source = ArtifactReference("initial.pt", "initial")
+        val snapshot = org.jetbrains.ifed.driver.api.temporal.TaskAttachmentSnapshot(
+            ComputationEngine(), 0L, source,
+            1L, 0L, IterationRecord(1L, "input", null, null),
+        )
+        val restored = deserialize<org.jetbrains.ifed.driver.api.temporal.TaskAttachmentSnapshot>(roundtrip(snapshot))
+        assertEquals(snapshot, restored)
+    }
 }

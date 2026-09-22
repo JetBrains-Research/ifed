@@ -35,3 +35,5 @@ For the existing `/hive` agents:
 ```
 
 Remote totals depend on the contributing agents. `IFED_POPULATION` defaults to `/hive`; set it to select another population whose agents provide `Iris` and `Counts`.
+
+For remote task attachment, see the [builder example](../pytorch-builder/README.md#attach-to-a-remote-task) and [session example](../pytorch-text-session/README.md#attach-and-continue).

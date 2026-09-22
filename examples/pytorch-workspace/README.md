@@ -26,3 +26,5 @@ Additional options:
 uv run --package iris-regression python task-a/plan.py local
 uv run --package iris-classification python task-b/plan.py local
 ```
+
+For remote task attachment, see the [builder example](../pytorch-builder/README.md#attach-to-a-remote-task) and [session example](../pytorch-text-session/README.md#attach-and-continue).

@@ -1,6 +1,6 @@
 # Sessions and client-side optimization
 
-`ifed.session` gives the script control over each round. A `FedSgd` override returns averaged gradients, and client-side `torch.optim.Adam` updates the weights. The loop can stop when the gradient norm is small. It loads the final weights into the network and saves `model.pt`.
+`ifed.session` gives the script control over each iteration. A `FedSgd` override returns averaged gradients, and client-side `torch.optim.Adam` updates the weights. The loop can stop when the gradient norm is small. It loads the final weights into the network and saves `model.pt`.
 
 ## Run
 
@@ -19,3 +19,26 @@ For a local server and two agents:
 ```
 
 For an existing federation, pass `stgn`, `prod`, or a server URL in place of `local`. Its agents must provide the declared datasets. `IFED_POPULATION` defaults to `/hive`.
+
+
+## Attach and continue
+
+```bash
+uv run python iris.py stgn --iterations 1 --keep-running
+# Copy the printed task ID, then continue to a total of three successful iterations:
+uv run python iris.py stgn --attach TASK_ID --iterations 3
+```
+
+`--keep-running` leaves the remote session open, including when waiting is interrupted.
+The script builds its local plan and passes `attach_to` to `ifed.session`. Attachment uses
+that plan to decode state and follows an in-flight iteration before starting the next.
+The remote task keeps its submitted plan.
+`--iterations` is the total desired successful iteration count. The attached run closes the session
+when it exits unless `--keep-running` is supplied again. A failed or cancelled latest iteration
+is reported by `result()`; the SDK permits a subsequent `step()` to retry from the last success.
+The server must include the attachment endpoint. Local execution does not support attachment.
+
+The script atomically saves weights, Adam state, applied iteration, and task ID in `client-state.pt`.
+Keep that file when restarting, or pass `--state PATH` on both runs. The server stores
+aggregated gradients; it cannot recover Python's optimizer state. On attachment the script
+applies a recovered gradient only if that iteration has not already been applied to the saved state.

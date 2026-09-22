@@ -29,3 +29,17 @@ uv run python iris.py stgn --gpu
 ```
 
 `--device auto|cpu|mps|cuda` selects local execution. Remote `--gpu` requires an accelerator; `--no-gpu` requires CPU; omitting both allows automatic selection. Explicit unavailable devices fail.
+
+
+## Attach to a remote task
+
+```bash
+uv run python iris.py stgn --no-wait
+# Copy the printed task ID, then resume waiting from another Python process:
+uv run python iris.py stgn --attach TASK_ID
+```
+
+`--no-wait` leaves the task running after the script exits. The script builds its local plan
+on every run and passes `attach_to` to `ifed.submit`. Attachment uses that plan to decode the
+existing task's result; the remote task keeps its submitted plan.
+The server must include the attachment endpoint. Local execution does not support attachment.

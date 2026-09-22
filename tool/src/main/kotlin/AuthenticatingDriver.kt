@@ -2,6 +2,7 @@ package org.jetbrains.ifed.tool
 
 import io.ktor.http.*
 import org.jetbrains.ifed.driver.api.http.ArtifactUploadResponse
+import org.jetbrains.ifed.driver.api.http.FederatedTaskAttachment
 import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedIterationSpec
 import org.jetbrains.ifed.driver.api.http.FederatedIterationStatus
@@ -21,6 +22,9 @@ class AuthenticatingDriver(
   override suspend fun validateTask(task: FederatedTask) {
     withAuth { it.validateTask(task) }
   }
+
+  override suspend fun getTaskAttachment(taskId: String): FederatedTaskAttachment =
+    withAuth { it.getTaskAttachment(taskId) }
 
   override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus {
     return withAuth { it.getTaskStatus(taskId) }

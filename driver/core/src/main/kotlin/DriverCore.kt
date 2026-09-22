@@ -139,6 +139,23 @@ class DriverCore(
     }
   }
 
+  override suspend fun getTaskAttachment(taskId: String): FederatedTaskAttachment {
+    val stub = taskWorkflowStub(taskId)
+    val snapshot = withContext(Dispatchers.IO) { stub.getAttachment() }
+    val state = snapshot.currentState.takeIf { snapshot.iterationCount == 0L }
+    return FederatedTaskAttachment(
+      taskId = taskId,
+      engine = snapshot.engine,
+      iterationCount = snapshot.iterationCount,
+      storage = storage.accessStorage,
+      currentStatePath = state?.path,
+      currentState = state?.let { storage.readAccess(it, accessTtl) },
+      requestedIteration = snapshot.requestedIteration,
+      completedIteration = snapshot.completedIteration,
+      iteration = snapshot.iteration?.takeIf { snapshot.iterationCount == 0L }?.let { sign(it) },
+    )
+  }
+
   override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus {
     val description = describe(taskId)
     val status = description.workflowExecutionInfo.status
@@ -333,6 +350,7 @@ class DriverCore(
     storage = storage.accessStorage,
     sourceChecksum = record.sourceChecksum,
     targetState = record.targetState?.let { storage.readAccess(it, accessTtl) },
+    targetReference = record.targetState,
     error = record.error,
   )
 

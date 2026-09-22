@@ -89,3 +89,13 @@ data class IterationCursor(
   val completedIteration: Long,
   val latest: IterationRecord?, // null before the first iteration
 )
+
+@NoArg
+data class TaskAttachmentSnapshot(
+  val engine: ComputationEngine,
+  val iterationCount: Long,
+  val currentState: ArtifactReference?,
+  val requestedIteration: Long,
+  val completedIteration: Long,
+  val iteration: IterationRecord?,
+)

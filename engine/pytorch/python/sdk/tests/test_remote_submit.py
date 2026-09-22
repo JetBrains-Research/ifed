@@ -19,7 +19,7 @@ import pytest
 from ifed.compiler.codec import save_state
 from ifed.remote import Session, Task, TaskFailed
 from ifed.remote import _client, _spec
-from ifed.task import FederatedDataset, FederatedDatastore, Plan, session, submit
+from ifed.task import FederatedDataset, FederatedDatastore, Plan, LocalDatastore, session, submit
 from ifed.remote._http import Driver
 
 _PLAN_MODULE_NAME = "remote_submit_plan"
@@ -132,6 +132,7 @@ class _DriverStub:
     self.artifacts = {}
     self.last_uploads = {}
     self.create_response = {"taskId": "task-stub", "result": None, "error": None}
+    self.attachment_response = None
     self.create_status = 200
     self.cancel_response = {"taskId": "task-stub", "result": None, "error": None, "cancelled": True}
     # Iteration state: a test pre-seeds a record to script an outcome, or lets POST invent one.
@@ -200,6 +201,9 @@ class _DriverStub:
         uploads[name] = {"path": target_path, "uploadUri": f"{target_path}?sig=stub"}
       self.last_uploads = uploads
       return 200, {"storage": {"type": "Http", "endpoint": self.endpoint}, "uploads": uploads}
+
+    if method == "GET" and path.endswith("/attachment"):
+      return (200, self.attachment_response) if self.attachment_response else (404, {})
 
     cancel_match = self._CANCEL_RE.match(path)
     if method == "POST" and cancel_match:
@@ -287,7 +291,7 @@ def stub():
 
 
 _PLAN_FIELDS = ("model", "init", "prepare", "aggregate", "finalize", "export", "input_dir")
-_SUBMIT_ARGS = ("iterations", "metrics", "metrics_project", "keep", "cancel_on_exit")
+_SUBMIT_ARGS = ("iterations", "metrics", "metrics_project", "keep", "cancel_on_exit", "attach_to")
 
 
 def _submit(plan, stub, **overrides):
@@ -780,10 +784,10 @@ def test_session_returns_a_session_handle(opened):
   assert handle.iteration == 0
 
 
-def test_session_validates_and_creates_with_no_source_state(opened):
+def test_session_validates_and_creates_with_saved_source_state(opened):
   stub, _ = opened
-  assert stub.validate_bodies[0]["computation"]["sourceState"] is None
-  assert stub.create_bodies[0]["computation"]["sourceState"] is None
+  assert stub.validate_bodies[0]["computation"]["sourceState"] == _spec.EMPTY_REF
+  assert stub.create_bodies[0]["computation"]["sourceState"]["path"] == stub.last_uploads["init_state.pt"]["path"]
   assert stub.create_bodies[0]["iterationCount"] == 0
 
 
@@ -1259,3 +1263,178 @@ def test_cancel_does_not_misreport_another_failure_as_cancellation(
     assert not future.cancelled()
     with pytest.raises(DriverError if network_failure else TaskFailed):
       future.result()
+
+
+@pytest.fixture
+def attachable(plan, stub):
+  task = _submit(plan, stub, cancel_on_exit=False)
+  spec = stub.create_bodies[-1]["computation"]
+  source = spec["sourceState"]
+  stub.attachment_response = {
+    "taskId": task.task_id, "engine": spec["engine"], "iterationCount": 0,
+    "storage": {"type": "Http", "endpoint": stub.endpoint},
+    "currentStatePath": source["path"], "currentState": source,
+    "requestedIteration": 0, "completedIteration": 0, "iteration": None,
+  }
+  task.close()
+  return stub.attachment_response
+
+
+def _attach(plan, stub, snapshot, *, opener=None, **kwargs):
+  local_plan = Plan(model=plan.TinyModel, init=plan.init, prepare=plan.prepare,
+                    aggregate=plan.aggregate, finalize=plan.finalize)
+  opener = opener or (session if snapshot["iterationCount"] == 0 else submit)
+  return opener(local_plan, FederatedDatastore(server=stub.endpoint),
+                attach_to=snapshot["taskId"], **{"cancel_on_exit": False, **kwargs})
+
+
+def test_attach_restores_initial_state_using_local_plan_without_compilation(plan, stub, attachable, monkeypatch):
+  def forbidden(*args, **kwargs):
+    pytest.fail("attachment must not compile or call init")
+
+  monkeypatch.setattr(_client, "_compile", forbidden)
+  monkeypatch.setattr(plan, "init", forbidden)
+  creates = len(stub.create_bodies)
+  previous = len(stub.requests)
+  with _attach(plan, stub, attachable) as handle:
+    assert isinstance(handle, Session)
+    assert handle.iteration == 0
+    assert type(handle.result()) is plan.ServerState
+    assert handle.result() == plan.ServerState(params=None)
+    assert stub.iteration_specs == []
+    assert handle.step(poll=0.01).result(timeout=5) == plan.ServerState(params=None)
+    assert stub.iteration_specs[-1]["sourceState"] == attachable["currentState"]
+  assert len(stub.create_bodies) == creates
+  assert not any(request["method"] == "GET" and "server_plan" in request["path"]
+                 for request in stub.requests[previous:])
+  assert stub.cancel_calls == []
+  assert not os.path.exists(handle.work_dir)
+
+
+@pytest.mark.parametrize("outcome", ["success", "failure", "cancelled", "running"])
+def test_attach_recovers_latest_iteration_without_repeating_it(plan, stub, attachable, outcome):
+  source = attachable["currentState"]
+  record = {"iterationNumber": 2, "storage": attachable["storage"], "sourceChecksum": source["checksum"]}
+  if outcome == "success":
+    record = stub.succeeded(2, source)
+  elif outcome in ("failure", "cancelled"):
+    record["error"] = "cancelled by client" if outcome == "cancelled" else "agents gone"
+  attachable.update(requestedIteration=2, completedIteration=1 if outcome == "running" else 2,
+                    iteration=record)
+  stub.iteration_records[2] = record
+  with _attach(plan, stub, attachable) as handle:
+    assert handle.iteration == 2
+    if outcome == "running":
+      with pytest.raises(ValueError, match="already has an iteration"):
+        handle.step()
+      with ThreadPoolExecutor(max_workers=1) as pool:
+        waiting = pool.submit(handle.result)
+        with pytest.raises(TimeoutError):
+          waiting.result(timeout=0.05)
+        assert stub.iteration_specs == []
+        stub.iteration_records[2] = stub.succeeded(2, source)
+        assert waiting.result(timeout=5) == plan.ServerState(params=None)
+    elif outcome == "success":
+      assert handle.result() == plan.ServerState(params=None)
+    else:
+      with pytest.raises(CancelledError if outcome == "cancelled" else TaskFailed):
+        handle.result()
+    assert stub.iteration_specs == []
+    handle.step(poll=0.01).result(timeout=5)
+    assert stub.iteration_specs[-1]["afterIteration"] == 2
+    assert stub.iteration_specs[-1]["sourceState"] == source
+
+
+def test_attached_session_keeps_canonical_refs_when_downloads_are_signed(plan, stub, attachable):
+  source = attachable["currentState"]
+  signed = {**source, "path": "/" + source["path"] + "?signature=download"}
+  attachable["currentState"] = signed
+  stub.iteration_records[1] = {**stub.succeeded(1, source), "targetState": signed,
+                               "targetReference": source}
+  with _attach(plan, stub, attachable) as handle:
+    handle.step(poll=0.01).result(timeout=5)
+    handle.step(poll=0.01).result(timeout=5)
+  assert [spec["sourceState"] for spec in stub.iteration_specs] == [source, source]
+
+
+@pytest.mark.parametrize("finished", [False, True])
+def test_attach_managed_task_waits_and_decodes_original_result(plan, stub, attachable, finished):
+  attachable["iterationCount"] = 3
+  result = {"storage": attachable["storage"], "targetState": attachable["currentState"]}
+  if not finished:
+    stub.status_queue.append({"taskId": attachable["taskId"], "result": None})
+  stub.status_queue.append({"taskId": attachable["taskId"], "result": result})
+  with _attach(plan, stub, attachable) as handle:
+    assert isinstance(handle, Task) and not isinstance(handle, Session)
+    handle.wait(poll=0.01)
+    assert handle.result() == plan.ServerState(params=None)
+  assert stub.cancel_calls == []
+  assert stub.iteration_specs == []
+
+
+def test_attachment_rejects_unrecoverable_session_without_running_init(plan, stub, attachable):
+  attachable.update(currentStatePath=None, currentState=None)
+  with pytest.raises(ValueError, match="no saved initial"):
+    _attach(plan, stub, attachable)
+  assert stub.iteration_specs == []
+  assert stub.cancel_calls == []
+
+
+def test_attachment_download_checks_checksum(plan, stub, attachable):
+  attachable["currentState"]["checksum"] = "wrong"
+  with pytest.raises(Exception, match="Checksum mismatch"):
+    _attach(plan, stub, attachable)
+  assert stub.cancel_calls == []
+
+
+def test_attachment_cancels_on_exit_by_default(plan, stub, attachable):
+  local_plan = Plan(model=plan.TinyModel, init=plan.init, prepare=plan.prepare,
+                    aggregate=plan.aggregate, finalize=plan.finalize)
+  with session(local_plan, FederatedDatastore(server=stub.endpoint), attach_to=attachable["taskId"]):
+    pass
+  assert stub.cancel_calls == [(attachable["taskId"], {"force": False})]
+
+
+def test_attach_completed_session_downloads_state_once(plan, stub, attachable):
+  source = attachable["currentState"]
+  attachable.update(requestedIteration=1, completedIteration=1, iteration=stub.succeeded(1, source))
+  with _attach(plan, stub, attachable) as handle:
+    assert handle.result() == plan.ServerState(params=None)
+  reads = [request for request in stub.requests
+           if request["method"] == "GET" and request["path"].split("?")[0].lstrip("/") == source["path"]]
+  assert len(reads) == 1
+
+
+@pytest.mark.parametrize("opener, count, expected", [(session, 3, "submit"), (submit, 0, "session")])
+def test_attachment_rejects_wrong_task_mode(plan, stub, attachable, opener, count, expected):
+  attachable["iterationCount"] = count
+  with pytest.raises(ValueError, match=expected):
+    _attach(plan, stub, attachable, opener=opener)
+  assert stub.iteration_specs == []
+  assert stub.cancel_calls == []
+
+
+@pytest.mark.parametrize("opener", [session, submit])
+@pytest.mark.parametrize("task_id", ["", " ", 42])
+def test_attachment_rejects_invalid_task_id(plan, stub, opener, task_id):
+  local_plan = Plan(model=plan.TinyModel, init=plan.init, prepare=plan.prepare,
+                    aggregate=plan.aggregate, finalize=plan.finalize)
+  with pytest.raises(ValueError, match="attach_to must be a nonempty"):
+    opener(local_plan, FederatedDatastore(server=stub.endpoint), attach_to=task_id)
+  assert stub.requests == []
+
+
+@pytest.mark.parametrize("opener", [session, submit])
+def test_attachment_rejects_local_datastore(plan, opener):
+  local_plan = Plan(model=plan.TinyModel, init=plan.init, prepare=plan.prepare,
+                    aggregate=plan.aggregate, finalize=plan.finalize)
+  with pytest.raises(ValueError, match="requires a FederatedDatastore"):
+    opener(local_plan, LocalDatastore(datasets=[]), attach_to="existing-task")
+
+
+def test_attachment_ignores_creation_settings(plan, stub, attachable):
+  attachable["iterationCount"] = 3
+  previous = len(stub.requests)
+  with _attach(plan, stub, attachable, iterations=0, metrics="unused", device="cuda"):
+    pass
+  assert all(request["method"] == "GET" for request in stub.requests[previous:])

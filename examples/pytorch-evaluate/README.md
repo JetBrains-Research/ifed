@@ -25,3 +25,5 @@ Additional options:
 ```bash
 uv run python iris.py stgn --metrics trackio
 ```
+
+For remote task attachment, see the [builder example](../pytorch-builder/README.md#attach-to-a-remote-task) and [session example](../pytorch-text-session/README.md#attach-and-continue).

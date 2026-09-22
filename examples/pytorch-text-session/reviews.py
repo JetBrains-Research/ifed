@@ -1,3 +1,4 @@
+import argparse
 import os
 import sys
 import warnings
@@ -106,15 +107,25 @@ def datastore(target: str):
   return ifed.FederatedDatastore(server=target, population=os.environ.get("IFED_POPULATION", "/hive"), cardinality=2, gpu=False)
 
 def main(argv: list) -> int:
-  target = argv[1] if len(argv) > 1 else os.environ.get("IFED_SERVER", "local")
-  store = datastore(target)
+  parser = argparse.ArgumentParser(description="Text training with resumable sessions")
+  parser.add_argument("server", nargs="?", default=os.environ.get("IFED_SERVER", "local"))
+  parser.add_argument("--attach", metavar="TASK_ID")
+  parser.add_argument("--iterations", type=int, default=ITERATIONS, help="total successful iterations")
+  parser.add_argument("--keep-running", action="store_true", help="leave the remote session open")
+  args = parser.parse_args(argv[1:])
+  if args.iterations < 1:
+    parser.error("--iterations must be positive")
+  if args.attach and args.server == "local":
+    parser.error("--attach requires a remote server")
+  store = datastore(args.server)
   device = detect_device() if isinstance(store, ifed.LocalDatastore) else "cpu"
   print(f"tracing on {device}")
-
-  with ifed.session(build(device), store) as run:
-    state = None
-    for _ in range(ITERATIONS):
-      state = run.step(state).result()
+  with ifed.session(build(device), store, attach_to=args.attach,
+                    cancel_on_exit=not args.keep_running) as run:
+    print(f"task: {run.task_id}")
+    state = run.result()
+    while state.round < args.iterations:
+      state = run.step().result()
       acc = state.metrics.after_train("acc")
       print(f"iteration {run.iteration}: round={state.round}, acc={acc:.3f}")
 

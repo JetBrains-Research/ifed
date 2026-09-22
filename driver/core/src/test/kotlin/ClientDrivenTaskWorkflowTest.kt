@@ -1053,4 +1053,69 @@ class ClientDrivenTaskWorkflowTest {
         assertEquals(2, callCount.get()) { "managed task must still run exactly 2 child iterations" }
         assertNotNull(result.targetState)
     }
+
+    @Test
+    fun `attachment starts with initial state and retains last successful state across failure`(
+        testEnv: TestWorkflowEnvironment, worker: Worker, workflow: FederatedTaskWorkflow,
+    ) = runTest {
+        registerIteration(worker) { iteration ->
+            if (iteration.iterationNumber == 2L) throw ApplicationFailure.newFailure("bad round", "TestFailure")
+            FederatedIterationResult(ArtifactReference(iteration.targetState, "success"))
+        }
+        testEnv.start()
+        val initial = ArtifactReference("initial.pt", "initial")
+        val task = makeClientDrivenTask().copy(sourceState = initial)
+        WorkflowClient.start { workflow.execute(task) }
+        testEnv.sleep(Duration.ofSeconds(1))
+        val fresh = workflow.getAttachment()
+        assertEquals(initial, fresh.currentState)
+        assertEquals(0L, fresh.requestedIteration)
+        assertNull(fresh.iteration)
+        workflow.requestIteration(makeSpec(0, "initial.pt", "initial"))
+        assertEquals(1L, awaitCursor(testEnv, workflow) { it.completedIteration == 1L }.completedIteration)
+        val success = workflow.getAttachment().currentState
+        assertNotNull(success)
+        workflow.requestIteration(makeSpec(1, "modified.pt", "modified"))
+        assertEquals(2L, awaitCursor(testEnv, workflow) { it.completedIteration == 2L }.completedIteration)
+        val failed = workflow.getAttachment()
+        assertEquals(success, failed.currentState)
+        assertEquals(2L, failed.requestedIteration)
+        assertEquals("modified", failed.iteration?.sourceChecksum)
+        assertNotNull(failed.iteration?.error)
+        WorkflowStub.fromTyped(workflow).cancel()
+        testEnv.sleep(Duration.ofSeconds(1))
+        assertEquals(success, workflow.getAttachment().currentState)
+    }
+
+    @Test
+    fun `attachment includes accepted work before it finishes`(
+        testEnv: TestWorkflowEnvironment, worker: Worker, workflow: FederatedTaskWorkflow,
+    ) = runTest {
+        registerSleepingIteration(worker)
+        testEnv.start()
+        WorkflowClient.start { workflow.execute(makeClientDrivenTask()) }
+        testEnv.sleep(Duration.ofSeconds(1))
+        workflow.requestIteration(makeSpec(0, "first.pt", "first"))
+        val snapshot = workflow.getAttachment()
+        assertEquals(1L, snapshot.requestedIteration)
+        assertEquals(0L, snapshot.completedIteration)
+        assertEquals(1L, snapshot.iteration?.iterationNumber)
+        assertEquals("first", snapshot.iteration?.sourceChecksum)
+        assertNull(snapshot.iteration?.targetState)
+        assertNull(snapshot.currentState)
+        WorkflowStub.fromTyped(workflow).cancel()
+    }
+
+    @Test
+    fun `completed managed task retains attachment metadata`(
+        testEnv: TestWorkflowEnvironment, worker: Worker, workflow: FederatedTaskWorkflow,
+    ) = runTest {
+        mockFederatedIterationWorkflow(worker)
+        testEnv.start()
+        val task = makeManagedTask(1L)
+        val result = WorkflowClient.execute<FederatedTaskResult> { workflow.execute(task) }.get()
+        val snapshot = workflow.getAttachment()
+        assertEquals(result.targetState, snapshot.currentState)
+        assertEquals(1L, snapshot.completedIteration)
+    }
 }

@@ -617,6 +617,7 @@ def submit(
   plan: Plan,
   datastore: Union[FederatedDatastore, LocalDatastore],
   *,
+  attach_to: Optional[str] = None,
   iterations: int = 1,
   metrics: Optional[str] = None,
   metrics_project: Optional[str] = None,
@@ -632,6 +633,9 @@ def submit(
   ``metrics`` names a metrics backend for the driver to report to. Who contributes and how
   often is the datastore's own business: see ``FederatedDatastore``.
 
+  ``attach_to`` reopens an existing task using the local plan to decode its state.
+  Creation settings apply only to new tasks; attachment uses the datastore's server.
+
   ``device`` selects local execution: auto (default), cpu, mps, or cuda.
 
   ``cancel_on_exit`` cancels unfinished remote work when the handle is closed or its
@@ -639,10 +643,12 @@ def submit(
   cancels explicitly. Local execution is unaffected. ``keep`` controls scratch files.
   """
   _check_plan(plan, "submit")
-  _check_datasets(plan, datastore, "submit")
+  _check_attach_to(attach_to, datastore)
+  if attach_to is None:
+    _check_datasets(plan, datastore, "submit")
   if not isinstance(cancel_on_exit, bool):
     raise TypeError(f"cancel_on_exit must be True or False; got {cancel_on_exit!r}.")
-  if iterations < 1:
+  if attach_to is None and iterations < 1:
     raise ValueError(
       f"iterations must be at least 1, got {iterations}. To run the iterations yourself, "
       "open a session with ifed.session(plan, datastore) and call step()."
@@ -651,14 +657,15 @@ def submit(
     _reject_driver_settings(metrics, metrics_project)
     return LocalTask(plan=plan, datastore=datastore, iterations=iterations, keep=keep, device=device)
   if isinstance(datastore, FederatedDatastore):
-    if device != "auto":
+    if attach_to is None and device != "auto":
       raise ValueError("device= selects local execution only; use FederatedDatastore(gpu=...) for remote runs.")
     from ifed.remote import _client
 
     return _client.submit_to_driver(
       plan,
       datastore,
-      iterations=iterations,
+      iterations=iterations if attach_to is None else 1,
+      attach_to=attach_to,
       metrics=metrics,
       metrics_project=metrics_project,
       keep=keep,
@@ -673,6 +680,7 @@ def session(
   plan: Plan,
   datastore: Union[FederatedDatastore, LocalDatastore],
   *,
+  attach_to: Optional[str] = None,
   metrics: Optional[str] = None,
   metrics_project: Optional[str] = None,
   keep: bool = False,
@@ -689,17 +697,22 @@ def session(
 
   ``cancel_on_exit=False`` leaves remote work running after close; local close waits for work.
 
+  ``attach_to`` reopens an existing task using the local plan to decode its state.
+  Creation settings apply only to new tasks; attachment uses the datastore's server.
+
   ``device`` selects local execution: auto (default), cpu, mps, or cuda.
   """
   _check_plan(plan, "session")
-  _check_datasets(plan, datastore, "session")
+  _check_attach_to(attach_to, datastore)
+  if attach_to is None:
+    _check_datasets(plan, datastore, "session")
   if not isinstance(cancel_on_exit, bool):
     raise TypeError(f"cancel_on_exit must be True or False; got {cancel_on_exit!r}.")
   if isinstance(datastore, LocalDatastore):
     _reject_driver_settings(metrics, metrics_project)
     return LocalSession(plan=plan, datastore=datastore, keep=keep, device=device)
   if isinstance(datastore, FederatedDatastore):
-    if device != "auto":
+    if attach_to is None and device != "auto":
       raise ValueError("device= selects local execution only; use FederatedDatastore(gpu=...) for remote runs.")
     from ifed.remote import _client
 
@@ -707,6 +720,7 @@ def session(
       plan,
       datastore,
       iterations=0,
+      attach_to=attach_to,
       metrics=metrics,
       metrics_project=metrics_project,
       keep=keep,
@@ -715,6 +729,15 @@ def session(
   raise TypeError(
     f"session() takes a FederatedDatastore or a LocalDatastore, got {type(datastore).__name__}."
   )
+
+
+def _check_attach_to(task_id: Optional[str], datastore) -> None:
+  if task_id is None:
+    return
+  if not isinstance(task_id, str) or not task_id.strip():
+    raise ValueError("attach_to must be a nonempty task ID")
+  if not isinstance(datastore, FederatedDatastore):
+    raise ValueError("attach_to requires a FederatedDatastore")
 
 
 def _check_datasets(plan: Plan, datastore, caller: str) -> None:

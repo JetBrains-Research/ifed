@@ -155,6 +155,39 @@ Local iterations cannot be interrupted: their Future's `cancel()` returns `False
 A timeout that exits the `with` block still triggers this close policy. Closed sessions reject
 new steps.
 
+Pass `attach_to=task_id` to `submit()` or `session()` to reopen existing remote work:
+
+```python
+plan = build()
+store = ifed.FederatedDatastore(server="prod", population="/hive", cardinality=2)
+with ifed.session(plan, store, attach_to=task_id, cancel_on_exit=False) as run:
+    state = run.result()
+```
+
+Both creation and attachment use the supplied local plan. Attachment uses its state type to
+read results; it does not download, compile, or upload a plan, or call `init()`. The remote
+task continues using its already-submitted callbacks, so keep the local state definition
+compatible with that task. Datastore settings other than `server`, and creation options
+such as `iterations` and metrics settings, apply only when `attach_to` is omitted.
+
+`submit()` attaches to managed tasks, and `session()` attaches to client-driven tasks;
+using the wrong function reports an error. For a managed task, `result()` waits for its final
+state. For a session, it follows the latest accepted iteration and returns its state, or
+raises its failure/cancellation. Before any iteration has started it returns the saved initial
+state. An attached session can continue with `run.step().result()`; a running iteration must
+finish first. A failed iteration consumes its number, while the next step defaults to the
+last successful state. Attachment does not request another iteration or rerun completed work.
+
+`cancel_on_exit=True` is the default for both creation and attachment. Pass `False` to leave
+remote work running after closing the handle. Attachment requires a driver with the attachment
+endpoint and retained state artifacts. Sessions created without a saved initial state can
+attach after a successful iteration; if no usable state exists, attachment reports that
+instead of rerunning initialization.
+
+See [managed-task attachment](../../../examples/pytorch-builder/README.md),
+[session attachment](../../../examples/pytorch-text-session/README.md), and
+[client optimizer state](../../../examples/pytorch-client-optimizer/README.md).
+
 For a `LocalDatastore`, both accept `device="auto"` (default), `"cpu"`, `"mps"`,
 or `"cuda"`; explicit unavailable devices fail before compilation. See
 [local device selection](gpu.md#local-execution) for examples and remote settings.

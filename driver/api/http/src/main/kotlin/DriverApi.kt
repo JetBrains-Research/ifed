@@ -8,6 +8,7 @@ interface DriverApi {
   suspend fun createTask(task: FederatedTask, idempotencyKey: String? = null): FederatedTaskStatus
   /** Runs the submission checks without creating anything, so a client can fail before it compiles. */
   suspend fun validateTask(task: FederatedTask)
+  suspend fun getTaskAttachment(taskId: String): FederatedTaskAttachment
   suspend fun getTaskStatus(taskId: String): FederatedTaskStatus
   suspend fun abortTask(taskId: String, force: Boolean): FederatedTaskStatus
   suspend fun getUploads(targets: List<String>): ArtifactUploadResponse

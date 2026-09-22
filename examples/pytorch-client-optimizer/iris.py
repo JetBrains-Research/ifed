@@ -1,3 +1,4 @@
+import argparse
 import os
 import sys
 from pathlib import Path
@@ -88,25 +89,65 @@ def datastore(target: str):
 def norm(gradients: Dict[str, torch.Tensor]) -> float:
   return float(torch.stack([tensor.norm() for tensor in gradients.values()]).norm())
 
+def save_client_state(path: Path, task_id: str, optimizer: ClientOptimizer, round: int) -> None:
+  path.parent.mkdir(parents=True, exist_ok=True)
+  temporary = path.with_suffix(".tmp.pt")
+  torch.save({"task_id": task_id, "round": round,
+              "weights": {name: value.detach().clone() for name, value in optimizer.weights.items()},
+              "optimizer": optimizer.optimizer.state_dict()}, temporary)
+  os.replace(temporary, path)
+
 def main(argv: list) -> int:
-  target = argv[1] if len(argv) > 1 else os.environ.get("IFED_SERVER", "local")
+  parser = argparse.ArgumentParser(description="Resumable sessions with a client-side Adam optimizer")
+  parser.add_argument("server", nargs="?", default=os.environ.get("IFED_SERVER", "local"))
+  parser.add_argument("--attach", metavar="TASK_ID")
+  parser.add_argument("--iterations", type=int, default=ITERATIONS, help="total successful iterations")
+  parser.add_argument("--keep-running", action="store_true", help="leave the remote session open")
+  parser.add_argument("--state", type=Path, metavar="PATH",
+                      default=Path(__file__).with_name("client-state.pt"), help="client state file")
+  args = parser.parse_args(argv[1:])
+  if args.iterations < 1:
+    parser.error("--iterations must be positive")
+  if args.attach and args.server == "local":
+    parser.error("--attach requires a remote server")
   net = IrisNet()
+  client_state = None
+  if args.attach:
+    client_state = torch.load(args.state, map_location="cpu", weights_only=True)
+    if client_state["task_id"] != args.attach:
+      parser.error("the saved state belongs to another task; pass its --state path")
+    net.load_state_dict(client_state["weights"])
   optimizer = ClientOptimizer(net, lr=LR)
-
-  with ifed.session(build(net), datastore(target)) as run:
-    state = None
-    for _ in range(ITERATIONS):
-      state = run.step(state).result()
-      acc = state.metrics.after_train("acc")
-      gradient_norm = norm(state.params)
-      weights = optimizer.apply(state.params)
-      print(f"iteration {run.iteration}: acc={acc:.3f}, |grad|={norm(state.params):.4f}")
-      state = ServerState(params=weights, round=state.round,
-                          metrics=MetricsBundle(scalars={}, histograms={}))
-      if gradient_norm < 1e-4:
+  applied_round = 0
+  if client_state is not None:
+    optimizer.optimizer.load_state_dict(client_state["optimizer"])
+    applied_round = client_state["round"]
+  with ifed.session(build(net), datastore(args.server), attach_to=args.attach,
+                    cancel_on_exit=not args.keep_running) as run:
+    print(f"task: {run.task_id}; client state: {args.state}")
+    if client_state is None:
+      save_client_state(args.state, run.task_id, optimizer, applied_round)
+    state = run.result()
+    while True:
+      if state.round not in (applied_round, applied_round + 1):
+        raise ValueError("server iteration and client state disagree; restore the matching state")
+      if state.round > applied_round:
+        gradient_norm = norm(state.params)
+        optimizer.apply(state.params)
+        applied_round = state.round
+        save_client_state(args.state, run.task_id, optimizer, applied_round)
+        print(f"iteration {run.iteration}: acc={state.metrics.after_train('acc'):.3f}, |grad|={gradient_norm:.4f}")
+        if gradient_norm < 1e-4:
+          break
+      if applied_round >= args.iterations:
         break
+      state = run.step(ServerState(
+        params={name: value.detach().clone() for name, value in optimizer.weights.items()},
+        round=applied_round, metrics=MetricsBundle(scalars={}, histograms={}),
+      )).result()
 
-  net.load_state_dict(state.params)
+  weights = {name: value.detach().clone() for name, value in optimizer.weights.items()}
+  net.load_state_dict(weights)
   torch.save(net.state_dict(), Path(__file__).with_name("model.pt"))
   print(f"the trained model is here, not on the server: {len(optimizer.weights)} tensors")
   return 0

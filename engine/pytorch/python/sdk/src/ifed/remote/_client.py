@@ -31,6 +31,7 @@ def submit_to_driver(
   store,
   *,
   iterations: int = 2,
+  attach_to=None,
   metrics=None,
   metrics_project=None,
   keep: bool = False,
@@ -45,8 +46,10 @@ def submit_to_driver(
   agent-build major instead; pass ``runtime_version="2.*"`` to reproduce that. The bridge ABI is
   the real compatibility axis and ``store.engine_version`` pins it automatically.
   """
-  # A client-driven task supplies the state per iteration, and the driver rejects one up front.
   client_driven = iterations == 0
+  if attach_to is not None:
+    return attach_to_driver(plan, store, attach_to, client_driven=client_driven,
+                            keep=keep, cancel_on_exit=cancel_on_exit)
   require = _spec.requirements(
     cpu_count=store.cpu_count,
     memory_mb=store.memory_mb,
@@ -82,7 +85,7 @@ def submit_to_driver(
   driver.validate_task(_spec.task(
     server_plan=_spec.EMPTY_REF,
     agent_plan=_spec.EMPTY_REF,
-    source_state=None if client_driven else _spec.EMPTY_REF,
+    source_state=_spec.EMPTY_REF,
     data_availability=[],
     **common,
   ))
@@ -113,7 +116,7 @@ def submit_to_driver(
     status = driver.create_task(_spec.task(
       server_plan=refs[SERVER_PLAN_NAME],
       agent_plan=refs[AGENT_PLAN_NAME],
-      source_state=None if client_driven else refs[STATE_NAME],
+      source_state=refs[STATE_NAME],
       data_availability=policies,
       **common,
     ))
@@ -218,3 +221,35 @@ def _auto_pin_engine_version():
     )
     return None
   return [f"{abi.split('.')[0]}.*"]
+
+
+def attach_to_driver(plan, store, task_id, *, client_driven, keep=False, cancel_on_exit=True):
+  """Restore a remote handle using the supplied local plan."""
+  driver = Driver(resolve_server(store.server))
+  snapshot = driver.attachment(task_id)
+  if snapshot["engine"]["type"] != _spec.ENGINE_TYPE:
+    raise ValueError(f"task {task_id} is not a PyTorch task")
+  if (snapshot["iterationCount"] == 0) != client_driven:
+    expected = "session()" if snapshot["iterationCount"] == 0 else "submit()"
+    raise ValueError(f"task {task_id} must be opened with {expected}")
+  work_dir = tempfile.mkdtemp(prefix="ifed-attach-")
+  try:
+    options = dict(task_id=task_id, driver=driver, work_dir=work_dir, prepare=plan.prepare,
+                   export=plan.export, name=plan.name, keep=keep, cancel_on_exit=cancel_on_exit)
+    if client_driven:
+      if snapshot.get("currentStatePath") is None or snapshot.get("currentState") is None:
+        raise ValueError(f"task {task_id} has no saved initial or successful state to restore")
+      source = {"path": snapshot["currentStatePath"], "checksum": snapshot["currentState"]["checksum"]}
+      handle = Session(source=source, initial_state=None, **options)
+      if snapshot.get("iteration") is None:
+        handle._initial_state = handle._decode({
+          "storage": snapshot["storage"], "targetState": snapshot["currentState"],
+        })
+      handle._restore(snapshot)
+    else:
+      handle = Task(**options)
+    return handle
+  except BaseException:
+    if not keep:
+      shutil.rmtree(work_dir, ignore_errors=True)
+    raise

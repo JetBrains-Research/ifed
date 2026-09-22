@@ -65,6 +65,13 @@ class DriverValidationTest {
         override suspend fun createTask(task: FederatedTask, idempotencyKey: String?): FederatedTaskStatus =
             FederatedTaskStatus(taskId = "stub", result = null, error = null)
 
+        override suspend fun getTaskAttachment(taskId: String) = FederatedTaskAttachment(
+            taskId, ComputationEngine(), 0L, ArtifactStorageSpec.Fs(java.nio.file.Path.of("/tmp")),
+            "state.pt",
+            ArtifactReference("https://storage.example/state.pt?signature=download", "state"),
+            2L, 1L, null,
+        )
+
         override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus =
             FederatedTaskStatus(taskId = taskId, result = null, error = null)
 
@@ -248,15 +255,13 @@ class DriverValidationTest {
     }
 
     @Test
-    fun `POST task with iterationCount 0 and non-null sourceState is rejected with 400`() = runTest {
+    fun `POST task with iterationCount 0 and saved sourceState is accepted`() = runTest {
         val task = validTask().copy(
             iterationCount = 0L,
             computation = validTask().computation.copy(sourceState = ArtifactReference("state.pb", "chk")),
         )
         val response = postTask(task)
-        assertEquals(HttpStatusCode.BadRequest, response.status)
-        val body = response.bodyAsText()
-        assertTrue(body.contains("computation.sourceState"), "400 body must name computation.sourceState; got: $body")
+        assertEquals(HttpStatusCode.OK, response.status)
     }
 
     @Test
@@ -549,5 +554,19 @@ class DriverValidationTest {
         assertEquals(HttpStatusCode.OK, response.status)
         val body = mapper.readTree(response.bodyAsText())
         assertEquals(5L, body.get("iterationNumber").asLong()) { "stub echoes back iterationNumber 5" }
+    }
+
+    @Test
+    fun `attachment route returns the driver snapshot`() = runTest {
+        withDriver(stubDriver) { baseUrl ->
+            val client = org.jetbrains.ifed.driver.client.DriverClient(baseUrl)
+            val attached = client.getTaskAttachment("session-id")
+            assertEquals("session-id", attached.taskId)
+            assertEquals("state.pt", attached.currentStatePath)
+            assertEquals("https://storage.example/state.pt?signature=download", attached.currentState?.path)
+            assertEquals("state", attached.currentState?.checksum)
+            assertEquals(2L, attached.requestedIteration)
+            assertEquals(1L, attached.completedIteration)
+        }
     }
 }

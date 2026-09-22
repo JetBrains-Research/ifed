@@ -52,6 +52,11 @@ fun Routing.driverRoutes(driver: DriverApi, engineRuntime: EngineRuntimeSource) 
           notFound("Federated task with id $taskId not found")
         }
       }
+      get("/{task-id}/attachment") {
+        reportingNotFound("Federated task with id $taskId not found") {
+          call.respond(driver.getTaskAttachment(taskId))
+        }
+      }
       post("/{task-id}:cancel") {
         val taskId = call.parameters["task-id"]
         validateNe("task-id", taskId, null) ?: return@post
@@ -150,12 +155,6 @@ private suspend fun RoutingContext.validateTask(
   engineRuntime: EngineRuntimeSource,
 ): Unit? {
   validateGe("iterationCount", task.iterationCount, 0) ?: return null
-  // Scoped to the client-driven branch: a managed task legitimately seeds its own state.
-  if (task.iterationCount == 0L) {
-    validateThat("computation.sourceState", "must be absent for client-driven tasks") {
-      task.computation.sourceState == null
-    } ?: return null
-  }
   task.population.apply {
     validateNe("population.name", name, "") ?: return null
     validateGt("population.cardinality.min", cardinality, 0) ?: return null

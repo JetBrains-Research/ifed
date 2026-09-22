@@ -58,6 +58,9 @@ class Driver:
   def status(self, task_id: str) -> dict:
     return self._json("GET", "/driver/v1/tasks/" + _segment(task_id))
 
+  def attachment(self, task_id: str) -> dict:
+    return self._json("GET", "/driver/v1/tasks/" + _segment(task_id) + "/attachment")
+
   def cancel(self, task_id: str, force: bool = False) -> dict:
     return self._json("POST", "/driver/v1/tasks/" + _segment(task_id) + ":cancel", {"force": force})
 

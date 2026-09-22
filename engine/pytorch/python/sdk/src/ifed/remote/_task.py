@@ -10,7 +10,7 @@ import time
 import urllib.parse
 import warnings
 import weakref
-from concurrent.futures import CancelledError, Future
+from concurrent.futures import CancelledError, Future, wait
 from copy import deepcopy
 from threading import Event
 from typing import Any, Callable, NoReturn, Optional
@@ -231,12 +231,32 @@ class Session(Task):
     number = accepted.get("iterationNumber") or self._after + 1
     self._after = number
     record = self._follow(number, poll, cancelled)
+    return self._outcome(record, source.get("checksum"))
+
+  def _restore(self, snapshot: dict, *, poll: float = 2.0) -> None:
+    self._after = snapshot["requestedIteration"]
+    record = snapshot.get("iteration")
+    if record is None:
+      return
+    future = RemoteFuture()
+    finished = _iteration_finished(record)
+
+    def follow():
+      outcome = record if finished else self._follow(record["iterationNumber"], poll, future.cancel_requested)
+      return self._outcome(outcome, record.get("sourceChecksum"))
+
+    self._steps.start(follow, future=future)
+    if finished:
+      wait([future])
+
+  def _outcome(self, record: dict, source_checksum: Optional[str]) -> Any:
+    number = record["iterationNumber"]
     if record.get("error") == "cancelled by client":
       raise CancelledError()
     if record.get("error"):
       raise TaskFailed(f"task {self.task_id} iteration {number} failed: {record['error']}")
     ran = record.get("sourceChecksum") or ""
-    if ran and ran != source.get("checksum"):
+    if ran and source_checksum and ran != source_checksum:
       raise TaskFailed(
         f"iteration {number} of task {self.task_id} ran a state this client did not upload "
         f"(sourceChecksum {ran}): another client is driving the same task."
@@ -245,7 +265,7 @@ class Session(Task):
     if not target:
       raise TaskFailed(f"task {self.task_id} iteration {number} finished without a state")
     state = self._decode({"storage": record["storage"], "targetState": target})
-    self._source = target
+    self._source = record.get("targetReference") or target
     return state
 
   def result(self) -> Any:

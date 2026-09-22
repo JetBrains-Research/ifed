@@ -23,3 +23,5 @@ For a local server and two agents:
 For an existing federation, pass `stgn`, `prod`, or a server URL in place of `local`. Its agents must provide the declared datasets. `IFED_POPULATION` defaults to `/hive`.
 
 Counts and broadcast coefficients are trainable parameter slots because only trainable parameters travel in the model state. The loss detaches coefficients so the optimizer does not update them. Buffers and frozen parameters stay agent-local unless callbacks explicitly carry them.
+
+For remote task attachment, see the [builder example](../pytorch-builder/README.md#attach-to-a-remote-task) and [session example](../pytorch-text-session/README.md#attach-and-continue).

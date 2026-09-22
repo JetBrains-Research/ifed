@@ -18,6 +18,7 @@ import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedIterationSpec
 import org.jetbrains.ifed.driver.api.http.FederatedIterationStatus
 import org.jetbrains.ifed.driver.api.http.FederatedTask
+import org.jetbrains.ifed.driver.api.http.FederatedTaskAttachment
 import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
 import org.jetbrains.ifed.driver.api.http.IDEMPOTENCY_KEY_HEADER
 import org.jetbrains.ifed.driver.api.http.IterationConflictException
@@ -63,6 +64,11 @@ class DriverClient(
         response.request.url.toString(), response.request.method, response.status, response.bodyAsText(),
       )
     }
+  }
+
+  override suspend fun getTaskAttachment(taskId: String): FederatedTaskAttachment {
+    val response = client.get("$endpoint/driver/v1/tasks/$taskId/attachment") { applyAuth() }
+    return response.bodyOrThrow()
   }
 
   override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus {
