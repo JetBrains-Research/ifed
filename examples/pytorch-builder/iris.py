@@ -108,7 +108,6 @@ def main(argv: list) -> int:
     print(f"task: {task.task_id}")
     if args.no_wait:
       return 0
-    task.wait()
     state = task.result()
   assert state.round == 3 and state.params
   torch.save(state.params, Path(__file__).with_name("model.pt"))

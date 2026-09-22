@@ -8,6 +8,7 @@ over parquet files. Both return a handle with ``wait()`` and ``result()``.
 whose result is the new server state. The next step continues from that state.
 """
 
+import logging
 import os
 import shutil
 import weakref
@@ -19,6 +20,7 @@ from threading import Lock
 from typing import TYPE_CHECKING, Any, Callable, NoReturn, Optional, Union
 
 from ifed._steps import Steps
+from ifed._progress import ProgressMode, progress_for, show_progress
 from ifed.agent_schema import AgentSchema, _bind_agent_schema, _resolve_agent_schema
 
 if TYPE_CHECKING:
@@ -28,6 +30,7 @@ PHASES = ("prepare", "aggregate", "finalize")
 
 # Local compilation and phase execution share process-wide state.
 _LOCAL_EXECUTION = Lock()
+_LOG = logging.getLogger(__name__)
 
 # absent, as opposed to a state that carries the slot and left it None
 _UNSET = object()
@@ -401,8 +404,9 @@ class LocalTask:
 
   def __init__(
     self, *, plan: Plan, datastore: LocalDatastore, iterations: int, keep: bool = False,
-    device: str = "auto",
+    device: str = "auto", progress: ProgressMode = "auto",
   ) -> None:
+    self._progress = progress_for(progress, title=plan.name)
     self._plan = plan
     self._datastore = datastore
     self._iterations = iterations
@@ -420,12 +424,12 @@ class LocalTask:
 
   def wait(self) -> "LocalTask":
     """Run the plan, in this process."""
-    self._run()
+    self._execute()
     return self
 
   def result(self) -> Any:
     """The decoded server state after the last iteration."""
-    self._run()
+    self._execute()
     return self._state
 
   def cancel(self, force: bool = False) -> NoReturn:
@@ -448,6 +452,14 @@ class LocalTask:
   def __repr__(self) -> str:
     return f"LocalTask(plan={self._plan.name!r}, finished={self._done})"
 
+  @show_progress
+  def _execute(self):
+    try:
+      self._run()
+    except BaseException as error:
+      self._progress.update("Interrupted" if isinstance(error, KeyboardInterrupt) else "Failed", finished=True)
+      raise
+
   def _run(self) -> None:
     with _LOCAL_EXECUTION:
       if self._done:
@@ -469,10 +481,11 @@ class LocalTask:
         input_dir=self._plan.input_dir,
         announce=False,
         device=self._device,
+        progress=self._progress,
       )
       self._done = True
       if self._keep:
-        print(f"Scratch kept at {self._work_dir}")
+        _LOG.info("Scratch kept at %s", self._work_dir)
 
 
 class LocalSession:
@@ -483,7 +496,8 @@ class LocalSession:
   metrics_url: Optional[str] = None
 
   def __init__(self, *, plan: Plan, datastore: LocalDatastore, keep: bool = False,
-               device: str = "auto") -> None:
+               device: str = "auto", progress: ProgressMode = "auto") -> None:
+    self._progress = progress_for(progress, title=plan.name)
     self._plan = plan
     self._datastore = datastore
     self._keep = keep
@@ -506,7 +520,18 @@ class LocalSession:
 
   def step(self, state: Any = None) -> Future[Any]:
     """Start one iteration; None continues from the last successful state (initially init())."""
-    return self._steps.start(lambda: self._step(state))
+    return self._steps.start(lambda: self._execute_step(state))
+
+  @show_progress
+  def _execute_step(self, state):
+    try:
+      result = self._step(state)
+    except BaseException as error:
+      self._progress.update("Iteration interrupted" if isinstance(error, KeyboardInterrupt) else "Iteration failed",
+                            iteration=self._iteration, finished=True)
+      raise
+    self._progress.update("Iteration completed", iteration=self._iteration, finished=True)
+    return result
 
   def _step(self, state: Any) -> Any:
     with _LOCAL_EXECUTION:
@@ -558,7 +583,7 @@ class LocalSession:
     self._work_dir = tempfile.mkdtemp(prefix="ifed-local-")
     self._finalizer = weakref.finalize(self, _cleanup, self._work_dir, self._keep)
     if self._keep:
-      print(f"Scratch kept at {self._work_dir}")
+      _LOG.info("Scratch kept at %s", self._work_dir)
     try:
       self._run = run_plan(
         self._plan,
@@ -566,6 +591,7 @@ class LocalSession:
         work_dir=self._work_dir,
         input_dir=self._plan.input_dir,
         device=self._device,
+        progress=self._progress,
       )
     except BaseException:
       self._finalizer()
@@ -609,6 +635,7 @@ def submit(
   keep: bool = False,
   cancel_on_exit: bool = True,
   device: str = "auto",
+  progress: ProgressMode = "auto",
 ) -> Union["Task", LocalTask]:
   """Run ``plan`` over ``datastore`` for ``iterations`` iterations, and return a handle.
 
@@ -622,6 +649,7 @@ def submit(
   Creation settings apply only to new tasks; attachment uses the datastore's server.
 
   ``device`` selects local execution: auto (default), cpu, mps, or cuda.
+  ``progress`` is "auto" (notebook/terminal display), True (also plain stderr in scripts), or False.
 
   ``cancel_on_exit`` cancels unfinished remote work when the handle is closed or its
   context exits (default True). False leaves remote work running; ``cancel()`` still
@@ -640,7 +668,7 @@ def submit(
     )
   if isinstance(datastore, LocalDatastore):
     _reject_driver_settings(metrics, metrics_project)
-    return LocalTask(plan=plan, datastore=datastore, iterations=iterations, keep=keep, device=device)
+    return LocalTask(plan=plan, datastore=datastore, iterations=iterations, keep=keep, device=device, progress=progress)
   if isinstance(datastore, FederatedDatastore):
     if attach_to is None and device != "auto":
       raise ValueError("device= selects local execution only; use FederatedDatastore(gpu=...) for remote runs.")
@@ -655,6 +683,7 @@ def submit(
       metrics_project=metrics_project,
       keep=keep,
       cancel_on_exit=cancel_on_exit,
+      progress=progress,
     )
   raise TypeError(
     f"submit() takes a FederatedDatastore or a LocalDatastore, got {type(datastore).__name__}."
@@ -671,6 +700,7 @@ def session(
   keep: bool = False,
   cancel_on_exit: bool = True,
   device: str = "auto",
+  progress: ProgressMode = "auto",
 ) -> Union["Session", LocalSession]:
   """Open ``plan`` over ``datastore`` with no iteration count: ``step()`` runs one iteration.
 
@@ -686,6 +716,7 @@ def session(
   Creation settings apply only to new tasks; attachment uses the datastore's server.
 
   ``device`` selects local execution: auto (default), cpu, mps, or cuda.
+  ``progress`` is "auto" (notebook/terminal display), True (also plain stderr in scripts), or False.
   """
   _check_plan(plan, "session")
   _check_attach_to(attach_to, datastore)
@@ -695,7 +726,7 @@ def session(
     raise TypeError(f"cancel_on_exit must be True or False; got {cancel_on_exit!r}.")
   if isinstance(datastore, LocalDatastore):
     _reject_driver_settings(metrics, metrics_project)
-    return LocalSession(plan=plan, datastore=datastore, keep=keep, device=device)
+    return LocalSession(plan=plan, datastore=datastore, keep=keep, device=device, progress=progress)
   if isinstance(datastore, FederatedDatastore):
     if attach_to is None and device != "auto":
       raise ValueError("device= selects local execution only; use FederatedDatastore(gpu=...) for remote runs.")
@@ -710,6 +741,7 @@ def session(
       metrics_project=metrics_project,
       keep=keep,
       cancel_on_exit=cancel_on_exit,
+      progress=progress,
     )
   raise TypeError(
     f"session() takes a FederatedDatastore or a LocalDatastore, got {type(datastore).__name__}."

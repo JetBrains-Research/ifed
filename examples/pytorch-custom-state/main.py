@@ -14,7 +14,7 @@ def main(server):
                    aggregate=state.aggregate, finalize=state.finalize)
   initial = plan.init_state
   with ifed.submit(plan, store, iterations=2) as task:
-    result = task.wait().result()
+    result = task.result()
   assert result.round == 2
   expected_rows = 200 if server == "local" else 400
   assert float(result.model_params["count_d"] + result.model_params["count_u"]) == expected_rows

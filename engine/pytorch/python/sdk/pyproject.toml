@@ -19,6 +19,7 @@ dependencies = [
     "autoflake>=2.0",
     "packaging",
     "pyarrow",
+    "rich>=14,<16",
 ]
 
 [project.optional-dependencies]

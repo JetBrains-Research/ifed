@@ -45,7 +45,6 @@ def train(store) -> Dict[str, torch.Tensor]:
     strategy=FedAvg(optimizer=Optimizer.Sgd(lr=0.05, momentum=0.9), local_epochs=5),
   )
   with ifed.submit(plan, store, iterations=5) as task:
-    task.wait()
     state = task.result()
   print(f"trained:  loss={state.metrics.scalars['loss']:.3f} -- a training round reports its own")
   return state.params
@@ -60,7 +59,6 @@ def measure(params: Dict[str, torch.Tensor], store):
     metrics=MulticlassMetrics(CLASSES).register(avg=["acc"]),
   )
   with ifed.submit(plan, store) as task:
-    task.wait()
     return task.result()
 
 def datastore(target: str):

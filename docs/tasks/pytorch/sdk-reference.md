@@ -150,6 +150,61 @@ status requests, retries, authentication, and polling sleeps. An expired deadlin
 and `poll` must be finite and nonnegative; omit `timeout` to wait without a deadline.
 If the error exits a `with` block, the handle's `cancel_on_exit` policy still applies.
 
+`submit()` and `session()` accept `progress="auto"` (the default), `True`, or `False`:
+
+- `"auto"` shows a live card in Jupyter or a borderless Rich display on an interactive
+  terminal's stderr. Redirected scripts and CI runs stay silent.
+- `True` also emits changed-state lines to stderr in noninteractive environments.
+- `False` disables the display.
+
+The display shows the plan name, elapsed time, overall percentage, iteration, and all four
+phases in that order, with the current phase highlighted and contribution counts beside
+Federating. The continuous bar fills its own line below it. The completed summary preserves
+the same field order through the iteration count, prefixed by a checkmark and omitting phases.
+The task ID links to the workflow.
+A slim bar uses the server's overall percentage for tasks with a fixed iteration count.
+For sessions, it shows received/required contributions when available. Phases without
+measurable progress show an activity bar. Remote task IDs and available workflow
+and metrics links appear on a secondary line.
+The percentage measures completed work units, not elapsed time. There is no time estimate.
+
+Managed tasks update while `wait()` or `result()` is running. Sessions update during
+active steps, including after a Future's `result(timeout=...)` stops waiting. No extra
+polling or monitoring thread is created for progress. In Jupyter, one card is created in
+the cell opening the handle and reused across its iterations. `display(task)` remains a
+passive view of cached status. Display failures disable rendering without failing the task.
+
+Terminal displays are active only during submission, waiting, result retrieval, or a session
+step. Submission and attachment keep the display for up to 100 ms so an immediate wait or
+result call can reuse it without clearing and restarting. Output printed during this brief
+handoff appears above the display. Otherwise it releases the terminal; later calls start a
+new display. Use `task.result()` to wait and download under one display, with the bar retained
+through result retrieval and the final summary replacing it in place.
+Calling `task.wait()` separately may leave its own completion summary. Simultaneous handles
+share one live display; additional handles print changed-state lines above it. A terminal UI
+timer refreshes the display between status polls, animating missed phases and interpolating
+the bar toward confirmed progress. Transitions take about 120 ms per phase, capped at 600 ms;
+whole missed iterations are not replayed. Successful completion lets the final transition
+finish before releasing the terminal. Failures, cancellation, and wait timeouts bypass it.
+When a later phase confirms federation has finished, the animation shows the full contribution
+count before advancing its highlight to Aggregating; a new iteration resets the count.
+This animation does not change network polling or reported contribution counts. Notebook
+cards and plain output continue to update only when execution/status updates arrive.
+
+Use ordinary Python logging for diagnostics: the `ifed` logger emits artifact paths at
+INFO and requirements, dataset policies, and compilation paths at DEBUG. SDK progress
+leaves stdout available for your results.
+
+For an outer iteration bar, install and use tqdm yourself with IFED progress disabled:
+
+```python
+from tqdm.auto import trange
+
+with ifed.session(plan, datastore, progress=False) as run:
+    for _ in trange(10, desc="Iterations"):
+        state = run.step().result()
+```
+
 Save results directly from your script:
 
 ```python

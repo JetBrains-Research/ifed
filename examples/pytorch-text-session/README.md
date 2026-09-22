@@ -38,3 +38,11 @@ The remote task keeps its submitted plan.
 when it exits unless `--keep-running` is supplied again. A failed or cancelled latest iteration
 is reported by `result()`; the SDK permits a subsequent `step()` to retry from the last success.
 The server must include the attachment endpoint. Local execution does not support attachment.
+
+## Progress in a notebook
+
+`ifed.session(plan, store)` uses `progress="auto"`: one live card in the cell that opens
+it, reused by every `run.step().result()`. The same code shows a progress line on an
+interactive terminal. Pass `progress=True` for stderr status lines in redirected scripts,
+or `progress=False` when using your own iteration display, such as `tqdm.auto.trange`.
+Progress updates while each step runs; a Future timeout only stops waiting.

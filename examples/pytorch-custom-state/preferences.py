@@ -60,7 +60,7 @@ def run_preferences(server):
     plan = ifed.build_train(net=net, source=source, target="label", loss=objective,
       strategy=ifed.FedAvg(optimizer=ifed.Optimizer.AdamW(lr=0.01), local_epochs=2))
     with ifed.submit(plan, store, iterations=2) as task:
-      result = task.wait().result()
+      result = task.result()
     assert result.round == 2 and result.params
     assert all(name.startswith("policy.") for name in result.params)
     net.load_state_dict(result.params, strict=False)

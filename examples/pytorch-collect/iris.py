@@ -97,7 +97,6 @@ def main(argv: list) -> int:
     reduce=reduce,
   )
   with ifed.submit(plan, datastore(target)) as task:
-    task.wait()
     scale = task.result()
   print(f"rows: {scale.rows}")
   for name in sorted(scale.means):

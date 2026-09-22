@@ -1475,7 +1475,7 @@ def test_evaluate_reserved_name_collision_fails_at_runtime():
     if __name__ == "__main__":
       import os
       from ifed.player import play
-      play(os.path.dirname(__file__), agents=[{"D": [{"x": 1.0, "label": 0.0}, {"x": 2.0, "label": 1.0}, {"x": 3.0, "label": 0.0}, {"x": 4.0, "label": 1.0}]}])
+      play(os.path.dirname(__file__), work_dir=os.path.join(os.path.dirname(__file__), "work"), agents=[{"D": [{"x": 1.0, "label": 0.0}, {"x": 2.0, "label": 1.0}, {"x": 3.0, "label": 0.0}, {"x": 4.0, "label": 1.0}]}])
   """)
   plan_path = os.path.join(tmp_dir, "plan.py")
   with open(plan_path, "w") as f:
@@ -1486,7 +1486,8 @@ def test_evaluate_reserved_name_collision_fails_at_runtime():
       timeout=60, env={**os.environ},
     )
     assert r.returncode != 0, f"Expected agent training to fail, stdout:\n{r.stdout}"
-    assert "Compilation successful!" in r.stdout, r.stdout
+    assert os.path.isfile(os.path.join(tmp_dir, "work", "agent_state.pt"))
+    assert r.stdout == ""
     assert "'tp'" in r.stderr, r.stderr
   finally:
     import shutil

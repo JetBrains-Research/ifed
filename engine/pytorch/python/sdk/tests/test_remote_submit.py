@@ -291,7 +291,7 @@ def stub():
 
 
 _PLAN_FIELDS = ("model", "init", "prepare", "aggregate", "finalize", "input_dir")
-_SUBMIT_ARGS = ("iterations", "metrics", "metrics_project", "keep", "cancel_on_exit", "attach_to")
+_SUBMIT_ARGS = ("iterations", "metrics", "metrics_project", "keep", "cancel_on_exit", "attach_to", "progress")
 
 
 def _submit(plan, stub, **overrides):
@@ -479,9 +479,8 @@ def test_submit_failure_after_compiling_respects_keep_for_the_scratch_dir(plan, 
 @pytest.mark.parametrize("opener, failure_point, keep", [
   (submit, "handle", False),
   (session, "interrupt", False),
-  (submit, "created_message", False),
-  (session, "created_message", True),
-  (submit, "task_url", True),
+  (session, "handle", True),
+  (submit, "interrupt", True),
 ])
 def test_failure_after_creation_preserves_recovery_details(
   plan, stub, mkdtemp_spy, monkeypatch, opener, failure_point, keep,
@@ -495,15 +494,7 @@ def test_failure_after_creation_preserves_recovery_details(
   def fail_handle(**kwargs):
     raise failure
 
-  def progress(message):
-    if ((failure_point == "created_message" and message.startswith("Task created:"))
-        or (failure_point == "task_url" and message == stub.create_response["taskUrl"])):
-      raise failure
-
-  if failure_point in ("handle", "interrupt"):
-    monkeypatch.setattr(_client, "Session" if opener is session else "Task", fail_handle)
-  else:
-    monkeypatch.setattr(_client, "print", progress, raising=False)
+  monkeypatch.setattr(_client, "Session" if opener is session else "Task", fail_handle)
   local_plan = Plan(model=plan.TinyModel, init=plan.init, prepare=plan.prepare,
                     aggregate=plan.aggregate, finalize=plan.finalize)
   with pytest.raises(type(failure)) as caught:
@@ -671,11 +662,13 @@ def test_wait_ends_the_progress_line_so_later_output_starts_fresh(stub, tmp_path
                "targetState": {"path": "x", "checksum": ""}},
   })
   task = Task(task_id="t6", driver=Driver(stub.endpoint), work_dir=str(tmp_path),
-              prepare=_dummy_prepare, keep=True)
+              prepare=_dummy_prepare, keep=True, progress=True)
   task.wait(poll=0.01)
   print("fc1.weight (16, 4)")
-  out = capsys.readouterr().out
-  assert out.endswith("\nfc1.weight (16, 4)\n")
+  out, err = capsys.readouterr()
+  assert out == "fc1.weight (16, 4)\n"
+  assert "Computation completed" in err
+  assert err.endswith("\n")
 
 
 def test_wait_ends_the_progress_line_even_when_the_task_failed(stub, tmp_path, capsys):
@@ -683,10 +676,13 @@ def test_wait_ends_the_progress_line_even_when_the_task_failed(stub, tmp_path, c
                             "progress": {"currentIteration": 1, "totalIterations": 3,
                                          "phase": "PREPARE", "percentage": 10}})
   task = Task(task_id="t6", driver=Driver(stub.endpoint), work_dir=str(tmp_path),
-              prepare=_dummy_prepare, keep=True)
+              prepare=_dummy_prepare, keep=True, progress=True)
   with pytest.raises(TaskFailed):
     task.wait(poll=0.01)
-  assert capsys.readouterr().out.endswith("\n")
+  out, err = capsys.readouterr()
+  assert out == ""
+  assert "Failed" in err
+  assert err.endswith("\n")
 
 
 # --- cancel(): posts to the right path with the force flag in the body ---
@@ -1133,7 +1129,7 @@ def test_session_repr_shows_the_iteration(plan, stub, tmp_path, source_ref):
 
 
 def test_remote_future_timeout_does_not_cancel_and_keeps_its_outcome(
-  plan, stub, tmp_path, source_ref
+  plan, stub, tmp_path, source_ref, notebook
 ):
   stub.iteration_records[1] = {"iterationNumber": 1}
   handle = _session_handle(plan, stub, tmp_path, source_ref)
@@ -1148,6 +1144,8 @@ def test_remote_future_timeout_does_not_cancel_and_keeps_its_outcome(
     assert stub.iteration_cancels == stub.cancel_calls == []
     stub.iteration_records[1] = stub.succeeded(1, source_ref)
     first = future.result(timeout=5)
+    assert "Iteration completed" in notebook.calls[-1][1]
+    assert len([call for call in notebook.calls if call[0] == "display"]) == 1
     stub.iteration_records[2] = {"iterationNumber": 2, "error": "bad round"}
     failed = handle.step(poll=0.01)
     with pytest.raises(TaskFailed, match="bad round"):
@@ -1391,7 +1389,7 @@ def test_attach_restores_initial_state_using_local_plan_without_compilation(plan
 
 
 @pytest.mark.parametrize("outcome", ["success", "failure", "cancelled", "running"])
-def test_attach_recovers_latest_iteration_without_repeating_it(plan, stub, attachable, outcome):
+def test_attach_recovers_latest_iteration_without_repeating_it(plan, stub, attachable, outcome, notebook):
   source = attachable["currentState"]
   record = {"iterationNumber": 2, "storage": attachable["storage"], "sourceChecksum": source["checksum"]}
   if outcome == "success":
@@ -1420,6 +1418,7 @@ def test_attach_recovers_latest_iteration_without_repeating_it(plan, stub, attac
         handle.result()
     assert stub.iteration_specs == []
     handle.step(poll=0.01).result(timeout=5)
+    assert [call[2] for call in notebook.calls if call[0] == "display"] == [threading.get_ident()]
     assert stub.iteration_specs[-1]["afterIteration"] == 2
     assert stub.iteration_specs[-1]["sourceState"] == source
 
@@ -1517,3 +1516,95 @@ def test_attachment_ignores_creation_settings(plan, stub, attachable):
   with _attach(plan, stub, attachable, iterations=0, metrics="unused", device="cuda"):
     pass
   assert all(request["method"] == "GET" for request in stub.requests[previous:])
+
+
+def test_submission_display_failure_keeps_created_task(plan, stub, notebook, caplog):
+  notebook.failure = BrokenPipeError("display disconnected")
+  with _submit(plan, stub, cancel_on_exit=False) as task:
+    assert task.task_id == stub.create_response["taskId"]
+  assert len(stub.create_bodies) == 1
+  assert caplog.text.count("Progress display disabled") == 1
+
+
+def test_session_reuses_notebook_display_from_calling_thread(plan, stub, tmp_path, source_ref, notebook):
+  handle = _session_handle(plan, stub, tmp_path, source_ref, cancel_on_exit=False)
+  for _ in range(2):
+    assert handle.step(poll=0.01).result(timeout=5) == plan.ServerState(params=None)
+  assert [call[2] for call in notebook.calls if call[0] == "display"] == [threading.get_ident()]
+  assert any(call[2] != threading.get_ident() for call in notebook.calls if call[0] == "update")
+  assert "Iteration 2" in notebook.calls[-1][1]
+  assert "Iteration completed" in notebook.calls[-1][1]
+  assert len(stub.iteration_specs) == 2
+
+
+def test_session_display_failure_does_not_change_future_outcome(plan, stub, tmp_path, source_ref, notebook):
+  handle = _session_handle(plan, stub, tmp_path, source_ref, cancel_on_exit=False)
+  notebook.failure = RuntimeError("notebook disconnected")
+  assert handle.step(poll=0.01).result(timeout=5) == plan.ServerState(params=None)
+  stub.iteration_records[2] = {"iterationNumber": 2, "error": "agents gone"}
+  with pytest.raises(TaskFailed, match="agents gone"):
+    handle.step(poll=0.01).result(timeout=5)
+
+
+def test_wait_timeout_is_not_reported_as_completion(stub, tmp_path, capsys):
+  task = Task(task_id="waiting", driver=Driver(stub.endpoint), work_dir=str(tmp_path),
+              prepare=_dummy_prepare, keep=True, progress=True)
+  with pytest.raises(TimeoutError):
+    task.wait(timeout=0)
+  out, err = capsys.readouterr()
+  assert out == ""
+  assert "Stopped waiting; task may still be running" in err
+  assert "completed" not in err.lower()
+  assert stub.status_calls == 0
+  assert stub.cancel_calls == []
+
+
+def test_cancel_does_not_label_an_already_completed_task_as_cancelled(stub, tmp_path, capsys):
+  stub.cancel_response = {"taskId": "complete", "result": {"targetState": {}}, "cancelled": False}
+  task = Task(task_id="complete", driver=Driver(stub.endpoint), work_dir=str(tmp_path),
+              prepare=_dummy_prepare, keep=True, progress=True)
+  task.cancel()
+  out, err = capsys.readouterr()
+  assert "Computation completed" in err
+  assert "Cancellation requested" not in err
+  assert out == ""
+
+
+def test_result_keeps_terminal_display_through_wait_and_download(tmp_path, terminal, monkeypatch):
+  from types import SimpleNamespace
+  from rich.live import Live
+  from ifed import _progress
+
+  statuses = iter([{}, {"result": {"targetState": {}}}, {"result": {"targetState": {}}}])
+  driver = SimpleNamespace(status=lambda *args, **kwargs: next(statuses))
+  task = Task(task_id="terminal", driver=driver, work_dir=str(tmp_path), prepare=_dummy_prepare, keep=True)
+  owners = []
+  def decode(result):
+    owners.append(_progress._LIVE_OWNER)
+    return "decoded"
+  monkeypatch.setattr(task, "_decode", decode)
+  stopped = []
+  original = Live.stop
+  def stop(live):
+    stopped.append(live)
+    original(live)
+  monkeypatch.setattr(Live, "stop", stop)
+  with task._progress.operation(handoff=True):
+    task._progress.update("Submitted")
+  submission_owner = _progress._LIVE_OWNER
+  assert task.result() == "decoded"
+  assert len(stopped) == 1
+  assert owners[0] is submission_owner
+  assert _progress._LIVE_OWNER is None
+  assert task.result() == "decoded"
+  assert len(stopped) == 1
+
+
+@pytest.mark.parametrize("total", [0, 10])
+def test_overall_progress_uses_server_percentage_only_for_managed_tasks(tmp_path, notebook, total):
+  task = Task(task_id="progress", driver=None, work_dir=str(tmp_path), prepare=_dummy_prepare, keep=True)
+  task._show_status({"progress": {
+    "currentIteration": 6, "totalIterations": total, "phase": "AGGREGATE", "percentage": 58,
+  }})
+  assert ('value="58" max="100"' in notebook.calls[-1][1]) is (total > 0)
+  assert ("58%" in notebook.calls[-1][1]) is (total > 0)

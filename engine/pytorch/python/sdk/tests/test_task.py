@@ -718,3 +718,33 @@ def test_local_sessions_serialize_execution(fake_run, monkeypatch):
     finally:
       release.set()
     assert one.result(timeout=5) == two.result(timeout=5) == "state-1"
+
+
+def test_local_session_reuses_display_and_isolates_rendering_failure(fake_run, notebook):
+  import threading
+
+  calls, runs, store = fake_run
+  with session(_plan(), store) as handle:
+    assert handle.step().result(timeout=5) == "state-1"
+    notebook.failure = RuntimeError("display disconnected")
+    assert handle.step().result(timeout=5) == "state-2"
+  assert [call[2] for call in notebook.calls if call[0] == "display"] == [threading.get_ident()]
+  assert any(call[2] != threading.get_ident() for call in notebook.calls if call[0] == "update")
+  assert len(calls) == 1
+
+
+@pytest.mark.parametrize("opener", [submit, session])
+def test_progress_mode_is_validated_before_local_execution(opener):
+  with pytest.raises(ValueError, match="progress must"):
+    opener(_plan(), LocalDatastore(), progress="verbose")
+
+
+@pytest.mark.parametrize("mode", [False, "auto"])
+def test_local_progress_can_be_silent(fake_player, monkeypatch, capsys, mode):
+  from ifed import _progress
+
+  monkeypatch.setattr(_progress, "_notebook_renderer", lambda: None)
+  calls, store = fake_player
+  with submit(_plan(), store, progress=mode) as handle:
+    assert handle.result() == "state"
+  assert capsys.readouterr() == ("", "")

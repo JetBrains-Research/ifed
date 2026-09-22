@@ -55,7 +55,7 @@ def main(server):
     store = ifed.FederatedDatastore(server=server, cardinality=2,
       population=os.environ.get("IFED_POPULATION", "/hive"))
   with ifed.submit(plan, store) as task:
-    totals = task.wait().result()
+    totals = task.result()
   assert totals.flowers > 0, "No Iris rows were collected"
   print("Flowers:", totals.flowers)
   print(f"Mean sepal length: {totals.sepal_length / totals.flowers:.4f}")

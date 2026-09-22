@@ -4,7 +4,6 @@ import html
 import math
 import os
 import shutil
-import sys
 import tempfile
 import urllib.parse
 import warnings
@@ -15,6 +14,7 @@ from threading import Event
 from typing import Any, Callable, NoReturn, Optional
 
 from ifed._steps import RemoteFuture, Steps
+from ifed._progress import ProgressMode, progress_for, show_progress
 from ifed.errors import DriverError, TaskFailed
 from ifed.remote._http import Driver, download, upload
 from ifed.remote._deadline import Deadline, DeadlineExceeded
@@ -40,7 +40,10 @@ class Task:
     metrics_url: Optional[str] = None,
     keep: bool = False,
     cancel_on_exit: bool = True,
+    progress: ProgressMode = "auto",
   ) -> None:
+    self._progress = progress_for(progress, title=task_id)
+    self._progress.identify(task_id, url, metrics_url)
     self.task_id = task_id
     self.url = url
     self.metrics_url = metrics_url
@@ -73,46 +76,89 @@ class Task:
     """TaskErrorStats from the status, or ``None`` when no agent reported a failure."""
     return self.status().get("errors")
 
+  @show_progress
   def wait(self, timeout: Optional[float] = None, poll: float = 2.0) -> "Task":
-    """Block until the task finishes, rendering progress in one place."""
+    """Block until the task finishes, updating this handle's progress display."""
     deadline = Deadline(timeout)
     if not math.isfinite(poll) or poll < 0:
       raise ValueError("poll must be finite and nonnegative")
-    render, finish = _renderer()
     try:
       while True:
         deadline.remaining()
         status = self._driver.status(self.task_id, deadline=deadline)
         deadline.remaining()
         self._last_status = status
-        render(f"{self.task_id}  {_detail(status)}")
+        self._show_status(status)
         if is_finished(status):
           _raise_if_failed(self.task_id, status)
           return self
         deadline.sleep(poll)
     except DeadlineExceeded as error:
+      self._progress.update("Stopped waiting; task may still be running", finished=True)
       raise TimeoutError(f"stopped waiting for task {self.task_id} after {timeout}s") from error
-    finally:
-      finish()
+    except BaseException:
+      if self._last_status is None or not is_finished(self._last_status):
+        self._progress.update("Stopped waiting; task may still be running", finished=True)
+      raise
 
+  @show_progress
   def result(self) -> Any:
     """The decoded server state. Waits if the task is still running; decodes once."""
     if self._decoded:
       return self._result
-    status = self.status()
-    if not is_finished(status):
-      self.wait()
+    try:
       status = self.status()
-    _raise_if_failed(self.task_id, status)
-    if not status.get("result"):
-      raise TaskFailed(f"task {self.task_id} finished without a result")
-    self._result = self._decode(status["result"])
-    self._decoded = True
-    return self._result
+      self._show_status(status)
+      if not is_finished(status):
+        self.wait()
+        status = self.status()
+      _raise_if_failed(self.task_id, status)
+      if not status.get("result"):
+        raise TaskFailed(f"task {self.task_id} finished without a result")
+      self._progress.update("Downloading result")
+      self._result = self._decode(status["result"])
+      self._decoded = True
+      self._progress.update("Completed", finished=True)
+      return self._result
+    except BaseException as error:
+      status = self._last_status or {}
+      message = ("Cancelled" if status.get("cancelled") else "Failed" if status.get("error")
+                 else "Stopped waiting; task may still be running" if isinstance(error, KeyboardInterrupt)
+                 else "Result unavailable")
+      self._progress.update(message, finished=True)
+      raise
 
+  def _show_status(self, status, *, iteration=None):
+    progress = status.get("progress") or {}
+    if iteration is not None and progress.get("currentIteration") != iteration:
+      progress = {}
+    if status.get("cancelled"):
+      message = "Cancelled"
+    elif status.get("error"):
+      message = "Failed"
+    elif status.get("result"):
+      message = "Computation completed"
+    else:
+      message = str(progress.get("phase") or "Waiting").capitalize()
+    self._progress.update(
+      message, iteration=progress.get("currentIteration", iteration),
+      total=progress.get("totalIterations"),
+      received=progress.get("submissionsReceived"),
+      expected=progress.get("submissionsExpected"),
+      percentage=progress.get("percentage") if (progress.get("totalIterations") or 0) > 0 else None,
+      finished=is_finished(status),
+    )
+
+  @show_progress
   def cancel(self, force: bool = False) -> dict:
     """Ask the driver to cancel the task."""
-    return self._driver.cancel(self.task_id, force)
+    status = self._driver.cancel(self.task_id, force)
+    if is_finished(status):
+      self._last_status = status
+      self._show_status(status)
+    else:
+      self._progress.update("Cancellation requested", finished=True)
+    return status
 
   def close(self) -> None:
     """Cancel unfinished work if cancel_on_exit=True, then clean scratch files unless keep=True."""
@@ -140,7 +186,6 @@ class Task:
       return
     self.cancel()
     self._stopped = True
-    print(f"Stopped {self.task_id}")
 
   def __repr__(self) -> str:
     return f"Task(task_id={self.task_id!r}, url={self.url!r})"
@@ -212,10 +257,26 @@ class Session(Task):
     _spec.iteration_spec(after=self._after, source_state=self._source, cardinality=cardinality)
     future = RemoteFuture()
     return self._steps.start(
-      lambda: self._step(state, cardinality, poll, future.cancel_requested), future=future,
+      lambda: self._run_step(lambda: self._step(state, cardinality, poll, future.cancel_requested)),
+      future=future,
     )
 
+  @show_progress
+  def _run_step(self, work):
+    try:
+      state = work()
+    except CancelledError:
+      self._progress.update("Iteration cancelled", iteration=self._after, finished=True)
+      raise
+    except BaseException as error:
+      self._progress.update("Iteration interrupted" if isinstance(error, KeyboardInterrupt) else "Iteration failed",
+                            iteration=self._after, finished=True)
+      raise
+    self._progress.update("Iteration completed", iteration=self._after, finished=True)
+    return state
+
   def _step(self, state: Any, cardinality: Optional[int], poll: float, cancelled: Event) -> Any:
+    self._progress.update("Starting iteration", iteration=self._after + 1)
     source = self._source if state is None else self._upload(state)
     accepted = self._request(source, cardinality)
     number = accepted.get("iterationNumber") or self._after + 1
@@ -227,6 +288,7 @@ class Session(Task):
     self._after = snapshot["requestedIteration"]
     record = snapshot.get("iteration")
     if record is None:
+      self._progress.update("Ready for an iteration")
       return
     future = RemoteFuture()
     finished = _iteration_finished(record)
@@ -235,7 +297,8 @@ class Session(Task):
       outcome = record if finished else self._follow(record["iterationNumber"], poll, future.cancel_requested)
       return self._outcome(outcome, record.get("sourceChecksum"))
 
-    self._steps.start(follow, future=future)
+    self._progress.update("Restoring iteration", iteration=self._after)
+    self._steps.start(lambda: self._run_step(follow), future=future)
     if finished:
       wait([future])
 
@@ -254,6 +317,7 @@ class Session(Task):
     target = record.get("targetState")
     if not target:
       raise TaskFailed(f"task {self.task_id} iteration {number} finished without a state")
+    self._progress.update("Downloading result", iteration=number)
     state = self._decode({"storage": record["storage"], "targetState": target})
     self._source = record.get("targetReference") or target
     return state
@@ -302,29 +366,25 @@ class Session(Task):
       self._stop_following.wait(min(CREATE_BACKOFF * attempt, 2.0))
 
   def _follow(self, number: int, poll: float, cancelled: Event) -> dict:
-    render, finish = _renderer()
-    try:
-      while True:
-        self._check_following()
-        if cancelled.is_set():
-          record = self._cancel(number)
-          if _iteration_finished(record):
-            return record
-        status = self.status()
-        record = status.get("iteration") or {}
-        if record.get("iterationNumber") != number:
-          record = self._record(number)
-        render(f"{self.task_id}  {_iteration_detail(status, number)}")
+    while True:
+      self._check_following()
+      if cancelled.is_set():
+        record = self._cancel(number)
         if _iteration_finished(record):
           return record
-        # The task itself can end under a running iteration.
-        _raise_if_failed(self.task_id, status)
-        if cancelled.is_set():
-          self._stop_following.wait(min(poll, 1.0))
-        else:
-          cancelled.wait(poll)
-    finally:
-      finish()
+      status = self.status()
+      record = status.get("iteration") or {}
+      if record.get("iterationNumber") != number:
+        record = self._record(number)
+      self._show_status(status, iteration=number)
+      if _iteration_finished(record):
+        return record
+      # The task itself can end under a running iteration.
+      _raise_if_failed(self.task_id, status)
+      if cancelled.is_set():
+        self._stop_following.wait(min(poll, 1.0))
+      else:
+        cancelled.wait(poll)
 
   def _record(self, number: int) -> dict:
     """One iteration, or an empty record while the driver has not written it yet."""
@@ -350,14 +410,6 @@ class Session(Task):
       save_state(state, path)
       checksum = upload(response["storage"], path, target["uploadUri"])
     return {"path": target["path"], "checksum": checksum}
-
-
-def _iteration_detail(status: dict, number: int) -> str:
-  """The task's progress line while it belongs to this iteration; a stale one reads as waiting."""
-  progress = status.get("progress")
-  if progress and progress.get("currentIteration") == number:
-    return display_line(progress)
-  return f"iteration {number} waiting"
 
 
 def _unrecorded(call) -> dict:
@@ -402,50 +454,11 @@ def _is_web_url(url: str) -> bool:
     return False
 
 
-def _detail(status: dict) -> str:
-  progress = status.get("progress")
-  if progress:
-    return display_line(progress)
-  if status.get("cancelled"):
-    return "cancelled"
-  return "waiting"
-
-
 def _raise_if_failed(task_id: str, status: dict) -> None:
   if status.get("error"):
     raise TaskFailed(f"task {task_id} failed: {status['error']}")
   if status.get("cancelled"):
     raise TaskFailed(f"task {task_id} was cancelled")
-
-
-def _renderer() -> tuple[Callable[[str], None], Callable[[], None]]:
-  """A render/finish pair; ``finish`` closes the progress line so later output starts fresh."""
-  try:
-    from IPython import get_ipython
-    from IPython.display import display
-    if get_ipython() is not None:
-      handle = display({"text/plain": ""}, raw=True, display_id=True)
-      if handle is not None:
-        return lambda line: handle.update({"text/plain": line}, raw=True), lambda: None
-  except Exception:
-    pass
-
-  written = False
-
-  def plain(line: str) -> None:
-    nonlocal written
-    sys.stdout.write("\r" + line.ljust(80))
-    sys.stdout.flush()
-    written = True
-
-  def finish() -> None:
-    nonlocal written
-    if written:
-      sys.stdout.write("\n")
-      sys.stdout.flush()
-      written = False
-
-  return plain, finish
 
 
 def _cleanup(work_dir: str, keep: bool) -> None:

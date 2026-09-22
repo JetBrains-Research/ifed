@@ -84,7 +84,7 @@ def test_remote_calls_reject_local_device_override(entry, device):
 
 @pytest.mark.parametrize("entry", ["submit", "session"])
 @pytest.mark.parametrize("device", ["auto", "cpu", "mps", "cuda"])
-def test_selected_device_reaches_real_native_rounds(monkeypatch, entry, device):
+def test_selected_device_reaches_real_native_rounds(monkeypatch, entry, device, capsys):
   detected = player.detect_device()
   if device in ("mps", "cuda") and device != detected:
     pytest.skip(f"native runtime detected {detected}, not {device}")
@@ -109,6 +109,7 @@ def test_selected_device_reaches_real_native_rounds(monkeypatch, entry, device):
     with ifed.session(_plan(), _store(), device=device) as session:
       session.step(None).result()
       state = session.step(None).result()
+  assert capsys.readouterr() == ("", "")
   assert devices == [expected, expected]
   assert state.round == 2
   assert state.metrics.scalars["n"] == 4

@@ -62,7 +62,7 @@ def _write(files: dict[str, str], base: str) -> tuple[str, str]:
   return task, os.path.join(base, "work")
 
 
-def _run(files: dict[str, str], main: str, data: str, base: str, iterations: int):
+def _run(files: dict[str, str], main: str, data: str, base: str, iterations: int, progress="auto"):
   task, work = _write(files, base)
   main_path = os.path.join(task, main)
   with open(main_path, "a") as f:
@@ -70,7 +70,7 @@ def _run(files: dict[str, str], main: str, data: str, base: str, iterations: int
       f"\nif __name__ == '__main__':\n"
       f"  import json\n"
       f"  from ifed.player import play\n"
-      f"  _state = play('{task}', agents={data}, iterations={iterations}, work_dir='{work}')\n"
+      f"  _state = play('{task}', agents={data}, iterations={iterations}, work_dir='{work}', progress={progress!r})\n"
       f"  print('{_MARK}' + json.dumps(report(_state)))\n"
     )
   return subprocess.run(
@@ -80,8 +80,8 @@ def _run(files: dict[str, str], main: str, data: str, base: str, iterations: int
 
 
 def _played(files: dict[str, str], main: str, data: str, base: str,
-            iterations: int = 1) -> _Played:
-  r = _run(files, main, data, base, iterations)
+            iterations: int = 1, progress="auto") -> _Played:
+  r = _run(files, main, data, base, iterations, progress=progress)
   assert r.returncode == 0, r.stderr
   work = os.path.join(base, "work")
   return _Played(_payload(r.stdout), r.stdout, r.stderr, os.path.join(work, "build"), work)
@@ -417,7 +417,9 @@ def test_a_round_that_skips_more_than_max_skipped_fails(over_budget):
 
 
 def test_the_round_over_max_skipped_fails_after_a_clean_compile(over_budget):
-  assert "Compilation successful!" in over_budget.stdout
+  work = Path(over_budget.args[1]).parents[1] / "work"
+  assert len(list(work.glob("agent_result_*.pt"))) == 3
+  assert over_budget.stdout == ""
   assert "MetricAgg skipped 1 of 3 agent results" in over_budget.stderr
 
 
@@ -502,14 +504,16 @@ TWICE_AGENTS = '[{"Points": [{"x": 1.0}, {"x": 2.0}]}, {"Points": [{"x": 4.0}]}]
 def twice():
   base = tempfile.mkdtemp(prefix="ifed-test-plans-twice-")
   try:
-    yield _played({"plan.py": TWICE_PLAN}, "plan.py", TWICE_AGENTS, base, iterations=2)
+    yield _played({"plan.py": TWICE_PLAN}, "plan.py", TWICE_AGENTS, base, iterations=2, progress=True)
   finally:
     shutil.rmtree(base, ignore_errors=True)
 
 
 def test_a_two_iteration_collect_runs_both_rounds(twice):
-  assert "iteration 1/2" in twice.stdout
-  assert "iteration 2/2" in twice.stdout
+  assert "iteration 1/2" in twice.stderr
+  assert "iteration 2/2" in twice.stderr
+  assert twice.stdout.startswith(_MARK)
+  assert len(twice.stdout.splitlines()) == 1
 
 
 def test_the_second_iteration_counts_one_rounds_rows_not_two(twice):

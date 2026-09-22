@@ -43,7 +43,7 @@ def run(store, backend=None):
     metrics=ifed.BinaryMetrics(auc_bins=16),
     strategy=Reporting(optimizer=ifed.Optimizer.Adam(lr=0.01), local_epochs=2))
   with ifed.submit(plan, store, iterations=2, metrics=backend) as task:
-    state = task.wait().result()
+    state = task.result()
     if task.metrics_url:
       print("metrics:", task.metrics_url)
   positive = state.metrics.histogram("roc_pos")
