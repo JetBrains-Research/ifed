@@ -297,14 +297,17 @@ jobs:
           path: ~/.gradle/ifed-libtorch
           key: libtorch-${{ runner.os }}-${{ runner.arch }}-${{ steps.libtorch.outputs.version }}
 
-      - name: Build the macOS ifed-agent-abi wheel
-        run: make -C engine/pytorch/python wheel-native-host
+      - name: Build the pure and macOS wheels
+        run: make -C engine/pytorch/python wheels-pure wheel-native-host
+
+      - name: Test installed wheels on the host platform
+        run: make -C engine/pytorch/python test-wheels
 
       - name: Upload wheels
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: wheels-macos
-          path: engine/pytorch/python/dist/*.whl
+          path: engine/pytorch/python/dist/ifed_agent_abi-*.whl
 
   wheels-linux:
     name: Wheels (Linux)
@@ -331,6 +334,9 @@ jobs:
 
       - name: Build the pure and linux wheels
         run: make -C engine/pytorch/python wheels-pure wheels-native-linux
+
+      - name: Test installed wheels on the host platform
+        run: make -C engine/pytorch/python test-wheels
 
       - name: Upload wheels
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2

@@ -509,6 +509,23 @@ assert_sdk_cache() {
   ' "$1"
 }
 
+assert_wheel_tests() {
+  jq -r '
+    ["wheels-macos", "wheels-linux"][] as $name
+    | .jobs[$name] as $job
+    | ($job.steps | map(.run // "") | index("make -C engine/pytorch/python test-wheels")) as $test
+    | ($job.steps | map(.name) | index("Upload wheels")) as $upload
+    | if $test == null or $upload == null or $test >= $upload then
+        $name + ": installed wheels must be tested before upload"
+      elif $job.steps[$test]["continue-on-error"] != null
+           or $job.steps[$test]["if"] != null then
+        $name + ": wheel check must run and propagate failure"
+      elif (.jobs["publish-libs"].needs | index($name)) == null then
+        "publish-libs does not depend on " + $name
+      else empty end
+  ' "$1"
+}
+
 assert_step_scripts_runnable() {
   local scripts
   scripts=$(jq -r '.jobs[].steps[]? | .run // empty' "$@" \
@@ -562,6 +579,7 @@ check "cd: a self-gated job never skips its dependents" assert_self_gated_skips_
 check "ci: a self-gated job never skips its dependents" assert_self_gated_skips_alone "$CI_JSON"
 check "ci: the huge tier runs only in the merge queue" assert_huge_runs_only_in_queue "$CI_JSON"
 check "ci: SDK tests reuse only a matching native bridge" assert_sdk_cache "$CI_JSON"
+check "cd: installed wheel checks gate publication" assert_wheel_tests "$CD_JSON"
 
 check "every deploy script exists and is executable" assert_deploy_scripts_runnable
 check "both deploy stages fan out over the resolved deploy set" \
@@ -763,5 +781,10 @@ SDK_STALE=$(mutate sdk-stale '(.jobs["test-sdk"].steps[] | select(.id == "bridge
 check_detects "regression: SDK accepts a stale bridge" assert_sdk_cache "$SDK_STALE"
 SDK_KEY=$(mutate sdk-key '(.jobs["test-sdk"].steps[] | select(.id == "bridge-cache")).with.key = "sdk-bridge-fixed"' "$CI" "$CI_JSON")
 check_detects "regression: SDK cache ignores native source changes" assert_sdk_cache "$SDK_KEY"
+
+NO_WHEEL_TEST=$(mutate no-wheel-test '.jobs["wheels-macos"].steps |= map(select(.name != "Test installed wheels on the host platform"))')
+check_detects "regression: macOS wheels upload without testing" assert_wheel_tests "$NO_WHEEL_TEST"
+IGNORED_WHEEL_TEST=$(mutate ignored-wheel-test '(.jobs["wheels-linux"].steps[] | select(.name == "Test installed wheels on the host platform"))["continue-on-error"] = true')
+check_detects "regression: Linux wheel test failure is ignored" assert_wheel_tests "$IGNORED_WHEEL_TEST"
 
 echo "all workflow gate tests passed"

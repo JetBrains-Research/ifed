@@ -56,6 +56,17 @@ The root `./test.sh` wraps the tiers; pass one or more flags (they run in sequen
 
 `--sdk` builds the native bridge, prepares the Python workspace, and runs the SDK suite. In CI it runs as an independent job on relevant PR changes, reusing cached native libraries when their build inputs match.
 
+To check Python packaging on your machine without Docker:
+
+```bash
+make -C engine/pytorch/python clean-dist wheels-pure wheel-native-host
+make -C engine/pytorch/python test-wheels
+```
+
+The wheel check installs the three freshly built IFED wheels into a temporary environment and
+runs two local training iterations. It uses the bundled native bridge, clears development
+overrides, and checks the resulting model parameters. Only the host platform is tested.
+
 `--huge` ends with the example suite, run as `examples/test.sh test simulation docker --smoke`:
 the smoke set is `kotlin-counter` and `pytorch-text-session`, one example per engine, which is
 also what `stgn` and `prod` run. A plain `./examples/test.sh` runs all of them.

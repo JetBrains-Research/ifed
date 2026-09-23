@@ -154,7 +154,11 @@ which this pipeline does not set up.
 
 One image tag per run: `main-<short-sha>`, computed in `affected` and passed explicitly to every
 `upgrade.sh`, so prod promotes exactly the tag staging graded. macOS runners have no Docker daemon,
-so the macOS jobs build only the macOS bridge and the macOS `ifed-agent-abi` wheel.
+so the macOS jobs build the macOS bridge, the macOS `ifed-agent-abi` wheel and pure Python wheels.
+Both wheel jobs run `test-wheels` directly on the host before uploading artifacts: a clean install
+must compile and run a local training task using the bundled bridge. A failure blocks wheel
+publication. This checks macOS arm64 and Linux x86_64; the Linux arm64 wheel is built but not
+executed. Pure Python wheels are uploaded only by the Linux job.
 
 Each stage is **one matrix job** over `affected.outputs.deploy` — the affected deployables that
 declare an `upgrade.sh` pair, the CLI among them. Nothing in a `helm upgrade` orders one against

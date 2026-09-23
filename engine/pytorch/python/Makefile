@@ -14,7 +14,7 @@ export IFED_BRIDGE_PATH := $(REPO_ROOT)/engine/pytorch/agent/build/native-libs
 # sdk tests read it as a fixture; it is gitignored, so a fresh checkout has to fetch it.
 IRIS_PARQUET := $(REPO_ROOT)/examples/pytorch-builder/iris.parquet
 
-.PHONY: sync compile play test clean clean-dist build-native wheels-pure wheel-agent-abi wheel-native-host wheels-native-linux wheels publish publish-dist
+.PHONY: sync compile play test test-wheels clean clean-dist build-native wheels-pure wheel-agent-abi wheel-native-host wheels-native-linux wheels publish publish-dist
 
 sync:
 	uv sync --all-packages
@@ -32,6 +32,9 @@ clean:
 # testing
 test: $(IRIS_PARQUET)
 	uv run python -m pytest sdk/tests diag-task/plan.py scaffold-task/plan.py -v
+
+test-wheels:
+	bash test-wheels.sh "$(DIST)"
 
 $(IRIS_PARQUET):
 	$(REPO_ROOT)/examples/pytorch-builder/setup.sh
