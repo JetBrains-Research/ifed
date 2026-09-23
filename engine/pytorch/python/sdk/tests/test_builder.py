@@ -228,7 +228,7 @@ def test_a_function_source_reads_four_datasets_in_annotation_order():
     return a.tensors()
 
   plan = build_train(net=MyNet(), source=four, loss=Loss.cross_entropy, target="a")
-  assert _body(plan, "source") == "return _IFED_PERMUTE(_IFED_USER_SOURCE(d0, d1, d2, d3))"
+  assert "_IFED_USER_SOURCE(d0, d1, d2, d3)" in inspect.getsource(plan.model.source)
   assert type(plan.model())._ifed_local.datasets == (A, B, C, D)
 
 
@@ -601,7 +601,7 @@ def test_an_object_source_reads_four_datasets_in_annotation_order():
       return a.tensors()
 
   plan = build_train(net=MyNet(), source=FourDatasets(), target="a", loss=Loss.cross_entropy)
-  assert _body(plan, "source") == "return _IFED_PERMUTE(self.src(d0, d1, d2, d3))"
+  assert "self.src(d0, d1, d2, d3)" in inspect.getsource(plan.model.source)
   assert type(plan.model())._ifed_local.datasets == (A, B, C, D)
 
 

@@ -281,7 +281,7 @@ def build_train(*, net: torch.nn.Module,
     _IFED_PERMUTE=_permute if evaluate is not None else _asis,
   )
   methods["source"] = _install(
-    "source", _source_template(len(datasets), shape), injected, annotations,
+    "source", _source_template(len(datasets), shape, bound, target, name), injected, annotations,
   )
   if evaluate is not None:
     methods["_track"] = _install(
@@ -411,7 +411,7 @@ def build_evaluate(*, net: torch.nn.Module,
   forward = _tabular_forward_template if from_class else _named_forward_template
   methods = {
     "source": _install(
-      "source", _source_template(len(datasets), shape), injected, annotations,
+      "source", _source_template(len(datasets), shape, bound, target, name), injected, annotations,
     ),
     "forward": _install("forward", forward(bound, unwrap)),
     "loss": _install("loss", _template_no_loss),

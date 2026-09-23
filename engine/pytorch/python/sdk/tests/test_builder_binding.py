@@ -1,11 +1,13 @@
 """Network arguments read named source tensors without reshaping or casting."""
 
+import re
 from typing import Dict
 
 import pytest
 import torch
 
 import ifed
+from ifed.compiler import Compiler
 
 
 class Tokens(ifed.Dataset):
@@ -244,3 +246,93 @@ def test_target_is_a_nonempty_tensor_name(flow, target, error):
     else:
       ifed.build_evaluate(**args, evaluate=score,
                            metrics=ifed.Metrics().register(avg=["mean"]))
+
+
+def missing_input(data: Tokens) -> Dict[str, torch.Tensor]:
+  return {"features": data.input_ids.tensor(), "label": data.label.tensor()}
+
+
+def missing_target(data: Tokens) -> Dict[str, torch.Tensor]:
+  return {"input_ids": data.input_ids.tensor(), "labels": data.label.tensor()}
+
+
+class MissingFieldSource(ifed.Source):
+  def __init__(self, field: str):
+    super().__init__()
+    self.field = field
+    self.calls = 0
+
+  def forward(self, data: Tokens) -> Dict[str, torch.Tensor]:
+    self.calls += 1
+    if self.field == "input_ids":
+      return missing_input(data)
+    return missing_target(data)
+
+
+MISSING_FIELDS = [
+  (missing_input, "input_ids", "required by EmbeddingNet.forward()", "features", "label"),
+  (missing_target, "label", "configured as target", "input_ids", "labels"),
+]
+
+
+@pytest.mark.parametrize("source, field, reason, first, second", MISSING_FIELDS)
+@pytest.mark.parametrize("stateful", [False, True])
+@pytest.mark.parametrize("flow", ["train", "evaluate"])
+@pytest.mark.parametrize("compiled", [False, True])
+def test_missing_source_fields_are_checked_before_forward(
+  source, field, reason, first, second, stateful, flow, compiled, tmp_path,
+):
+  plan = build(flow, EmbeddingNet(), MissingFieldSource(field) if stateful else source)
+  model = plan.model()
+  if compiled:
+    result = Compiler(output_dir=str(tmp_path / "build")).compile(model=plan.model)
+    model = torch.jit.load(result.model_pt)
+  native = torch.classes.ifed.Dataset.create(
+    {"input_ids": torch.tensor([[1, 2, 3]]), "label": torch.tensor([0])}, {}, {}, [],
+  )
+  message = f"source() is missing '{field}', {reason}. Available fields: "
+  with pytest.raises((ValueError, torch.jit.Error), match=re.escape(message)) as error:
+    if compiled:
+      model.source_entry(native)
+    else:
+      model.source(Tokens(native))
+  assert first in str(error.value) and second in str(error.value)
+  if stateful:
+    assert model.src.calls == 1
+
+
+@pytest.mark.parametrize("source, field, reason, first, second", MISSING_FIELDS)
+@pytest.mark.parametrize("stateful", [False, True])
+def test_local_loss_reports_missing_fields_before_running_network(
+  source, field, reason, first, second, stateful,
+):
+  plan = build("train", EmbeddingNet(), MissingFieldSource(field) if stateful else source)
+  data = Tokens.from_columns(input_ids=[[99, 99, 99]], label=[0])
+  with pytest.raises(ValueError, match=re.escape(f"source() is missing '{field}', {reason}")):
+    plan.loss(plan.init_state.params, data)
+
+
+@pytest.mark.parametrize("source, field, reason, first, second", MISSING_FIELDS)
+@pytest.mark.parametrize("flow", ["train", "evaluate"])
+def test_native_execution_reports_missing_source_fields(source, field, reason, first, second, flow):
+  plan = build(flow, EmbeddingNet(), source)
+  data = Tokens.from_columns(input_ids=[[99, 99, 99]], label=[0])
+  with pytest.raises(RuntimeError, match=re.escape(f"source() is missing '{field}', {reason}")):
+    with ifed.submit(plan, ifed.LocalDatastore(datasets=[data])) as task:
+      task.wait()
+      task.result()
+
+
+@pytest.mark.parametrize("flow", ["train", "evaluate"])
+@pytest.mark.parametrize("rows", [0, 2])
+def test_source_validation_accepts_computed_and_extra_fields_and_empty_batches(flow, rows, tmp_path):
+  plan = build(flow, TwoInputs(), reordered_tokens)
+  result = Compiler(output_dir=str(tmp_path / "build")).compile(model=plan.model)
+  model = torch.jit.load(result.model_pt)
+  native = torch.classes.ifed.Dataset.create(
+    {"token": torch.ones(rows, dtype=torch.int64), "label": torch.zeros(rows, dtype=torch.int64)},
+    {}, {}, [],
+  )
+  out = model.source_entry(native)
+  assert set(out) == {"input_ids", "mask", "label", "auxiliary"}
+  assert out["input_ids"].shape == (rows, 1)

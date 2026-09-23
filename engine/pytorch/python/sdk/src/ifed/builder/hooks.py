@@ -62,7 +62,7 @@ def _define(name: str, text: str):
 _GENERATED_HEAD = "import torch\nfrom typing import Dict\n\n\n"
 
 
-def _source_template(count: int, kind: str):
+def _source_template(count: int, kind: str, columns: List[str], target: str, name: str):
   """``source`` over any number of datasets: the Dataset's own tensors, a source object, or a function."""
   params = ", ".join(f'd{index}: "_IFED_D{index}"' for index in range(count))
   args = ", ".join(f"d{index}" for index in range(count))
@@ -72,13 +72,23 @@ def _source_template(count: int, kind: str):
     read = f"self.src({args})"
   else:
     read = f"_IFED_USER_SOURCE({args})"
+  checks = ""
+  for field in [*columns, target]:
+    reason = "configured as target" if field == target else f"required by {name}.forward()"
+    message = f"source() is missing {field!r}, {reason}. Available fields: "
+    checks += (
+      f"  if {field!r} not in out:\n"
+      f"    raise ValueError({message!r} + str(list(out.keys())))\n"
+    )
   # the row-order wrapper is one name in the text; which function it binds to arrives injected
   return _define("source", (
     f"{_GENERATED_HEAD}"
     f"def source(self, {params}) -> Dict[str, torch.Tensor]:\n"
     f"  if self.trains:\n"
     f"    self.seen += float(d0.len())\n"
-    f"  return _IFED_PERMUTE({read})\n"
+    f"  out = {read}\n"
+    f"{checks}"
+    f"  return _IFED_PERMUTE(out)\n"
   ))
 
 

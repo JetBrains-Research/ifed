@@ -174,7 +174,7 @@ def _avg(*names: str) -> Metrics:
 def test_a_source_whose_columns_disagree_on_row_count_is_rejected():
   """_permute leaves a short column in source order, so the run must not reach training."""
   def ragged(data: Iris) -> Dict[str, torch.Tensor]:
-    out = data.tensors()
+    out = source(data)
     out["species"] = out["species"][:-1]
     return out
 

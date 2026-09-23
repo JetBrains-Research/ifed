@@ -360,7 +360,7 @@ def test_source_returning_no_columns_has_a_clear_error():
 
   plan = ifed.build_train(net=nn.Linear(1, 1), source=source, loss=Loss.mse)
   data = StatefulRows.from_rows([{"value": 1.0, "target": 1.0}])
-  with pytest.raises(ValueError, match=r"source\(\) returned an empty Dict"):
+  with pytest.raises(ValueError, match=r"source\(\) is missing 'input'.*Available fields: \[\]"):
     plan.loss(plan.init_state.params, data)
 
 
