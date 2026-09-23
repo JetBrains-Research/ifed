@@ -158,7 +158,7 @@ def test_a_mapper_backed_collect_source_does_not_share_a_free_maps_module():
 
 def test_a_collect_source_does_not_share_a_training_sources_module():
   collect = _collect_source_template(1, "fn").__module__
-  train = _source_template(1, "fn").__module__
+  train = _source_template(1, "fn", ["x"], "target", "Net").__module__
   assert collect != train
 
 

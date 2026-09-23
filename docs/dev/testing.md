@@ -42,8 +42,9 @@ The root `./test.sh` wraps the tiers; pass one or more flags (they run in sequen
 ./test.sh --small                     # light I/O + PyTorch (uv venv + libtorch)
 ./test.sh --medium                    # sandbox / process isolation
 ./test.sh --big                       # slow full-CLI end-to-end
-./test.sh --huge                      # Docker tests + Python SDK suite + the smoke examples
-./test.sh --tiny --small --medium --big --huge   # the whole suite
+./test.sh --sdk                       # Python SDK tests, no Docker
+./test.sh --huge                      # Docker tests + the smoke examples
+./test.sh --tiny --small --medium --big --sdk --huge   # the whole suite
 
 # Bare Gradle (everything but Docker + slow CLI)
 ./gradlew test
@@ -52,6 +53,8 @@ The root `./test.sh` wraps the tiers; pass one or more flags (they run in sequen
 ./gradlew :engine:sandbox:pool:test -Pifed.tier=medium
 ./gradlew :driver:server:test --tests "DriverTest" -Pifed.tier=huge
 ```
+
+`--sdk` builds the native bridge, prepares the Python workspace, and runs the SDK suite. In CI it runs as an independent job on relevant PR changes, reusing cached native libraries when their build inputs match.
 
 `--huge` ends with the example suite, run as `examples/test.sh test simulation docker --smoke`:
 the smoke set is `kotlin-counter` and `pytorch-text-session`, one example per engine, which is

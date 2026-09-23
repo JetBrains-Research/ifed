@@ -70,11 +70,12 @@ split("\n") | map(select(length > 0)) as $changed
   tool: (kinds($affected; ["cli"]) | length > 0),
   bridge: (kinds($affected; ["native-dep"]) | length > 0),
   wheels: (kinds($affected; ["py-lib"]) | length > 0),
-  # An empty change set means the diff base is wrong, not that nothing needs testing. Three flags,
+  # An empty change set means the diff base is wrong, not that nothing needs testing. Separate flags,
   # one per job, so no gate is excused by a flag that does not govern it.
   build_needed: (($changed | length) == 0 or any($changed[]; owesNothing(.) | not)),
   tests_needed: (($changed | length) == 0 or any($changed[]; owesAll(.))),
   huge_needed: (($changed | length) == 0 or any($changed[]; owesAll(.) or owesHugeOnly(.))),
+  sdk_needed: (($changed | length) == 0 or any($changed[]; hits(.; $sdkRelevant))),
   bumps: rows($affected),
   # An ignore entry wins over the Gradle graph, so one covering a shipping module is a bug.
   shadowed: [ $changed[] | . as $f | select(hits($f; $ignored) and shipped($f; $dirs; $modules)) ],

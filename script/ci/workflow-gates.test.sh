@@ -428,7 +428,7 @@ check_verdict() {
   fi
 }
 
-ALL_GREEN='{"affected":"success","versions":"success","build":"success","test":"success","test-huge":"success"}'
+ALL_GREEN='{"affected":"success","versions":"success","build":"success","test":"success","test-sdk":"success","test-huge":"success"}'
 
 # ---------------------------------------------------------------------------
 # Deploy script wiring
@@ -487,6 +487,28 @@ assert_deploy_matrix() {
   done
 }
 
+assert_sdk_cache() {
+  jq -r '
+    .jobs["test-sdk"] as $j
+    | ($j.steps | map(select(.id == "bridge-cache")) | first) as $cache
+    | ($j.steps | map(select(.name == "Build native bridge")) | first) as $build
+    | ($j.steps | map(select(.name == "Test")) | first) as $test
+    | (select($j.needs != "affected") | "SDK tests depend on an unrelated build"),
+      (select(($j["if"] | contains("sdk_needed")) | not) | "SDK gate missing"),
+      (select(($j["if"] | contains("merge_group"))) | "SDK tests restricted to merge queue"),
+      (select($cache.with["restore-keys"] != null) | "native bridge allows stale fallback"),
+      (select(($build["if"] // "" | contains("cache-hit !=")) | not) | "native build ignores cache hit"),
+      (select($test.run | contains("build-native")) | "test step rebuilds cached bridge"),
+      (select(($cache.with.key | contains("runner.os") and contains("runner.arch")
+        and contains("toolchain.outputs.fingerprint") and contains("src/main/cpp/**")
+        and contains("CMakeLists.txt") and contains("agent/build.gradle.kts")) | not)
+        | "native cache key omits build inputs"),
+      (select($cache.with.key | contains("sdk/")) | "Python changes invalidate native cache"),
+      (select(($j.steps | map(.name) | index("Save native bridge")) >=
+              ($j.steps | map(.name) | index("Test"))) | "failed SDK tests discard a successful native build")
+  ' "$1"
+}
+
 assert_step_scripts_runnable() {
   local scripts
   scripts=$(jq -r '.jobs[].steps[]? | .run // empty' "$@" \
@@ -539,6 +561,7 @@ check "ci: every needs reference in a condition is declared" assert_needs_refs_r
 check "cd: a self-gated job never skips its dependents" assert_self_gated_skips_alone "$CD_JSON"
 check "ci: a self-gated job never skips its dependents" assert_self_gated_skips_alone "$CI_JSON"
 check "ci: the huge tier runs only in the merge queue" assert_huge_runs_only_in_queue "$CI_JSON"
+check "ci: SDK tests reuse only a matching native bridge" assert_sdk_cache "$CI_JSON"
 
 check "every deploy script exists and is executable" assert_deploy_scripts_runnable
 check "both deploy stages fan out over the resolved deploy set" \
@@ -575,8 +598,8 @@ check_verdict "a PR that failed test-huge does not pass" pull_request \
   "$(jq -c '.["test-huge"] = "failure"' <<< "$ALL_GREEN")" 'test-huge (failure)'
 
 # Every flag false: no changed path reaches any job, so all three skip and the run still passes.
-UNTESTED='{"affected":{"result":"success","outputs":{"build_needed":"false","tests_needed":"false","huge_needed":"false"}},
-           "versions":"success","build":"skipped","test":"skipped","test-huge":"skipped"}'
+UNTESTED='{"affected":{"result":"success","outputs":{"build_needed":"false","tests_needed":"false","huge_needed":"false","sdk_needed":"false"}},
+           "versions":"success","build":"skipped","test":"skipped","test-sdk":"skipped","test-huge":"skipped"}'
 
 check_verdict "a docs-only run skipping every tier passes" merge_group "$UNTESTED" ''
 
@@ -591,6 +614,15 @@ check_verdict "a tier that skips while tests were needed does not pass" merge_gr
   'build (skipped)
 test (skipped)
 test-huge (skipped)'
+
+check_verdict "SDK failure blocks a PR" pull_request \
+  "$(jq -c '.["test-sdk"] = "failure"' <<< "$ALL_GREEN")" 'test-sdk (failure)'
+check_verdict "SDK cancellation blocks a PR" pull_request \
+  "$(jq -c '.["test-sdk"] = "cancelled"' <<< "$ALL_GREEN")" 'test-sdk (cancelled)'
+check_verdict "a required SDK job cannot skip" pull_request \
+  "$(jq -c '.affected.outputs.sdk_needed = "true"' <<< "$UNTESTED")" 'test-sdk (skipped)'
+check_verdict "SDK-only CI changes can pass without a JVM build" pull_request \
+  "$(jq -c '.affected.outputs.sdk_needed = "true" | .["test-sdk"] = "success"' <<< "$UNTESTED")" ''
 
 # Each flag pardons its own job and no other: a build-machinery change owes `build` and no tier.
 BUILD_ONLY=$(jq -c '.affected.outputs |= (.build_needed = "true") | .build = "success"' <<< "$UNTESTED")
@@ -724,5 +756,12 @@ check_detects "regression: a tier gated below a job that skips with the tiers" \
 RENAMED_CHECK=$(mutate renamed-check '.jobs["ci-ok"].name = "CI"' "$CI" "$CI_JSON")
 check_detects "regression: ci-ok renamed out from under main's ruleset" \
   assert_required_check_name "$RENAMED_CHECK"
+
+SDK_REBUILD=$(mutate sdk-rebuild '(.jobs["test-sdk"].steps[] | select(.name == "Build native bridge")).if = "true"' "$CI" "$CI_JSON")
+check_detects "regression: SDK rebuilds bridge on cache hits" assert_sdk_cache "$SDK_REBUILD"
+SDK_STALE=$(mutate sdk-stale '(.jobs["test-sdk"].steps[] | select(.id == "bridge-cache")).with["restore-keys"] = "sdk-bridge-"' "$CI" "$CI_JSON")
+check_detects "regression: SDK accepts a stale bridge" assert_sdk_cache "$SDK_STALE"
+SDK_KEY=$(mutate sdk-key '(.jobs["test-sdk"].steps[] | select(.id == "bridge-cache")).with.key = "sdk-bridge-fixed"' "$CI" "$CI_JSON")
+check_detects "regression: SDK cache ignores native source changes" assert_sdk_cache "$SDK_KEY"
 
 echo "all workflow gate tests passed"

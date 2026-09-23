@@ -10,7 +10,7 @@ production. Both decide what to touch from the same affected-set resolver.
 
 | Trigger | Workflow | Outcome |
 |---------|----------|---------|
-| Pull request | `ci.yaml` | build + the four fast test tiers + version gate |
+| Pull request | `ci.yaml` | build + the four fast JVM tiers + Python SDK tests + version gate |
 | Merge queue | `ci.yaml` | the same, plus the huge tier |
 | Push to `main` | `cd.yaml` | publish libs and CLI, deploy stgn, verify, promote prod, verify |
 
@@ -22,7 +22,8 @@ production. Both decide what to touch from the same affected-set resolver.
 | `versions` | `ubuntu-24.04` | `script/ci/check-versions.sh` — blocking version gate |
 | `build` | `ubuntu-latest-8-cores-x64` | `./gradlew build -x test`; skipped when `build_needed` is false |
 | `test (tiny/small/medium/big)` | `ubuntu-latest-8-cores-x64` | `./test.sh --<tier>`, one job per tier |
-| `test (huge)` | `ubuntu-latest-8-cores-x64` | `./test.sh --huge` — Docker, Python SDK, examples; merge queue only |
+| `test-sdk` | `ubuntu-latest-8-cores-x64` | Python SDK suite; runs on relevant PR and merge-queue changes without Docker or the full JVM build |
+| `test (huge)` | `ubuntu-latest-8-cores-x64` | `./test.sh --huge` — Docker and examples; merge queue only |
 | `ci-ok` | `ubuntu-24.04` | the single required status check; its context is its display name, `CI OK` |
 
 `ci-ok` is the single required check, and the workflow file it runs comes from the PR head — so a
@@ -33,10 +34,10 @@ which cannot authenticate to the index the Docker image builds pull from. `ci-ok
 cases in its summary. `script/ci/workflow-gates.test.sh` pins the gate and the `merge_group`
 trigger together: losing either would make the pardon permanent and the tier would never run.
 
-The second pardon is the gate flags: `build`, the JVM tiers and the docker tier may each be
+The second pardon is the gate flags: `build`, the JVM tiers, the SDK suite and the docker tier may each be
 `skipped` when the `affected` job reported that no changed path reaches *that* job (see
 [affected detection](#affected-detection)). Each job is pardoned by its own flag —
-`build_needed`, `tests_needed`, `huge_needed` — so a flag never excuses a gate it does not govern.
+`build_needed`, `tests_needed`, `huge_needed`, `sdk_needed` — so a flag never excuses a gate it does not govern.
 The verdict reads them off `needs.affected.outputs`, so a `skipped` job is pardoned only on a run
 whose resolver said so — a PR that writes `if: false` on a tier still fails.
 
@@ -56,6 +57,12 @@ run's ninety minutes are lost. Five cycles measured before the example phase was
 set took 90, 95, 102, 106 and 106 minutes, all of it `test-huge`; every other job is done twenty
 minutes in. The smoke set brought a cycle to 62 minutes, 54 of them `test-huge`. Raising the
 timeout only buys patience; splitting the tier itself is #291.
+
+### Python SDK native cache
+
+`test-sdk` caches `engine/pytorch/agent/build/native-libs` using the native sources, CMake/Gradle configuration, libtorch version (in the agent build file), CPU variant, OS, architecture, and installed toolchain versions. Python-only edits reuse an exact match; there is no fallback to an older bridge. Native libraries are saved immediately after a successful build, even if subsequent SDK tests fail. The test suite always runs when `sdk_needed` is true.
+
+GitHub caches are branch-scoped: subsequent pushes to the same PR can reuse its cache, but a new PR may need a first build. Runner toolchain updates also invalidate it. This cache belongs to the SDK job; the existing JVM jobs retain their own build behavior.
 
 ### Gradle cache
 
@@ -250,7 +257,7 @@ both deploy matrices on its own.
 
 ### Does this change need the tests?
 
-Three flags sit beside the deploy set, one per gated job, and they are the only affected-set
+Four flags sit beside the deploy set, one per gated job, and they are the only affected-set
 outputs CI reads:
 
 | flag | gates | false when no changed path is |
@@ -258,10 +265,11 @@ outputs CI reads:
 | `build_needed` | `build` | anything a job could check |
 | `tests_needed` | `test (tiny/small/medium/big)` | test logic |
 | `huge_needed` | `test (huge)` | test logic or compose config |
+| `sdk_needed` | `test-sdk` | SDK/ABI Python sources, native bridge sources/build configuration, example fixtures, or SDK CI machinery |
 
 So a docs-only PR costs a minute instead of ninety, and `ci-verdict.jq` pardons each skip on
-exactly the runs that reported that job's flag. The three are nested — `tests_needed` implies
-`huge_needed` implies `build_needed` — so a tier can never run without the build it needs.
+exactly the runs that reported that job's flag. The first three are nested — `tests_needed` implies
+`huge_needed` implies `build_needed` — so a JVM tier can never run without the build it needs. The SDK flag is independent: that job prepares its own native libraries.
 
 Each changed path is sorted into one of four obligations, and the strongest claim in the change
 set wins.
@@ -300,8 +308,9 @@ name is the one thing all of them share. A file merely *named* `prod` is not cau
 `driver/server/Dockerfile` beside the chart still demands every job.
 
 `script/ci/`, `.github/` and root `build.gradle.kts` are exempt for a different reason than prose:
-the tiers cannot prove anything about them that the always-on `affected` job does not already
-prove. It runs `affected.test.sh`, `check-examples.test.sh` and `workflow-gates.test.sh`, and that
+the JVM tiers do not add to what the always-on `affected` job proves. Relevant SDK CI/build
+changes still trigger `test-sdk`. The `affected` job runs `affected.test.sh`,
+`check-examples.test.sh` and `workflow-gates.test.sh`, and that
 last suite asserts the gate algebra itself — including that no tier can silently lose its gate or
 its trigger, which is the one failure mode a workflow edit could otherwise hide. It also runs
 `dumpDeployables`, which configures the root build script, so a root `build.gradle.kts` that does

@@ -14,17 +14,18 @@ Usage: affected.sh <base-sha>
 
 Resolves the manifest from `./gradlew dumpDeployables` against the paths in
 `git diff --name-only --no-renames <base-sha>...HEAD`. Writes deploy, libs, bridge,
-wheels, any, build_needed, tests_needed and huge_needed to $GITHUB_OUTPUT when set,
+wheels, any, build_needed, tests_needed, huge_needed and sdk_needed to $GITHUB_OUTPUT when set,
 and the whole resolution to stdout.
 A changed path that no deployable ships and no list ignores is fatal.
 
-Three gate flags, one per job, each false only when no changed path owes that job:
+Gate flags, one per job, each false only when no changed path owes that job:
   build_needed  false when every path is prose or CI machinery by prefix, deploy config
                 by layout (a `helm`, `stgn` or `prod` directory), or belongs solely to
                 deployables the manifest marks `tested = false`. Such a path still deploys.
   tests_needed  additionally false when every path is build machinery (BUILD_ONLY_PREFIXES
                 or a module `build.gradle.kts`) or compose config (HUGE_ONLY_PREFIXES).
   huge_needed   as tests_needed, but compose config does owe the docker tier.
+  sdk_needed    SDK/ABI/native code, Python fixtures, or machinery used by the SDK job.
 
 Environment:
   IFED_DEPLOYABLES_JSON  manifest to resolve against, instead of running Gradle
@@ -69,6 +70,16 @@ HUGE_ONLY_PREFIXES='[
 ]'
 
 
+# Inputs consumed by the SDK suite or its native build, independent of JVM test gates.
+SDK_PREFIXES='[
+  "engine/pytorch/python", "engine/pytorch/agent/src/main/cpp",
+  "engine/pytorch/agent/CMakeLists.txt", "engine/pytorch/agent/build.gradle.kts",
+  "examples", "tool/src/main/resources/templates/pytorch",
+  "buildSrc", "build.gradle.kts", "settings.gradle.kts", "gradle.properties",
+  "gradle", "gradlew", "gradlew.bat", "test.sh", "script/ci", ".github/workflows/ci.yaml"
+]'
+
+
 base=""
 for arg in "$@"; do
   case "$arg" in
@@ -107,6 +118,7 @@ result=$(printf '%s\n' "$changed" | jq -c -R -s \
   --argjson testIrrelevant "$TEST_IRRELEVANT_PREFIXES" \
   --argjson buildOnly "$BUILD_ONLY_PREFIXES" \
   --argjson hugeOnly "$HUGE_ONLY_PREFIXES" \
+  --argjson sdkRelevant "$SDK_PREFIXES" \
   --arg deleted "$deleted" \
   --slurpfile manifest "$manifest" \
   -f "$SCRIPT_DIR/affected.jq")
@@ -133,6 +145,7 @@ if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
     echo "build_needed=$(jq -r '.build_needed' <<< "$result")"
     echo "tests_needed=$(jq -r '.tests_needed' <<< "$result")"
     echo "huge_needed=$(jq -r '.huge_needed' <<< "$result")"
+    echo "sdk_needed=$(jq -r '.sdk_needed' <<< "$result")"
   } >> "$GITHUB_OUTPUT"
 fi
 

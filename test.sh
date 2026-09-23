@@ -16,23 +16,24 @@ Usage: ./test.sh <tier> [<tier> ...]
 Heaviness tiers (exclusive — each runs ONLY its own set; pass several to chain):
 
   --tiny    Tier A pure-unit tests. No venv, no libtorch, no Docker. Fastest.
-  --small   Tier B light I/O + all PyTorch tests (uv venv + libtorch). No Docker.
+  --small   Tier B light I/O + Kotlin PyTorch tests (uv venv + libtorch). No Docker.
   --medium  Tier C sandbox / process isolation (libtorch, no venv). No Docker.
   --big     Slow full-CLI end-to-end tests (uv venv + libtorch). No Docker.
-  --huge    Tier E Docker/Testcontainers, plus Python SDK tests and examples.
+  --sdk     Python SDK tests (uv venv + libtorch). No Docker.
+  --huge    Tier E Docker/Testcontainers and examples.
             Requires a running Docker daemon.
 
 Examples:
   ./test.sh --tiny                 # instant smoke check
   ./test.sh --small --medium       # PyTorch + sandbox
-  ./test.sh --tiny --small --medium --big --huge   # the whole suite
+  ./test.sh --tiny --small --medium --big --sdk --huge   # the whole suite
 EOF
 }
 
 declare -a TIERS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --tiny|--small|--medium|--big|--huge) TIERS+=("${1#--}"); shift ;;
+    --tiny|--small|--medium|--big|--sdk|--huge) TIERS+=("${1#--}"); shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown arg: $1"; echo; usage; exit 1 ;;
   esac
@@ -70,8 +71,7 @@ run_examples() {
   "$REPO_ROOT/examples/test.sh" test simulation docker --smoke
 }
 
-# The Docker tier additionally drives the Python SDK suite and the examples,
-# which all require a running Docker daemon.
+# The huge tier covers Docker tests and the example stack.
 run_huge() {
   if ! docker info >/dev/null 2>&1; then
     printf "%bDocker is not running.%b Start Docker and retry.\n" "$RED" "$NC"
@@ -79,13 +79,13 @@ run_huge() {
   fi
   # cleanTest + --no-build-cache forces real execution (integration tests have untracked inputs).
   phase "Kotlin tests (huge/Docker)" ./gradlew cleanTest test -Pifed.tier=huge --no-build-cache
-  phase "Python SDK tests" make -C engine/pytorch/python build-native sync test
   phase "Examples (smoke set: test simulation docker)" run_examples
 }
 
 for tier in "${TIERS[@]}"; do
   case "$tier" in
     huge) run_huge ;;
+    sdk) phase "Python SDK tests" make -C engine/pytorch/python build-native sync test ;;
     *) phase "Kotlin tests ($tier)" ./gradlew test "-Pifed.tier=$tier" ;;
   esac
 done
