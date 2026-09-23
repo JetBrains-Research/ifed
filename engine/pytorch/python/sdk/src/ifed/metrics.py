@@ -1231,5 +1231,13 @@ def _average_parameters(param_dicts: list[dict[str, torch.Tensor]], weights: lis
     )
   shares = [weight / total for weight in weights]
   # the keys every kept agent agreed on, so submission order decides neither them nor their order
-  return {key: sum(params[key] * share for params, share in zip(param_dicts, shares))
-          for key in sorted(param_dicts[0])}
+  result = {}
+  for key in sorted(param_dicts[0]):
+    average = param_dicts[0][key] * shares[0]
+    for params, share in zip(param_dicts[1:], shares[1:]):
+      if average.dtype in (torch.float16, torch.bfloat16):
+        average.add_(params[key] * share)
+      else:
+        average.add_(params[key], alpha=share)
+    result[key] = average
+  return result
