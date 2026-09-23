@@ -14,6 +14,10 @@ Unusable contributions are skipped as a whole, including their metrics. Checks i
 
 `FedSgd(seed=None, *, lr=0.5, weighted=False, max_skipped=0.5)` averages gradients and applies one server SGD step. `build_train` supplies the initial trainable weights when `seed` is omitted. It uses no local optimizer and one local epoch. Unlike FedAvg, equal-agent weighting is the default.
 
+With `build_train`, each agent sends the mean gradient over its training rows, including a correctly weighted final partial batch. Its `n` counts rows actually trained on, after preprocessing and holdout. `weighted=True` therefore weights agents by their training counts. Custom loss functions must return a scalar batch mean.
+
+Recompile existing builder plans to use this normalization. Older compiled plans sum batch-average gradients, making their update scale depend on batch count; learning rates tuned for that behavior may need adjustment. Existing agents can run the recompiled plans. Handwritten model `loss()` and `dump()` methods still own their gradient scaling.
+
 ## `MetricAgg`
 
 `MetricAgg(*, max_skipped=0.5)` pools metrics without model parameters. It is the default for `build_evaluate`. Invalid contributions follow the same skip budget; no valid result means failure.

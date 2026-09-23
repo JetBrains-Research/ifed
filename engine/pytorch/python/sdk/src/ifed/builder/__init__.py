@@ -201,8 +201,8 @@ def build_train(*, net: torch.nn.Module,
       net reads, so nothing else reshapes the data.
     loss: ``loss(output, target) -> Tensor``, or the same with a third ``data`` parameter for
       the rest of ``source()``'s columns. ``Loss.cross_entropy``, ``Loss.mse`` and
-      ``Loss.bce`` are shipped. No ``self``: the row count and the mean loss the server
-      needs are counted around the call.
+      ``Loss.bce`` are shipped. Return a scalar batch mean; the builder handles row counts
+      and gradient normalization when no local optimizer is used.
     target: The source output tensor the loss reads; it cannot be a network input.
       Defaults to ``"target"`` for every source; set it explicitly for another output name.
     batch_size: Samples per batch. ``None`` is the whole dataset in one batch.
@@ -953,6 +953,7 @@ def _assemble_net(*, flow, caller: str, name: str, net, methods: dict, datasets,
     self.trains = trains
     if trains:
       self.loss_data = loss_arity == 3
+      self.gradients = flow.optimizer is None
       self.register_buffer("rows", torch.zeros(1))
       self.register_buffer("loss_sum", torch.zeros(1))
       self.register_buffer("seen", torch.zeros(1))
@@ -968,6 +969,7 @@ def _assemble_net(*, flow, caller: str, name: str, net, methods: dict, datasets,
   }
   if trains:
     annotations["loss_data"] = Final[bool]
+    annotations["gradients"] = Final[bool]
 
   attributes = {
     "__init__": __init__,

@@ -43,7 +43,7 @@ print("input records:", state.metrics.overall("n"))
 print("held-out accuracy:", state.metrics.after_train("acc"))
 ```
 
-`n` counts rows in the first input dataset before preprocessing and holdout. Each row counts once per iteration, even with several local epochs. These metrics describe the final iteration, not the entire training history. The quickstart uses random data; use real labeled data before interpreting accuracy as model quality.
+With `FedAvg`, `n` counts rows in the first input dataset before preprocessing and holdout, once per iteration even with several local epochs. With `FedSgd`, it counts rows actually trained on. These metrics describe the final iteration, not the entire training history. The quickstart uses random data; use real labeled data before interpreting accuracy as model quality.
 
 ## Choose when to evaluate
 

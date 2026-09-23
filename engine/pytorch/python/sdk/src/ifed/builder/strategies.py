@@ -205,14 +205,16 @@ class FedSgd(FedAvg):
   """One server-side SGD step per round, over the gradients the agents send.
 
   It sets ``optimizer=None``, which is FedSGD as everywhere else in the SDK: the agents run
-  no optimizer and send raw gradients. The server owns the weights, so it needs the round-zero
+  no optimizer. Builder plans send the mean gradient over each agent's training rows.
+  The server owns the weights, so it needs the round-zero
   ones to start from and carries them past the agents in ``prepare``'s inter-state.
 
   Args:
     seed: The round-zero weights. ``build_train`` fills it with the trainable weights its
       ``net=`` bakes into the model, so pass one only to start somewhere else.
     lr: The server's step size over the averaged gradient.
-    weighted: Weight each agent's gradient by the row count it reported as ``n``. Off by
+    weighted: Weight each agent's gradient by the row count it reported as ``n``; builder
+      plans count trained rows after preprocessing and holdout. Off by
       default, unlike ``FedAvg``: one gradient per agent is what a per-client privacy budget
       is spent on. Either way an agent reporting ``n`` zero is skipped.
     max_skipped: How much of a round may be skipped before the round fails, as a share of the

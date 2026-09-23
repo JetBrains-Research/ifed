@@ -162,7 +162,7 @@ def _template_loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) ->
   count = float(target.size(0))
   self.rows += count
   self.loss_sum += value.detach() * count
-  return value
+  return value * count if self.gradients else value
 
 
 def _template_no_loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
@@ -219,14 +219,14 @@ def _template_dump(self) -> AgentState:
     # EvalStage.NONE: these are the round's own numbers, not one evaluation stage's
     ctx = EvalContext(0, -1, False, False, False)
     loss_rows = float(self.rows.item())
-    # source() counts the rows this agent holds once per round, whatever the loss later sums
-    self.metrics.track("n", float(self.seen.item()), ctx)
+    # Gradient weights count trained rows; parameter weights count the source dataset once.
+    self.metrics.track("n", loss_rows if self.gradients else float(self.seen.item()), ctx)
     self.metrics.track("loss", _loss_avg(self.rows, self.loss_sum), ctx, loss_rows)
     cut = len(self.prefix)
     # a source submodule's parameters are cut to the same length, so only net.* travels
     for key, value in dump_params().items():
       if key[:cut] == self.prefix:
-        params[key[cut:]] = value
+        params[key[cut:]] = value / max(loss_rows, 1.0) if self.gradients else value
   return AgentState(params=params, metrics=self.metrics.collect())
 
 

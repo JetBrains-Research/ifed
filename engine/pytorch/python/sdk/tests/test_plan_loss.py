@@ -544,8 +544,7 @@ def test_a_holdout_plan_scores_every_row_and_so_parts_from_the_round():
 
   agents = 2
   state = _round(plan, ifed.LocalDatastore(datasets=[IRIS] * agents))
-  # n sums over agents: every row each one holds
-  assert state.metrics.scalars["n"] == pytest.approx(len(_rows()) * agents)
+  assert state.metrics.scalars["n"] == pytest.approx(int(len(_rows()) * 0.6) * agents)
   assert first != pytest.approx(state.metrics.scalars["loss"], rel=1e-6)
 
 
