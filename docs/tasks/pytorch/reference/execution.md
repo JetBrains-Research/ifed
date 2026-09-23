@@ -72,6 +72,20 @@ Local close waits for active work. Remote close cancels the whole task by defaul
 
 `plan.loss(params, dataset, *, batch_size=None, device="cpu") -> float` scores a training builder's loss on local data without contacting agents. Pass a `BuiltInDataset`, `ParquetDataset`, or one of each required dataset in a list. It uses eval mode and all supplied source rows, with a row-weighted mean; this can differ from training loss, which spans changing weights and may use a holdout. `batch_size=None` follows the plan's batch size. Evaluation and collection plans have no loss to score.
 
+For repeated scoring on data that fits in memory, load a null-free validation file once with the existing dataset constructor:
+
+```python
+import pyarrow.parquet as pq
+
+table = pq.read_table("validation.parquet")
+data = Iris.from_columns(**table.to_pydict())
+
+for state in states:
+    loss = plan.loss(state.params, data)
+```
+
+This retains the decoded data in memory and avoids repeated file reads. Tensor materialization and preprocessing still run for each score. Read the file again to pick up changes; there is no automatic dataset cache.
+
 ## `LocalDatastore`
 
 `LocalDatastore(*, datasets=[])` accepts `BuiltInDataset` and `ParquetDataset` entries. List each dataset once per simulated agent; multiple dataset types must have equal numbers of entries. The nth entry of each type belongs to the nth agent. Prefer the typed [Dataset constructors](datasets.md#naming-the-data-a-script-runs-on).
