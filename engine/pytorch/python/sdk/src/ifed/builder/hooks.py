@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Callable, Dict, List, Union
 import torch
 import torch.nn.functional as F
 
-from ifed import dump_params, load_params
+from ifed._params import dump_params, load_params
 from ifed._codegen import define_module
 from ifed.config import EvalContext
 from ifed.states import AgentState
