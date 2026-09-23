@@ -8,4 +8,4 @@ Measure a model on agent data and combine the scores across agents.
 - **[Evaluate an existing model](../tasks/pytorch/evaluate.md)** — measure fixed weights over all supplied rows without training.
 - **[Runnable example](../../examples/pytorch-evaluate/README.md)** — multiclass accuracy, binary AUC and threshold selection.
 
-For API details, see [evaluation stages](../tasks/pytorch/sdk-reference.md#evalstage) and [metrics](../tasks/pytorch/sdk-reference.md#metrics).
+For API details, see [evaluation stages](../tasks/pytorch/reference/custom-models.md#evalstage) and [metrics](../tasks/pytorch/reference/metrics.md).

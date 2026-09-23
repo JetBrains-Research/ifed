@@ -22,11 +22,10 @@ This track is for engineers extending IFED itself: services, engines, sandbox, d
 - [Sandbox](sandbox.md) — worker process pool, isolation profiles.
 - [Artifact storage](artifact-storage.md) — `ArtifactStorageSpec` backends.
 - [Error reporting](error-reporting.md) — `ErrorClassifier` and the abort signal flow.
-- [Browse datasets](ifed-browse-datasets-design.md) — *(design)* fleet dataset inventory + schema views for `ifed browse`.
 
 ## Engines
 
-- [PyTorch engine](pytorch-engine.md) — `compile_plan.py`, training_loop.cpp, libtorch bridge, GPU detection.
+- [PyTorch engine](pytorch-engine.md) — explicit plan compilation, callback/state contracts and native execution.
 - [Kotlin engine](kotlin-engine.md) — reflection-based plan loading, dynamic protobuf serialization.
 
 ## Auth and pipelines
@@ -36,6 +35,7 @@ This track is for engineers extending IFED itself: services, engines, sandbox, d
 
 ## SDK
 
+- [PyTorch SDK](pytorch-sdk.md) — task handles, attachment, Futures and progress rendering.
 - [Agent SDK](agent-sdk.md) — `@Dataset` annotation, `agent.dataset<T>()`, schema versioning, Maven publishing.
 
 ## Build & ops

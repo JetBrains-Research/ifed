@@ -48,13 +48,13 @@ Pass `source=ScaledIris(10.0)` in `build()`. Source settings travel with the tas
 
 ## Combine datasets explicitly
 
-A source can accept several dataset-typed arguments. Each dataset arrives with its own rows and order; equal row counts do not guarantee alignment. Join by a shared key when rows describe the same entities. The [dataset reference](sdk-reference.md#dataset) documents `join()` and `join_on()`; the [multi-dataset example](../../../examples/pytorch-multi-dataset/README.md) shows how to provide several datasets per agent.
+A source can accept several dataset-typed arguments. Each dataset arrives with its own rows and order; equal row counts do not guarantee alignment. Join by a shared key when rows describe the same entities. The [dataset reference](reference/datasets.md#dataset) documents `join()` and `join_on()`; the [multi-dataset example](../../../examples/pytorch-multi-dataset/README.md) shows how to provide several datasets per agent.
 
 ## Execution constraints
 
 - Preprocessing runs once per agent per iteration, before batching, without gradient tracking. It sees that agent's full input dataset.
-- Dataset tensors are on CPU. Keep preprocessing tensor state on CPU too; see [CPU tensor state](sdk-reference.md#cpu-tensor-state) before adding buffers to a source used with GPU training.
-- Source functions must support TorchScript and IFED's [column operations](sdk-reference.md#columns). Load files or construct Python resources before building the plan.
+- Dataset tensors are on CPU. Keep preprocessing tensor state on CPU too; see [CPU tensor state](gpu.md#preprocessing-stays-on-cpu) before adding buffers to a source used with GPU training.
+- Source functions must support TorchScript and IFED's [column operations](reference/columns.md). Load files or construct Python resources before building the plan.
 
 There is no separate dataset declaration for the tensors returned by your source. Dataset requirements refer to the input datasets, such as `Iris`.
 

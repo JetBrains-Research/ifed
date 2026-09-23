@@ -1,65 +1,40 @@
-# PyTorch federated task
+# Train an Iris classifier
 
-`plan.py` builds an Iris classifier with `ifed.build_train()` and runs it with
-`ifed.submit()`. The network is an ordinary PyTorch `nn.Sequential`.
+`plan.py` builds an ordinary PyTorch network with `ifed.build_train()` and runs it with `ifed.submit()`.
 
-```bash
-uv run python plan.py                         # local check with synthetic data
-uv run python plan.py --server stgn          # staging agents
-uv run python plan.py --server prod          # production agents
-uv run python plan.py --server stgn --iterations 5
-```
-
-`make play`, `make stgn` and `make prod` provide the same shortcuts. Run `uv sync`
-to prepare the environment for your editor; `uv run` also prepares it automatically.
-
-The local check uses `LocalDatastore` in the Python process. Remote execution uses
-`FederatedDatastore`; command-line options configure its population, agent count and requirements.
-You can also pass a server URL. `ifed task run` is for Kotlin tasks.
-
-Run `uv run python plan.py --help` to list all options. Settings previously in
-`task.yaml` are available directly:
-
-| Previous setting | Script argument |
-|---|---|
-| `population`, `cardinality`, `version` | `--population`, `--cardinality`, `--version` |
-| `iterations` | `--iterations` |
-| `assignSeparation.iterationDelta` | `--assign-separation` |
-| `datasets` | Repeat `--dataset '<JSON object>'` |
-| `cpuCount`, `memoryMb`, `diskAvailableMb` | `--cpu-count`, `--memory-mb`, `--disk-available-mb` |
-| `gpu`, `gpuMemoryMb`, `gpuName` | `--gpu true\|false`, `--gpu-memory-mb`, `--gpu-name` |
-| `sandboxHeapMb` | `--sandbox-heap-mb` |
-| `os`, `arch` | `--os`, `--arch` |
-| `engineVersion`, `runtimeVersion` | `--engine-version`, `--runtime-version` |
-| `metrics.backend`, `metrics.project` | `--metrics`, `--metrics-project` |
-
-List options (`--os`, `--arch`, `--gpu-name`, `--engine-version`) take comma-separated
-values. Quote version wildcards. Dataset objects use SDK field names: `name`,
-`min_count` (formerly `minCount`), `slice`, `version`, and optional `alias`.
-Omit `--dataset` to infer policies from the plan.
+## Run locally
 
 ```bash
-uv run python plan.py --server stgn --population /hive --cardinality 4 \
-  --iterations 5 --assign-separation 1 --gpu false --memory-mb 4096 \
-  --dataset '{"name":"Iris","min_count":10,"slice":100,"version":"1.*"}' \
-  --metrics trackio --metrics-project iris-demo
+uv run python plan.py
 ```
 
-Remote settings require a remote `--server`; the local smoke test accepts
-`--iterations` and `--cardinality`. Metrics reporting is off unless `--metrics`
-is supplied. The default agent runtime range is `*`; the agent ABI version is
-pinned automatically unless `--engine-version` is supplied.
+This runs three iterations with two local agents using synthetic data, prints training metrics, and saves weights to `model.pt`. It requires no account or server. `make play` runs the same command.
 
-The script waits for completion, prints metrics and saves weights to `model.pt`.
-Leaving the `with ifed.submit(...)` block cleans scratch files and cancels an
-unfinished remote task.
+Open `plan.py` to change the network, loss, optimizer or data. Each invocation starts a new task and replaces `model.pt`.
 
-- `plan.py`: dataset, plan builder and execution settings.
-- `pyproject.toml`: Python dependencies.
-- `Makefile`: local and remote execution shortcuts.
-- `type`: engine marker for CLI tools such as `ifed task play`.
+## Run remotely
 
-Task settings live in Python; this scaffold does not use `task.yaml` or
-`simulation.yaml`. The local check runs in-process and does not start service infrastructure.
+Sign in, then select a server and population:
 
-See https://github.com/JetBrains-Research/ifed/tree/main/docs/tasks/pytorch.
+```bash
+ifed login
+uv run python plan.py --server stgn --population /hive --cardinality 2 --iterations 5
+```
+
+This requires two available agents in that population with compatible Iris data. Use the population supplied by your deployment. `--server prod` selects production; a server URL is also accepted.
+
+## Find task options
+
+```bash
+uv run python plan.py --help
+```
+
+The script supports iteration and agent counts, population/version filters, dataset policies, hardware requirements, engine/runtime versions and metrics reporting. Remote requirements need a remote `--server`. Settings live in Python.
+
+`pyproject.toml` holds Python dependencies. Run `uv sync` to prepare the environment for your editor; `uv run` also prepares it automatically.
+
+## Continue
+
+- [Quickstart](https://github.com/JetBrains-Research/ifed/blob/main/docs/tasks/pytorch/quickstart.md) — understand the plan and load its saved weights.
+- [Guides](https://github.com/JetBrains-Research/ifed/blob/main/docs/tasks/pytorch/README.md) — your own data, evaluation, collection and sessions.
+- [Execution](https://github.com/JetBrains-Research/ifed/blob/main/docs/tasks/pytorch/running.md) — progress, cancellation and attachment.

@@ -1,116 +1,42 @@
-# External weights
+# Start from existing weights
 
-[IFED](../../../README.md) / [Docs](../../README.md) / [Tasks](../README.md) / [PyTorch](README.md) / External weights
+[Docs](../../README.md) / [PyTorch](README.md) / Existing weights
 
-Load pretrained or frozen weights directly inside the model's `__init__`
-with plain `torch.load(...)`. The values become part of the compiled
-`model.pt` artifact. To also capture those weights into `ServerState`,
-instantiate the model class inside the `init()` callback — `init` runs
-at compile time and does not receive the model.
+Load weights into an ordinary PyTorch network before passing it to a builder.
 
-## When to use
-
-- **Frozen reference models** (DPO, DRPO, KTO, distillation teachers).
-  The weights never change across iterations; baking them into the
-  artifact keeps them out of every iteration's network traffic.
-- **Pretrained initialization** for trainable layers.
-  An alternative to `ifed task run --input <path>.safetensors`, useful when
-  the initial weights are part of the plan itself rather than a per-run
-  input.
-
-## Loading weights
-
-Load inside `__init__`. Bare relative paths resolve to the plan
-directory in both `ifed task play` and compilation:
+In the original [quickstart project](quickstart.md), the saved `model.pt` matches this network:
 
 ```python
+from pathlib import Path
 import torch
-import torch.nn as nn
-from ifed import FederatedModel, Flow, Optimizer
+from torch import nn
+import ifed
+from plan import Iris
 
-class MyModel(FederatedModel):
-  def __init__(self):
-    super().__init__(flow=Flow.Train(optimizer=Optimizer.AdamW(lr=1e-3)))
-    self.policy = nn.Linear(16, 1)
-    self.reference = nn.Linear(16, 1)
-    self.reference.load_state_dict(
-      torch.load("ref.pt", weights_only=True)
-    )
-    for p in self.reference.parameters():
-      p.requires_grad_(False)
+net = nn.Sequential(nn.Linear(4, 16), nn.ReLU(), nn.Linear(16, 3))
+weights = Path(__file__).with_name("model.pt")
+net.load_state_dict(torch.load(weights, weights_only=True))
+plan = ifed.build_train(
+    net=net, source=Iris, target="species", loss=ifed.Loss.cross_entropy,
+)
 ```
 
-Each `.pt` file should hold the `state_dict()` of a single submodule
-(bare keys: `weight`, `bias`, ...). For models with several frozen
-submodules, save one file per submodule:
+Submit `plan` with your datastore to continue training from those weights. Use `build_evaluate` to [measure them without training](evaluate.md).
+
+## Freeze layers
+
+Before building, disable gradients on the layers you want to keep fixed:
 
 ```python
-def __init__(self):
-  super().__init__(flow=Flow.Train(optimizer=Optimizer.AdamW(lr=1e-3)))
-  self.ref_fc1 = nn.Linear(16, 16)
-  self.ref_fc2 = nn.Linear(16, 1)
-  self.ref_fc1.load_state_dict(torch.load("ref_fc1.pt", weights_only=True))
-  self.ref_fc2.load_state_dict(torch.load("ref_fc2.pt", weights_only=True))
+net[0].requires_grad_(False)
 ```
 
-Always pass `weights_only=True` so PyTorch refuses to unpickle arbitrary
-Python objects.
+Frozen parameters stay in the network supplied to agents, but are excluded from training updates and the returned parameter dictionary. To restore a partial result, construct the same network with its original frozen weights and load the returned trainable weights with `strict=False`. Check that any missing keys are exactly the frozen parameters you expect.
 
-## Freezing
+[The custom-state example](../../../examples/pytorch-custom-state/README.md) demonstrates trainable policies and frozen references together.
 
-`requires_grad_(False)` on a submodule has two effects:
+## Locate assets explicitly
 
-1. The optimizer skips frozen parameters during training.
-2. Frozen parameters are excluded from the federated state — agents
-   only upload trainable params.
+Use `Path(__file__).with_name(...)` in scripts, or an explicit asset directory in notebooks. Files loaded while constructing the network are read immediately, relative to the current working directory. Passing `input_dir=` later cannot change an earlier `torch.load` call.
 
-## Seeding `ServerState` in `init()`
-
-`init()` runs at compile time and does not receive the model.
-Instantiate the model class to read its initial weights, then filter out
-frozen keys so only trainable params enter `ServerState`:
-
-```python
-def init() -> ServerState:
-  model = MyModel()
-  policy = {k: v for k, v in model.state_dict().items()
-            if not k.startswith("reference.")}
-  return ServerState(model_params=policy, round=0)
-```
-
-The frozen ref weights still bake into `model.pt` exactly as before;
-only how `init` reads the initial weights changed.
-
-## File layout
-
-```
-my-task/
-  plan.py
-  ref.pt                # torch.save(submodule.state_dict(), ...)
-  task.yaml
-```
-
-The `.pt` files are read at compile time only — they are not shipped to
-agents or the server.
-
-Generate checkpoint files with `torch.save(model.state_dict(), path)`. The
-[custom-state example](../../../examples/pytorch-custom-state/README.md) shows both a
-builder with a frozen reference and explicit callbacks carrying reference weights.
-
-## Comparison: baked weights vs. ServerState vs. `--input`
-
-| Approach | Where weights live | Survives across iterations? | Best for |
-|----------|--------------------|-----------------------------|----------|
-| `torch.load(...)` in `__init__` | compiled artifact | yes (constant) | frozen ref models, fixed embeddings |
-| `init()` returns ServerState | server state, shipped each iteration | yes (threaded through prepare/finalize) | trainable initial weights |
-| `ifed task run --input` | iteration 0 only | no | seeding a single run |
-
-For frozen reference models, `torch.load(...)` in `__init__` is
-preferred — the artifact is uploaded once per task while ServerState
-ships each iteration.
-
-## See also
-
-- [Model](model.md) — `FederatedModel` contract and TorchScript constraints.
-- [RL recipes](rl-recipes.md) — DPO / DRPO / KTO use frozen ref models.
-- [Custom state and frozen references](../../../examples/pytorch-custom-state/README.md).
+Keep asset loading separate from remote callbacks. Loading weights before the build puts their values into the task; it does not make arbitrary local files available on the server.

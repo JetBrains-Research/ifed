@@ -2,7 +2,9 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Tasks](README.md) / task.yaml
 
-`task.yaml` lives at the root of every task directory and declares the task-level configuration: which agents to match, how many iterations, what datasets to require.
+This file configures Kotlin CLI tasks. PyTorch tasks use [Python builders and datastores](pytorch/running.md).
+
+`task.yaml` lives at the root of a Kotlin task directory and declares the task-level configuration: which agents to match, how many iterations, what datasets to require.
 
 ## Parameters
 
@@ -12,7 +14,7 @@
 | `cardinality`      | int    | `2`       | Number of agents to assign per iteration.                  |
 | `iterations`       | int    | `2`       | Number of iterations to run.                               |
 | `version`          | string | `*`       | Agent version requirement (see [version examples](#version)). |
-| `init`             | path   | —         | Directory the compile runs in, so the model's `__init__`, `init()` and the callbacks read their files relative to it (overridden by `--input`). |
+| `init`             | path   | —         | Directory the compile runs in, so `init()` and the callbacks read their files relative to it (overridden by `--input`). |
 | `datasets`         | list   | from plan | Dataset requirements (see [datasets](#datasets)).          |
 | `assignSeparation` | object | —         | Controls re-assignment frequency.                          |
 | `gpu`              | bool   | `null`    | `true` = force GPU; `false` = force CPU; omit = auto.      |
@@ -24,7 +26,6 @@
 | `os`               | string / list | —  | Allowed agent OS values (any of), e.g. `[linux, macos]`.   |
 | `arch`             | string / list | —  | Allowed agent architectures (any of), e.g. `[amd64, aarch64]`. |
 | `gpuName`          | string / list | —  | Allowed GPU model names (any of).                          |
-| `engineVersion`    | string / list | auto-pin | PyTorch bridge id(s) the agent must run (see [engineVersion](#engineversion)). |
 | `runtimeVersion`   | string | `*`      | IFED agent runtime version range (see [runtimeVersion](#runtimeversion)). |
 
 All requirement fields are optional and live at the top level of `task.yaml` (there is no longer a `require:` block — see [migration](#migration)).
@@ -63,7 +64,7 @@ Per-entry fields:
 
 | Field      | Type   | Required | Description                                                            |
 |------------|--------|----------|------------------------------------------------------------------------|
-| `name`     | string | yes      | Dataset name. Must match the record class (PyTorch `Dataset` subclass or Kotlin `<Name>Record`). |
+| `name`     | string | yes      | Dataset name. Must match the Kotlin `<Name>Record` class. |
 | `minCount` | int    | yes      | Minimum total records the agent must have to be eligible.              |
 | `version`  | string | no       | Pin to a specific stored version. Omit for auto-match by schema.       |
 | `slice`    | int    | no       | Truncate to first N records (`>= minCount`, physical datasets only).   |
@@ -87,7 +88,7 @@ Constraints:
 
 When `version` is omitted from a `datasets` entry (or `datasets` is omitted entirely), IFED resolves compatible dataset versions by **field-set matching**:
 
-1. The plan declares typed record classes — Kotlin `data class XRecord(...)` or PyTorch `class X(Dataset)`. Fields and types are extracted.
+1. The plan declares typed record classes — Kotlin `data class XRecord(...)`. Fields and types are extracted.
 2. Each stored dataset version records its schema in metadata.
 3. At runtime, the agent finds all versions whose schema is a **superset** of the plan's required fields. Extras are ignored.
 4. Records from all matching versions are concatenated into a single sequence.
@@ -112,29 +113,14 @@ gpu: true       # force GPU execution (CUDA on Linux, MPS on macOS); fail if una
 # (omit) auto-detect: GPU if available, else CPU (default)
 ```
 
-PyTorch only. See [GPU support](pytorch/gpu.md).
+For PyTorch device selection, use `FederatedDatastore(gpu=...)` in Python; see [GPU support](pytorch/gpu.md).
 
 > The `pytorch` / `kotlin` requirement booleans have been **removed**. The engine gate is
 > derived automatically from the plan's engine, so no manual flag is needed.
 
 ## `engineVersion`
 
-Pins the task to agents running a specific PyTorch **bridge** build (the native runtime-compat
-boundary, a content-hash id). PyTorch only.
-
-```yaml
-engineVersion: 9f3a1c              # single id
-# engineVersion: ["9f3a1c", "a2b4"] # set: any of these
-# engineVersion: "*"               # any bridge (opt out of auto-pin)
-# (omit) auto-pin: stamp the bridge id bundled with this CLI build
-```
-
-When omitted on a PyTorch plan, the CLI **auto-pins** its own bundled bridge id (one-element set),
-so the task only lands on agents whose bridge matches the CLI that submitted it. Use
-`engineVersion: "*"` to opt out. The match is exact, so a fleet mid-bridge-upgrade may show zero
-matches — use [`ifed browse`](../cli/browse.md) to inspect the available bridge ids.
-
-`engineVersion` on a Kotlin plan is an error.
+This field is not accepted for Kotlin plans. For PyTorch, use the Python datastore's [`engine_version`](pytorch/reference/execution.md#federateddatastore) to specify agent ABI version ranges. It defaults to an automatic ABI pin, not a bridge content hash.
 
 ## `runtimeVersion`
 

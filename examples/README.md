@@ -4,11 +4,12 @@ PyTorch examples run directly as Python scripts using `ifed.build_train`, `ifed.
 
 ```bash
 cd examples/pytorch-builder
-uv sync
 ./setup.sh
-uv run python iris.py local
+IFED_LOCAL_SDK=true ./run.sh test
 ./run.sh simulation
 ```
+
+For an unpublished checkout, prepare [local SDK artifacts](../docs/dev/pytorch-local-sdk.md) before running. Start with the [quickstart](../docs/tasks/pytorch/quickstart.md) for a smaller walkthrough.
 
 Kotlin examples use `ifed task play <dir>` or `ifed task run <dir> --server simulation`.
 

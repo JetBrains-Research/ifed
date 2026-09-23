@@ -6,17 +6,17 @@ Terms are listed in roughly conceptual order, not alphabetical.
 
 ## Task and lifecycle
 
-**Federated task** — A unit of work submitted to IFED. Defined by a plan (`Plan.kt` or `plan.py`), a `task.yaml` config, and (for simulation) a `simulation.yaml`. A task runs N iterations and produces a final `ServerState`.
+**Federated task** — One execution of a plan over selected agents. PyTorch scripts configure it with builders/datastores; Kotlin CLI tasks use `task.yaml`. A task produces state across iterations.
 
 **Iteration** — One pass of the prepare → federate → aggregate → finalize cycle. A task runs `iterations` of these (default 2). See [concepts](concepts.md).
 
-**Plan** — The user-authored program. For PyTorch this is `plan.py` containing one `FederatedModel` subclass plus `init`/`prepare`/`aggregate`/`finalize`. For Kotlin this is `Plan.kt` with top-level functions and data classes.
+**Plan** — The computation to execute. PyTorch builders combine a network or map/reduce functions into an explicit `Plan`; Kotlin uses top-level functions and data classes.
 
-**Population** — A namespace identifier used to scope agent assignment, e.g. `/jetbrains/nightly/intellij_idea`. Defaults to `/`. Set in `task.yaml`. The assigner only matches agents whose population matches.
+**Population** — A namespace identifier used to scope agent assignment, e.g. `/jetbrains/nightly/intellij_idea`. Defaults to `/`. Set in a Python `FederatedDatastore` or Kotlin `task.yaml`. The assigner only matches agents whose population matches.
 
-**Cardinality** — The number of agents to pick per iteration. Set in `task.yaml`.
+**Cardinality** — The number of agents to pick per iteration. Set in a Python `FederatedDatastore` or Kotlin `task.yaml`.
 
-**FedAvg** — Federated Averaging. The canonical aggregation strategy: each agent computes a local model update on its private data, then the server averages the updates (typically weighted by sample count) into a single global model. The default recipe shown in [server callbacks](tasks/pytorch/server-callbacks.md).
+**FedAvg** — Federated Averaging. The canonical aggregation strategy: each agent computes a local model update on its private data, then the server averages the updates (typically weighted by sample count) into a single global model. The default [training builder strategy](tasks/pytorch/federate-config.md#aggregation).
 
 ## Roles
 
@@ -52,7 +52,7 @@ Terms are listed in roughly conceptual order, not alphabetical.
 
 ## Versioning and matching
 
-**Version** (agent) — Semver-style identifier (`252.892.409`). Set in `task.yaml` to filter eligible agents (`*` = any, exact, or `lo..hi` range).
+**Version** (agent) — Semver-style identifier (`252.892.409`). Set in datastore/task settings to filter eligible agents (`*` = any, exact, or `lo..hi` range).
 
 **Version** (dataset) — A snapshot identifier of a stored dataset. When omitted, the agent picks any version whose schema matches the plan's record class.
 

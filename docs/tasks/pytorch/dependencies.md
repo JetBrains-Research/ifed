@@ -1,40 +1,35 @@
-# Python Dependencies
+# Manage dependencies
 
-[IFED](../../../README.md) / [Docs](../../README.md) / [Task writers](../README.md) / [PyTorch](README.md) / Dependencies
+[Docs](../../README.md) / [PyTorch](README.md) / Dependencies
 
-## pyproject.toml
+Your script runs in a normal Python environment. Put its dependencies in `pyproject.toml` and let `uv` create the environment.
 
-Your task's `pyproject.toml` lists the Python packages your `plan.py` imports:
+## Install the SDK
+
+The scaffold pins the SDK version and configures its package index:
 
 ```toml
 [project]
-name = "my_task"
+name = "my-task"
+version = "1.0.0"
 requires-python = ">=3.10,<3.14"
-dependencies = [
-    "torch==2.14.0",
-]
+dependencies = ["ifed-sdk==6.0.0"]
+
+[[tool.uv.index]]
+name = "jetbrains_fed"
+url = "https://packages.jetbrains.team/pypi/p/fed/python/simple/"
 ```
 
-Packages that match the selected IFED catalog must use the exact pinned version (`==`). `ifed task run` validates those pins before compiling the plan.
+For an unpublished version, use the [local SDK setup](../../dev/pytorch-local-sdk.md). Run `uv sync` for your editor, or `uv run python plan.py` to prepare the environment and run the script. The SDK already pins a compatible PyTorch version.
 
-Python 3.14 is excluded on purpose: IFED compiles plans with TorchScript, and PyTorch 2.14 reports it as unsupported there.
+## Add packages for your script
 
-## Adding extra packages
+Use `uv add package-name` for packages you need while constructing a model, loading local data or plotting results. For example, a script can use Transformers to construct a network and pass a [traced network](../../../examples/pytorch-text-session/README.md) to the builder.
 
-```toml
-dependencies = [
-    "torch==2.14.0",
-    "tabulate>=0.9",
-]
-```
+Installing a package locally does not install it on agents. Agent computation must use supported tensor and IFED column operations; arbitrary Python packages cannot run inside a source or loss function.
 
-Packages not in the server catalog are installed into a per-task environment on the executor. Only binary wheels are accepted.
+## Server callbacks
 
-## Local IDE environment
+Keep callback helpers importable at module scope. In particular, import `ifed` names at the top of the file rather than inside callbacks. Submission checks callback packaging before creating the task, but cannot exercise every data-dependent path.
 
-```bash
-cd my_task
-uv sync
-```
-
-This creates the same task-local `.venv` that `ifed task run` creates or reuses before compiling the plan.
+The remote executor supplies its own Python runtime. Your `pyproject.toml` is not a request to install arbitrary packages there. Use supported runtime packages for callback execution, and avoid callbacks that depend on external files or native extensions present only on your machine. See [callback constraints](server-callbacks.md#callback-constraints); packaging details belong in [engine development](../../dev/pytorch-engine.md#server-callbacks-and-state).

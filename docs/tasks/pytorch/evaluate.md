@@ -65,4 +65,4 @@ Each agent evaluates exactly the weights supplied when the plan is built. Every 
 
 `submit` runs one iteration by default. If you request more, each iteration evaluates the same model and replaces the preceding result; scores are not accumulated across iterations.
 
-Next: use a [remote datastore](datasets.md#use-data-already-on-agents), or explore the [evaluation example](../../../examples/pytorch-evaluate/README.md) for built-in multiclass and binary metrics. Full API: [`build_evaluate`](sdk-reference.md#build_evaluate).
+Next: use a [remote datastore](datasets.md#use-data-already-on-agents), or explore the [evaluation example](../../../examples/pytorch-evaluate/README.md) for built-in multiclass and binary metrics. Full API: [`build_evaluate`](reference/builders.md#build_evaluate).

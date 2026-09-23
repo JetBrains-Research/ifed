@@ -39,7 +39,7 @@ ifed.Optimizer.AdamW(lr=0.001, weight_decay=0.01)
 
 Optimizer state, such as momentum and Adam's running moments, resets at each iteration. It persists across batches and local epochs within that iteration. The model weights continue from the preceding iteration.
 
-See the [optimizer reference](sdk-reference.md#optimizer) for all options.
+See the [optimizer reference](reference/custom-models.md#optimizer) for all options.
 
 ## Aggregation
 
@@ -47,7 +47,7 @@ See the [optimizer reference](sdk-reference.md#optimizer) for all options.
 
 For server-side gradient updates, use `strategy=ifed.FedSgd(lr=0.01)`. Agents return gradients and the server takes one SGD step per iteration. It uses one local epoch and weights agents equally by default; `weighted=True` selects record-count weighting.
 
-Both strategies skip unusable contributions, including their metrics. By default, an iteration fails if more than half its contributions must be skipped, or none remain. `max_skipped=0.0` makes any skipped contribution fail the iteration. See the [strategy reference](sdk-reference.md#plan-builders) for custom strategies and validation rules.
+Both strategies skip unusable contributions, including their metrics. By default, an iteration fails if more than half its contributions must be skipped, or none remain. `max_skipped=0.0` makes any skipped contribution fail the iteration. See the [strategy reference](reference/builders.md) for custom strategies and validation rules.
 
 ## Evaluation
 

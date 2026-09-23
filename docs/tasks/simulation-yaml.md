@@ -2,6 +2,8 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Tasks](README.md) / simulation.yaml
 
+This file configures agents for Kotlin CLI simulation. For PyTorch, use a [local datastore](pytorch/datasets.md) or the [example simulation launcher](../../examples/README.md).
+
 `simulation.yaml` configures the agents that `ifed task run --server simulation` spawns for a local run. It is a YAML list — each top-level entry creates one or more agents with shared config. Remote runs ignore the file: their agents are real and bring their own data.
 
 ## Parameters

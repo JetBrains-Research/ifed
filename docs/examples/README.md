@@ -4,7 +4,7 @@
 
 ## PyTorch
 
-PyTorch examples are executable Python scripts or notebooks. Start with the training builder, then collect or evaluate; use sessions, custom state, and workspaces when you need those features.
+PyTorch examples are executable Python scripts or notebooks. For a first run, use the [short quickstart](../tasks/pytorch/quickstart.md). These projects combine related features; choose the one that matches what you need next.
 
 | Example | Focus |
 |---|---|
@@ -20,15 +20,14 @@ PyTorch examples are executable Python scripts or notebooks. Start with the trai
 
 ```bash
 cd examples/pytorch-builder
-uv sync
 ./setup.sh
-uv run python iris.py local
+IFED_LOCAL_SDK=true ./run.sh test
 ./run.sh simulation
 ```
 
-`local` runs in one Python process. `simulation` starts a local server and two agents. A server alias or URL submits through `ifed.submit` or `ifed.session`. Scripts default to local execution. PyTorch tasks are not launched with `ifed task run`.
+Build the [local SDK artifacts](../dev/pytorch-local-sdk.md) first for an unpublished checkout. The `test` launcher runs in one Python process. `simulation` starts a local server and two agents. A server alias or URL submits through `ifed.submit` or `ifed.session`. Scripts default to local execution. PyTorch tasks are not launched with `ifed task run`.
 
-The examples combine former optimizer, preprocessing, GPU, regression, and RL variants around the SDK features they demonstrate. Workspace tasks demonstrate ordinary imports and shared packages. Dataset-format coverage lives in [integration tests](../dev/testing.md).
+Examples group related features so you can see them working together. Workspace tasks demonstrate ordinary imports and shared packages. Dataset-format coverage lives in [integration tests](../dev/testing.md).
 
 ## Kotlin
 

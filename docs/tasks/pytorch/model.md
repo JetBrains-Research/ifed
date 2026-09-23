@@ -74,4 +74,4 @@ For models that cannot be scripted, see the [traced-model example](../../../exam
 
 ## Next
 
-[Supply your data](datasets.md), [adjust training options](federate-config.md), or [add evaluation](metrics.md). Full arguments: [`build_train`](sdk-reference.md#build_train). Custom agent lifecycles: [`FederatedModel`](sdk-reference.md#federatedmodel).
+[Supply your data](datasets.md), [adjust training options](federate-config.md), or [add evaluation](metrics.md). Full arguments: [`build_train`](reference/builders.md#build_train). Custom agent lifecycles: [`FederatedModel`](reference/custom-models.md#federatedmodel).

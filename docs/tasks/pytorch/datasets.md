@@ -17,7 +17,7 @@ class Iris(ifed.Dataset):
     species = ifed.Integer()
 ```
 
-`Float()` is a scalar float32 field; `Integer()` is a scalar int64 field. Use shapes for vector or image fields, such as `Float(4)` or `Float(3, 32, 32)`. `Boolean()`, `String()` and `Categorical()` cover other data types. See [field descriptors](sdk-reference.md#field-descriptors) for precision and shape options.
+`Float()` is a scalar float32 field; `Integer()` is a scalar int64 field. Use shapes for vector or image fields, such as `Float(4)` or `Float(3, 32, 32)`. `Boolean()`, `String()` and `Categorical()` cover other data types. See [field descriptors](reference/datasets.md#field-descriptors) for precision and shape options.
 
 The dataset class is a schema, not the data itself. Names, types and shapes must match the supplied rows. The class name is also the default dataset name on remote agents.
 
@@ -51,7 +51,7 @@ store = ifed.LocalDatastore(datasets=[
 
 Create those files with the declared columns before running this snippet. Paths are relative to your script's working directory unless you provide absolute paths. Submit the same plan with this `store`.
 
-Parquet types must match the schema. Pandas and PyArrow commonly write floating values as float64; use `Float(bits=64)` for those columns or cast the file's columns to float32. `from_parquet(..., transform=...)` can transform the loaded table; see the [constructor reference](sdk-reference.md#naming-the-data-a-script-runs-on).
+Parquet types must match the schema. Pandas and PyArrow commonly write floating values as float64; use `Float(bits=64)` for those columns or cast the file's columns to float32. `from_parquet(..., transform=...)` can transform the loaded table; see the [constructor reference](reference/datasets.md#naming-the-data-a-script-runs-on).
 
 The [training example](../../../examples/pytorch-builder/README.md) includes setup for a real Iris parquet file. Convert text species names to integer class labels before using the schema above, or encode them in a [source function](virtual-datasets.md).
 
@@ -70,7 +70,7 @@ store = ifed.FederatedDatastore(
 
 This requires two available agents in that population with a compatible `Iris` dataset containing at least 30 rows each. Sign in with [`ifed login`](../../cli/login.md) before a remote run. Use the population and dataset names supplied by your deployment.
 
-Omit `datasets=` to infer requirements from the plan. Use `Iris.from_federation(name="RegisteredIris")` when the registered dataset has another name. Options such as `slice=` and `version=` are in the [dataset constructor reference](sdk-reference.md#naming-the-data-a-script-runs-on).
+Omit `datasets=` to infer requirements from the plan. Use `Iris.from_federation(name="RegisteredIris")` when the registered dataset has another name. Options such as `slice=` and `version=` are in the [dataset constructor reference](reference/datasets.md#naming-the-data-a-script-runs-on).
 
 ## Next
 

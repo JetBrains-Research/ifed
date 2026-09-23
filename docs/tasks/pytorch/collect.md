@@ -61,7 +61,7 @@ Only the column needed by this computation is declared. Each agent returns two n
 
 The map function returns a typed `NamedTuple`. The reducer receives a list of those contributions and returns another typed state, which becomes the value of `task.result()`. It can be saved with ordinary Python code.
 
-The map runs under TorchScript, so use supported tensor and column operations. The reducer runs in Python. Use `ifed.Mapper` or `ifed.Reducer` instances when these functions need configuration or state; see the [collection reference](sdk-reference.md#build_collect).
+The map runs under TorchScript, so use supported tensor and column operations. The reducer runs in Python. Use `ifed.Mapper` or `ifed.Reducer` instances when these functions need configuration or state; see the [collection reference](reference/builders.md#build_collect).
 
 ## Keep contributions small and validate them
 

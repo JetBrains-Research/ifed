@@ -2,6 +2,8 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Tasks](README.md) / Data sources
 
+For Python scripts, start with [Supply your data](pytorch/datasets.md). The YAML examples below configure agent datastores and Kotlin simulation; they are not PyTorch task configuration.
+
 Agent datastore specifications support the five sources below. Kotlin simulation nests these under `datasets` in `simulation.yaml`; Python examples pass a dataset list to `ifed agent` and submit from Python. For in-process Python execution, `LocalDatastore` accepts rows and local Parquet files.
 
 ## Comparison
