@@ -67,9 +67,15 @@ def _forward(
         f"plan.loss(batch_size={batch_size!r}) needs at least one row per batch. Leave it out "
         f"for the plan's own build_train(batch_size=...)."
       )
+  cpu = torch.device(device).type == "cpu"
   for start in range(0, count, step):
-    index = torch.arange(start, min(start + step, count))
-    batch = {name: column.index_select(0, index).to(device) for name, column in data.items()}
+    end = min(start + step, count)
+    if cpu:
+      index = torch.arange(start, end)
+      batch = {name: column.index_select(0, index).to(device) for name, column in data.items()}
+    else:
+      batch = {name: column[start:end].to(device, copy=True, memory_format=torch.contiguous_format)
+               for name, column in data.items()}
     yield model(batch), batch
 
 

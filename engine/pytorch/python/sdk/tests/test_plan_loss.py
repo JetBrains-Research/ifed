@@ -251,6 +251,67 @@ class StatefulRows(Dataset):
   target = Float()
 
 
+@pytest.fixture(params=["cpu", "mps", "cuda"])
+def scoring_device(request):
+  device = request.param
+  if device == "mps" and not torch.backends.mps.is_available():
+    pytest.skip("MPS unavailable")
+  if device == "cuda" and not torch.cuda.is_available():
+    pytest.skip("CUDA unavailable")
+  return device
+
+
+@pytest.mark.parametrize("source_on_device", [False, True])
+@pytest.mark.parametrize("batch_size", [None, 2])
+def test_scoring_batches_preserve_rows_types_and_isolation(scoring_device, source_on_device, batch_size):
+  from ifed.builder.local import _forward
+
+  source_device = scoring_device if source_on_device else "cpu"
+  values = torch.arange(20, dtype=torch.float32, device=source_device).reshape(5, 4)[:, ::2]
+  row_ids = torch.arange(5, device=source_device)
+  mask = row_ids % 2 == 0
+  images = torch.arange(30, dtype=torch.float32, device=source_device).reshape(5, 2, 3).transpose(1, 2)
+  data = {"x": values, "target": values, "row_id": row_ids, "mask": mask, "image": images}
+  original = values.cpu().clone()
+
+  for _ in range(2):
+    batches = list(_forward(lambda batch: batch["x"].add_(100), data, batch_size, scoring_device))
+    assert [len(output) for output, _ in batches] == ([5] if batch_size is None else [2, 2, 1])
+    torch.testing.assert_close(torch.cat([output.cpu() for output, _ in batches]), original + 100)
+    torch.testing.assert_close(torch.cat([batch["target"].cpu() for _, batch in batches]), original)
+    torch.testing.assert_close(torch.cat([batch["row_id"].cpu() for _, batch in batches]), row_ids.cpu())
+    torch.testing.assert_close(torch.cat([batch["mask"].cpu() for _, batch in batches]), mask.cpu())
+    torch.testing.assert_close(torch.cat([batch["image"].cpu() for _, batch in batches]), images.cpu())
+    for _, batch in batches:
+      assert all(column.device.type == scoring_device for column in batch.values())
+      assert all(column.is_contiguous() for column in batch.values())
+    torch.testing.assert_close(values.cpu(), original)
+
+
+class InplaceScoringNet(nn.Module):
+  def __init__(self):
+    super().__init__()
+    self.weight = nn.Parameter(torch.ones(()))
+
+  def forward(self, x: torch.Tensor) -> torch.Tensor:
+    x.add_(1)
+    return x * self.weight
+
+
+def aliased_scoring_source(data: StatefulRows) -> ifed.Rows:
+  values = data.value.tensor()
+  return {"x": values.unsqueeze(1), "target": values}
+
+
+def test_loss_is_stable_when_forward_modifies_an_aliased_input(scoring_device):
+  plan = ifed.build_train(net=InplaceScoringNet(), source=aliased_scoring_source, loss=Loss.mse)
+  data = StatefulRows.from_columns(value=[1., 2., 3., 4., 5.], target=[0.] * 5)
+  params = plan.init_state.params
+  for batch_size in [2, 5, 2]:
+    assert plan.loss(params, data, batch_size=batch_size, device=scoring_device) == pytest.approx(1.)
+  assert data.columns["value"] == [1., 2., 3., 4., 5.]
+
+
 @pytest.mark.parametrize("input_count,target_count", [(2, 3), (3, 2), (0, 3), (3, 0)])
 @pytest.mark.parametrize("target_first", [False, True])
 @pytest.mark.parametrize("batch_size", [None, 1])
