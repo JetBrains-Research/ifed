@@ -239,23 +239,30 @@ class ParquetDataset:
 
 @dataclass(frozen=True)
 class BuiltInDataset:
-  """A dataset one local agent holds as rows written in the script, strings included.
+  """A dataset one local agent holds as rows or columns, strings included.
 
-  ``rows`` is one ``{field: value}`` per record. Local execution materializes declared
-  fields at their schema dtype and shape; undeclared fields infer their type from values.
-
-  ``schema`` is the field descriptors the rows must carry -- ``Iris.schema``, which
-  ``Iris.from_rows(rows)`` passes. Given, the rows are checked against it right here, where
-  the mistake is, rather than deep inside the run.
+  Pass either ``rows`` (one dict per record) or ``columns`` (one sequence or tensor per
+  field). Inputs are retained until materialization, which produces independent tensors.
+  ``schema`` supplies declared types and shapes; undeclared fields infer their types.
   """
 
   name: str
-  rows: list[dict[str, Any]]
+  rows: Optional[list[dict[str, Any]]] = None
   schema: tuple = field(default=(), repr=False, compare=False)
+  columns: Optional[dict[str, Any]] = field(default=None, kw_only=True)
 
   def __post_init__(self) -> None:
     if not self.name:
       raise ValueError("BuiltInDataset needs a dataset name.")
+    if (self.rows is None) == (self.columns is None):
+      raise ValueError("BuiltInDataset needs exactly one of rows= or columns=.")
+    if self.columns is not None:
+      _check_columns(self.name, self.columns)
+      missing = {descriptor.name for descriptor in self.schema}.difference(self.columns)
+      if missing:
+        raise ValueError(f"{self.name}: missing columns {sorted(missing)}")
+      _check_row_types(self.name, {name: values[0] for name, values in self.columns.items()}, self.schema)
+      return
     if not self.rows:
       raise ValueError(f"BuiltInDataset('{self.name}') needs rows=[{{field: value}}, ...].")
     for index, row in enumerate(self.rows):
@@ -268,7 +275,7 @@ class BuiltInDataset:
 
   @property
   def _source(self) -> Any:
-    return self.rows
+    return self.columns if self.columns is not None else self.rows
 
 
 def _check_rows(name: str, rows: list, schema: tuple) -> None:
@@ -281,11 +288,15 @@ def _check_rows(name: str, rows: list, schema: tuple) -> None:
         f"{name} row {index} carries no {sorted(missing)}, which {name} declares, so "
         f"source() would fail the same read. The row carries {sorted(row)}."
       )
+  _check_row_types(name, rows[0], schema)
+
+
+def _check_row_types(name: str, row: dict, schema: tuple) -> None:
   for descriptor in schema:
     # a categorical arrives either as its text or as its index, so both kinds are right
     if descriptor.dtype == "categorical":
       continue
-    value = rows[0][descriptor.name]
+    value = row[descriptor.name]
     if descriptor.dtype == "string" and not isinstance(value, str):
       raise TypeError(
         f"{name} declares {descriptor.name!r} String() and the rows hold "
@@ -300,19 +311,22 @@ def _check_rows(name: str, rows: list, schema: tuple) -> None:
       )
 
 
-def _rows_from_columns(name: str, columns: dict) -> list[dict[str, Any]]:
-  """``from_columns(field=[...], ...)`` as the rows ``BuiltInDataset`` holds."""
+def _check_columns(name: str, columns: dict) -> int:
+  """Check column lengths and return the number of records."""
   if not columns:
     raise ValueError(f"{name}.from_columns() needs at least one column, as field=[value, ...].")
   counts = {}
   for field_name, values in columns.items():
     # a str is sized too, and would silently become one record per character
-    if isinstance(values, (str, bytes, dict)) or not hasattr(values, "__len__"):
+    try:
+      if isinstance(values, (str, bytes, dict)):
+        raise TypeError
+      counts[field_name] = len(values)
+    except TypeError:
       raise TypeError(
         f"{name}.from_columns({field_name}=...) takes one value per record -- a list, or a "
         f"tensor whose first dimension is the records -- and got {type(values).__name__}."
-      )
-    counts[field_name] = len(values)
+      ) from None
   if len(set(counts.values())) > 1:
     raise ValueError(
       f"{name}.from_columns() got columns of different lengths ({counts}), so the record "
@@ -321,10 +335,7 @@ def _rows_from_columns(name: str, columns: dict) -> list[dict[str, Any]]:
   count = next(iter(counts.values()))
   if count == 0:
     raise ValueError(f"{name}.from_columns() got {sorted(counts)} empty, so there are no records.")
-  return [
-    {field_name: values[index] for field_name, values in columns.items()}
-    for index in range(count)
-  ]
+  return count
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -368,7 +379,7 @@ class FederatedDatastore:
 
 @dataclass(frozen=True, kw_only=True)
 class LocalDatastore:
-  """Data on this machine: one parquet file or one row list per dataset per agent.
+  """Data on this machine: one file, row list or column mapping per dataset per agent.
 
   Listing a dataset once per agent is what sets the agent count, so the same file or the same
   rows repeated twice makes two agents.
@@ -387,7 +398,7 @@ class LocalDatastore:
       )
 
   def agents(self) -> list[dict[str, Any]]:
-    """One ``{dataset: source}`` per agent — a parquet path, or the rows held in the script."""
+    """One ``{dataset: source}`` per agent — a parquet path, rows or columns."""
     by_name: dict[str, list[Any]] = {}
     for dataset in self.datasets:
       by_name.setdefault(dataset.name, []).append(dataset._source)

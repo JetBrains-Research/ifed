@@ -211,15 +211,21 @@ def _materialize_parquet(
   save_file(tensors, os.path.join(out_dir, f"{ds_name}.safetensors"), metadata=metadata)
 
 
-def _numeric_row_column(values: list, dtype: torch.dtype, shape: tuple, field: str):
-  normalized = []
-  for value in values:
-    if isinstance(value, torch.Tensor):
-      value = value.detach().cpu()
-      if value.dtype == torch.bfloat16:
-        value = value.float()
-      value = value.numpy()
-    normalized.append(value)
+def _numpy_tensor(value: torch.Tensor):
+  value = value.detach().cpu()
+  if value.dtype == torch.bfloat16:
+    value = value.float()
+  return value.numpy()
+
+
+def _numeric_column(values, dtype: torch.dtype, shape: tuple, field: str):
+  if isinstance(values, torch.Tensor):
+    normalized = _numpy_tensor(values)
+  elif isinstance(values, np.ndarray):
+    normalized = values
+  else:
+    normalized = [_numpy_tensor(value) if isinstance(value, torch.Tensor) else value
+                  for value in values]
   try:
     column = np.asarray(normalized)
   except (TypeError, ValueError) as error:
@@ -236,27 +242,39 @@ def _numeric_row_column(values: list, dtype: torch.dtype, shape: tuple, field: s
       raise ValueError(f"{field}: value outside {dtype} range [{limits.min}, {limits.max}]")
   if column.size and column.dtype.kind not in kinds:
     raise TypeError(f"{field}: expected {dtype} values, got {column.dtype}")
-  tensor = torch.tensor(column, dtype=dtype)
+  tensor = torch.tensor(np.ascontiguousarray(column), dtype=dtype)
   if dtype.is_floating_point and np.any(np.isfinite(column) & ~np.isfinite(tensor.numpy())):
     raise ValueError(f"{field}: finite value overflows {dtype}")
   return tensor
 
 
-def _row_tensors(ds_name: str, rows: list[dict], meta: _DatasetMeta | None):
-  """One tensor per row column, using declared types and shapes when available."""
+def _in_memory_tensors(ds_name: str, source: list[dict] | dict, meta: _DatasetMeta | None):
+  """Materialize rows or columns using the same schema checks."""
+  if isinstance(source, dict):
+    from ifed.task import _check_columns
+
+    count = _check_columns(ds_name, source)
+    missing = set(meta.shapes).difference(source) if meta else set()
+    if missing:
+      raise ValueError(f"dataset '{ds_name}': missing columns {sorted(missing)}")
+    return _column_tensors(ds_name, source, count, meta)
   columns: dict[str, list] = {}
   declared = set(meta.shapes) if meta else set()
-  for index, row in enumerate(rows):
+  for index, row in enumerate(source):
     missing = declared.difference(row)
     if missing:
       raise ValueError(f"dataset '{ds_name}' row {index}: missing fields {sorted(missing)}")
     for k, v in row.items():
       columns.setdefault(k, []).append(v)
+  return _column_tensors(ds_name, columns, len(source), meta)
+
+
+def _column_tensors(ds_name: str, columns: dict, count: int, meta: _DatasetMeta | None):
   tensors = {}
   string_col_names = []
   for name, values in columns.items():
     field = f"dataset '{ds_name}' column '{name}'"
-    if len(values) != len(rows):
+    if len(values) != count:
       raise ValueError(f"{field}: must be present in every row")
     dtype = meta.dtypes.get(name) if meta else None
     is_text = isinstance(values[0], str) and (dtype is None or name in meta.categoricals)
@@ -269,7 +287,9 @@ def _row_tensors(ds_name: str, rows: list[dict], meta: _DatasetMeta | None):
       tensors[f"{name}.__offsets__"], tensors[f"{name}.__data__"] = _encode_string_column(values)
       string_col_names.append(name)
     elif dtype is not None:
-      tensors[name] = _numeric_row_column(values, dtype, meta.shapes[name], field)
+      tensors[name] = _numeric_column(values, dtype, meta.shapes[name], field)
+    elif isinstance(values, torch.Tensor):
+      tensors[name] = values.detach().cpu().clone().contiguous()
     elif isinstance(values[0], torch.Tensor):
       tensors[name] = torch.stack(values)
     elif isinstance(values[0], bool):
@@ -277,18 +297,18 @@ def _row_tensors(ds_name: str, rows: list[dict], meta: _DatasetMeta | None):
     elif isinstance(values[0], int):
       tensors[name] = torch.tensor(values, dtype=torch.int64)
     else:
-      column = torch.tensor(values)
+      column = torch.tensor(np.ascontiguousarray(values) if isinstance(values, np.ndarray) else values)
       tensors[name] = column.float() if column.is_floating_point() else column
   return tensors, string_col_names
 
 
-def _materialize_agent(agent_data: dict[str, list], out_dir: str, meta_map: dict[str, _DatasetMeta] | None = None):
+def _materialize_agent(agent_data: dict[str, list | dict], out_dir: str, meta_map: dict[str, _DatasetMeta] | None = None):
   os.makedirs(out_dir, exist_ok=True)
-  for ds_name, rows in agent_data.items():
-    if not rows:
+  for ds_name, source in agent_data.items():
+    if not source:
       continue
     meta = (meta_map or {}).get(ds_name)
-    tensors, string_col_names = _row_tensors(ds_name, rows, meta)
+    tensors, string_col_names = _in_memory_tensors(ds_name, source, meta)
     metadata = _dataset_metadata(tensors, string_col_names, [], meta)
     save_file(tensors, os.path.join(out_dir, f"{ds_name}.safetensors"), metadata=metadata)
 
@@ -306,7 +326,7 @@ def dataset_columns(
     table = _read_table(ds_name, os.fspath(source), getattr(source, "transform", None))
     tensors, string_col_names, null_col_names = _parquet_tensors(ds_name, table, meta.dtypes)
   else:
-    tensors, string_col_names = _row_tensors(ds_name, source, meta)
+    tensors, string_col_names = _in_memory_tensors(ds_name, source, meta)
     null_col_names = []
   return tensors, _dataset_metadata(tensors, string_col_names, null_col_names, meta)
 

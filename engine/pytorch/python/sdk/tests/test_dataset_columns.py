@@ -7,6 +7,7 @@ tensor a column becomes -- its width, its nulls, its text -- is asserted here on
 from typing import List, NamedTuple
 
 import pytest
+import numpy as np
 import torch
 
 import ifed
@@ -189,13 +190,17 @@ def test_float_lists_remain_float32_with_a_different_torch_default():
   assert columns["values"].dtype == torch.float32
 
 
-@pytest.fixture(params=["memory", "disk"])
+@pytest.fixture(params=[("memory", "rows"), ("disk", "rows"),
+                       ("memory", "columns"), ("disk", "columns")])
 def row_columns(request, tmp_path):
   from safetensors.torch import load_file
   from ifed.player import _materialize_agent, _meta_from_schema
 
   def materialize(dataset, rows):
-    if request.param == "memory":
+    location, layout = request.param
+    if layout == "columns" and isinstance(rows, list):
+      rows = {key: [row[key] for row in rows] for key in rows[0]}
+    if location == "memory":
       return dataset_columns(dataset.__name__, rows, dataset)[0]
     _materialize_agent({dataset.__name__: rows}, str(tmp_path),
                        {dataset.__name__: _meta_from_schema(dataset)})
@@ -350,8 +355,88 @@ def combine_precise(states: List[PreciseTotal]) -> PreciseTotal:
   return PreciseTotal(sum(state.value for state in states))
 
 
-def test_double_precision_survives_a_real_collection_round():
+@pytest.mark.parametrize("constructor", ["from_rows", "from_columns"])
+def test_double_precision_survives_a_real_collection_round(constructor):
   plan = ifed.build_collect(map=precise_sum, reduce=combine_precise)
-  store = ifed.LocalDatastore(datasets=[PreciseRows.from_rows([{"value": 16777217.0}])])
+  data = (PreciseRows.from_rows([{"value": 16777217.0}]) if constructor == "from_rows"
+          else PreciseRows.from_columns(value=torch.tensor([16777217.0], dtype=torch.float64)))
+  store = ifed.LocalDatastore(datasets=[data])
   with ifed.submit(plan, store) as task:
     assert task.wait().result().value == 16777217.0
+
+
+@pytest.mark.parametrize("kind", ["tensor", "numpy", "reversed_numpy", "bfloat16"])
+def test_whole_columns_support_noncontiguous_inputs_without_aliasing(row_columns, kind):
+  class Matrix(Dataset):
+    value = Float(2)
+
+  tensor = torch.arange(6, dtype=torch.float32).reshape(2, 3).T
+  values = (tensor if kind == "tensor" else tensor.to(torch.bfloat16) if kind == "bfloat16"
+            else tensor.numpy()[::-1] if kind == "reversed_numpy" else tensor.numpy())
+  expected = values.float().clone() if isinstance(values, torch.Tensor) else torch.tensor(values.copy())
+  column = row_columns(Matrix, Matrix.from_columns(value=values)._source)["value"]
+  torch.testing.assert_close(column, expected)
+  assert column.is_contiguous()
+  column.zero_()
+  actual = values.float() if isinstance(values, torch.Tensor) else torch.tensor(values.copy())
+  torch.testing.assert_close(actual, expected)
+
+
+@pytest.mark.parametrize("values, descriptor, error, message", [
+  (torch.tensor([128]), Integer(bits=8), ValueError, "outside torch.int8 range"),
+  (np.array([2 ** 63], dtype=np.uint64), Integer(), ValueError, "outside torch.int64 range"),
+  (torch.tensor([1.5]), Integer(), TypeError, "expected torch.int64"),
+  (torch.tensor([1]), Boolean(), TypeError, "expected torch.bool"),
+  (torch.tensor([100000.0]), Float(bits=16), ValueError, "overflows torch.float16"),
+  (torch.ones(2, 1), Float(2), ValueError, "expected column shape"),
+])
+def test_whole_numeric_columns_keep_validation(row_columns, values, descriptor, error, message):
+  class Typed(Dataset):
+    value = descriptor
+
+  with pytest.raises(error, match=message):
+    row_columns(Typed, Typed.from_columns(value=values)._source)
+
+
+def test_columns_changed_after_construction_are_revalidated(row_columns):
+  class Pair(Dataset):
+    x = Float()
+    y = Float()
+
+  data = Pair.from_columns(x=[1.0], y=[2.0])
+  data.columns["y"].append(3.0)
+  with pytest.raises(ValueError, match="different lengths"):
+    row_columns(Pair, data._source)
+  del data.columns["y"]
+  with pytest.raises(ValueError, match="missing columns.*y"):
+    row_columns(Pair, data._source)
+
+
+def test_undeclared_columns_keep_inferred_types(row_columns):
+  class Partial(Dataset):
+    value = Float()
+
+  source = dict(value=[1.0, 2.0], tensor=torch.tensor([1.0, 2.0], dtype=torch.float64),
+                integers=np.array([1, 2], dtype=np.int32)[::-1],
+                floats=np.array([1.0, 2.0], dtype=np.float64)[::-1], flags=[True, False])
+  rows = [{name: values[index] for name, values in source.items()} for index in range(2)]
+  expected = row_columns(Partial, rows)
+  actual = row_columns(Partial, Partial.from_columns(**source)._source)
+  for name in expected:
+    torch.testing.assert_close(actual[name], expected[name])
+
+
+@pytest.mark.parametrize("device", ["mps", "cuda"])
+def test_device_tensor_columns_materialize_on_cpu(row_columns, device):
+  available = torch.backends.mps.is_available() if device == "mps" else torch.cuda.is_available()
+  if not available:
+    pytest.skip(f"{device} unavailable")
+
+  class DeviceData(Dataset):
+    value = Float()
+
+  values = torch.tensor([1.5, 2.5], device=device, requires_grad=True)
+  column = row_columns(DeviceData, DeviceData.from_columns(value=values)._source)["value"]
+  torch.testing.assert_close(column, torch.tensor([1.5, 2.5]))
+  assert not column.requires_grad
+  assert values.device.type == device

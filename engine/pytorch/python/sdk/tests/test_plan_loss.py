@@ -376,6 +376,20 @@ def test_rows_written_in_the_script_score_the_same_as_the_parquet_file():
   assert plan.loss(seed, rows) == pytest.approx(plan.loss(seed, IRIS), rel=1e-6)
 
 
+def test_tensor_columns_score_the_same_as_rows_and_train_locally():
+  plan = _plan()
+  seed = plan.init().params
+  rows = _rows()
+  data = Iris.from_columns(**{name: torch.tensor([row[name] for row in rows]) for name in rows[0]})
+  originals = {name: value.clone() for name, value in data.columns.items()}
+  expected = plan.loss(seed, Iris.from_rows(rows))
+  assert plan.loss(seed, data) == pytest.approx(expected, rel=1e-6)
+  state = _round(plan, ifed.LocalDatastore(datasets=[data, data]))
+  assert state.metrics.scalars["loss"] == pytest.approx(expected, rel=1e-6)
+  for name, value in data.columns.items():
+    torch.testing.assert_close(value, originals[name])
+
+
 def test_a_named_forward_reads_its_own_columns():
   class TwoColumn(nn.Module):
     def __init__(self):

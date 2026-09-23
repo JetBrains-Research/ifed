@@ -37,6 +37,8 @@ declared fields as they are handed over.
 
 For `from_rows` and `from_columns`, values are validated and materialized using the declared field dtype and shape. Nested lists represent shaped fields. Integer fields require integers, boolean fields require booleans, and numeric overflow or mismatched shapes fail with the field name. Tensors cannot recover precision already lost before being passed in.
 
+`from_columns` keeps columns intact rather than creating a dictionary per row. Both constructors retain their inputs until local execution or scoring materializes independent tensors; changes to the inputs before materialization are visible to that run.
+
 ```python
 store = ifed.LocalDatastore(datasets=[Iris.from_parquet("iris.parquet")] * 2)
 store = ifed.LocalDatastore(datasets=[Iris.from_rows(rows), Iris.from_rows(rows)])
@@ -48,7 +50,7 @@ One entry per agent: a `LocalDatastore` has no cardinality, so two entries of a 
 agents. `submit()` and `session()` compare the datastore against the datasets a `build_train`
 plan reads and fail before compiling anything.
 
-Direct descriptors are also exported: `BuiltInDataset(name, rows)` and `ParquetDataset(name, path, transform=None)`. Typed `Iris.from_*` constructors carry the schema for validation and are preferred. A parquet transform takes a `pyarrow.Table` and returns a table; it applies only to the local data being loaded.
+Direct descriptors are also exported: `BuiltInDataset(name, rows)`, `BuiltInDataset(name, columns=...)` and `ParquetDataset(name, path, transform=None)`. Typed `Iris.from_*` constructors carry the schema for validation and are preferred. A parquet transform takes a `pyarrow.Table` and returns a table; it applies only to the local data being loaded.
 
 > In the signatures below, `self` is the `Dataset` instance — i.e. the `raw` parameter your `source(self, raw: Iris)` receives. Examples call them on `raw`.
 
