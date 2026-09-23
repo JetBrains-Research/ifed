@@ -538,19 +538,16 @@ class BinaryMetrics(Metrics):
     if self.auc_bins > 0:
       probs = torch.sigmoid(logits).flatten()
       targ = targets.flatten()
-      pos = targ > 0.5
-      neg = targ <= 0.5
-      pos_counts: List[float] = []
-      neg_counts: List[float] = []
-      for j in range(self.auc_bins):
-        lo = float(j) / float(self.auc_bins)
-        if j == self.auc_bins - 1:
-          in_bin = probs >= lo
-        else:
-          in_bin = (probs >= lo) & (probs < float(j + 1) / float(self.auc_bins))
-        pos_counts.append(float((in_bin & pos).sum().item()))
-        neg_counts.append(float((in_bin & neg).sum().item()))
       edges = self._auc_edges()
+      boundaries = torch.tensor(edges[1:-1], dtype=probs.dtype, device=probs.device)
+      bins = torch.searchsorted(boundaries, probs, right=True)
+      valid = probs == probs
+      weights = torch.stack(((targ > 0.5) & valid, (targ <= 0.5) & valid)).to(torch.int64)
+      counts = torch.zeros((2, self.auc_bins), dtype=torch.int64, device=probs.device)
+      counts.scatter_add_(1, bins.expand_as(weights), weights)
+      values: List[List[int]] = counts.cpu().tolist()
+      pos_counts = [float(value) for value in values[0]]
+      neg_counts = [float(value) for value in values[1]]
       self._add_histogram("roc_pos", pos_counts, ctx, edges)
       self._add_histogram("roc_neg", neg_counts, ctx, edges)
 
