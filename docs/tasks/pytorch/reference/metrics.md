@@ -138,6 +138,8 @@ Derive `accuracy`/`precision`/`recall`/`f1`/`fpr`/`fnr`/`tnr` (and `roc_auc` + `
 - `targets` — `[batch]` class indices.
 - `ctx` — the `EvalContext` (stage/epoch) for this call.
 
+Target shape must match `logits.argmax(dim=1)` exactly; broadcasting is rejected. For spatial predictions `[batch, classes, height, width]`, use targets `[batch, height, width]`.
+
 ```python
 self.metrics = MulticlassMetrics(num_classes=10)
 def evaluate(self, output, data, ctx: EvalContext) -> None:

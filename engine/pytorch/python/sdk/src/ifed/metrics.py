@@ -587,14 +587,33 @@ class MulticlassMetrics(Metrics):
 
   def update(self, logits: torch.Tensor, targets: torch.Tensor, ctx: EvalContext) -> None:
     pred = logits.argmax(dim=1)
+    if pred.shape != targets.shape:
+      raise ValueError(
+        "MulticlassMetrics targets shape " + str(list(targets.shape)) +
+        " does not match prediction shape " + str(list(pred.shape)) +
+        ". Provide one class index per prediction; logits [N, C] require targets [N].")
     n = float(targets.numel())
-    correct = float((pred == targets).sum().item())
+    pred = pred.flatten()
+    truth = targets.flatten()
+    target_ids = truth.to(torch.int64)
+    classes = max(self.num_classes, 0)
+    # The last bucket holds labels outside the configured class range.
+    target_ids = torch.where(
+      (truth == target_ids) & (truth >= 0) & (truth < classes), target_ids, classes)
+    pred_ids = pred.clamp_max(classes)
+    indices = torch.stack((pred_ids, target_ids, pred_ids))
+    ones = torch.ones_like(pred)
+    weights = torch.stack((ones, ones, (pred == truth).to(torch.int64)))
+    counts = torch.zeros((3, classes + 1), dtype=torch.int64, device=pred.device)
+    counts.scatter_add_(1, indices, weights)
+    values: List[List[int]] = counts.cpu().tolist()
     self._add_sum("n", n, ctx)
-    self._add_sum("correct", correct, ctx)
+    self._add_sum("correct", float(sum(values[2])), ctx)
     for c in range(self.num_classes):
-      self._add_sum("tp_" + str(c), float(((pred == c) & (targets == c)).sum().item()), ctx)
-      self._add_sum("fp_" + str(c), float(((pred == c) & (targets != c)).sum().item()), ctx)
-      self._add_sum("fn_" + str(c), float(((pred != c) & (targets == c)).sum().item()), ctx)
+      tp = values[2][c]
+      self._add_sum("tp_" + str(c), float(tp), ctx)
+      self._add_sum("fp_" + str(c), float(values[0][c] - tp), ctx)
+      self._add_sum("fn_" + str(c), float(values[1][c] - tp), ctx)
 
 
 class RegressionMetrics(Metrics):
