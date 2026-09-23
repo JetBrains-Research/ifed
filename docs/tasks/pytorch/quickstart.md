@@ -34,7 +34,7 @@ The script prints a metrics bundle containing `n` and `loss`, followed by:
 Saved model.pt
 ```
 
-`n` is the number of training records processed in the last iteration (60 here); `loss` is the average training loss. These randomly generated features and labels check that the task runs; they do not measure useful classification accuracy.
+`n` is the number of input records in the last iteration (60 here); `loss` is the average training loss. These randomly generated features and labels check that the task runs; they do not measure useful classification accuracy.
 
 ## Understand the plan
 
@@ -63,7 +63,7 @@ def build() -> ifed.Plan:
     )
 ```
 
-With this dataset shortcut, the four non-target columns become the network inputs in declaration order. `species` supplies the class labels. `FedAvg` averages the agents' trained weights, weighted by their training record counts.
+With this dataset shortcut, the four non-target columns become the network inputs in declaration order. `species` supplies the class labels. `FedAvg` averages the agents' trained weights, weighted by their input record counts.
 
 `datastore(args)` supplies the data. For the local run it creates sample rows and puts them in a `LocalDatastore`; the network and plan stay independent of where the data comes from.
 
@@ -104,4 +104,4 @@ uv run python plan.py --iterations 5
 
 Or change the learning rate in `build()` and run again. Each invocation starts a new training task and replaces `model.pt`. Run `uv run python plan.py --help` to see the script's options.
 
-Next, explore the [training example](../../../examples/pytorch-builder/README.md) for real Iris data, preprocessing and evaluation, or choose [another task](README.md). The [builder reference](sdk-reference.md#build_train) lists the available training options.
+Next, [supply your own data](datasets.md), [adapt the network](model.md), or [add evaluation](metrics.md). The [training example](../../../examples/pytorch-builder/README.md) combines these features with real Iris data.

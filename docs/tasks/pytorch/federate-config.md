@@ -1,109 +1,56 @@
-# Federate config
+# Adjust training options
 
-[IFED](../../../README.md) / [Docs](../../README.md) / [Tasks](../README.md) / [PyTorch](README.md) / Federate config
+[IFED](../../../README.md) / [Docs](../../README.md) / [PyTorch](README.md) / Training options
 
-The per-task training config (flow, optimizer, batch size, evaluation) is declared in the model constructor by calling `super().__init__(...)`:
+Choose how much work each agent does and how its updates are combined. In the [quickstart's `build()`](quickstart.md), replace the strategy and batch size arguments with:
 
 ```python
-from ifed import FederatedModel, Flow, Optimizer, TrainEvaluate, EvalStage
-
-class IrisClassifier(FederatedModel):
-  def __init__(self):
-    super().__init__(
-      flow=Flow.Train(
-        optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9),
-        evaluate=TrainEvaluate(stage=EvalStage.AFTER_TRAIN, dataset_frac=0.2),
-      ),
-      batch_size=32,
-    )
-    self.fc1 = nn.Linear(4, 16)
-    self.fc2 = nn.Linear(16, 3)
+strategy=ifed.FedAvg(
+    optimizer=ifed.Optimizer.Adam(lr=0.001),
+    local_epochs=2,
+),
+batch_size=64,
 ```
 
-`FederatedModel.__init__` registers the config via `super().__init__(...)`.
+These are arguments inside `ifed.build_train(...)`, not a standalone script.
 
-## `super().__init__()` arguments
+## Iterations, epochs and batches
 
-| Argument | Type | Default | Description |
-|---|---|---|---|
-| `flow` | `Flow.Train` / `Flow.Evaluate` / `Flow.Collect` | — | What the agent does each round. See below. |
-| `batch_size` | `int` or `None` | `None` | Mini-batch size. `None` = the whole `source()` output in one batch. |
-
-## Flows
-
-| Flow | Agent behavior |
-|---|---|
-| `Flow.Train(...)` | Run `source()`, then train (`forward` → `loss` → backward → optimizer step), with optional evaluation. |
-| `Flow.Evaluate()` | Run `source()` then `evaluate()` only — no training. Requires an `evaluate()` method. |
-| `Flow.Collect()` | Run `source()` and `dump()` only — no `forward`/`loss`/`evaluate`. Use for collecting statistics (e.g. computing per-agent feature medians/vocabularies). The model must **not** define `forward`/`loss`/`evaluate`. |
-
-### `Flow.Train` fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `optimizer` | `Optimizer.*` or `None` | `None` | `None` selects FedSGD (the agent uploads raw gradients instead of weights — `dump_params` returns gradients). |
-| `local_epochs` | `int` | `1` | Training passes per agent per round. Must be `1` for FedSGD. |
-| `shuffle` | `bool` | `True` | Randomly permute train indices each epoch. |
-| `evaluate` | `TrainEvaluate` or `None` | `None` | Evaluation config. `None` disables evaluation. |
-
-### `TrainEvaluate`
-
-`TrainEvaluate` is what turns on **in-training evaluation**. Pass it as `Flow.Train(evaluate=...)` and the agent will:
-
-1. **Hold out a test split** — reserve `dataset_frac` of its `source()` records for evaluation instead of training.
-2. **Run `evaluate()` at the chosen `stage`(s)** — e.g. before training, after each epoch, and/or after training — on that held-out split, accumulating metrics that flow back to the server.
-
-Without it (`evaluate=None`, the default), the agent trains on all its data and reports no evaluation metrics.
-
-| Field | Type | Description |
+| Setting | Meaning | Default |
 |---|---|---|
-| `stage` | `EvalStage` | When to run `evaluate()`. Combine flags with `\|`: `BEFORE_TRAIN \| AFTER_TRAIN`. |
-| `dataset_frac` | `float` | Fraction of records held out for the test split. Must be in `(0, 1)`. |
+| `submit(..., iterations=5)` | Five cycles of agent training and aggregation | 1; the scaffold requests 3 |
+| `FedAvg(local_epochs=2)` | Two passes through each agent's training rows per iteration | 1 |
+| `build_train(batch_size=64)` | Up to 64 rows per training step | 32 |
+| `build_train(shuffle=True)` | Shuffle training rows each epoch | `True` |
 
-Both fields are required. The split is positional: the first `N × (1 − dataset_frac)` records from `source()` train, the rest evaluate.
+For example, five iterations with two local epochs perform ten local training passes along the way, with aggregation after every two passes. Remote iterations can use different agents, so this does not guarantee ten passes over every agent's data.
 
-An agent with too few records to leave at least one held-out record (a single record, at any `dataset_frac`) trains but evaluates nothing, so it reports no evaluation metrics. If its peers do, `aggregate_metrics` rejects the ragged bundle — see [pitfalls](pitfalls.md#every-agent-must-report-the-same-metric-keys).
-
-#### `EvalStage` flags
-
-| Flag | Value | When |
-|---|---|---|
-| `NONE` | 0 | No stage prefix (for metrics tracked outside `evaluate()`, e.g. training loss). |
-| `BEFORE_TRAIN` | 1 | Before any SGD |
-| `AFTER_EPOCH` | 2 | After each epoch |
-| `AFTER_TRAIN` | 4 | After all epochs |
-
-See [model — evaluation](model.md#evaluation) and [metrics](metrics.md) for the `evaluate()` contract and accumulators.
+A smaller batch uses less memory. `batch_size=None` processes all local training rows in one batch. More local epochs do more work between exchanges with the server; try small changes and compare evaluation metrics.
 
 ## Optimizers
 
+Choose one of these expressions as the `optimizer=` argument:
+
 ```python
-Optimizer.Sgd(lr=0.01, momentum=0.0, weight_decay=0.0)
-Optimizer.Adam(lr=0.001, beta1=0.9, beta2=0.999, weight_decay=0.0)
-Optimizer.AdamW(lr=0.001, beta1=0.9, beta2=0.999, weight_decay=0.01)
+ifed.Optimizer.Sgd(lr=0.01, momentum=0.9)
+ifed.Optimizer.Adam(lr=0.001)
+ifed.Optimizer.AdamW(lr=0.001, weight_decay=0.01)
 ```
 
-All three accept `weight_decay`. `AdamW` decouples it (decoupled weight decay regularization, not added through the gradient).
+Optimizer state, such as momentum and Adam's running moments, resets at each iteration. It persists across batches and local epochs within that iteration. The model weights continue from the preceding iteration.
 
-### Why the optimizer still matters
+See the [optimizer reference](sdk-reference.md#optimizer) for all options.
 
-In federated learning the optimizer does the **local** training — the per-round, on-agent descent that turns a batch of local data into a weight update. The server-side aggregation (e.g. FedAvg in `aggregate`) is a separate step that just averages those updates. So your choice of optimizer shapes the *quality of each agent's local update*, and better local updates aggregate into a better global model. That is true within a single round regardless of what crosses the round boundary:
+## Aggregation
 
-- **Adaptive optimizers (Adam / AdamW)** estimate a per-parameter learning rate from the gradient moments collected over the round's batches and `local_epochs`. Even starting cold each round, this rescaling stabilizes and speeds local convergence — especially with sparse or badly-scaled gradients where a single global `lr` (plain SGD) struggles.
-- **Momentum (SGD)** smooths gradient noise across the round's mini-batches, which helps when an agent runs many local steps per round.
-- **Weight decay** is applied at *every* step, so it regularizes within the round no matter what — it never depends on cross-round state. `AdamW`'s decoupled decay generally regularizes more reliably than the L2-via-gradient form, which is why it is the common default for larger models.
+`FedAvg` averages trained weights, weighting each agent by its input record count (`n`). Use `FedAvg(weighted=False)` to give each contributing agent equal weight.
 
-> **What does not survive a round:** the agent builds a fresh optimizer at the start of every round and discards it at the end, so the *stateful buffers* — SGD momentum, Adam/AdamW running moments — reset each round. They only accumulate across the batches and `local_epochs` *within* a single round. Practical consequence: with very few local steps per round those buffers barely warm up, so the difference between optimizers shrinks; raise `local_epochs` (or train on larger local data) to let an adaptive optimizer pay off. Only the model weights (or gradients, for FedSGD) cross the round boundary — never the optimizer state.
+For server-side gradient updates, use `strategy=ifed.FedSgd(lr=0.01)`. Agents return gradients and the server takes one SGD step per iteration. It uses one local epoch and weights agents equally by default; `weighted=True` selects record-count weighting.
 
-## Frozen-parameter detection (auto)
+Both strategies skip unusable contributions, including their metrics. By default, an iteration fails if more than half its contributions must be skipped, or none remain. `max_skipped=0.0` makes any skipped contribution fail the iteration. See the [strategy reference](sdk-reference.md#plan-builders) for custom strategies and validation rules.
 
-If your model freezes part of its parameters with `requires_grad_(False)` (typical RL pattern: a frozen reference policy), frozen parameters are automatically excluded from the federated state. Agents never upload frozen weights — `dump_params()` and the server only see trainable parameters.
+## Evaluation
 
-You don't need to configure this — the detection is automatic. Just freeze with `requires_grad_(False)`. See [RL recipes](rl-recipes.md) and [external weights](external-weights.md).
+Add `evaluate=ifed.Evaluate(...)` to `build_train` to reserve rows for evaluation. The [metrics guide](metrics.md) shows the function, registration and result access together.
 
-## See also
-
-- [Model](model.md) — declaring config in `__init__`.
-- [Metrics](metrics.md) — accumulators and aggregation.
-- [GPU support](gpu.md) — combine with `gpu` in `task.yaml`.
-- [task.yaml](../task-yaml.md) — task-level config (iterations, datasets).
+For evaluation without training, use [`build_evaluate`](evaluate.md).

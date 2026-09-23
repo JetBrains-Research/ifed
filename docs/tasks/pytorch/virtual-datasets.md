@@ -1,77 +1,61 @@
-# Transforming data in `source()`
+# Prepare your data
 
-[IFED](../../../README.md) / [Docs](../../README.md) / [Tasks](../README.md) / [PyTorch](README.md) / Transforming data
+[IFED](../../../README.md) / [Docs](../../README.md) / [PyTorch](README.md) / Preprocessing
 
-All per-agent data transformation happens in the model's `source()` method: feature engineering, filtering, joins, scaling, categorical encoding, and synthetic-record generation. `source()` runs once per round over the agent's full local data and returns the `Dict[str, Tensor]` the model trains on.
+A source function turns an agent's datasets into the tensors your network needs. Use it when the dataset shortcut cannot express your feature selection or preprocessing.
 
-## Transforming
+The snippets below extend the original [quickstart `plan.py`](quickstart.md), whose network is an `nn.Sequential` with four inputs.
 
-Read raw columns, derive features, filter rows, and return the training dict. `source()` runs under `no_grad` in `eval()` mode, so you may even use the current model weights to derive auxiliary tensors.
+## Filter and select features
+
+Add this function above `build()`:
 
 ```python
-class Features(FederatedModel):
-  def __init__(self):
-    super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)), batch_size=32)
-    self.fc = nn.Linear(4, 3)
-
-  def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
-    # filter: keep only rows with sepal_length >= 4.5
-    keep = iris.sepal_length.tensor() >= 4.5
-    feats = torch.stack([
-      iris.sepal_length.tensor(), iris.sepal_width.tensor(),
-      iris.petal_length.tensor(), iris.petal_width.tensor(),
+def source(iris: Iris) -> ifed.Rows:
+    kept = iris.filter(iris.petal_width.tensor() > 0)
+    features = torch.stack([
+        kept.sepal_length.tensor(), kept.sepal_width.tensor(),
+        kept.petal_length.tensor(), kept.petal_width.tensor(),
     ], dim=1)
-    return {"features": feats[keep], "label": iris.species.tensor()[keep]}
+    return {"input": features, "species": kept.species.tensor()}
 ```
 
-Equivalent row-wise filtering with `data.filter(mask)` keeps every column aligned:
+Change `source=Iris` to `source=source` in `build()`. Keep `target="species"`.
+
+The source returns `"input"` because `nn.Sequential.forward()` takes an argument named `input`. If your network instead defines `forward(self, features)`, return `"features"`.
+
+`iris.petal_width` is a column; `.tensor()` reads its values. `filter()` applies one mask to every column, so the labels stay aligned with the features. All returned tensors must have the same first dimension: the number of remaining rows.
+
+## Reuse preprocessing settings
+
+Use `ifed.Source` when preprocessing has configuration or state. This version scales each input by a fixed factor:
 
 ```python
-def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
-  kept = iris.filter(iris.sepal_length.tensor() >= 4.5)
-  return {"features": kept.floats().tensors(), "label": kept.get_integer("species").tensor()}
+class ScaledIris(ifed.Source):
+    def __init__(self, scale: float):
+        super().__init__()
+        self.scale = scale
+
+    def forward(self, iris: Iris) -> ifed.Rows:
+        features = torch.stack([
+            iris.sepal_length.tensor(), iris.sepal_width.tensor(),
+            iris.petal_length.tensor(), iris.petal_width.tensor(),
+        ], dim=1)
+        return {"input": features / self.scale, "species": iris.species.tensor()}
 ```
 
-See [datasets](datasets.md#column-methods) for the full column API (`robust_scale`, `to_categorical`, `is_null`, `percentile`, joins, …).
+Pass `source=ScaledIris(10.0)` in `build()`. Source settings travel with the task, and source parameters are not trained. For text and vocabulary state, see the [tokenization example](../../../examples/pytorch-text-session/README.md).
 
-## Generating
+## Combine datasets explicitly
 
-To train on synthetic data, drop the `Dataset` parameter and build the tensors in `source()` directly — the analog of a no-argument Kotlin generator. The record count is whatever first dimension you produce:
+A source can accept several dataset-typed arguments. Each dataset arrives with its own rows and order; equal row counts do not guarantee alignment. Join by a shared key when rows describe the same entities. The [dataset reference](sdk-reference.md#dataset) documents `join()` and `join_on()`; the [multi-dataset example](../../../examples/pytorch-multi-dataset/README.md) shows how to provide several datasets per agent.
 
-```python
-def source(self) -> Dict[str, torch.Tensor]:
-  n = 50
-  x = torch.randn(n, 4)
-  label = (x.sum(dim=1) > 0).long()
-  return {"features": x, "label": label}
-```
+## Execution constraints
 
-## Joining multiple datasets
+- Preprocessing runs once per agent per iteration, before batching, without gradient tracking. It sees that agent's full input dataset.
+- Dataset tensors are on CPU. Keep preprocessing tensor state on CPU too; see [CPU tensor state](sdk-reference.md#cpu-tensor-state) before adding buffers to a source used with GPU training.
+- Source functions must support TorchScript and IFED's [column operations](sdk-reference.md#columns). Load files or construct Python resources before building the plan.
 
-`source()` can take several datasets, but they arrive independently — IFED does not pair their rows. You combine them yourself, normally with a key join:
+There is no separate dataset declaration for the tensors returned by your source. Dataset requirements refer to the input datasets, such as `Iris`.
 
-```python
-def source(self, events: Events, labels: Labels) -> Dict[str, torch.Tensor]:
-  merged = events.join(labels, on="request_id", how="inner")
-  return {"features": merged.floats().tensors(), "target": merged.get_boolean("clicked").tensor().float()}
-```
-
-A join pairs rows explicitly on the key. Index-wise combination (slicing both to the same length) is only safe when you can guarantee `events[i]` already corresponds to `labels[i]` — see [pitfalls](pitfalls.md#multi-dataset-alignment).
-
-## Constraints
-
-`source()` is compiled to TorchScript (extended with IFED column ops), so the same constraints as `forward()`/`loss()` apply: tensor ops only, no Python distributions, no helper imports. See [pitfalls](pitfalls.md) and [model — TorchScript constraints](model.md#torchscript-constraints).
-
-## Wiring into `task.yaml`
-
-Declare the **physical** dataset(s) your `source()` consumes in `task.yaml`. There is no separate declaration for derived data — it only exists inside `source()` on the agent.
-
-`slice` in `task.yaml` truncates a physical dataset to its first N records before `source()` runs.
-
-## See also
-
-- [Datasets](datasets.md) — column descriptors and the full `source()` column API.
-- [Model](model.md) — where `source()` fits in the agent training loop.
-- [RL recipes](rl-recipes.md) — building per-record auxiliary tensors in `source()`.
-- [Pitfalls](pitfalls.md) — multi-dataset alignment, TorchScript gotchas.
-- [task.yaml](../task-yaml.md#datasets) — `datasets:` requirements and `slice`.
+Next: [add evaluation](metrics.md) or explore the [training and feature-engineering example](../../../examples/pytorch-builder/README.md).
