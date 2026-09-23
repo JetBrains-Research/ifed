@@ -2,9 +2,7 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Tasks](README.md) / Quickstart
 
-Install the CLI, scaffold a task, run it in simulation. Two parallel paths follow — pick the one that matches your engine.
-
-The PyTorch scaffold runs locally by default using Python. Kotlin tasks use `ifed task run`, which targets production unless passed `--server simulation`.
+Choose [PyTorch](pytorch/quickstart.md) to train a model from Python, or follow the [Kotlin walkthrough](#kotlin-quickstart) below for a computation on typed records. Both start locally.
 
 ## Install
 
@@ -16,46 +14,7 @@ Other channels: see [upgrade](../cli/upgrade.md).
 
 ## PyTorch quickstart
 
-The "hello world" PyTorch task is an Iris classifier: 4 features → 3 species, trained federated with FedAvg (Federated Averaging — see [glossary](../glossary.md)) over a few iterations.
-
-### Scaffold
-
-```bash
-ifed task pytorch my_task
-```
-
-This creates `plan.py`, `pyproject.toml`, a `Makefile`, and a `type` marker.
-The script defines an Iris dataset and uses `ifed.build_train()` with an ordinary
-`nn.Sequential` network. Task settings live in Python.
-
-### Run locally
-
-```bash
-cd my_task
-uv run python plan.py
-```
-
-The default uses two local agents with synthetic data through `LocalDatastore`.
-The script prints training metrics and saves weights to `model.pt`.
-
-### Run on federated agents
-
-```bash
-uv run python plan.py --server stgn --iterations 5
-```
-
-The script switches to `FederatedDatastore` and calls the same `ifed.submit()` API.
-Use `--server prod` for production, or pass a server URL. `make play`, `make stgn`
-and `make prod` provide shortcuts. Use `--help` for all task settings, including
-agent requirements, dataset policies and metrics reporting. PyTorch tasks execute directly in Python;
-`ifed task run` is for Kotlin.
-
-### Next steps
-
-- [PyTorch model](pytorch/model.md) — `FederatedModel`, `source()`, TorchScript constraints, loss method.
-- [Datasets](pytorch/datasets.md) — `Dataset` subclasses with column descriptors and the `source()` column API.
-- [Federate config](pytorch/federate-config.md) — optimizers, batch size, epochs.
-- Hello-world example: [`examples/pytorch-builder/`](../../examples/pytorch-builder/README.md).
+Follow [Train your first model](pytorch/quickstart.md) to create a Python task, run it on local sample data, and save its weights.
 
 ## Kotlin quickstart
 

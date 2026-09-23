@@ -41,7 +41,7 @@ No token exchange step. The credential is attached as-is on every call. Full set
 
 ## Tool ifed
 
-`ifed` is the command-line tool for working with IFED — scaffold a new task from a template, run the plan's smoke test, drive a full local simulation, submit to a real cluster, view results, and stream agent logs. It is the only thing most users install.
+`ifed` is the command-line tool for working with IFED — scaffold a new task from a template, run the plan's smoke test, drive a full local simulation, submit to a real cluster, view results, and stream agent logs. PyTorch tasks also use [uv](https://docs.astral.sh/uv/) to run Python and manage dependencies.
 
 ```bash
 curl -fsSL https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool/stable/install.sh | sh
@@ -57,34 +57,12 @@ Reference: [agent SDK](docs/dev/agent-sdk.md).
 
 ## Quick start
 
-After installing the CLI (see [Tool ifed](#tool-ifed)), scaffold and run a task:
+Choose a local walkthrough:
 
-1. **Scaffold a task** with the engine you want — this creates `my_task/` with the plan file, `task.yaml`, `simulation.yaml`, and a `type` marker:
+- **[PyTorch: train your first model](docs/tasks/pytorch/quickstart.md)** — build a plan from an ordinary PyTorch network, run it from Python, and save the weights.
+- **[Kotlin: run a distributed counter](docs/tasks/quickstart.md#kotlin-quickstart)** — scaffold a task and run it in local simulation.
 
-   ```bash
-   ifed task pytorch my_task    # or: ifed task kotlin my_task
-   ```
-
-2. **Smoke-test the plan** in a single process, no Temporal or Docker — fastest way to catch logic bugs:
-
-   ```bash
-   ifed task play my_task
-   ```
-
-3. **Run a full local simulation** with embedded Temporal and the agents declared in `simulation.yaml`:
-
-   ```bash
-   ifed task run my_task --server simulation
-   ```
-
-4. **Submit to a real cluster** when ready. `--server` defaults to `prod`, so the bare command goes to production:
-
-   ```bash
-   ifed task run my_task                # prod
-   ifed task run my_task --server stgn  # staging
-   ```
-
-For a deeper walkthrough — including the plan body and dataset wiring — see [quickstart](docs/tasks/quickstart.md). Conceptual model: [concepts](docs/concepts.md). Full docs tree: [docs/](docs/README.md) — task writers, platform developers, deployment, [examples](examples/README.md), [glossary](docs/glossary.md).
+Explore [task guides](docs/tasks/README.md), [runnable examples](docs/examples/README.md), or [platform developer documentation](docs/dev/README.md).
 
 ## Contribution
 
