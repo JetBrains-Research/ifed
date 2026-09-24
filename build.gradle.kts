@@ -103,9 +103,6 @@ data class Deployable(
   }
 }
 
-// The shared recipe every ifed wheel is built and published by.
-val pyBuildPaths = listOf("engine/pytorch/python/Makefile", "engine/pytorch/python/deploy.sh")
-
 val deployables = listOf(
   Deployable(
     name = "driver",
@@ -234,21 +231,21 @@ val deployables = listOf(
   Deployable(
     name = "ifed-sdk",
     kind = "py-lib",
-    extraPaths = pyBuildPaths + listOf("engine/pytorch/python/sdk"),
+    extraPaths = listOf("engine/pytorch/python/sdk"),
     versionFile = "engine/pytorch/python/VERSION",
     versionFormat = "plain",
   ),
   Deployable(
     name = "ifed-server-abi",
     kind = "py-lib",
-    extraPaths = pyBuildPaths + listOf("engine/pytorch/python/abi/server"),
+    extraPaths = listOf("engine/pytorch/python/abi/server"),
     versionFile = "engine/pytorch/python/abi/server/pyproject.toml",
     versionFormat = "pyproject",
   ),
   Deployable(
     name = "ifed-agent-abi",
     kind = "py-lib",
-    extraPaths = pyBuildPaths + listOf(
+    extraPaths = listOf(
       "engine/pytorch/python/abi/agent",
       "engine/pytorch/python/Dockerfile.native-wheel",
     ),

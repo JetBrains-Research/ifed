@@ -44,6 +44,7 @@ IGNORED_PREFIXES='[
   ".github", ".gitmodules",
   "engine/pytorch/python/playground", "engine/pytorch/python/pyproject.toml",
   "engine/pytorch/python/uv.lock", "engine/pytorch/python/README.md",
+  "engine/pytorch/python/Makefile", "engine/pytorch/python/deploy.sh",
   "engine/pytorch/python/test-wheels.sh", "engine/pytorch/python/wheel-smoke.py",
   "engine/pytorch/python/diag-task/pyproject.toml",
   "artifactStorage/gcp/server", "engine/factory/inproc/server", "temporal/certs"

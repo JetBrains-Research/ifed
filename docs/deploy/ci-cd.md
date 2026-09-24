@@ -232,7 +232,8 @@ sandbox worker's engines, `bridgeVersion` and `agentAbiVersion` reach the C++ br
    system and the CI machinery (`gradlew`, `gradlew.bat`, `gradle/`, `gradle.properties`,
    `settings.gradle.kts`, root `build.gradle.kts`, `buildSrc/`, `script/common/`, `script/ci/`,
    `.dockerignore`, `.github/`, `.gitmodules`), the uv workspace root
-   (`engine/pytorch/python/{pyproject.toml,uv.lock,playground,README.md}`),
+   (`engine/pytorch/python/{pyproject.toml,uv.lock,playground,README.md}`), Python build/test
+   orchestration (`engine/pytorch/python/{Makefile,deploy.sh,test-wheels.sh,wheel-smoke.py}`),
    `engine/pytorch/python/diag-task/pyproject.toml` (a stamped pin the diagnostic-plan compile does
    not read), the two test-only modules (`artifactStorage/gcp/server`,
    `engine/factory/inproc/server`), `temporal/certs/` (local TLS material, excluded from every image
@@ -242,6 +243,10 @@ There is no fan-out: a `gradle.properties` bump or a `cd.yaml` edit deploys **no
 paths shape how a deployable is built, not what it is, and each one picks the change up on the
 next deploy it has a reason to run. The alternative — marking all 17 — turned every build-system
 touch into a full-fleet deploy and a 40-minute run.
+
+Python orchestration changes still trigger SDK tests, but do not require new package versions.
+Each ABI package is released when its own sources, metadata or packaging inputs change;
+the agent ABI also has a bridge-version lock to detect native changes.
 
 The ignore list is applied before ownership, so an ignored path really does mark nothing — which
 means an entry that covers a shipping module would overrule the dependency graph in silence. The

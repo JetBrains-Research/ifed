@@ -518,4 +518,30 @@ else
   exit 1
 fi
 
+for path in Makefile deploy.sh test-wheels.sh wheel-smoke.py; do
+  check "Python orchestration tests without publishing packages: $path" \
+    "engine/pytorch/python/$path" \
+    '[.affected, .bumps, .unowned, .sdk_needed]' \
+    '[[],[],[],true]' \
+    "$ROOT/build/ci/deployables.json"
+done
+
+for package in agent server; do
+  for path in pyproject.toml "src/ifed_${package}_abi/__init__.py"; do
+    check "ABI package changes still require their own release: $package/$path" \
+      "engine/pytorch/python/abi/$package/$path" \
+      '[.libs, [.bumps[].name], .unowned, .sdk_needed]' \
+      "[[\"ifed-$package-abi\"],[\"ifed-$package-abi\"],[],true]" \
+      "$ROOT/build/ci/deployables.json"
+  done
+done
+
+for path in abi/agent/hatch_build.py Dockerfile.native-wheel; do
+  check "native wheel packaging still requires an agent ABI release: $path" \
+    "engine/pytorch/python/$path" \
+    '[.libs, [.bumps[].name], .unowned, .sdk_needed]' \
+    '[["ifed-agent-abi"],["ifed-agent-abi"],[],true]' \
+    "$ROOT/build/ci/deployables.json"
+done
+
 echo "all affected.sh tests passed"
