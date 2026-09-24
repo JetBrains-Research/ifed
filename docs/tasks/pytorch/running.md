@@ -97,7 +97,9 @@ By default, IFED updates a terminal bar or a Jupyter display while submitting, w
 
 Set `progress=False` on `submit` or `session` to disable the display. Set `progress=True` to also print status changes in noninteractive scripts. Use `task.result()` to wait and download under one display; a separate `wait()` is optional.
 
-Execution errors still raise Python exceptions. Remote `task.status()` and `task.errors()` expose status and agent failure counts for diagnostics; see [troubleshooting](../troubleshooting.md).
+Reported agent failures appear in yellow below the task link; in notebooks, expand **Warnings** to see the categories and counts. Counts cover the current iteration while running and the whole task when it finishes. Other agents may still complete the task successfully.
+
+Task execution errors still raise Python exceptions. Remote `task.status()` and `task.errors()` expose status and agent failure counts for diagnostics; see [troubleshooting](../troubleshooting.md).
 
 ## Stop waiting or leave work running
 

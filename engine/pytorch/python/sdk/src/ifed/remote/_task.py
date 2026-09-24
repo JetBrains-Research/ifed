@@ -140,6 +140,11 @@ class Task:
       message = "Computation completed"
     else:
       message = str(progress.get("phase") or "Waiting").capitalize()
+    errors = status.get("errors") or {}
+    if not is_finished(status):
+      current = progress.get("currentIteration", iteration)
+      errors = next((entry for entry in errors.get("perIteration", [])
+                     if entry.get("iteration") == current), {})
     self._progress.update(
       message, iteration=progress.get("currentIteration", iteration),
       total=progress.get("totalIterations"),
@@ -147,6 +152,7 @@ class Task:
       expected=progress.get("submissionsExpected"),
       percentage=progress.get("percentage") if (progress.get("totalIterations") or 0) > 0 else None,
       finished=is_finished(status),
+      warnings=errors.get("countsByCategory") or {},
     )
 
   @show_progress

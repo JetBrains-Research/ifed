@@ -1609,3 +1609,33 @@ def test_overall_progress_uses_server_percentage_only_for_managed_tasks(tmp_path
   }})
   assert ('aria-valuemax="100" aria-valuenow="58"' in notebook.calls[-1][1]) is (total > 0)
   assert ("58%" in notebook.calls[-1][1]) is (total > 0)
+
+
+@pytest.mark.parametrize("outcome", [None, "result", "error", "cancelled"])
+def test_remote_progress_selects_iteration_warnings_or_task_totals(tmp_path, notebook, outcome):
+  task = Task(task_id="progress", driver=None, work_dir=str(tmp_path), prepare=_dummy_prepare, keep=True)
+  status = {"progress": {"currentIteration": 2, "totalIterations": 3, "phase": "FEDERATE"},
+            "errors": {"countsByCategory": {"NETWORK": 3, "ENGINE_CRASH": 1}, "perIteration": [
+              {"iteration": 1, "countsByCategory": {"NETWORK": 3}},
+              {"iteration": 2, "countsByCategory": {"ENGINE_CRASH": 1}}]}}
+  if outcome:
+    status[outcome] = True
+  task._show_status(status)
+  rendered = notebook.calls[-1][1]
+  assert 'ENGINE_CRASH: 1' in rendered
+  assert ('NETWORK: 3' in rendered) is (outcome is not None)
+  if not outcome:
+    assert '>Failed</span>' not in rendered
+    status['progress']['currentIteration'] = 3
+    task._show_status(status)
+    assert '<details' not in notebook.calls[-1][1]
+
+
+def test_session_progress_uses_requested_iteration_warnings(tmp_path, notebook):
+  task = Task(task_id="progress", driver=None, work_dir=str(tmp_path), prepare=_dummy_prepare, keep=True)
+  task._show_status({"progress": {"currentIteration": 2, "phase": "FEDERATE"},
+                     "errors": {"perIteration": [
+                       {"iteration": 1, "countsByCategory": {"NETWORK": 1}},
+                       {"iteration": 2, "countsByCategory": {"ENGINE_CRASH": 2}}]}}, iteration=1)
+  assert 'NETWORK: 1' in notebook.calls[-1][1]
+  assert 'ENGINE_CRASH' not in notebook.calls[-1][1]

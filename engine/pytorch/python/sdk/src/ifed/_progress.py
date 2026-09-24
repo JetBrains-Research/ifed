@@ -6,11 +6,12 @@ import os
 import sys
 import time
 import urllib.parse
+import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from functools import wraps
 from threading import Lock, Timer
-from typing import Optional, Union
+from typing import Optional, Tuple, Union
 
 ProgressMode = Union[bool, str]
 _LOG = logging.getLogger(__name__)
@@ -30,6 +31,7 @@ _NOTEBOOK_STYLE = """<style>
   --ifed-accent: light-dark(#b95208, #ffac65);
   --ifed-fill: light-dark(#e57827, #efa15e);
   --ifed-error: light-dark(#b32631, #ff9ba4);
+  --ifed-warning: light-dark(#806600, #f4d35e);
   width: 100%; max-width: 720px; box-sizing: border-box; padding: 20px;
   border: 1px solid var(--ifed-line); border-radius: 10px; margin: 8px 0;
   background: var(--ifed-paper); color: var(--ifed-ink);
@@ -58,6 +60,9 @@ _NOTEBOOK_STYLE = """<style>
 .ifed-progress-links { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 14px; font-size: 12px; overflow-wrap: anywhere; }
 .ifed-progress-links a { color: var(--jp-content-link-color, light-dark(#365b96, #a5c6ff)); text-decoration: none; }
 .ifed-progress-links a:hover { text-decoration: underline; }
+.ifed-progress-warnings { margin-top: 10px; color: var(--ifed-warning); font-size: 13px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ifed-progress-warnings summary { cursor: pointer; width: fit-content; }
+.ifed-progress-warning-counts { padding: 6px 0 0 17px; }
 </style>"""
 
 
@@ -73,6 +78,7 @@ class _Snapshot:
   metrics_url: Optional[str] = None
   task_id: Optional[str] = None
   percentage: Optional[int] = None
+  warnings: Tuple[Tuple[str, int], ...] = ()
 
   def text(self):
     parts = [self.title, self.message]
@@ -84,9 +90,10 @@ class _Snapshot:
       parts.append(f"contributions {self.received or 0}/{self.expected}")
     if self.percentage is not None:
       parts.append(f"{self.percentage}%")
+    parts.extend(f"{category}: {count}" for category, count in self.warnings)
     return " · ".join(parts)
 
-  def html(self, elapsed, finished):
+  def html(self, elapsed, finished, *, display_id=None):
     succeeded = finished and self.message in _SUCCEEDED
     percentage = 100 if succeeded and self.total else self.percentage
     title = html.escape(self.title)
@@ -135,7 +142,23 @@ class _Snapshot:
         links.append(f'<a href="{html.escape(link, quote=True)}" target="_blank" rel="noopener">{label}</a>')
     if links:
       body += '<div class="ifed-progress-links">' + "".join(links) + "</div>"
-    return _NOTEBOOK_STYLE + '<div class="ifed-progress" role="status">' + body + '</div>'
+    if self.warnings:
+      counts = "".join(f'<div>{html.escape(category)}: {count}</div>' for category, count in self.warnings)
+      body += (f'<details class="ifed-progress-warnings"><summary>Warnings ({sum(count for _, count in self.warnings)})</summary>'
+               f'<div class="ifed-progress-warning-counts">{counts}</div></details>')
+    identity = f' id="{display_id}"' if display_id else ""
+    rendered = _NOTEBOOK_STYLE + f'<div class="ifed-progress" role="status"{identity}>' + body + '</div>'
+    if self.warnings and display_id:
+      # Keep disclosure state across replacement of notebook output HTML.
+      rendered += """<script>(() => {
+        const key = "%s";
+        const details = document.getElementById(key).querySelector('details');
+        try { details.open = sessionStorage.getItem(key) === 'true'; } catch (_) {}
+        details.addEventListener('toggle', () => {
+          try { sessionStorage.setItem(key, String(details.open)); } catch (_) {}
+        });
+      })();</script>""" % display_id
+    return rendered
 
 
 class Progress:
@@ -204,7 +227,7 @@ class Progress:
       self._disable(error)
 
   def update(self, message, *, iteration=None, total=None, received=None, expected=None,
-             percentage=None, finished=False):
+             percentage=None, finished=False, warnings=None):
     with self._lock:
       if self._renderer is None:
         return
@@ -216,13 +239,19 @@ class Progress:
             total = self._last.total
           if message in _PHASES and iteration == self._last.iteration and expected is None:
             received, expected = self._last.received, self._last.expected
+        if warnings is None:
+          counts = self._last.warnings if self._last is not None and iteration == self._last.iteration else ()
+        else:
+          counts = tuple(sorted((key, count) for key, count in warnings.items()
+                                if isinstance(key, str) and type(count) is int and count > 0))
         snapshot = _Snapshot(self._title, message, iteration, total, received, expected,
                              self._url, self._metrics_url, self._task_id,
-                             max(0, min(percentage, 100)) if percentage is not None else None)
+                             max(0, min(percentage, 100)) if percentage is not None else None, counts)
         now = time.monotonic()
         if snapshot == self._last and finished and self._last_finished:
           return
         if (not finished and self._last is not None and snapshot.message == self._last.message
+            and snapshot.warnings == self._last.warnings
             and snapshot.iteration == self._last.iteration and now - self._last_draw < 0.1):
           self._last, self._last_finished = snapshot, False
           return
@@ -268,6 +297,7 @@ class _Notebook:
     self._handle = None
     self._last = None
     self._animation = _Animation()
+    self._display_id = "ifed-progress-" + uuid.uuid4().hex
 
   def render(self, snapshot, elapsed, finished):
     if snapshot.message == "Computation completed":
@@ -289,7 +319,7 @@ class _Notebook:
     self._last = self._animation.target
 
   def _draw(self, snapshot, elapsed, finished):
-    content = self._html_type(snapshot.html(elapsed, finished))
+    content = self._html_type(snapshot.html(elapsed, finished, display_id=self._display_id))
     if self._handle is None:
       self._handle = self._display(content, display_id=True)
       if self._handle is None:
@@ -564,6 +594,7 @@ def _terminal_view(snapshot, elapsed, finished):
       links.append(label, style=f"link {url}")
   if links:
     rows.append(links)
+  rows.extend(Text(f"{category}: {count}", style="yellow") for category, count in snapshot.warnings)
   return Constrain(Group(*rows), width=100)
 
 

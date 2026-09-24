@@ -79,6 +79,51 @@ def test_notebook_phase_strip_uses_one_overall_bar_and_keeps_links(notebook):
   assert '>Workflow</a>' not in rendered
 
 
+def test_notebook_warning_counts_follow_links_and_survive_completion(notebook):
+  view = Progress(title="IrisNet")
+  view.identify("task-123", "https://example.test/task")
+  view.update("Federate", iteration=1, warnings={"NETWORK": 1, "ENGINE_CRASH": 2, "TIMEOUT": 0})
+  rendered = notebook.calls[-1][1]
+  assert rendered.index('>Task task-123</a>') < rendered.index('<summary>Warnings (3)</summary>')
+  assert rendered.index('ENGINE_CRASH: 2') < rendered.index('NETWORK: 1')
+  assert 'TIMEOUT' not in rendered
+  assert '<details class="ifed-progress-warnings">' in rendered
+  display_id = view._renderer._display_id
+  assert f'const key = "{display_id}"' in rendered
+  view.update("Completed", finished=True)
+  assert '<summary>Warnings (3)</summary>' in notebook.calls[-1][1]
+  assert f'const key = "{display_id}"' in notebook.calls[-1][1]
+  view.update("Starting iteration", iteration=2)
+  assert '<details' not in notebook.calls[-1][1]
+
+
+def test_warning_changes_render_even_when_phase_update_is_throttled(notebook, animation_clock):
+  view = Progress()
+  view.update("Federate", iteration=1, warnings={"NETWORK": 1})
+  view.update("Federate", iteration=1, warnings={"NETWORK": 2})
+  assert 'NETWORK: 2' in notebook.calls[-1][1]
+  view.update("Federate", iteration=1, warnings={})
+  assert '<details' not in notebook.calls[-1][1]
+
+
+def test_notebook_warning_categories_are_escaped():
+  snapshot = _Snapshot("Task", "Federate", warnings=(("<script>alert(1)</script>", 1),))
+  rendered = snapshot.html(0, False)
+  assert '<script>' not in rendered
+  assert '&lt;script&gt;alert(1)&lt;/script&gt;: 1' in rendered
+
+
+@pytest.mark.parametrize("finished", [False, True])
+def test_terminal_warning_rows_are_yellow_and_below_task_link(finished):
+  snapshot = _Snapshot("Task", "Completed" if finished else "Federate", task_id="task-123",
+                       warnings=(("ENGINE_CRASH", 1), ("NETWORK", 2)))
+  rows = list(_terminal_view(snapshot, 3, finished).renderable.renderables)
+  assert rows[-3].plain == "Task task-123"
+  assert [(row.plain, row.style) for row in rows[-2:]] == [
+    ("ENGINE_CRASH: 1", "yellow"), ("NETWORK: 2", "yellow")]
+  assert 'ENGINE_CRASH: 1 · NETWORK: 2' in snapshot.text()
+
+
 @pytest.mark.parametrize("message", ["Completed", "Iteration completed"])
 @pytest.mark.parametrize("total", [None, 2])
 def test_notebook_completion_has_summary_without_bar_or_phases(message, total):
