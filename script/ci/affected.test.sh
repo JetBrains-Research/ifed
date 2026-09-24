@@ -198,6 +198,13 @@ check "a workflow change deploys nothing" \
   '[.affected, .any, .unowned]' \
   '[[],false,[]]'
 
+for path in engine/pytorch/python/test-wheels.sh engine/pytorch/python/wheel-smoke.py; do
+  check "wheel test tooling triggers SDK tests without deployment: $path" \
+    "$path" \
+    '[.affected, .unowned, .sdk_needed]' \
+    '[[],[],true]'
+done
+
 check_fails "an ignored path that ships inside a deployable is fatal" \
   'artifactStorage/gcp/server/src/main/kotlin/Main.kt' \
   "$SHADOW_FIXTURE" \
