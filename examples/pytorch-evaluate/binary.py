@@ -36,13 +36,13 @@ class Reporting(ifed.FedAvg):
     return state._replace(metrics=metrics)
 
 
-def run(store, backend=None):
+def run(store, options):
   plan = ifed.build_train(net=BinaryNet(), source=source, target="label", loss=ifed.Loss.bce,
     evaluate=ifed.Evaluate(evaluate, holdout=0.3,
       at=ifed.EvalStage.BEFORE_TRAIN | ifed.EvalStage.AFTER_EPOCH | ifed.EvalStage.AFTER_TRAIN),
     metrics=ifed.BinaryMetrics(auc_bins=16),
     strategy=Reporting(optimizer=ifed.Optimizer.Adam(lr=0.01), local_epochs=2))
-  with ifed.submit(plan, store, iterations=2, metrics=backend) as task:
+  with ifed.submit(plan, store, **options) as task:
     state = task.result()
     if task.metrics_url:
       print("metrics:", task.metrics_url)

@@ -55,12 +55,126 @@ def test_notebook_escapes_content_and_ignores_unsafe_links(notebook):
   rendered = notebook.calls[-1][1]
   assert "<script>" not in rendered and "&lt;script&gt;" in rendered
   assert "&lt;Failed&gt;" in rendered
-  assert 'value="1" max="4"' in rendered
+  assert 'role="progressbar"' not in rendered
   assert "&quot;&lt;&amp;" in rendered
   assert "javascript:" not in rendered
   view.identify("task", "https://[invalid")
   view.update("Completed", finished=True)
   assert "Completed" in notebook.calls[-1][1]
+
+
+def test_notebook_phase_strip_uses_one_overall_bar_and_keeps_links(notebook):
+  view = Progress(title="Sequential")
+  view.identify("task-123", "https://example.test/task", "https://example.test/metrics")
+  view.update("Federate", iteration=1, total=2, received=1, expected=2, percentage=27)
+  rendered = notebook.calls[-1][1]
+  assert 'aria-current="step">Federating (1/2)</span>' in rendered
+  assert rendered.count('role="progressbar"') == 1
+  assert 'aria-label="Overall task progress"' in rendered
+  assert 'aria-valuenow="27"' in rendered
+  assert 'style="width:27%"' in rendered
+  assert "Iteration 1/2" in rendered
+  assert rendered.index('>Finalizing</span>') < rendered.index('>Task task-123</a>')
+  assert '>Metrics</a>' in rendered
+  assert '>Workflow</a>' not in rendered
+
+
+@pytest.mark.parametrize("message", ["Completed", "Iteration completed"])
+@pytest.mark.parametrize("total", [None, 2])
+def test_notebook_completion_has_summary_without_bar_or_phases(message, total):
+  rendered = _Snapshot("Sequential", message, 2, total).html(68, True)
+  assert '<strong class="ifed-progress-title">Sequential</strong>' in rendered
+  assert '✓' not in rendered
+  assert '>Completed</span>' in rendered
+  assert 'role="progressbar"' not in rendered
+  assert '<div class="ifed-progress-phases"' not in rendered
+  assert ('68s · 100%' in rendered) is (total is not None)
+
+
+@pytest.mark.parametrize("message", ["Failed", "Cancelled", "Stopped waiting; task may still be running"])
+def test_notebook_unsuccessful_end_does_not_claim_completion(message):
+  rendered = _Snapshot("Sequential", message, 1, 2, percentage=27).html(30, True)
+  assert f'ifed-progress-error">{message}</span>' in rendered
+  assert '>Completed</span>' not in rendered
+  assert 'role="progressbar"' not in rendered
+  assert '100%' not in rendered.split('</style>')[1]
+
+
+def test_notebook_unknown_total_uses_contribution_bar_or_indeterminate_state():
+  rendered = _Snapshot("Sequential", "Federate", 1, received=1, expected=2).html(30, False)
+  assert 'aria-label="Contributions"' in rendered
+  assert 'aria-valuemax="2" aria-valuenow="1"' in rendered
+  assert 'style="width:50%"' in rendered
+  assert '>30s</span>' in rendered
+  rendered = _Snapshot("Sequential", "Compiling").html(2, False)
+  assert 'aria-valuetext="Compiling"' in rendered
+  assert 'aria-valuenow=' not in rendered
+  assert '<div class="ifed-progress-fill ifed-progress-pulse">' in rendered
+
+
+@pytest.mark.parametrize("outcome", ["Completed", "Result unavailable"])
+def test_notebook_keeps_title_and_bar_stable_until_result_is_ready(notebook, outcome):
+  view = Progress(title="Sequential")
+  view.update("Finalize", iteration=2, total=2, received=2, expected=2, percentage=90)
+  view.update("Computation completed", finished=True)
+  view.update("Downloading result")
+  for _, rendered, _ in notebook.calls[-2:]:
+    assert '<strong class="ifed-progress-title">Sequential</strong>' in rendered
+    assert 'aria-valuenow="100"' in rendered
+    assert '<div class="ifed-progress-fill ifed-progress-pulse">' not in rendered
+    assert '✓' not in rendered
+  view.update(outcome, finished=True)
+  rendered = notebook.calls[-1][1]
+  assert '✓' not in rendered
+  assert ('>Completed</span>' in rendered) is (outcome == "Completed")
+  assert 'role="progressbar"' not in rendered
+
+
+def test_notebook_session_download_does_not_invent_total_progress(notebook):
+  view = Progress()
+  view.update("Computation completed", iteration=1, finished=True)
+  view.update("Downloading result", iteration=2)
+  assert '100%' not in notebook.calls[-1][1].split('</style>')[1]
+
+
+@pytest.fixture
+def animation_clock(monkeypatch):
+  now = [0.0]
+  monkeypatch.setattr(_progress.time, "monotonic", lambda: now[0])
+  def advance(seconds):
+    now[0] += seconds
+  monkeypatch.setattr(_progress.time, "sleep", advance)
+  return now
+
+
+@pytest.mark.parametrize("destination", ["Finalize", "Computation completed"])
+def test_notebook_replays_missed_phases_before_latest_status(notebook, animation_clock, destination):
+  view = Progress()
+  view.update("Prepare", iteration=1, total=1, received=0, expected=2, percentage=10)
+  notebook.calls.clear()
+  view.update(destination, percentage=90, finished=destination == "Computation completed")
+  phases = []
+  for _, rendered, _ in notebook.calls:
+    if 'aria-current="step">' in rendered:
+      phase = rendered.split('aria-current="step">')[1].split('</span>')[0]
+      if not phases or phases[-1] != phase:
+        phases.append(phase)
+  assert phases == ["Preparing", "Federating (0/2)", "Federating (2/2)", "Aggregating", "Finalizing"]
+  assert animation_clock[0] <= 0.6
+  if destination == "Computation completed":
+    assert '>Computation completed</span>' in notebook.calls[-1][1]
+    assert 'aria-valuenow="100"' in notebook.calls[-1][1]
+
+
+@pytest.mark.parametrize("message", ["Failed", "Cancelled", "Stopped waiting; task may still be running"])
+def test_notebook_errors_do_not_replay_successful_phases(notebook, animation_clock, message):
+  view = Progress()
+  view.update("Prepare", iteration=1, total=1, received=0, expected=2)
+  notebook.calls.clear()
+  view.update(message, finished=True)
+  assert len(notebook.calls) == 1
+  assert f'ifed-progress-error">{message}</span>' in notebook.calls[0][1]
+  assert animation_clock[0] == 0
 
 
 def test_display_failure_disables_once(notebook, caplog):
@@ -135,8 +249,8 @@ def test_terminal_nested_operations_leave_one_final_summary(terminal, monkeypatc
     view.update("Completed", finished=True)
   assert len(stopped) == 1
   assert stopped[0]._refresh_thread is None
-  assert "✓ StatsMapper" in Text.from_ansi(terminal.getvalue()).plain
-  assert Text.from_ansi(terminal.getvalue()).plain.count("✓ StatsMapper") == 1
+  assert "StatsMapper" in Text.from_ansi(terminal.getvalue()).plain
+  assert "✓" not in Text.from_ansi(terminal.getvalue()).plain
   assert "100% · Iteration 1/1" in Text.from_ansi(terminal.getvalue()).plain
   assert view._last.iteration == view._last.total == 1
 
@@ -199,7 +313,7 @@ def test_terminal_interrupt_restores_cursor_and_streams(terminal):
   assert '\x1b[?25h' in terminal.getvalue()
 
 
-@pytest.mark.parametrize("width", [24, 80])
+@pytest.mark.parametrize("width", [24, 80, 100, 140, 240])
 def test_rich_layout_fits_terminal_width_and_does_not_parse_task_markup(width):
   from rich.console import Console
 
@@ -209,7 +323,8 @@ def test_rich_layout_fits_terminal_width_and_does_not_parse_task_markup(width):
                        "javascript:alert(1)", None, "task-123")
   console.print(_terminal_view(snapshot, 4, False))
   rendered = stream.getvalue()
-  assert all(len(line) <= width for line in rendered.splitlines())
+  assert all(len(line) <= min(width, 100) for line in rendered.splitlines())
+  assert len(next(line for line in rendered.splitlines() if "━" in line)) == min(width, 100)
   assert '[red]' in rendered
   assert 'javascript' not in rendered
   assert '%' not in rendered
@@ -271,8 +386,8 @@ def test_phase_header_continuous_bar_and_task_link():
   assert "StatsMapper · 44s · 88% · Iteration 9/10 · Preparing · Federating (10/10) · Aggregating · Finalizing" in plain
   bar_line = next(line for line in plain.splitlines() if "━" in line)
   assert set(bar_line) == {"━"}
-  assert len(bar_line) == 140
-  header = next(iter(view.renderables))
+  assert len(bar_line) == 100
+  header = next(iter(view.renderable.renderables))
   assert header.plain.startswith("StatsMapper · 44s · 88% · Iteration 9/10")
   active = next(span for span in header.spans if span.style == "bold dark_orange")
   assert header.plain[active.start:active.end] == "Aggregating"
@@ -281,8 +396,7 @@ def test_phase_header_continuous_bar_and_task_link():
   assert "Workflow" not in plain
 
 
-def test_local_contribution_counts_survive_later_phases_but_reset_next_iteration(notebook, monkeypatch):
-  monkeypatch.setattr(_progress.time, "monotonic", lambda: 0)
+def test_local_contribution_counts_survive_later_phases_but_reset_next_iteration(notebook, animation_clock):
   view = Progress()
   view.update("Federate", iteration=1, total=2, received=1, expected=2)
   view.update("Federate", iteration=1, total=2, received=2, expected=2)
@@ -366,6 +480,32 @@ def test_repeated_status_does_not_restart_pending_animation():
   assert animation.frame(1.4)[0].message == "Finalize"
 
 
+def test_fast_phase_updates_cannot_postpone_animation_indefinitely():
+  animation = _Animation()
+  for tick in range(100):
+    now = tick * 0.04
+    iteration = tick // 4 + 1
+    phase = list(_progress._PHASES)[tick % 4]
+    animation.update(_Snapshot("Task", phase, iteration, 25), now, False, now)
+    if now >= 0.6:
+      assert animation.frame(now)[0].iteration >= iteration - 4
+
+
+def test_local_progress_counts_completed_work_and_leaves_finalize_unfinished():
+  from ifed.player import _local_progress
+
+  updates = []
+  progress = SimpleNamespace(update=lambda phase, **values: updates.append(values))
+  for iteration in (1, 2):
+    for phase, received in (("Prepare", 0), ("Federate", 0), ("Federate", 1),
+                            ("Federate", 2), ("Aggregate", 2), ("Finalize", 2)):
+      _local_progress(progress, phase, iteration, 2, 2, received)
+  percentages = [update["percentage"] for update in updates]
+  assert percentages == [9, 18, 27, 36, 36, 45, 54, 63, 72, 81, 81, 90]
+  _local_progress(progress, "Federate", 3, None, 2, 1)
+  assert updates[-1]["percentage"] is None
+
+
 def test_completion_keeps_remaining_phases_through_result_download():
   animation = _Animation()
   animation.update(_Snapshot("Task", "Prepare", 1, 1, percentage=10), 0, False, 0)
@@ -430,13 +570,13 @@ def test_final_summary_uses_elapsed_time_after_animation(terminal, monkeypatch):
     view.update("Prepare", iteration=1, total=1)
     now[0] = 1.8
     view.update("Completed", finished=True)
-  assert "✓ Task · 2s · 100% · Iteration 1/1 · Completed" in Text.from_ansi(terminal.getvalue()).plain
+  assert "Task · 2s · 100% · Iteration 1/1 · Completed" in Text.from_ansi(terminal.getvalue()).plain
 
 
 def test_completed_header_keeps_live_field_order_without_phases():
   snapshot = _Snapshot("StatsMapper", "Completed", 10, 10, 2, 2)
-  header = next(iter(_terminal_view(snapshot, 48, True).renderables))
-  assert header.plain == "✓ StatsMapper · 48s · 100% · Iteration 10/10 · Completed"
+  header = next(iter(_terminal_view(snapshot, 48, True).renderable.renderables))
+  assert header.plain == "StatsMapper · 48s · 100% · Iteration 10/10 · Completed"
 
 
 def test_submission_handoff_reuses_live_display(terminal):
@@ -492,10 +632,10 @@ def test_success_keeps_live_bar_until_operation_finishes(terminal):
   with view.operation():
     view.update("Computation completed", iteration=1, total=1, finished=True)
     frame = view._renderer._frame()
-    assert len(list(frame.renderables)) == 2
-    assert "✓" not in next(iter(frame.renderables)).plain
+    assert len(list(frame.renderable.renderables)) == 2
+    assert "✓" not in next(iter(frame.renderable.renderables)).plain
     view.update("Downloading result")
-    assert len(list(view._renderer._frame().renderables)) == 2
+    assert len(list(view._renderer._frame().renderable.renderables)) == 2
     view.update("Completed", finished=True)
 
 

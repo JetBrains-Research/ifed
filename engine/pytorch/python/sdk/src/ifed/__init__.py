@@ -30,9 +30,11 @@ from ifed.builder import (
 from ifed.builder.hooks import Loss
 from ifed.builder.strategies import FedAvg, FedSgd, MetricAgg, Strategy
 from ifed._params import dump_params, load_params
+from ifed import cli
 
 
 __all__ = [
+  "cli",
   "Dataset", "_DatasetMeta",
   "Integer", "Float", "Boolean", "String", "Categorical",
   "Tokenizer",

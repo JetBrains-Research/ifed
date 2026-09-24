@@ -1,4 +1,3 @@
-import os
 from pathlib import Path
 
 import torch
@@ -47,21 +46,20 @@ def drpo(output: ifed.Output, target: ifed.Target) -> torch.Tensor:
   return reward_loss + 0.01 * kl
 
 
-def run_preferences(server):
-  if server == "local":
+def run_preferences(args):
+  if args.ifed.datastore.server is None:
     iris = Iris.from_parquet(Path(__file__).with_name("iris.parquet"))
-    store = ifed.LocalDatastore(datasets=[iris, iris])
+    store = ifed.LocalDatastore(datasets=[iris] * args.ifed.datastore.cardinality)
   else:
-    store = ifed.FederatedDatastore(server=server, cardinality=2,
-      population=os.environ.get("IFED_POPULATION", "/hive"))
+    store = ifed.FederatedDatastore(**args.ifed.datastore)
   for objective in (dpo, drpo):
     net = Policy()
     frozen = {name: value.clone() for name, value in net.reference.state_dict().items()}
     plan = ifed.build_train(net=net, source=source, target="label", loss=objective,
       strategy=ifed.FedAvg(optimizer=ifed.Optimizer.AdamW(lr=0.01), local_epochs=2))
-    with ifed.submit(plan, store, iterations=2) as task:
+    with ifed.submit(plan, store, **(args.ifed.submit | {"attach_to": None})) as task:
       result = task.result()
-    assert result.round == 2 and result.params
+    assert result.round == args.ifed.submit.iterations and result.params
     assert all(name.startswith("policy.") for name in result.params)
     net.load_state_dict(result.params, strict=False)
     assert all(torch.equal(value, frozen[name]) for name, value in net.reference.state_dict().items())

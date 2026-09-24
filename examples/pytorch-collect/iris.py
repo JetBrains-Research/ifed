@@ -1,5 +1,5 @@
+import argparse
 import json
-import os
 import sys
 from pathlib import Path
 from typing import Dict, List, NamedTuple
@@ -84,19 +84,21 @@ def reduce(states: List[Stats]) -> Scale:
     classes=classes,
   )
 
-def datastore(target: str):
-  if target == "local":
+def datastore(options):
+  if options.server is None:
     iris = Iris.from_parquet(Path(__file__).with_name("iris.parquet"))
-    return ifed.LocalDatastore(datasets=[iris, iris])
-  return ifed.FederatedDatastore(server=target, population=os.environ.get("IFED_POPULATION", "/hive"), cardinality=2)
+    return ifed.LocalDatastore(datasets=[iris] * options.cardinality)
+  return ifed.FederatedDatastore(**options)
 
 def main(argv: list) -> int:
-  target = argv[1] if len(argv) > 1 else os.environ.get("IFED_SERVER", "local")
+  parser = argparse.ArgumentParser(description="Collect Iris statistics")
+  parser.set_defaults(population="/hive")
+  args = ifed.cli.parse_args(parser, argv[1:])
   plan = ifed.build_collect(
     map=StatsMapper(["setosa", "versicolor", "virginica"]),
     reduce=reduce,
   )
-  with ifed.submit(plan, datastore(target)) as task:
+  with ifed.submit(plan, datastore(args.ifed.datastore), **args.ifed.submit) as task:
     scale = task.result()
   print(f"rows: {scale.rows}")
   for name in sorted(scale.means):

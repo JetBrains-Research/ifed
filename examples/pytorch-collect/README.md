@@ -9,10 +9,10 @@ From this directory:
 ```bash
 uv sync
 ./setup.sh
-uv run python iris.py local
+uv run python iris.py --server local
 ```
 
-For a local server and two agents:
+For a local simulation:
 
 ```bash
 ./run.sh simulation

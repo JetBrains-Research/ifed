@@ -1,5 +1,4 @@
 import argparse
-import os
 import sys
 from pathlib import Path
 from typing import Dict
@@ -37,19 +36,19 @@ def accuracy(output: Output, target: Target) -> Scores:
   out: Scores = {"acc": hits / float(target.size(0))}
   return out
 
-def train(store) -> Dict[str, torch.Tensor]:
+def train(store, options) -> Dict[str, torch.Tensor]:
   plan = ifed.build_train(
     net=IrisNet(),
     source=Iris, target="species",
     loss=Loss.cross_entropy,
     strategy=FedAvg(optimizer=Optimizer.Sgd(lr=0.05, momentum=0.9), local_epochs=5),
   )
-  with ifed.submit(plan, store, iterations=5) as task:
+  with ifed.submit(plan, store, **options) as task:
     state = task.result()
   print(f"trained:  loss={state.metrics.scalars['loss']:.3f} -- a training round reports its own")
   return state.params
 
-def measure(params: Dict[str, torch.Tensor], store):
+def measure(params: Dict[str, torch.Tensor], store, options):
   net = IrisNet()
   net.load_state_dict(params)
   plan = ifed.build_evaluate(
@@ -58,24 +57,21 @@ def measure(params: Dict[str, torch.Tensor], store):
     evaluate=accuracy,
     metrics=MulticlassMetrics(CLASSES).register(avg=["acc"]),
   )
-  with ifed.submit(plan, store) as task:
+  with ifed.submit(plan, store, **(options | {"iterations": 1, "attach_to": None})) as task:
     return task.result()
 
-def datastore(target: str):
-  if target == "local":
+def datastore(options):
+  if options.server is None:
     iris = Iris.from_parquet(Path(__file__).with_name("iris.parquet"))
-    return ifed.LocalDatastore(datasets=[iris, iris])
-  return ifed.FederatedDatastore(server=target, population=os.environ.get("IFED_POPULATION", "/hive"), cardinality=2)
+    return ifed.LocalDatastore(datasets=[iris] * options.cardinality)
+  return ifed.FederatedDatastore(**options)
 
 def main(argv: list) -> int:
   parser = argparse.ArgumentParser()
-  parser.add_argument("server", nargs="?", default=os.environ.get("IFED_SERVER", "local"))
-  parser.add_argument("--metrics", choices=["trackio"])
-  args = parser.parse_args(argv[1:])
-  if args.server == "local" and args.metrics:
-    parser.error("--metrics requires a server")
-  store = datastore(args.server)
-  state = measure(train(store), store)
+  parser.set_defaults(population="/hive", iterations=5)
+  args = ifed.cli.parse_args(parser, argv[1:])
+  store = datastore(args.ifed.datastore)
+  state = measure(train(store, args.ifed.submit), store, args.ifed.submit)
   scalars = state.metrics.scalars
   print(f"measured: acc={scalars['acc']:.3f} over n={scalars['n']:.0f} rows -- every row held, "
         f"under the plain name accuracy() returned")
@@ -85,7 +81,7 @@ def main(argv: list) -> int:
   print(f"loss reported: {'loss' in scalars}, parameters returned: {state.params}")
   assert state.params is None and "loss" not in scalars
   from binary import run
-  run(store, args.metrics)
+  run(store, args.ifed.submit | {"iterations": 2, "attach_to": None})
   return 0
 
 if __name__ == "__main__":

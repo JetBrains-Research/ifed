@@ -1,4 +1,4 @@
-import os
+import argparse
 import sys
 from pathlib import Path
 from typing import List, NamedTuple
@@ -43,18 +43,20 @@ def combine(states: List[Totals]) -> Totals:
   return Totals(flowers=flowers, sepal_length=sepal_length, count=count)
 
 
-def main(server):
+def main(argv=None):
+  parser = argparse.ArgumentParser(description="Collect from two datasets")
+  parser.set_defaults(population="/hive")
+  args = ifed.cli.parse_args(parser, argv)
   plan = ifed.build_collect(map=summarize, reduce=combine)
-  if server == "local":
+  if args.ifed.datastore.server is None:
     datasets = [
       Iris.from_parquet(Path(__file__).with_name("iris.parquet")),
       Counts.from_rows([{"count": 5}, {"count": 3}, {"count": 7}]),
     ]
-    store = ifed.LocalDatastore(datasets=datasets * 2)
+    store = ifed.LocalDatastore(datasets=datasets * args.ifed.datastore.cardinality)
   else:
-    store = ifed.FederatedDatastore(server=server, cardinality=2,
-      population=os.environ.get("IFED_POPULATION", "/hive"))
-  with ifed.submit(plan, store) as task:
+    store = ifed.FederatedDatastore(**args.ifed.datastore)
+  with ifed.submit(plan, store, **args.ifed.submit) as task:
     totals = task.result()
   assert totals.flowers > 0, "No Iris rows were collected"
   print("Flowers:", totals.flowers)
@@ -63,4 +65,4 @@ def main(server):
 
 
 if __name__ == "__main__":
-  main(sys.argv[1] if len(sys.argv) > 1 else os.environ.get("IFED_SERVER", "local"))
+  main(sys.argv[1:])

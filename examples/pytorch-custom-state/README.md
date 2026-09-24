@@ -11,10 +11,10 @@ From this directory:
 ```bash
 uv sync
 ./setup.sh
-uv run python main.py local
+uv run python main.py --server local
 ```
 
-For a local server and two agents:
+For a local simulation:
 
 ```bash
 ./run.sh simulation

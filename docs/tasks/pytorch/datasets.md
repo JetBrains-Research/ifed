@@ -40,7 +40,7 @@ rows = Iris.from_rows([
 
 ## Give each local agent its own data
 
-A `LocalDatastore` entry represents one agent. The quickstart reuses the same rows twice to check execution. For two separate data files, use:
+A `LocalDatastore` entry represents one agent. The quickstart uses one local agent. For two separate data files, use:
 
 ```python
 store = ifed.LocalDatastore(datasets=[

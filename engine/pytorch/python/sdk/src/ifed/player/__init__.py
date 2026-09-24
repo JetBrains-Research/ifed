@@ -377,11 +377,22 @@ def _compile(task_dir: str, work_dir: str, input_dir: str | None = None):
   )
 
 
+def _local_progress(progress, phase, iteration, total, agents, received=0):
+  percentage = None
+  if total:
+    units = 3 + agents
+    completed = {"Prepare": 0, "Federate": 1 + received,
+                 "Aggregate": 1 + agents, "Finalize": 2 + agents}[phase]
+    percentage = (1 + (iteration - 1) * units + completed) * 100 // (1 + total * units)
+  progress.update(phase, iteration=iteration, total=total, received=received,
+                  expected=agents, percentage=percentage)
+
+
 def _run_agents(model_pt, config_json, agent_state_path, agent_dirs, work_dir, device,
                 progress, iteration, total):
   agent_result_paths = []
   for a, ds_dir in enumerate(agent_dirs):
-    progress.update("Federate", iteration=iteration, total=total, received=a, expected=len(agent_dirs))
+    _local_progress(progress, "Federate", iteration, total, len(agent_dirs), a)
     result_path = os.path.join(work_dir, f"agent_result_{a}.pt")
     agent_train(
       model_path=model_pt,
@@ -392,7 +403,7 @@ def _run_agents(model_pt, config_json, agent_state_path, agent_dirs, work_dir, d
       device=device,
     )
     agent_result_paths.append(result_path)
-    progress.update("Federate", iteration=iteration, total=total, received=a + 1, expected=len(agent_dirs))
+    _local_progress(progress, "Federate", iteration, total, len(agent_dirs), a + 1)
   return agent_result_paths
 
 
@@ -597,7 +608,7 @@ class Run:
   def step(self) -> Any:
     """Run one iteration and return the server state it produced."""
     agent_state_path = os.path.join(self.work_dir, "agent_state.pt")
-    self._progress.update("Prepare", iteration=self.iteration + 1, total=self._iterations)
+    _local_progress(self._progress, "Prepare", self.iteration + 1, self._iterations, self.agents)
     self._abi.prepare(self._server_state_path, agent_state_path, self._inter_state_path)
 
     agent_result_paths = _run_agents(
@@ -605,10 +616,10 @@ class Run:
       self.device, self._progress, self.iteration + 1, self._iterations,
     )
 
-    self._progress.update("Aggregate", iteration=self.iteration + 1, total=self._iterations)
+    _local_progress(self._progress, "Aggregate", self.iteration + 1, self._iterations, self.agents, self.agents)
     self._abi.aggregate(agent_result_paths, self._aggr_state_path)
 
-    self._progress.update("Finalize", iteration=self.iteration + 1, total=self._iterations)
+    _local_progress(self._progress, "Finalize", self.iteration + 1, self._iterations, self.agents, self.agents)
     self._abi.finalize(self._aggr_state_path, self._inter_state_path, self._server_state_path)
     self.iteration += 1
     return self.state()

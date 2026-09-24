@@ -8,10 +8,10 @@ From this directory:
 
 ```bash
 uv sync
-uv run python reviews.py local
+uv run python reviews.py --server local
 ```
 
-For a local server and two agents:
+For a local simulation:
 
 ```bash
 ./run.sh simulation
@@ -25,17 +25,17 @@ Tracing can bake device constants into the graph. This example traces on the sel
 ## Attach and continue
 
 ```bash
-uv run python reviews.py stgn --iterations 1 --keep-running
+uv run python reviews.py --server stgn --iterations 1 --no-cancel-on-exit
 # Copy the printed task ID, then continue to a total of three successful iterations:
-uv run python reviews.py stgn --attach TASK_ID --iterations 3
+uv run python reviews.py --server stgn --attach-to TASK_ID --iterations 3
 ```
 
-`--keep-running` leaves the remote session open, including when waiting is interrupted.
+`--no-cancel-on-exit` leaves the remote session open, including when waiting is interrupted.
 The script builds its local plan and passes `attach_to` to `ifed.session`. Attachment uses
 that plan to decode state and follows an in-flight iteration before starting the next.
 The remote task keeps its submitted plan.
 `--iterations` is the total desired successful iteration count. The attached run closes the session
-when it exits unless `--keep-running` is supplied again. A failed or cancelled latest iteration
+when it exits unless `--no-cancel-on-exit` is supplied again. A failed or cancelled latest iteration
 is reported by `result()`; the SDK permits a subsequent `step()` to retry from the last success.
 The server must include the attachment endpoint. Local execution does not support attachment.
 

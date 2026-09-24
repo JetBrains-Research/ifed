@@ -79,12 +79,11 @@ def build(net: nn.Module) -> ifed.Plan:
     strategy=Gradients(),
   )
 
-def datastore(target: str):
-  cardinality = 2
-  if target == "local":
+def datastore(options):
+  if options.server is None:
     iris = Iris.from_parquet(Path(__file__).with_name("iris.parquet"))
-    return ifed.LocalDatastore(datasets=[iris] * cardinality)
-  return ifed.FederatedDatastore(server=target, population=os.environ.get("IFED_POPULATION", "/hive"), cardinality=cardinality)
+    return ifed.LocalDatastore(datasets=[iris] * options.cardinality)
+  return ifed.FederatedDatastore(**options)
 
 def norm(gradients: Dict[str, torch.Tensor]) -> float:
   return float(torch.stack([tensor.norm() for tensor in gradients.values()]).norm())
@@ -99,22 +98,15 @@ def save_client_state(path: Path, task_id: str, optimizer: ClientOptimizer, roun
 
 def main(argv: list) -> int:
   parser = argparse.ArgumentParser(description="Resumable sessions with a client-side Adam optimizer")
-  parser.add_argument("server", nargs="?", default=os.environ.get("IFED_SERVER", "local"))
-  parser.add_argument("--attach", metavar="TASK_ID")
-  parser.add_argument("--iterations", type=int, default=ITERATIONS, help="total successful iterations")
-  parser.add_argument("--keep-running", action="store_true", help="leave the remote session open")
+  parser.set_defaults(population="/hive", iterations=ITERATIONS)
   parser.add_argument("--state", type=Path, metavar="PATH",
                       default=Path(__file__).with_name("client-state.pt"), help="client state file")
-  args = parser.parse_args(argv[1:])
-  if args.iterations < 1:
-    parser.error("--iterations must be positive")
-  if args.attach and args.server == "local":
-    parser.error("--attach requires a remote server")
+  args = ifed.cli.parse_args(parser, argv[1:])
   net = IrisNet()
   client_state = None
-  if args.attach:
+  if args.ifed.session.attach_to:
     client_state = torch.load(args.state, map_location="cpu", weights_only=True)
-    if client_state["task_id"] != args.attach:
+    if client_state["task_id"] != args.ifed.session.attach_to:
       parser.error("the saved state belongs to another task; pass its --state path")
     net.load_state_dict(client_state["weights"])
   optimizer = ClientOptimizer(net, lr=LR)
@@ -122,8 +114,7 @@ def main(argv: list) -> int:
   if client_state is not None:
     optimizer.optimizer.load_state_dict(client_state["optimizer"])
     applied_round = client_state["round"]
-  with ifed.session(build(net), datastore(args.server), attach_to=args.attach,
-                    cancel_on_exit=not args.keep_running) as run:
+  with ifed.session(build(net), datastore(args.ifed.datastore), **args.ifed.session) as run:
     print(f"task: {run.task_id}; client state: {args.state}")
     if client_state is None:
       save_client_state(args.state, run.task_id, optimizer, applied_round)
@@ -139,7 +130,7 @@ def main(argv: list) -> int:
         print(f"iteration {run.iteration}: acc={state.metrics.after_train('acc'):.3f}, |grad|={gradient_norm:.4f}")
         if gradient_norm < 1e-4:
           break
-      if applied_round >= args.iterations:
+      if applied_round >= args.ifed.submit.iterations:
         break
       state = run.step(ServerState(
         params={name: value.detach().clone() for name, value in optimizer.weights.items()},

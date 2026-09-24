@@ -1,6 +1,6 @@
 # Notebook-defined training
 
-The notebook defines its dataset and network in cells, builds a plan with `build_train`, submits it, and loads the trained weights. Set `IFED_SERVER` to target a federation; it defaults to local execution. The harness executes the notebook and fails on cell errors.
+The notebook defines its dataset and network in cells, builds a plan with `build_train`, submits it, and loads the trained weights. Leave `IFED_SERVER` unset for local execution (`server=None`), or set it to a server alias or URL for federation. The harness executes the notebook and fails on cell errors.
 
 ## Run
 
@@ -12,7 +12,7 @@ uv sync
 uv run jupyter lab iris.ipynb
 ```
 
-For a local server and two agents:
+For a local simulation:
 
 ```bash
 ./run.sh simulation

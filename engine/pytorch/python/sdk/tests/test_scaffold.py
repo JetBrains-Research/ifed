@@ -30,13 +30,13 @@ def test_remote_arguments_reach_submission(scaffold, monkeypatch):
   monkeypatch.setattr(scaffold.torch, "save", Mock())
   scaffold.main([
     "--server", "stgn", "--population", "/hive", "--cardinality", "4",
-    "--version", "251.*", "--iterations", "5", "--assign-separation", "2",
+    "--version", "251.*", "--iterations", "5", "--assign-delta", "2",
     "--cpu-count", "8", "--memory-mb", "4096", "--disk-available-mb", "8192",
-    "--gpu", "false", "--gpu-memory-mb", "2048", "--sandbox-heap-mb", "1024",
-    "--os", "linux, macos", "--arch", "amd64,aarch64", "--gpu-name", "A100, H100",
-    "--engine-version", "3.*, 4.*", "--runtime-version", "2.*",
-    "--dataset", '{"name":"Flowers","alias":"Iris","min_count":10,"slice":100,"version":"1.*"}',
-    "--dataset", '{"name":"Other"}',
+    "--no-gpu", "--gpu-memory-mb", "2048", "--sandbox-heap-mb", "1024",
+    "--platform", "linux", "macos", "--arch", "amd64", "aarch64", "--gpu-name", "A100", "H100",
+    "--engine-version", "3.*", "4.*", "--runtime-version", "2.*",
+    "--datasets", '{"name":"Flowers","alias":"Iris","min_count":10,"slice":100,"version":"1.*"}',
+    '{"name":"Other"}',
     "--metrics", "trackio", "--metrics-project", "iris-demo",
   ])
   expected = ifed.FederatedDatastore(
@@ -49,13 +49,14 @@ def test_remote_arguments_reach_submission(scaffold, monkeypatch):
       ifed.FederatedDataset(name="Other"),
     ],
   )
-  submit.assert_called_once_with(plan, expected, iterations=5, metrics="trackio", metrics_project="iris-demo")
+  submit.assert_called_once_with(plan, expected, iterations=5, metrics="trackio", metrics_project="iris-demo",
+                                 attach_to=None, keep=False, cancel_on_exit=True, device="auto", progress="auto")
 
 
 def test_omitted_options_preserve_sdk_defaults(scaffold):
   args = scaffold.parse_args(["--server", "prod"])
   assert scaffold.datastore(args) == ifed.FederatedDatastore(server="prod")
-  assert args.metrics is None and args.metrics_project is None
+  assert args.ifed.submit["metrics"] is None and args.ifed.submit["metrics_project"] is None
 
 
 def test_local_cardinality_controls_agent_count(scaffold):
@@ -65,18 +66,19 @@ def test_local_cardinality_controls_agent_count(scaffold):
 
 
 @pytest.mark.parametrize("options", [
-  ["--population", "/hive"], ["--gpu", "false"], ["--metrics", "stdout"],
-  ["--dataset", '{"name":"Iris"}'],
+  ["--population", "/hive"], ["--no-gpu"], ["--metrics", "stdout"],
+  ["--datasets", '{"name":"Iris"}'],
 ])
 def test_remote_settings_are_not_silently_ignored_locally(scaffold, options):
-  with pytest.raises(ValueError, match="remote --server"):
+  with pytest.raises(SystemExit) as error:
     scaffold.datastore(scaffold.parse_args(options))
+  assert error.value.code == 2
 
 
 @pytest.mark.parametrize("options", [
-  ["--dataset", "not-json"], ["--dataset", "[]"], ["--dataset", '{"name":"Iris","unknown":1}'],
+  ["--datasets", "not-json"], ["--datasets", "[]"], ["--datasets", '{"name":"Iris","unknown":1}'],
   ["--gpu", "maybe"], ["--iterations", "0"], ["--cardinality", "0"],
-  ["--os", "linux,,macos"], ["--metrics-project", "no-backend"],
+  ["--assign-delta", "-1"], ["--metrics-project", "no-backend"],
 ])
 def test_malformed_options_fail_at_argument_parsing(scaffold, options):
   with pytest.raises(SystemExit) as error:

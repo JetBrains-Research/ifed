@@ -1,5 +1,4 @@
 import argparse
-import os
 import sys
 import warnings
 from pathlib import Path
@@ -100,31 +99,27 @@ def build(device: str) -> ifed.Plan:
     strategy=FedAvg(optimizer=Optimizer.Adam(lr=0.002), local_epochs=4),
   )
 
-def datastore(target: str):
-  if target == "local":
+def datastore(options):
+  if options.server is None:
     reviews = Reviews.from_rows(rows())
-    return ifed.LocalDatastore(datasets=[reviews, reviews])
-  return ifed.FederatedDatastore(server=target, population=os.environ.get("IFED_POPULATION", "/hive"), cardinality=2, gpu=False)
+    return ifed.LocalDatastore(datasets=[reviews] * options.cardinality)
+  return ifed.FederatedDatastore(**(options | {"gpu": False if options.gpu is None else options.gpu}))
 
 def main(argv: list) -> int:
   parser = argparse.ArgumentParser(description="Text training with resumable sessions")
-  parser.add_argument("server", nargs="?", default=os.environ.get("IFED_SERVER", "local"))
-  parser.add_argument("--attach", metavar="TASK_ID")
-  parser.add_argument("--iterations", type=int, default=ITERATIONS, help="total successful iterations")
-  parser.add_argument("--keep-running", action="store_true", help="leave the remote session open")
-  args = parser.parse_args(argv[1:])
-  if args.iterations < 1:
-    parser.error("--iterations must be positive")
-  if args.attach and args.server == "local":
-    parser.error("--attach requires a remote server")
-  store = datastore(args.server)
-  device = detect_device() if isinstance(store, ifed.LocalDatastore) else "cpu"
+  parser.set_defaults(population="/hive", iterations=ITERATIONS)
+  args = ifed.cli.parse_args(parser, argv[1:])
+  if args.ifed.datastore.gpu is True:
+    parser.error("this example traces remote models on CPU; use --no-gpu")
+  store = datastore(args.ifed.datastore)
+  device = args.ifed.session.device
+  if device == "auto":
+    device = detect_device() if isinstance(store, ifed.LocalDatastore) else "cpu"
   print(f"tracing on {device}")
-  with ifed.session(build(device), store, attach_to=args.attach,
-                    cancel_on_exit=not args.keep_running) as run:
+  with ifed.session(build(device), store, **args.ifed.session) as run:
     print(f"task: {run.task_id}")
     state = run.result()
-    while state.round < args.iterations:
+    while state.round < args.ifed.submit.iterations:
       state = run.step().result()
       acc = state.metrics.after_train("acc")
       print(f"iteration {run.iteration}: round={state.round}, acc={acc:.3f}")

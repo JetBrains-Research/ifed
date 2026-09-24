@@ -20,6 +20,46 @@ _PHASES = {"Prepare": "Preparing", "Federate": "Federating",
            "Aggregate": "Aggregating", "Finalize": "Finalizing"}
 _SUCCEEDED = {"Completed", "Computation completed", "Iteration completed"}
 
+_NOTEBOOK_STYLE = """<style>
+.ifed-progress {
+  --ifed-ink: var(--jp-ui-font-color1, light-dark(#24262b, #f0f0f2));
+  --ifed-muted: var(--jp-ui-font-color2, light-dark(#646971, #aeb2ba));
+  --ifed-paper: var(--jp-layout-color0, light-dark(#fff, #202124));
+  --ifed-line: var(--jp-border-color2, light-dark(#e4e6ea, #40434a));
+  --ifed-track: var(--jp-layout-color2, light-dark(#edeef1, #393c43));
+  --ifed-accent: light-dark(#b95208, #ffac65);
+  --ifed-fill: light-dark(#e57827, #efa15e);
+  --ifed-error: light-dark(#b32631, #ff9ba4);
+  width: 100%; max-width: 720px; box-sizing: border-box; padding: 20px;
+  border: 1px solid var(--ifed-line); border-radius: 10px; margin: 8px 0;
+  background: var(--ifed-paper); color: var(--ifed-ink);
+  font-family: var(--jp-ui-font-family, sans-serif); font-size: 14px; line-height: 1.5;
+}
+[data-jp-theme-light="true"] .ifed-progress { color-scheme: light; }
+[data-jp-theme-light="false"] .ifed-progress { color-scheme: dark; }
+.ifed-progress-header, .ifed-progress-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.ifed-progress-header { justify-content: space-between; }
+.ifed-progress .ifed-progress-title { color: var(--ifed-ink); font-size: 16px; font-weight: bold; overflow-wrap: anywhere; min-width: 0; }
+.ifed-progress-iteration { color: var(--ifed-muted); }
+.ifed-progress-figures { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ifed-progress-status { color: var(--ifed-accent); font-weight: bold; overflow-wrap: anywhere; }
+.ifed-progress-error { color: var(--ifed-error); }
+.ifed-progress-phases { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 14px; }
+.ifed-progress-phase { display: inline-flex; align-items: center; gap: 7px; color: var(--ifed-muted); font-size: 13px; }
+.ifed-progress-phase::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ifed-track); }
+.ifed-progress-phase.past::before { background: var(--ifed-muted); }
+.ifed-progress-phase[aria-current="step"] { color: var(--ifed-accent); font-weight: bold; }
+.ifed-progress-phase[aria-current="step"]::before { background: var(--ifed-fill); }
+.ifed-progress-track { height: 6px; border-radius: 6px; background: var(--ifed-track); overflow: hidden; margin-top: 14px; }
+.ifed-progress-fill { height: 100%; border-radius: inherit; background: var(--ifed-fill); }
+.ifed-progress-pulse { width: 25%; animation: ifed-progress-pulse 1.5s ease-in-out infinite alternate; }
+@keyframes ifed-progress-pulse { from { transform: translateX(0); } to { transform: translateX(300%); } }
+@media (prefers-reduced-motion: reduce) { .ifed-progress-pulse { animation: none; } }
+.ifed-progress-links { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 14px; font-size: 12px; overflow-wrap: anywhere; }
+.ifed-progress-links a { color: var(--jp-content-link-color, light-dark(#365b96, #a5c6ff)); text-decoration: none; }
+.ifed-progress-links a:hover { text-decoration: underline; }
+</style>"""
+
 
 @dataclass(frozen=True)
 class _Snapshot:
@@ -46,31 +86,56 @@ class _Snapshot:
       parts.append(f"{self.percentage}%")
     return " · ".join(parts)
 
-  def html(self, elapsed):
-    parts = [f"<b>{html.escape(self.title)}</b>", html.escape(self.message), f"{int(elapsed)}s"]
-    body = " · ".join(parts)
-    if self.task_id and self.task_id != self.title:
+  def html(self, elapsed, finished):
+    succeeded = finished and self.message in _SUCCEEDED
+    percentage = 100 if succeeded and self.total else self.percentage
+    title = html.escape(self.title)
+    heading = f'<strong class="ifed-progress-title">{title}</strong>'
+    if self.iteration is not None:
+      iteration = f"Iteration {self.iteration}" + (f"/{self.total}" if self.total else "")
+      heading += f'<span class="ifed-progress-iteration">{iteration}</span>'
+    if finished or self.message not in _PHASES:
+      message = "Completed" if succeeded else html.escape(self.message)
+      error = " ifed-progress-error" if finished and not succeeded else ""
+      heading += f'<span class="ifed-progress-status{error}">{message}</span>'
+    figures = f"{int(elapsed)}s" + (f" · {percentage}%" if percentage is not None else "")
+    body = (f'<div class="ifed-progress-header"><div class="ifed-progress-heading">{heading}</div>'
+            f'<span class="ifed-progress-figures">{figures}</span></div>')
+    received = max(0, min(self.received or 0, self.expected or 0))
+    if not finished and self.message in _PHASES:
+      phases = []
+      current = list(_PHASES).index(self.message)
+      for index, (phase, label) in enumerate(_PHASES.items()):
+        if phase == "Federate" and self.expected and self.expected > 0:
+          label += f" ({received}/{self.expected})"
+        past = " past" if index < current else ""
+        active = ' aria-current="step"' if index == current else ""
+        phases.append(f'<span class="ifed-progress-phase{past}"{active}>{label}</span>')
+      body += '<div class="ifed-progress-phases" aria-label="Iteration phases">' + "".join(phases) + '</div>'
+    if not finished:
+      value, total, label = percentage, 100, "Overall task progress"
+      if value is None and self.expected and self.expected > 0:
+        value, total, label = received, self.expected, "Contributions"
+      if value is None:
+        attributes = f'aria-valuetext="{html.escape(self.message, quote=True)}"'
+        fill = '<div class="ifed-progress-fill ifed-progress-pulse"></div>'
+      else:
+        attributes = f'aria-valuemin="0" aria-valuemax="{total}" aria-valuenow="{value}"'
+        fill = f'<div class="ifed-progress-fill" style="width:{max(0, min(value / total * 100, 100)):g}%"></div>'
+      body += f'<div class="ifed-progress-track" role="progressbar" aria-label="{label}" {attributes}>{fill}</div>'
+    links = []
+    if self.task_id:
       label = "Task " + html.escape(self.task_id)
       if _web_url(self.url):
         label = f'<a href="{html.escape(self.url, quote=True)}" target="_blank" rel="noopener">{label}</a>'
-      body += f"<div>{label}</div>"
-    if self.iteration is not None:
-      body += f"<div>Iteration {self.iteration}" + (f" of {self.total}" if self.total else "") + "</div>"
-    if self.percentage is not None:
-      body += (f'<div><progress value="{self.percentage}" max="100"></progress> '
-               f"{self.percentage}%</div>")
-    if self.expected is not None and self.expected > 0:
-      received = max(0, min(self.received or 0, self.expected))
-      body += (f'<div>Contributions <progress value="{received}" max="{self.expected}"></progress> '
-               f"{received} / {self.expected}</div>")
-    links = []
-    for label, link in (("Workflow", self.url if not self.task_id or self.task_id == self.title else None),
+      links.append(label)
+    for label, link in (("Workflow", self.url if not self.task_id else None),
                         ("Metrics", self.metrics_url)):
       if _web_url(link):
         links.append(f'<a href="{html.escape(link, quote=True)}" target="_blank" rel="noopener">{label}</a>')
     if links:
-      body += "<div>" + " · ".join(links) + "</div>"
-    return '<div style="padding:8px 0">' + body + "</div>"
+      body += '<div class="ifed-progress-links">' + "".join(links) + "</div>"
+    return _NOTEBOOK_STYLE + '<div class="ifed-progress" role="status">' + body + '</div>'
 
 
 class Progress:
@@ -201,9 +266,30 @@ class _Notebook:
   def __init__(self, display, html_type):
     self._display, self._html_type = display, html_type
     self._handle = None
+    self._last = None
+    self._animation = _Animation()
 
   def render(self, snapshot, elapsed, finished):
-    content = self._html_type(snapshot.html(elapsed))
+    if snapshot.message == "Computation completed":
+      finished = False
+      if snapshot.total:
+        snapshot = replace(snapshot, percentage=100)
+    elif (snapshot.message == "Downloading result" and self._last is not None
+          and snapshot.iteration == self._last.iteration):
+      snapshot = replace(snapshot, percentage=self._last.percentage)
+    now = time.monotonic()
+    self._animation.update(snapshot, elapsed, finished, now)
+    while True:
+      self._draw(*self._animation.frame(now))
+      remaining = self._animation.started + self._animation.duration - now
+      if remaining <= 0:
+        break
+      time.sleep(min(1 / 30, remaining))
+      now = time.monotonic()
+    self._last = self._animation.target
+
+  def _draw(self, snapshot, elapsed, finished):
+    content = self._html_type(snapshot.html(elapsed, finished))
     if self._handle is None:
       self._handle = self._display(content, display_id=True)
       if self._handle is None:
@@ -246,11 +332,14 @@ class _Animation:
     self.target = None
     self.frames = []
     self.started = self.duration = self.elapsed_origin = 0.0
+    self.transition_started = 0.0
     self.finished = False
     self.from_percentage = None
 
   def update(self, snapshot, elapsed, finished, now):
     current = self.frame(now)[0] if self.target is not None else None
+    if now >= self.started + self.duration:
+      self.transition_started = now
     after_phases = snapshot.message in _SUCCEEDED or snapshot.message == "Downloading result"
     if (after_phases and snapshot.expected is None and self.target is not None
         and snapshot.iteration == self.target.iteration):
@@ -296,7 +385,8 @@ class _Animation:
           if advanced and previous.expected is not None and previous.received != previous.expected:
             self.frames.append(replace(previous, received=previous.expected))
         self.frames.append(frame)
-      self.duration = min(0.6, 0.12 * (len(self.frames) - 1))
+      self.duration = min(max(0, self.transition_started + 0.6 - now),
+                          0.12 * (len(self.frames) - 1))
     elif current.percentage is not None and snapshot.percentage is not None and current.percentage != snapshot.percentage:
       self.duration = 0.24
 
@@ -419,6 +509,7 @@ class _Bar:
 
 def _terminal_view(snapshot, elapsed, finished):
   from rich.console import Group
+  from rich.constrain import Constrain
   from rich.progress_bar import ProgressBar
   from rich.text import Text
 
@@ -426,8 +517,8 @@ def _terminal_view(snapshot, elapsed, finished):
   succeeded = finished and snapshot.message in _SUCCEEDED
   percentage = 100 if succeeded and snapshot.total else snapshot.percentage
   header = Text(style="white" if succeeded else "dark_orange" if finished else "")
-  if finished:
-    header.append("✓ " if succeeded else "• ", style="dark_orange")
+  if finished and not succeeded:
+    header.append("• ", style="dark_orange")
   header.append(snapshot.title, style="bold")
   detail_style = "dim" if finished and not succeeded else "white"
   header.append(f" · {int(elapsed)}s", style=detail_style)
@@ -473,7 +564,7 @@ def _terminal_view(snapshot, elapsed, finished):
       links.append(label, style=f"link {url}")
   if links:
     rows.append(links)
-  return Group(*rows)
+  return Constrain(Group(*rows), width=100)
 
 
 def _web_url(url):

@@ -43,6 +43,54 @@ with ifed.submit(plan, store, iterations=5) as task:
 
 Here `plan` is the result of your builder. `state` is the final iteration's result. Save weights with `torch.save(state.params, "model.pt")`, or process metrics and custom results using ordinary Python.
 
+## Share command-line options
+
+Use `ifed.cli.parse_args()` to add SDK options alongside your script's own arguments:
+
+```python
+import argparse
+import ifed
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--optimizer", default="adamw")
+parser.set_defaults(server="stgn", iterations=3, population="/hive")
+args = ifed.cli.parse_args(parser)
+
+store = ifed.FederatedDatastore(**args.ifed.datastore)
+with ifed.submit(build(args.optimizer), store, **args.ifed.submit) as task:
+    state = task.result()
+```
+
+Here `build(optimizer)` is your plan builder. Your arguments remain at `args.optimizer`;
+SDK arguments are mappings under `args.ifed.datastore`, `args.ifed.submit`, and
+`args.ifed.session`. Read or change individual values as attributes, such as
+`args.ifed.datastore.server`; each group also supports `**kwargs` unpacking.
+The SDK includes type stubs for editor completion. The name `ifed` is reserved.
+Use `parser.set_defaults()` to change an
+SDK option's default, rather than registering it yourself.
+
+Options follow the SDK names: `--attach-to`, `--assign-delta`, `--platform`. Boolean options
+have positive and negative forms, such as `--gpu` / `--no-gpu` and
+`--cancel-on-exit` / `--no-cancel-on-exit`. Use `--progress auto`, `true`, or `false`.
+Lists take space-separated values, for example `--engine-version '3.*' '4.*'`.
+Dataset requirements use JSON objects: `--datasets '{"name":"Iris","min_count":30}'`.
+
+Cardinality defaults to **1**. The CLI default for `args.ifed.datastore.server` is `None`,
+selecting local execution. Explicit `local` also
+normalizes to `None`. Other defaults come from the SDK signatures. Explicit CLI values
+override `IFED_SERVER` and `IFED_POPULATION`, which override configured defaults.
+New CLI-compatible SDK parameters appear automatically. Run your script with `--help`
+to see the available options.
+
+For local execution, construct a `LocalDatastore` when
+`args.ifed.datastore.server is None`. The scaffold shows this
+branch. Its synthetic-data example deliberately repeats its data according to cardinality;
+the parser never changes local dataset assignments.
+
+Sessions accept `**args.ifed.session`. Their iteration loop stays in your script, which
+can read `args.ifed.submit.iterations` as its limit. Result saving and decisions such
+as whether to wait also remain in your script.
+
 ## Progress
 
 By default, IFED updates a terminal bar or a Jupyter display while submitting, waiting or retrieving results. Terminal output shows the iteration, active phase and contribution count; the task link opens its workflow. The percentage describes workflow progress, not estimated time remaining.

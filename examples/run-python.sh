@@ -2,7 +2,13 @@
 set -euo pipefail
 entry="$1"
 mode="${2:-test}"
-server="${3:-}"
+shift
+if [[ $# -gt 0 ]]; then shift; fi
+server=""
+if [[ $# -gt 0 && "$1" != --* ]]; then
+  server="$1"
+  shift
+fi
 helper_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$helper_dir/local-stack.sh"
 source "$helper_dir/local-wheels.sh"
@@ -34,11 +40,15 @@ case "$mode" in
   stgn|prod|remote) server="${server:-$mode}" ;;
   *) server="$mode" ;;
 esac
-export IFED_SERVER="$server"
+if [[ "$server" == local ]]; then
+  unset IFED_SERVER
+else
+  export IFED_SERVER="$server"
+fi
 case "$entry" in
   *.ipynb) uv run --no-sync jupyter nbconvert --to markdown --execute --stdout \
     "$entry" --ExecutePreprocessor.timeout=180 & ;;
-  *) uv run --no-sync python "$entry" "$server" & ;;
+  *) uv run --no-sync python "$entry" --server "$server" "$@" & ;;
 esac
 task_pid=$!
 PIDS+=("$task_pid")

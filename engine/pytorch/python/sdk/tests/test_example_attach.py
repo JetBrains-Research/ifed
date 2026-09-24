@@ -58,11 +58,13 @@ def test_client_optimizer_resume_applies_each_gradient_once(tmp_path, monkeypatc
   def open_session(plan, store, **kwargs):
     assert isinstance(plan, example.ifed.Plan)
     assert store.server == "prod"
-    assert kwargs == {"attach_to": "session-1", "cancel_on_exit": True}
+    assert kwargs == {"attach_to": "session-1", "cancel_on_exit": True,
+                      "metrics": None, "metrics_project": None, "keep": False,
+                      "device": "auto", "progress": "auto"}
     return restored
 
   monkeypatch.setattr(example.ifed, "session", open_session)
-  assert example.main([str(script), "prod", "--attach", "session-1", "--iterations", "2",
+  assert example.main([str(script), "--server", "prod", "--attach-to", "session-1", "--iterations", "2",
                        "--state", str(state_path)]) == 0
   assert restored.steps == 1
   saved = torch.load(state_path, weights_only=True)

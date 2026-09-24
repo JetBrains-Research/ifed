@@ -98,7 +98,7 @@ Keyword-only fields:
 |---|---|---|
 | `server` | `"prod"` | Alias or server URL. |
 | `population` | `"/"` | Agent population. |
-| `cardinality` | `2` | Agents per iteration; at least 1. |
+| `cardinality` | `1` | Agents per iteration; at least 1. |
 | `assign_delta` | `0` | Iterations an agent sits out after contributing. |
 | `datasets` | `None` | Infer requirements from the plan, or supply `FederatedDataset` entries. |
 | `version` | `None` | Agent version requirement. |

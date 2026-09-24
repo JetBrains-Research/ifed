@@ -1,5 +1,4 @@
 from pathlib import Path
-import os
 import ifed
 
 class Iris(ifed.Dataset):
@@ -9,9 +8,8 @@ class Iris(ifed.Dataset):
   petal_width = ifed.Float()
   species = ifed.Integer()
 
-def datastore(server):
-  if server == "local":
+def datastore(options):
+  if options.server is None:
     iris = Iris.from_parquet(Path(__file__).resolve().parents[3] / "iris.parquet")
-    return ifed.LocalDatastore(datasets=[iris, iris])
-  return ifed.FederatedDatastore(server=server,
-    population=os.environ.get("IFED_POPULATION", "/hive"), cardinality=2)
+    return ifed.LocalDatastore(datasets=[iris] * options.cardinality)
+  return ifed.FederatedDatastore(**options)

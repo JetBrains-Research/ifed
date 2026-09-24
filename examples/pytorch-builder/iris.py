@@ -1,5 +1,4 @@
 import argparse
-import os
 import sys
 from pathlib import Path
 
@@ -81,35 +80,28 @@ def build(optimizer="sgd") -> ifed.Plan:
     strategy=Rounds(optimizer=optimizers[optimizer], local_epochs=2),
   )
 
-def datastore(target: str, gpu=None):
-  if target == "local":
+def datastore(options):
+  if options.server is None:
     iris = Iris.from_parquet(Path(__file__).with_name("iris.parquet"))
-    return ifed.LocalDatastore(datasets=[iris, iris])
-  return ifed.FederatedDatastore(server=target, population=os.environ.get("IFED_POPULATION", "/hive"), cardinality=2, gpu=gpu)
+    return ifed.LocalDatastore(datasets=[iris] * options.cardinality)
+  return ifed.FederatedDatastore(**options)
 
 def main(argv: list) -> int:
   parser = argparse.ArgumentParser(description="Training with preprocessing, metrics, and device selection")
-  parser.add_argument("server", nargs="?", default=os.environ.get("IFED_SERVER", "local"))
-  parser.add_argument("--attach", metavar="TASK_ID")
+  parser.set_defaults(population="/hive", iterations=3)
   parser.add_argument("--no-wait", action="store_true", help="leave the remote task running")
   parser.add_argument("--optimizer", choices=["sgd", "adam", "adamw"], default="adamw")
-  parser.add_argument("--device", choices=["auto", "cpu", "mps", "cuda"], default="auto")
-  parser.add_argument("--gpu", action=argparse.BooleanOptionalAction, default=None)
-  args = parser.parse_args(argv[1:])
-  if args.server == "local" and (args.attach or args.no_wait):
-    parser.error("--attach and --no-wait require a remote server")
-  if args.server == "local" and args.gpu is not None:
-    parser.error("--gpu selects remote agents; use --device for local execution")
-  if args.server != "local" and args.device != "auto":
-    parser.error("--device selects local execution; use --gpu/--no-gpu for remote agents")
-  with ifed.submit(build(args.optimizer), datastore(args.server, args.gpu),
-                   attach_to=args.attach, iterations=3, device=args.device,
-                   cancel_on_exit=not args.no_wait) as task:
+  args = ifed.cli.parse_args(parser, argv[1:])
+  if args.no_wait:
+    if args.ifed.datastore.server is None:
+      parser.error("--no-wait requires a remote server")
+    args.ifed.submit.cancel_on_exit = False
+  with ifed.submit(build(args.optimizer), datastore(args.ifed.datastore), **args.ifed.submit) as task:
     print(f"task: {task.task_id}")
     if args.no_wait:
       return 0
     state = task.result()
-  assert state.round == 3 and state.params
+  assert state.params
   torch.save(state.params, Path(__file__).with_name("model.pt"))
   print("hits:", state.metrics.after_train("hits"))
   print("classes:", state.metrics.histogram("classes"))

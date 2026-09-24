@@ -134,7 +134,7 @@ def test_replacing_a_field_drops_the_state_the_plan_had_run():
 
 def test_federated_datastore_defaults_match_the_driver_defaults():
   store = FederatedDatastore()
-  assert (store.server, store.population, store.cardinality) == ("prod", "/", 2)
+  assert (store.server, store.population, store.cardinality) == ("prod", "/", 1)
   assert store.assign_delta == 0
   assert store.runtime_version == "*"
   assert store.datasets is None

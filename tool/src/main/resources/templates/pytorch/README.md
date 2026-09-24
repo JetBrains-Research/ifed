@@ -8,7 +8,7 @@
 uv run python plan.py
 ```
 
-This runs three iterations with two local agents using synthetic data, prints training metrics, and saves weights to `model.pt`. It requires no account or server. `make play` runs the same command.
+This runs three iterations with one local agent using synthetic data, prints training metrics, and saves weights to `model.pt`. It requires no account or server. `make play` runs the same command.
 
 Open `plan.py` to change the network, loss, optimizer or data. Each invocation starts a new task and replaces `model.pt`.
 

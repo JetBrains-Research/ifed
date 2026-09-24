@@ -9,10 +9,10 @@ From this directory:
 ```bash
 uv sync
 ./setup.sh
-uv run python iris.py local
+uv run python iris.py --server local
 ```
 
-For a local server and two agents:
+For a local simulation:
 
 ```bash
 ./run.sh simulation
@@ -23,7 +23,7 @@ For an existing federation, pass `stgn`, `prod`, or a server URL in place of `lo
 Additional options:
 
 ```bash
-uv run python iris.py stgn --metrics trackio
+uv run python iris.py --server stgn --metrics trackio
 ```
 
 For remote task attachment, see the [builder example](../pytorch-builder/README.md#attach-to-a-remote-task) and [session example](../pytorch-text-session/README.md#attach-and-continue).

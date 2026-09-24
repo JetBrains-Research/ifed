@@ -24,7 +24,7 @@ cd my_task
 uv run python plan.py
 ```
 
-The script trains a network with four inputs and three output classes. It runs three iterations with two local agents, each using 30 generated rows with the Iris column names.
+The script trains a network with four inputs and three output classes. It runs three iterations with one local agent using 30 generated rows with the Iris column names.
 
 Each iteration trains a copy of the model on each agent's data, then averages the updated weights. This first run does everything in your Python process.
 
@@ -34,7 +34,7 @@ The script prints a metrics bundle containing `n` and `loss`, followed by:
 Saved model.pt
 ```
 
-`n` is the number of input records in the last iteration (60 here); `loss` is the average training loss. These randomly generated features and labels check that the task runs; they do not measure useful classification accuracy.
+`n` is the number of input records in the last iteration (30 here); `loss` is the average training loss. These randomly generated features and labels check that the task runs; they do not measure useful classification accuracy.
 
 ## Understand the plan
 
@@ -72,7 +72,7 @@ With this dataset shortcut, the four non-target columns become the network input
 The script's `main()` submits the plan and waits for the result. These are its essential calls, using the `store` and `args` it has already created:
 
 ```python
-with ifed.submit(build(), store, iterations=args.iterations) as task:
+with ifed.submit(build(), store, **args.ifed.submit) as task:
     state = task.result()
     torch.save(state.params, "model.pt")
     print(state.metrics)

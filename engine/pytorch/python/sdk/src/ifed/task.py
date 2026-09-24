@@ -348,7 +348,7 @@ class FederatedDatastore:
 
   server: str = "prod"
   population: str = "/"
-  cardinality: int = 2
+  cardinality: int = 1
   assign_delta: int = 0
   datasets: Optional[list[FederatedDataset]] = None
   version: Optional[str] = None
@@ -357,10 +357,10 @@ class FederatedDatastore:
   disk_available_mb: Optional[int] = None
   gpu: Optional[bool] = None
   gpu_memory_mb: Optional[int] = None
-  gpu_name: Optional[str] = None
+  gpu_name: Optional[Union[str, list[str]]] = None
   sandbox_heap_mb: Optional[int] = None
-  platform: Optional[str] = None
-  arch: Optional[str] = None
+  platform: Optional[Union[str, list[str]]] = None
+  arch: Optional[Union[str, list[str]]] = None
   engine_version: Optional[list[str]] = None
   runtime_version: str = "*"
 

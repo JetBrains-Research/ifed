@@ -9,10 +9,10 @@ From this directory:
 ```bash
 uv sync
 ./setup.sh
-uv run python iris.py local
+uv run python iris.py --server local
 ```
 
-For a local server and two agents:
+For a local simulation:
 
 ```bash
 ./run.sh simulation
@@ -23,9 +23,9 @@ For an existing federation, pass `stgn`, `prod`, or a server URL in place of `lo
 Additional options:
 
 ```bash
-uv run python iris.py local --optimizer adamw --device auto
-uv run python iris.py local --device cpu
-uv run python iris.py stgn --gpu
+uv run python iris.py --server local --optimizer adamw --device auto
+uv run python iris.py --server local --device cpu
+uv run python iris.py --server stgn --gpu
 ```
 
 `--device auto|cpu|mps|cuda` selects local execution. Remote `--gpu` requires an accelerator; `--no-gpu` requires CPU; omitting both allows automatic selection. Explicit unavailable devices fail.
@@ -34,9 +34,9 @@ uv run python iris.py stgn --gpu
 ## Attach to a remote task
 
 ```bash
-uv run python iris.py stgn --no-wait
+uv run python iris.py --server stgn --no-wait
 # Copy the printed task ID, then resume waiting from another Python process:
-uv run python iris.py stgn --attach TASK_ID
+uv run python iris.py --server stgn --attach-to TASK_ID
 ```
 
 `--no-wait` leaves the task running after the script exits. The script builds its local plan

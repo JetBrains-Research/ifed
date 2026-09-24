@@ -1144,7 +1144,8 @@ def test_remote_future_timeout_does_not_cancel_and_keeps_its_outcome(
     assert stub.iteration_cancels == stub.cancel_calls == []
     stub.iteration_records[1] = stub.succeeded(1, source_ref)
     first = future.result(timeout=5)
-    assert "Iteration completed" in notebook.calls[-1][1]
+    assert "Iteration 1" in notebook.calls[-1][1]
+    assert ">Completed</span>" in notebook.calls[-1][1]
     assert len([call for call in notebook.calls if call[0] == "display"]) == 1
     stub.iteration_records[2] = {"iterationNumber": 2, "error": "bad round"}
     failed = handle.step(poll=0.01)
@@ -1533,7 +1534,7 @@ def test_session_reuses_notebook_display_from_calling_thread(plan, stub, tmp_pat
   assert [call[2] for call in notebook.calls if call[0] == "display"] == [threading.get_ident()]
   assert any(call[2] != threading.get_ident() for call in notebook.calls if call[0] == "update")
   assert "Iteration 2" in notebook.calls[-1][1]
-  assert "Iteration completed" in notebook.calls[-1][1]
+  assert ">Completed</span>" in notebook.calls[-1][1]
   assert len(stub.iteration_specs) == 2
 
 
@@ -1606,5 +1607,5 @@ def test_overall_progress_uses_server_percentage_only_for_managed_tasks(tmp_path
   task._show_status({"progress": {
     "currentIteration": 6, "totalIterations": total, "phase": "AGGREGATE", "percentage": 58,
   }})
-  assert ('value="58" max="100"' in notebook.calls[-1][1]) is (total > 0)
+  assert ('aria-valuemax="100" aria-valuenow="58"' in notebook.calls[-1][1]) is (total > 0)
   assert ("58%" in notebook.calls[-1][1]) is (total > 0)
