@@ -1,5 +1,9 @@
 """IFED PyTorch SDK — user-facing types for federated learning plans."""
 
+from ifed import _torchscript
+
+_torchscript.suppress_deprecations()
+
 from ifed.types import (
   Dataset, _DatasetMeta,
   Integer, Float, Boolean, String, Categorical,

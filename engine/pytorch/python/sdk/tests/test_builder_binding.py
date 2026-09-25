@@ -86,6 +86,8 @@ def generated_tokens(data: TokenSeeds) -> Dict[str, torch.Tensor]:
 
 def test_single_computed_column_embedding_runs_through_native_evaluation():
   net = EmbeddingNet()
+  with torch.no_grad():
+    net.emb.weight.copy_(torch.arange(16).reshape(8, 2))
   ids = torch.tensor([[1], [4]])
   expected = float(net(ids).mean().detach())
   plan = build("evaluate", net, generated_tokens, batch_size=1)
