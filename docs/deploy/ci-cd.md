@@ -2,9 +2,10 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Deploy](README.md) / CI/CD
 
-Two GitHub Actions workflows: [`ci.yaml`](../../.github/workflows/ci.yaml) gates pull requests,
+The release workflows are [`ci.yaml`](../../.github/workflows/ci.yaml) gates pull requests,
 [`cd.yaml`](../../.github/workflows/cd.yaml) ships every merge to `main` through staging to
-production. Both decide what to touch from the same affected-set resolver.
+production. Both decide what to touch from the same affected-set resolver. A separate
+[`native-cache.yaml`](../../.github/workflows/native-cache.yaml) seeds native build caches on `main`.
 
 ## What runs when
 
@@ -13,6 +14,7 @@ production. Both decide what to touch from the same affected-set resolver.
 | Pull request | `ci.yaml` | build + the four fast JVM tiers + Python SDK tests + version gate |
 | Merge queue | `ci.yaml` | the same, plus the huge tier |
 | Push to `main` | `cd.yaml` | publish libs and CLI, deploy stgn, verify, promote prod, verify |
+| Push to `main` | `native-cache.yaml` | restore or build the shared host native bridge cache |
 
 ### CI jobs
 
@@ -20,6 +22,7 @@ production. Both decide what to touch from the same affected-set resolver.
 |-----|--------|------|
 | `affected` | `ubuntu-24.04` | resolves the affected set, runs the resolver, example-gate and workflow-gate self-tests |
 | `versions` | `ubuntu-24.04` | `script/ci/check-versions.sh` — blocking version gate |
+| `native` | `ubuntu-latest-8-cores-x64` | prepares one verified host agent bridge artifact when `native_needed` is true |
 | `build` | `ubuntu-latest-8-cores-x64` | `./gradlew build -x test`; skipped when `build_needed` is false |
 | `test (tiny/small/medium/big)` | `ubuntu-latest-8-cores-x64` | `./test.sh --<tier>`, one job per tier |
 | `test-sdk` | `ubuntu-latest-8-cores-x64` | Python SDK suite; runs on relevant PR and merge-queue changes without Docker or the full JVM build |
@@ -34,10 +37,10 @@ which cannot authenticate to the index the Docker image builds pull from. `ci-ok
 cases in its summary. `script/ci/workflow-gates.test.sh` pins the gate and the `merge_group`
 trigger together: losing either would make the pardon permanent and the tier would never run.
 
-The second pardon is the gate flags: `build`, the JVM tiers, the SDK suite and the docker tier may each be
+The second pardon is the gate flags: `native`, `build`, the JVM tiers, the SDK suite and the docker tier may each be
 `skipped` when the `affected` job reported that no changed path reaches *that* job (see
 [affected detection](#affected-detection)). Each job is pardoned by its own flag —
-`build_needed`, `tests_needed`, `huge_needed`, `sdk_needed` — so a flag never excuses a gate it does not govern.
+`native_needed`, `build_needed`, `tests_needed`, `huge_needed`, `sdk_needed` — so a flag never excuses a gate it does not govern.
 The verdict reads them off `needs.affected.outputs`, so a `skipped` job is pardoned only on a run
 whose resolver said so — a PR that writes `if: false` on a tier still fails.
 
@@ -58,11 +61,47 @@ set took 90, 95, 102, 106 and 106 minutes, all of it `test-huge`; every other jo
 minutes in. The smoke set brought a cycle to 62 minutes, 54 of them `test-huge`. Raising the
 timeout only buys patience; splitting the tier itself is #291.
 
-### Python SDK native cache
+### Shared native bridge
 
-`test-sdk` caches `engine/pytorch/agent/build/native-libs` using the native sources, CMake/Gradle configuration, libtorch version (in the agent build file), CPU variant, OS, architecture, and installed toolchain versions. Python-only edits reuse an exact match; there is no fallback to an older bridge. Native libraries are saved immediately after a successful build, even if subsequent SDK tests fail. The test suite always runs when `sdk_needed` is true.
+The `native` job prepares the host PyTorch agent bridge once whenever `build_needed` or
+`sdk_needed` is true (`native_needed`). It restores an exact cache match or compiles on a miss,
+then uploads one `native-bridge` artifact for Build, small/medium/big tests, SDK tests, and the
+host portion of the huge tier. SDK tests remain independent of the full JVM build. The tiny
+tier does not download the artifact.
 
-GitHub caches are branch-scoped: subsequent pushes to the same PR can reuse its cache, but a new PR may need a first build. Runner toolchain updates also invalidate it. This cache belongs to the SDK job; the existing JVM jobs retain their own build behavior.
+[`native-bridge.py`](../../script/ci/native-bridge.py) fingerprints native sources, CMake and
+Gradle build inputs, libtorch version, OS, architecture, CPU/CUDA variant, compiler flags, and
+installed C++/CMake/Rust/Java toolchain versions. Python SDK sources, the Python Makefile, and
+workflow YAML are excluded. Native changes and toolchain upgrades invalidate the cache;
+Python-only changes reuse it. There are no fallback cache keys.
+
+The shared [`prepare-native`](../../.github/actions/prepare-native/action.yaml) action builds,
+seals a manifest with library checksums, verifies it, and saves the cache before tests run.
+[`native-cache.yaml`](../../.github/workflows/native-cache.yaml) runs the same action on every
+push to `main`, creating cache entries readable by new PRs and merge-queue runs. PR caches are
+otherwise confined to their own refs. A first run, a toolchain change, or a race with the main
+seeder can still require compilation.
+
+Consumers set `IFED_PREBUILT_NATIVE_DIR` to the downloaded directory and `IFED_NATIVE_FINGERPRINT`
+to the producer job output. Gradle verifies the source/platform identity and payload checksums,
+then copies the libraries into its usual `native-libs` output. A missing, corrupt, or mismatched
+artifact fails instead of silently rebuilding. `-Pifed.prebuiltNativeDir=<directory>` is the
+corresponding Gradle option; the fingerprint environment variable is still required. Without
+this option or environment variable, normal local native builds are unchanged.
+
+For a locally built bridge, create a reusable snapshot with:
+
+```bash
+./gradlew :engine:pytorch:agent:copyLibtorchDeps --no-configuration-cache
+python3 script/ci/native-bridge.py seal engine/pytorch/agent/build/native-libs
+cp -R engine/pytorch/agent/build/native-libs /tmp/ifed-prepared-native
+export IFED_PREBUILT_NATIVE_DIR=/tmp/ifed-prepared-native
+export IFED_NATIVE_FINGERPRINT=$(python3 script/ci/native-bridge.py fingerprint)
+./gradlew :engine:pytorch:agent:copyLibtorchDeps --no-configuration-cache
+```
+
+This reuse covers the host agent bridge and its libtorch dependencies. Docker image builds,
+the server bridge, and seccomp shims retain their own build paths and caches.
 
 ### Gradle cache
 

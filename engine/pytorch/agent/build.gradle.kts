@@ -7,6 +7,8 @@ plugins {
 
 val cppSrc = layout.projectDirectory.dir("src/main/cpp")
 val nativeOutDir = layout.buildDirectory.dir("native-libs")
+val preparedNativeDir = providers.gradleProperty("ifed.prebuiltNativeDir")
+  .orElse(providers.environmentVariable("IFED_PREBUILT_NATIVE_DIR")).orNull?.takeIf { it.isNotBlank() }
 
 val os: OperatingSystem = OperatingSystem.current()
 val arch: String = System.getProperty("os.arch")
@@ -181,7 +183,7 @@ abstract class CopyAndPatchLibtorchTask : DefaultTask() {
   }
 }
 
-val downloadLibtorch = if (libtorchUrl != null) {
+val downloadLibtorch = if (libtorchUrl != null && preparedNativeDir == null) {
   tasks.register<DownloadLibtorchTask>("downloadLibtorch") {
     url = libtorchUrl
     outputDir = libtorchDir
@@ -199,7 +201,27 @@ val cmakeBuild = if (downloadLibtorch != null) {
   }
 } else null
 
-val copyLibtorchDeps = if (cmakeBuild != null) {
+val copyLibtorchDeps = if (preparedNativeDir != null) {
+  val prepared = rootProject.file(preparedNativeDir)
+  require(prepared.canonicalFile != nativeOutDir.get().asFile.canonicalFile) {
+    "Prepared native libraries must be outside the native-libs output directory"
+  }
+  val fingerprint = providers.environmentVariable("IFED_NATIVE_FINGERPRINT").getOrElse("")
+  require(fingerprint.matches(Regex("[0-9a-f]{64}"))) {
+    "IFED_NATIVE_FINGERPRINT is required when using prepared native libraries"
+  }
+  val verify = tasks.register<Exec>("verifyPreparedNative") {
+    workingDir(rootProject.layout.projectDirectory)
+    environment("LIBTORCH_VARIANT", libtorchVariant)
+    commandLine("python3", "script/ci/native-bridge.py", "verify", prepared.absolutePath,
+      "--fingerprint", fingerprint)
+  }
+  tasks.register<Sync>("copyLibtorchDeps") {
+    dependsOn(verify)
+    from(prepared)
+    into(nativeOutDir)
+  }
+} else if (cmakeBuild != null) {
   tasks.register<CopyAndPatchLibtorchTask>("copyLibtorchDeps") {
     dependsOn(cmakeBuild)
     libtorchLibDir = layout.dir(provider { File(libtorchDir.get().asFile, "libtorch/lib") })

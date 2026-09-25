@@ -435,7 +435,7 @@ check_verdict() {
   fi
 }
 
-ALL_GREEN='{"affected":"success","versions":"success","build":"success","test":"success","test-sdk":"success","test-huge":"success"}'
+ALL_GREEN='{"native":"success","affected":"success","versions":"success","build":"success","test":"success","test-sdk":"success","test-huge":"success"}'
 
 # ---------------------------------------------------------------------------
 # Deploy script wiring
@@ -494,25 +494,65 @@ assert_deploy_matrix() {
   done
 }
 
-assert_sdk_cache() {
+assert_native_handoff() {
   jq -r '
-    .jobs["test-sdk"] as $j
-    | ($j.steps | map(select(.id == "bridge-cache")) | first) as $cache
-    | ($j.steps | map(select(.name == "Build native bridge")) | first) as $build
-    | ($j.steps | map(select(.name == "Test")) | first) as $test
-    | (select($j.needs != "affected") | "SDK tests depend on an unrelated build"),
-      (select(($j["if"] | contains("sdk_needed")) | not) | "SDK gate missing"),
-      (select(($j["if"] | contains("merge_group"))) | "SDK tests restricted to merge queue"),
-      (select($cache.with["restore-keys"] != null) | "native bridge allows stale fallback"),
-      (select(($build["if"] // "" | contains("cache-hit !=")) | not) | "native build ignores cache hit"),
-      (select($test.run | contains("build-native")) | "test step rebuilds cached bridge"),
-      (select(($cache.with.key | contains("runner.os") and contains("runner.arch")
-        and contains("toolchain.outputs.fingerprint") and contains("src/main/cpp/**")
-        and contains("CMakeLists.txt") and contains("agent/build.gradle.kts")) | not)
-        | "native cache key omits build inputs"),
-      (select($cache.with.key | contains("sdk/")) | "Python changes invalidate native cache"),
-      (select(($j.steps | map(.name) | index("Save native bridge")) >=
-              ($j.steps | map(.name) | index("Test"))) | "failed SDK tests discard a successful native build")
+    .jobs as $jobs
+    | ($jobs.native.steps | map(select(.id == "prepare")) | first) as $prepare
+    | ($jobs.native.steps | map(select(.name == "Upload native bridge")) | first) as $upload
+    | (select($prepare.uses != "./.github/actions/prepare-native") | "native job must use shared preparation"),
+      (select($jobs.native["if"] != "needs.affected.outputs.native_needed == '\''true'\''") | "native gate missing"),
+      (select($upload.with.name != "native-bridge" or $upload.with["if-no-files-found"] != "error")
+        | "native artifact must be required"),
+      (select(($jobs["ci-ok"].needs | index("native")) == null) | "CI OK does not observe native preparation"),
+      (["build", "test", "test-sdk", "test-huge"][] as $name
+        | $jobs[$name] as $job
+        | ($job.steps | map(select(.name == "Download native bridge")) | first) as $download
+        | (select(($job.needs | index("native")) == null) | $name + ": native dependency missing"),
+          (select(($job["if"] | contains("needs.native.result == '\''success'\''")) | not)
+            | $name + ": native success guard missing"),
+          (select($download.with.name != "native-bridge" or $download.with.path != ".ci/native")
+            | $name + ": native artifact handoff missing"),
+          (select(($job.env.IFED_PREBUILT_NATIVE_DIR // "" | contains(".ci/native")) | not)
+            | $name + ": prepared native option missing"),
+          (select($job.env.IFED_NATIVE_FINGERPRINT != "${{ needs.native.outputs.fingerprint }}")
+            | $name + ": expected fingerprint missing")),
+      (select(($jobs["test-sdk"].needs | index("build")) != null) | "SDK tests depend on the JVM build"),
+      (select(($jobs["test-sdk"]["if"] | contains("sdk_needed")) | not) | "SDK gate missing"),
+      (select(($jobs["test-sdk"].steps | map(.name) | index("Install prepared native bridge")) == null)
+        | "SDK tests do not install the prepared bridge"),
+      (select(($jobs.test.steps | map(select(.name == "Download native bridge")) | first | .["if"]) != "matrix.native")
+        | "tiny tier must not download native libraries")
+  ' "$1"
+}
+
+assert_native_cache() {
+  jq -r '
+    .runs.steps as $steps
+    | ($steps | map(select(.id == "bridge-cache")) | first) as $cache
+    | ($steps | map(select(.id == "identity")) | first) as $identity
+    | ($steps | map(select(.name == "Build native bridge")) | first) as $build
+    | ($steps | map(select(.name == "Save native bridge")) | first) as $save
+    | (select($cache.with["restore-keys"] != null) | "native bridge allows stale fallback"),
+      (select($cache.with.key != "native-bridge-v2-${{ steps.identity.outputs.fingerprint }}")
+        | "native cache key ignores build identity"),
+      (select(($identity.run // "" | contains("python3 script/ci/native-bridge.py fingerprint")) | not)
+        | "native fingerprint helper missing"),
+      (select($build["if"] != "steps.bridge-cache.outputs.cache-hit != '\''true'\''")
+        | "native build ignores cache hit"),
+      (select(($build.run // "" | contains("native-bridge.py seal")) | not) | "native manifest is not sealed"),
+      (select(($steps | map(.name) | index("Verify native bridge")) == null
+        or ($steps | map(.name) | index("Verify native bridge")) >= ($steps | map(.name) | index("Save native bridge")))
+        | "cache is saved before artifact verification"),
+      (select($save.with.key != "${{ steps.bridge-cache.outputs.cache-primary-key }}")
+        | "native cache save key differs from restore key")
+  ' "$1"
+}
+
+assert_native_seed() {
+  jq -r '
+    (select((.on.push.branches | index("main")) == null) | "native cache is not seeded on main"),
+    (select(([.jobs[].steps[] | select(.uses == "./.github/actions/prepare-native")] | length) != 1)
+      | "main cache must use shared native preparation")
   ' "$1"
 }
 
@@ -632,7 +672,13 @@ check "cd: a self-gated job never skips its dependents" assert_self_gated_skips_
 check "ci: a self-gated job never skips its dependents" assert_self_gated_skips_alone "$CI_JSON"
 check "ci: the huge tier runs only in the merge queue" assert_huge_runs_only_in_queue "$CI_JSON"
 check "ci: the huge tier builds images serially" assert_huge_builds_serially "$CI_JSON"
-check "ci: SDK tests reuse only a matching native bridge" assert_sdk_cache "$CI_JSON"
+check "ci: consumers share the prepared native bridge" assert_native_handoff "$CI_JSON"
+NATIVE_JSON="$TMP_DIR/native.json"
+SEED_JSON="$TMP_DIR/native-seed.json"
+to_json "$ROOT/.github/actions/prepare-native/action.yaml" "$NATIVE_JSON"
+to_json "$ROOT/.github/workflows/native-cache.yaml" "$SEED_JSON"
+check "ci: native preparation reuses only an exact cache match" assert_native_cache "$NATIVE_JSON"
+check "ci: main seeds the shared native cache" assert_native_seed "$SEED_JSON"
 check "cd: installed wheel checks gate publication" assert_wheel_tests "$CD_JSON"
 check "cd: SDK releases do not build native wheels" assert_native_wheel_gates "$CD_JSON"
 check "cd: publishing consumes prebuilt SDK artifacts" assert_publish_artifacts "$CD_JSON"
@@ -672,8 +718,8 @@ check_verdict "a PR that failed test-huge does not pass" pull_request \
   "$(jq -c '.["test-huge"] = "failure"' <<< "$ALL_GREEN")" 'test-huge (failure)'
 
 # Every flag false: no changed path reaches any job, so all three skip and the run still passes.
-UNTESTED='{"affected":{"result":"success","outputs":{"build_needed":"false","tests_needed":"false","huge_needed":"false","sdk_needed":"false"}},
-           "versions":"success","build":"skipped","test":"skipped","test-sdk":"skipped","test-huge":"skipped"}'
+UNTESTED='{"affected":{"result":"success","outputs":{"build_needed":"false","tests_needed":"false","huge_needed":"false","sdk_needed":"false","native_needed":"false"}},
+           "native":"skipped","versions":"success","build":"skipped","test":"skipped","test-sdk":"skipped","test-huge":"skipped"}'
 
 check_verdict "a docs-only run skipping every tier passes" merge_group "$UNTESTED" ''
 
@@ -684,8 +730,9 @@ check_verdict "the pardon covers a skip only, not a failure" merge_group \
   "$(jq -c '.build = "failure"' <<< "$UNTESTED")" 'build (failure)'
 
 check_verdict "a tier that skips while tests were needed does not pass" merge_group \
-  "$(jq -c '.affected.outputs |= (.build_needed = "true" | .tests_needed = "true" | .huge_needed = "true")' <<< "$UNTESTED")" \
-  'build (skipped)
+  "$(jq -c '.affected.outputs |= (.native_needed = "true" | .build_needed = "true" | .tests_needed = "true" | .huge_needed = "true")' <<< "$UNTESTED")" \
+  'native (skipped)
+build (skipped)
 test (skipped)
 test-huge (skipped)'
 
@@ -694,12 +741,12 @@ check_verdict "SDK failure blocks a PR" pull_request \
 check_verdict "SDK cancellation blocks a PR" pull_request \
   "$(jq -c '.["test-sdk"] = "cancelled"' <<< "$ALL_GREEN")" 'test-sdk (cancelled)'
 check_verdict "a required SDK job cannot skip" pull_request \
-  "$(jq -c '.affected.outputs.sdk_needed = "true"' <<< "$UNTESTED")" 'test-sdk (skipped)'
+  "$(jq -c '.affected.outputs.sdk_needed = "true" | .affected.outputs.native_needed = "true" | .native = "success"' <<< "$UNTESTED")" 'test-sdk (skipped)'
 check_verdict "SDK-only CI changes can pass without a JVM build" pull_request \
-  "$(jq -c '.affected.outputs.sdk_needed = "true" | .["test-sdk"] = "success"' <<< "$UNTESTED")" ''
+  "$(jq -c '.affected.outputs.sdk_needed = "true" | .affected.outputs.native_needed = "true" | .native = "success" | .["test-sdk"] = "success"' <<< "$UNTESTED")" ''
 
 # Each flag pardons its own job and no other: a build-machinery change owes `build` and no tier.
-BUILD_ONLY=$(jq -c '.affected.outputs |= (.build_needed = "true") | .build = "success"' <<< "$UNTESTED")
+BUILD_ONLY=$(jq -c '.affected.outputs |= (.native_needed = "true" | .build_needed = "true") | .native = "success" | .build = "success"' <<< "$UNTESTED")
 
 check_verdict "a build-only run that ran the build and skipped the tiers passes" merge_group \
   "$BUILD_ONLY" ''
@@ -715,6 +762,17 @@ check_verdict "a compose-only run that ran the docker tier passes" merge_group \
 
 check_verdict "a compose-only run that skipped the docker tier does not pass" merge_group \
   "$(jq -c '.["test-huge"] = "skipped"' <<< "$COMPOSE_ONLY")" 'test-huge (skipped)'
+
+check_verdict "native failure blocks CI" pull_request \
+  "$(jq -c '.native = "failure"' <<< "$ALL_GREEN")" 'native (failure)'
+check_verdict "native cancellation blocks CI" pull_request \
+  "$(jq -c '.native = "cancelled"' <<< "$ALL_GREEN")" 'native (cancelled)'
+check_verdict "unexpected native skip blocks CI" pull_request \
+  "$(jq -c '.native = "skipped"' <<< "$ALL_GREEN")" 'native (skipped)'
+check_verdict "SDK-only changes still require native preparation" pull_request \
+  "$(jq -c '.affected.outputs.native_needed = "true" | .affected.outputs.sdk_needed = "true" | .["test-sdk"] = "success"' <<< "$UNTESTED")" 'native (skipped)'
+check_verdict "SDK-only changes allow the JVM build to skip" pull_request \
+  "$(jq -c '.affected.outputs.native_needed = "true" | .affected.outputs.sdk_needed = "true" | .native = "success" | .["test-sdk"] = "success"' <<< "$UNTESTED")" ''
 
 # ---------------------------------------------------------------------------
 # Negative controls: every assertion must reject the bug it exists for.
@@ -841,12 +899,20 @@ RENAMED_CHECK=$(mutate renamed-check '.jobs["ci-ok"].name = "CI"' "$CI" "$CI_JSO
 check_detects "regression: ci-ok renamed out from under main's ruleset" \
   assert_required_check_name "$RENAMED_CHECK"
 
-SDK_REBUILD=$(mutate sdk-rebuild '(.jobs["test-sdk"].steps[] | select(.name == "Build native bridge")).if = "true"' "$CI" "$CI_JSON")
-check_detects "regression: SDK rebuilds bridge on cache hits" assert_sdk_cache "$SDK_REBUILD"
-SDK_STALE=$(mutate sdk-stale '(.jobs["test-sdk"].steps[] | select(.id == "bridge-cache")).with["restore-keys"] = "sdk-bridge-"' "$CI" "$CI_JSON")
-check_detects "regression: SDK accepts a stale bridge" assert_sdk_cache "$SDK_STALE"
-SDK_KEY=$(mutate sdk-key '(.jobs["test-sdk"].steps[] | select(.id == "bridge-cache")).with.key = "sdk-bridge-fixed"' "$CI" "$CI_JSON")
-check_detects "regression: SDK cache ignores native source changes" assert_sdk_cache "$SDK_KEY"
+NATIVE_REBUILD=$(mutate native-rebuild '(.runs.steps[] | select(.name == "Build native bridge")).if = "true"' "$ROOT/.github/actions/prepare-native/action.yaml" "$NATIVE_JSON")
+check_detects "regression: native rebuild on cache hits" assert_native_cache "$NATIVE_REBUILD"
+NATIVE_STALE=$(mutate native-stale '(.runs.steps[] | select(.id == "bridge-cache")).with["restore-keys"] = "native-bridge-"' "$ROOT/.github/actions/prepare-native/action.yaml" "$NATIVE_JSON")
+check_detects "regression: stale native fallback" assert_native_cache "$NATIVE_STALE"
+NATIVE_KEY=$(mutate native-key '(.runs.steps[] | select(.id == "bridge-cache")).with.key = "fixed"' "$ROOT/.github/actions/prepare-native/action.yaml" "$NATIVE_JSON")
+check_detects "regression: native cache ignores inputs" assert_native_cache "$NATIVE_KEY"
+NO_NATIVE=$(mutate no-native '.jobs.build.needs |= map(select(. != "native"))' "$CI" "$CI_JSON")
+check_detects "regression: build omits native dependency" assert_native_handoff "$NO_NATIVE"
+NO_DOWNLOAD=$(mutate no-native-download '.jobs["test-sdk"].steps |= map(select(.name != "Download native bridge"))' "$CI" "$CI_JSON")
+check_detects "regression: SDK omits native artifact download" assert_native_handoff "$NO_DOWNLOAD"
+NO_FINGERPRINT=$(mutate no-native-fingerprint 'del(.jobs["test-huge"].env.IFED_NATIVE_FINGERPRINT)' "$CI" "$CI_JSON")
+check_detects "regression: huge host build does not validate native identity" assert_native_handoff "$NO_FINGERPRINT"
+NO_SEED=$(mutate no-native-seed '.on.push.branches = ["other"]' "$ROOT/.github/workflows/native-cache.yaml" "$SEED_JSON")
+check_detects "regression: no default-branch native cache" assert_native_seed "$NO_SEED"
 
 NO_WHEEL_TEST=$(mutate no-wheel-test '.jobs["test-wheels"].steps |= map(select(.name != "Test installed wheels on the host platform"))')
 check_detects "regression: wheels publish without testing" assert_wheel_tests "$NO_WHEEL_TEST"
