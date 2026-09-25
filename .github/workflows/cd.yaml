@@ -298,6 +298,9 @@ jobs:
           key: libtorch-${{ runner.os }}-${{ runner.arch }}-${{ steps.libtorch.outputs.version }}
 
       - name: Build the pure and macOS wheels
+        env:
+          # The bundled bridge targets macOS 11 ARM64, even when Python reports universal2.
+          _PYTHON_HOST_PLATFORM: macosx-11.0-arm64
         run: make -C engine/pytorch/python wheels-pure wheel-native-host
 
       - name: Test installed wheels on the host platform
