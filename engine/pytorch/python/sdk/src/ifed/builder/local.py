@@ -24,6 +24,7 @@ class Spec:
   batch_size: Optional[int] = None
   # the copy plan.loss runs, built on the first call so the caller's net is never touched
   model: Any = None
+  source_template: Any = None
 
 
 def loss(cls, params, dataset, *, batch_size: Optional[int] = None, device: str = "cpu") -> float:
@@ -33,6 +34,7 @@ def loss(cls, params, dataset, *, batch_size: Optional[int] = None, device: str 
   step = spec.batch_size if batch_size is None else batch_size
   model.rows.zero_()
   model.loss_sum.zero_()
+  model.seen.zero_()
   # evaluate= draws its holdout by permuting inside source(), and none is drawn here: scoring
   # leaves the caller's own random stream where it found it
   with torch.random.fork_rng(devices=[]), torch.no_grad():
@@ -46,7 +48,16 @@ def _forward(
   model, data, batch_size, device,
 ) -> Iterator[Tuple[torch.Tensor, Dict[str, torch.Tensor]]]:
   """Each batch's forward output with the batch it came from; a future predict() reads the same."""
-  count = int(next(iter(data.values())).size(0))
+  if not data:
+    raise ValueError("source() returned an empty Dict[str, Tensor]")
+  row_counts = {name: column.size(0) for name, column in data.items()}
+  count = next(iter(row_counts.values()))
+  if any(rows != count for rows in row_counts.values()):
+    columns = ", ".join(f"{name}={rows}" for name, rows in row_counts.items())
+    raise ValueError(
+      f"source() returned tensors with inconsistent row counts: {columns}. "
+      "Every tensor in the source() dict must have the same number of rows (size in dim 0)."
+    )
   if batch_size is None:
     step = max(count, 1)
   else:
@@ -56,9 +67,15 @@ def _forward(
         f"plan.loss(batch_size={batch_size!r}) needs at least one row per batch. Leave it out "
         f"for the plan's own build_train(batch_size=...)."
       )
+  cpu = torch.device(device).type == "cpu"
   for start in range(0, count, step):
-    index = torch.arange(start, min(start + step, count))
-    batch = {name: column.index_select(0, index).to(device) for name, column in data.items()}
+    end = min(start + step, count)
+    if cpu:
+      index = torch.arange(start, end)
+      batch = {name: column.index_select(0, index).to(device) for name, column in data.items()}
+    else:
+      batch = {name: column[start:end].to(device, copy=True, memory_format=torch.contiguous_format)
+               for name, column in data.items()}
     yield model(batch), batch
 
 
@@ -66,11 +83,15 @@ def _model(cls, spec, params, device):
   if spec.model is None:
     model = cls()
     model.net = copy.deepcopy(model.net)
+    if model.from_obj:
+      spec.source_template = copy.deepcopy(model.src)
     # its own accumulator, so a call can never land in the round's numbers
     model.metrics = copy.deepcopy(model.metrics)
-    # unlike a round, which trains: repeated calls have to give one number
-    model.eval()
     spec.model = model
+  # Each score starts from the same source state, even after an earlier call failed.
+  if spec.model.from_obj:
+    spec.model.src = copy.deepcopy(spec.source_template)
+  spec.model.eval()
   _load(spec.model.net, params)
   return spec.model.to(device)
 

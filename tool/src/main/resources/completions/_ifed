@@ -1,6 +1,6 @@
 #compdef ifed
 # ifed zsh completion
-# Commands: task data browse server agent upgrade
+# Commands: task data browse server agent upgrade login
 
 _ifed_task_dir() {
   local dir
@@ -23,6 +23,7 @@ _ifed() {
   commands=(
     'task:Federated task commands'
     'data:Dataset management commands'
+    'login:Sign in with Google'
     'browse:Browse available agents by criteria'
     'server:Start IFED server'
     'agent:Start IFED agent'
@@ -142,6 +143,9 @@ _ifed() {
             '--help[Show help]'
           ;;
       esac
+      ;;
+    login)
+      _arguments '--help[Show help]'
       ;;
     browse)
       _arguments \

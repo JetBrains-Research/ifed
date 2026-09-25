@@ -1,12 +1,4 @@
-"""Iris with the optimizer on the client: `step()` returns gradients, `torch.optim` applies them.
-
-Run it as `uv run python iris.py [target]`, where target is "local" (step here on iris.parquet),
-"prod", "stgn" or a base URL (open a client-driven task on that driver).
-
-The strategy is FedSGD without its server-side step, so what comes back each iteration is the
-averaged gradient. The weights, the optimizer and its moments live in this script.
-"""
-
+import argparse
 import os
 import sys
 from pathlib import Path
@@ -21,9 +13,8 @@ from ifed import (
   Scores, ServerState, Target,
 )
 
-ITERATIONS = 2
+ITERATIONS = 3
 LR = 0.1  # the client optimizer's, and the only learning rate in the run
-
 
 class Iris(Dataset):
   sepal_length = Float()
@@ -31,7 +22,6 @@ class Iris(Dataset):
   petal_length = Float()
   petal_width = Float()
   species = Integer()
-
 
 class IrisNet(nn.Module):
   def __init__(self):
@@ -43,18 +33,13 @@ class IrisNet(nn.Module):
   def forward(self, x: torch.Tensor) -> torch.Tensor:
     return self.fc2(torch.relu(self.fc1(x)))
 
-
 class Gradients(FedSgd):
-  """FedSGD minus its step: finalize hands the averaged gradient on untouched."""
 
   def finalize(self, aggr_state: AggrState, inter_state: InterState) -> ServerState:
-    # params is the wire slot: gradients travel out in it, and stepped weights back in
     return ServerState(params=aggr_state.params, round=inter_state.round + 1,
                        metrics=aggr_state.metrics)
 
-
 class ClientOptimizer:
-  """The weights and the optimizer moments no server holds."""
 
   def __init__(self, net: nn.Module, lr: float):
     self.weights = {
@@ -64,29 +49,23 @@ class ClientOptimizer:
     self.optimizer = torch.optim.Adam(list(self.weights.values()), lr=lr)
 
   def apply(self, gradients: Dict[str, torch.Tensor]) -> Dict[str, torch.Tensor]:
-    """One optimizer step over an iteration's gradients, and the weights it landed on."""
     for name, tensor in self.weights.items():
       tensor.grad = gradients[name]
     self.optimizer.step()
     return {name: tensor.detach().clone() for name, tensor in self.weights.items()}
 
-
 def source(data: Iris) -> Dict[str, torch.Tensor]:
-  """One optimizer step per iteration, so the features are scaled to help it along."""
   return {
-    "sepal_length": data.sepal_length.tensor() / 8.0,
-    "sepal_width": data.sepal_width.tensor() / 4.5,
-    "petal_length": data.petal_length.tensor() / 7.0,
-    "petal_width": data.petal_width.tensor() / 2.5,
+    "x": torch.stack([
+      data.sepal_length.tensor() / 8.0, data.sepal_width.tensor() / 4.5,
+      data.petal_length.tensor() / 7.0, data.petal_width.tensor() / 2.5,
+    ], dim=1),
     "species": data.species.tensor(),
   }
 
-
 def accuracy(output: Output, target: Target) -> Scores:
-  """Measured on the held-out rows with the weights this iteration was handed."""
   hits = float((output.argmax(dim=1) == target.long()).sum().item())
   return {"acc": hits / float(target.size(0))}
-
 
 def build(net: nn.Module) -> ifed.Plan:
   return ifed.build_train(
@@ -95,48 +74,74 @@ def build(net: nn.Module) -> ifed.Plan:
     target="species",
     loss=Loss.cross_entropy,
     evaluate=ifed.Evaluate(accuracy, holdout=0.25),
-    metrics=Metrics().register_avg("acc"),
-    # one full batch, so an iteration's gradient is the dataset's, not a sum over batches
+    metrics=Metrics().register(avg=["acc"]),
     batch_size=None,
     strategy=Gradients(),
   )
 
-
-def datastore(target: str):
-  """Where the data is: "local" is this machine's parquet, anything else is a server's agents."""
-  cardinality = 2
-  if target == "local":
-    # One file per agent, so listing it twice is what makes two agents.
+def datastore(options):
+  if options.server is None:
     iris = Iris.from_parquet(Path(__file__).with_name("iris.parquet"))
-    return ifed.LocalDatastore(datasets=[iris] * cardinality)
-  return ifed.FederatedDatastore(server=target, population="/hive", cardinality=cardinality)
-
+    return ifed.LocalDatastore(datasets=[iris] * options.cardinality)
+  return ifed.FederatedDatastore(**options)
 
 def norm(gradients: Dict[str, torch.Tensor]) -> float:
   return float(torch.stack([tensor.norm() for tensor in gradients.values()]).norm())
 
+def save_client_state(path: Path, task_id: str, optimizer: ClientOptimizer, round: int) -> None:
+  path.parent.mkdir(parents=True, exist_ok=True)
+  temporary = path.with_suffix(".tmp.pt")
+  torch.save({"task_id": task_id, "round": round,
+              "weights": {name: value.detach().clone() for name, value in optimizer.weights.items()},
+              "optimizer": optimizer.optimizer.state_dict()}, temporary)
+  os.replace(temporary, path)
 
 def main(argv: list) -> int:
-  target = argv[1] if len(argv) > 1 else os.environ.get("IFED_SERVER", "prod")
+  parser = argparse.ArgumentParser(description="Resumable sessions with a client-side Adam optimizer")
+  parser.set_defaults(population="/hive", iterations=ITERATIONS)
+  parser.add_argument("--state", type=Path, metavar="PATH",
+                      default=Path(__file__).with_name("client-state.pt"), help="client state file")
+  args = ifed.cli.parse_args(parser, argv[1:])
   net = IrisNet()
-  # build_train seeds round zero from this same net, so the two sides start on equal weights
+  client_state = None
+  if args.ifed.session.attach_to:
+    client_state = torch.load(args.state, map_location="cpu", weights_only=True)
+    if client_state["task_id"] != args.ifed.session.attach_to:
+      parser.error("the saved state belongs to another task; pass its --state path")
+    net.load_state_dict(client_state["weights"])
   optimizer = ClientOptimizer(net, lr=LR)
+  applied_round = 0
+  if client_state is not None:
+    optimizer.optimizer.load_state_dict(client_state["optimizer"])
+    applied_round = client_state["round"]
+  with ifed.session(build(net), datastore(args.ifed.datastore), **args.ifed.session) as run:
+    print(f"task: {run.task_id}; client state: {args.state}")
+    if client_state is None:
+      save_client_state(args.state, run.task_id, optimizer, applied_round)
+    state = run.result()
+    while True:
+      if state.round not in (applied_round, applied_round + 1):
+        raise ValueError("server iteration and client state disagree; restore the matching state")
+      if state.round > applied_round:
+        gradient_norm = norm(state.params)
+        optimizer.apply(state.params)
+        applied_round = state.round
+        save_client_state(args.state, run.task_id, optimizer, applied_round)
+        print(f"iteration {run.iteration}: acc={state.metrics.after_train('acc'):.3f}, |grad|={gradient_norm:.4f}")
+        if gradient_norm < 1e-4:
+          break
+      if applied_round >= args.ifed.submit.iterations:
+        break
+      state = run.step(ServerState(
+        params={name: value.detach().clone() for name, value in optimizer.weights.items()},
+        round=applied_round, metrics=MetricsBundle(scalars={}, histograms={}),
+      )).result()
 
-  with ifed.session(build(net), datastore(target)) as run:
-    state = None
-    for _ in range(ITERATIONS):
-      state = run.step(state)
-      acc = state.metrics.after_train("acc")
-      weights = optimizer.apply(state.params)
-      print(f"iteration {run.iteration}: acc={acc:.3f}, |grad|={norm(state.params):.4f}")
-      # what the next iteration trains from: the weights this script just stepped, and no
-      # numbers -- the ones above belong to the round that produced them
-      state = ServerState(params=weights, round=state.round,
-                          metrics=MetricsBundle(scalars={}, histograms={}))
-
+  weights = {name: value.detach().clone() for name, value in optimizer.weights.items()}
+  net.load_state_dict(weights)
+  torch.save(net.state_dict(), Path(__file__).with_name("model.pt"))
   print(f"the trained model is here, not on the server: {len(optimizer.weights)} tensors")
   return 0
-
 
 if __name__ == "__main__":
   raise SystemExit(main(sys.argv))

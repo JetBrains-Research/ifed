@@ -92,3 +92,35 @@ def test_dryrun_catches_a_call_time_import_inside_a_helper(lib, tmp_path):
   compile_to("unchecked", False)
   with pytest.raises(ValueError, match="fails when run without"):
     compile_to("checked", True)
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_compiler_carries_handwritten_agent_schema(lib, tmp_path, explicit):
+  from typing import get_type_hints
+
+  import torch
+  from ifed import AgentSchema
+  from ifed_server_abi import ServerAbi
+
+  state_type = get_type_hints(lib.Tiny.dump)["return"]
+  params = {"fc.weight": ((1, 1), torch.float32), "fc.bias": ((1,), torch.float32)}
+  schema = AgentSchema(state_type, params=params) if explicit else None
+  compiled = Compiler(output_dir=str(tmp_path / "out")).compile(
+    model=lib.Tiny, init=lib.init, prepare=lib.prepare, aggregate=lib.aggregate,
+    finalize=lib.finalize, agent_schema=schema,
+  )
+  adapter = ServerAbi(os.path.join(compiled.server_dir, "callbacks.pkl")).phases["aggregate"]
+  assert adapter.agent_schema is adapter.callback._ifed_agent_schema
+  assert adapter.agent_schema.state_type.__annotations__ == state_type.__annotations__
+  assert adapter.agent_schema.params == (params if explicit else None)
+  assert adapter.agent_schema.metrics == {}
+
+
+def test_compiler_rejects_an_explicit_schema_with_the_wrong_state_type(lib, tmp_path):
+  from ifed import AgentSchema, ServerState
+
+  with pytest.raises(ValueError, match="Agent state types disagree"):
+    Compiler(output_dir=str(tmp_path / "out")).compile(
+      model=lib.Tiny, prepare=lib.prepare, aggregate=lib.aggregate,
+      finalize=lib.finalize, agent_schema=AgentSchema(ServerState),
+    )

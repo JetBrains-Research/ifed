@@ -32,8 +32,7 @@ Files fetched from a URL are cached once in `~/.ifed/cache/`. Schema inference m
 
 ## Example
 
-[pytorch-parquet-local](../../examples/pytorch-parquet-local/README.md) — local Iris parquet file.
-[pytorch-parquet-url](../../examples/pytorch-parquet-url/README.md) — Iris from HuggingFace.
+[pytorch-builder](../../examples/pytorch-builder/README.md) — local Parquet input, then execution against the federation’s Iris dataset.
 
 ## Reference
 

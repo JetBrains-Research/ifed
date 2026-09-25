@@ -18,7 +18,8 @@ suspend fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
   taskDir.mkdirs()
   val createdFiles = mutableListOf<Pair<String, String>>()
   val engineDir = taskType.name.lowercase()
-  for (filename in listOf("task.yaml", "simulation.yaml")) {
+  val configs = if (taskType == ExecutionEngineType.KOTLIN) listOf("task.yaml", "simulation.yaml") else emptyList()
+  for (filename in configs) {
     val file = File(taskDir, filename)
     // Use engine-specific template if available, fall back to default
     val template = resource(ResourceAnchor, "templates/$engineDir/$filename")
@@ -51,9 +52,9 @@ suspend fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
     ExecutionEngineType.PYTORCH -> {
       val makefile = resource(ResourceAnchor, "templates/pytorch/Makefile")
       File(taskDir, "Makefile").writeText(makefile)
-      createdFiles.add("plan.py" to "Federated computation plan (model + server callbacks)")
-      createdFiles.add("pyproject.toml" to "Python dependencies (for IDE support)")
-      createdFiles.add("Makefile" to "Run shortcuts: make play | simulate | stgn | prod")
+      createdFiles.add("plan.py" to "Build and execute a federated plan")
+      createdFiles.add("pyproject.toml" to "Python dependencies")
+      createdFiles.add("Makefile" to "Run shortcuts: make play | stgn | prod")
       createdFiles.add("README.md" to "Documentation")
     }
 
@@ -81,17 +82,19 @@ suspend fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
 
   val planFile = taskPlan.sourceName
 
-  val steps = mutableListOf(
-    "ifed task play $taskName" to "Run test() function from $planFile",
-    "ifed task run $taskName --server $SIMULATION" to "Run task in simulated environment",
-    "ifed task run $taskName" to "Run task on production ($DEFAULT_SERVER)",
-  )
-  if (taskType == ExecutionEngineType.PYTORCH) {
-    steps.add("" to "")
-    steps.add("make play" to "Compile and run the test() entry point")
-    steps.add("make simulate" to "Run task in simulated environment")
-    steps.add("make stgn" to "Run task against staging server")
-    steps.add("make prod" to "Run task against production server")
+  val steps = if (taskType == ExecutionEngineType.PYTORCH) {
+    listOf(
+      "cd $taskName" to "Enter the task directory",
+      "uv run python plan.py" to "Run locally with sample data",
+      "uv run python plan.py --server stgn" to "Run against staging",
+      "uv run python plan.py --server prod" to "Run against production",
+    )
+  } else {
+    listOf(
+      "ifed task play $taskName" to "Run test() function from $planFile",
+      "ifed task run $taskName --server $SIMULATION" to "Run task in simulated environment",
+      "ifed task run $taskName" to "Run task on production ($DEFAULT_SERVER)",
+    )
   }
   val padTo = steps.maxOf { it.first.length } + 2
   println("\nNext steps:")

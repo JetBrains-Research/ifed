@@ -33,7 +33,7 @@ class AggregateMetricsIntegrationTest {
 
   private fun engine() = PytorchServerEngine(venvDir)
 
-  // Seeds the compiled init state, then runs prepare to produce an agent state.
+  // Return a native contribution for the prepared parameters.
   private suspend fun prepareAgentState(
     engine: PytorchServerEngine, plan: CompiledPlan.Artifacts, planDir: Path,
   ): Path {
@@ -49,7 +49,7 @@ class AggregateMetricsIntegrationTest {
       interStatePath = interStatePath.toString(),
       taskId = "test-task",
     ))
-    return agentStatePath
+    return CompiledPlan.echoAgentParameters(venvDir, agentStatePath)
   }
 
   private val basePlanPy = """
@@ -198,7 +198,7 @@ def aggregate(agent_states: list[AgentState]) -> AggrState:
     val aggrStatePath = tempDir.resolve("aggr.state")
     val sinkPath = tempDir.resolve("metrics.json")
 
-    assertFailsWith<Exception> {
+    val error = assertFailsWith<RuntimeException> {
       engine.aggregate(AggregateEngineContext(
         planPath = planPath.toString(),
         agentStatePaths = listOf(agentStatePath.toString()),
@@ -208,6 +208,7 @@ def aggregate(agent_states: list[AgentState]) -> AggrState:
       ))
     }
 
+    assertTrue(error.message?.contains("ValueError: boom") == true, error.message)
     assertFalse(Files.exists(sinkPath), "sink file must not be written when the phase raises after push_metrics")
   }
 }

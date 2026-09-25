@@ -111,10 +111,9 @@ def _from_columns(cls, **columns):
   ``Reviews.from_columns(text=["good", "bad"], label=[1, 0])`` -- one value per record in each
   column, or a tensor whose first dimension is the records.
   """
-  from ifed.task import BuiltInDataset, _rows_from_columns
+  from ifed.task import BuiltInDataset
 
-  rows = _rows_from_columns(cls.__name__, columns)
-  return BuiltInDataset(cls.__name__, rows, schema=tuple(cls.schema))
+  return BuiltInDataset(cls.__name__, columns=columns, schema=tuple(cls.schema))
 
 
 def _from_parquet(cls, path, transform=None):
@@ -170,7 +169,9 @@ class _DatasetMeta(type):
 
     from ifed import _viewgen
 
-    view = _viewgen.build(name, [(f.name, f.dtype) for f in fields])
+    view = _viewgen.build(name, fields)
+    if vars(view).get("_ifed_dataset") is True:
+      return view
     view.schema = fields
     view._ifed_dataset = True
     # after the build: the generated view has its own namespace, and this one is not scripted

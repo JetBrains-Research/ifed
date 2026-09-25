@@ -35,7 +35,7 @@ For local simulation, build a datastore from a YAML spec via `ifed data store da
 
 ## Example
 
-[pytorch-ifed-store](../../examples/pytorch-ifed-store/README.md) — `ifed data store` workflow with a parquet source.
+[Data sources](../tasks/data-sources.md#ifed-datastore) — creating and referencing an IFED datastore.
 
 ## Reference
 

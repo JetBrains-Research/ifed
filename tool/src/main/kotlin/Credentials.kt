@@ -11,9 +11,10 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermission
 import java.time.Instant
-import java.util.Base64
 
 data class Credentials(
+  val clientId: String,
+  val clientSecret: String,
   val accessToken: String,
   val refreshToken: String?,
   val idToken: String?,
@@ -32,7 +33,9 @@ data class Credentials(
         return null
       }
       return try {
-        mapper.readValue(file, Credentials::class.java)
+        mapper.readValue(file, Credentials::class.java).takeIf {
+          it.clientId.isNotBlank() && it.clientSecret.isNotBlank()
+        }
       } catch (_: Exception) {
         null
       }

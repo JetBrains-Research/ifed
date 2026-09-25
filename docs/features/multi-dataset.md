@@ -2,34 +2,35 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Features](../../README.md#features) / Multi-dataset
 
-Models can consume more than one dataset by giving `source()` a typed parameter per dataset. Each parameter is bound to the dataset named by its `Dataset` class, not by its position or its parameter name, so one class can fill only one parameter — annotating two parameters with the same class is a compile error. `source()` reconciles the datasets into a single `Dict[str, Tensor]` that `forward()` / `loss()` then consume.
+PyTorch plans can consume more than one dataset by giving a collection mapper or training `source()` a typed parameter per dataset. Each parameter is bound to the dataset named by its `Dataset` class, not by its position or its parameter name, so one class can fill only one parameter — annotating two parameters with the same class is a compile error. A mapper returns a summary; a training `source()` reconciles the datasets into tensors that the model and loss consume.
 
 ## How to use
 
 ### PyTorch
 
-Type-annotate each `source()` parameter with a `Dataset` subclass and combine them:
+Type-annotate each mapper parameter with a `Dataset` subclass to summarize independent datasets:
 
 ```python
-class MultiInputModel(FederatedModel):
-  def source(self, iris: Iris, counts: Counts) -> Dict[str, torch.Tensor]:
-    features = torch.stack([
-      iris.sepal_length.tensor(), iris.sepal_width.tensor(),
-      iris.petal_length.tensor(), iris.petal_width.tensor(),
-    ], dim=1)
-    return {
-      "features": features,
-      "label": iris.species.tensor(),
-      "weight": counts.get_integer("count").tensor().float(),
-    }
+class Totals(NamedTuple):
+  flowers: int
+  sepal_length: float
+  count: int
 
-  def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
-    return self.fc2(torch.relu(self.fc1(data["features"])))
 
-  def loss(self, output, data: Dict[str, torch.Tensor]) -> torch.Tensor:
-    ce = F.cross_entropy(output, data["label"].long(), reduction='none')
-    return (ce * data["weight"]).mean()
+def summarize(iris: Iris, counts: Counts) -> Totals:
+  return Totals(
+    flowers=iris.len(),
+    sepal_length=float(iris.sepal_length.tensor().double().sum().item()),
+    count=int(counts.count.tensor().sum().item()),
+  )
+
+
+plan = ifed.build_collect(map=summarize, reduce=combine)
 ```
+
+`combine()` adds the fields across agent contributions. Divide the combined sepal length by the combined flower count to get the global mean. `Iris` and `Counts` can have different lengths because they are summarized independently. See the runnable example below for the dataset declarations and reducer.
+
+Training plans use the same typed binding in `source()`, which returns the tensors consumed by the model and loss.
 
 ### Kotlin
 
@@ -50,7 +51,7 @@ The datasets arrive independently — IFED does not pair their rows. Combine the
 
 ## Examples
 
-- [pytorch-multi-dataset](../../examples/pytorch-multi-dataset/README.md) — Iris features for the model, `Counts.count` as a per-sample loss weight.
+- [pytorch-multi-dataset](../../examples/pytorch-multi-dataset/README.md) — independent Iris and Counts summaries using a two-dataset mapper.
 - [kotlin-multi-dataset](../../examples/kotlin-multi-dataset/README.md) — multi-`Sequence<Record>` parameter on the Kotlin side.
 
 ## Reference

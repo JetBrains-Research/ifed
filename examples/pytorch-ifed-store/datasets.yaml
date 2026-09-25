@@ -1,5 +1,0 @@
-# Dataset specification for `ifed data store`.
-# Run: ifed data store datasets.yaml
-# This creates a local IFED datastore directory from the Iris parquet file.
-- name: Iris
-  url: 'https://huggingface.co/datasets/hitorilabs/iris/resolve/main/data/train-00000-of-00001-e6f8777399c691a5.parquet'

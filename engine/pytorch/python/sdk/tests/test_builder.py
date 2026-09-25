@@ -1,9 +1,14 @@
 """build_train: assembly, dataset resolution, validation errors, and the strategies alone."""
 
+import inspect
 import os
+import re
 import sys
+import tempfile
+import warnings
 from typing import Dict, Final, List
 
+import numpy
 import pytest
 import torch
 import torch.nn as nn
@@ -13,15 +18,14 @@ import ifed
 from ifed import (
   AggrState, AgentState, Dataset, EvalContext, EvalStage, Evaluate, FedAvg, FedSgd, Float,
   Flow, Integer, InterState, Loss, Metrics, MetricsBundle, MulticlassMetrics, Optimizer,
-  Scores, ServerState, Strategy, String, aggregate_metrics, build_train,
+  MetricAgg, Scores, ServerState, Strategy, String, aggregate_metrics, build_train,
 )
 from ifed.config import _federated_configs
-from ifed.tokenizer import Tokenizer
 
 # tests/ -> sdk/ -> python/ -> pytorch/ -> engine/ -> repo root
 _TOK_JSON = os.path.normpath(os.path.join(
   os.path.dirname(os.path.abspath(__file__)),
-  "../../../../../examples/pytorch-text-classification/tokenizer.json",
+  "../../../../../examples/pytorch-text-session/tokenizer.json",
 ))
 
 
@@ -41,7 +45,11 @@ class MyNet(nn.Module):
 
 
 def source(data: Iris) -> Dict[str, torch.Tensor]:
-  return data.tensors()
+  out = data.tensors()
+  out["x"] = torch.stack([
+    out["sepal_length"], out["sepal_width"], out["petal_length"], out["petal_width"],
+  ], dim=1)
+  return out
 
 
 def accuracy(output: torch.Tensor, target: torch.Tensor) -> Dict[str, float]:
@@ -53,7 +61,7 @@ def accuracy(output: torch.Tensor, target: torch.Tensor) -> Dict[str, float]:
 def _floor(**kwargs):
   kwargs.setdefault("loss", Loss.cross_entropy)
   if "evaluate" in kwargs:
-    kwargs.setdefault("metrics", Metrics().register_avg("acc"))
+    kwargs.setdefault("metrics", Metrics().register(avg=["acc"]))
   return build_train(net=MyNet(), source=source, target="species", **kwargs)
 
 
@@ -79,18 +87,22 @@ def test_the_model_class_and_the_plan_are_named_after_the_net():
 
 def test_final_annotations_are_present_on_the_model_class():
   annotations = _floor().model.__annotations__
-  assert annotations["features"] == Final[List[str]]
   assert annotations["target"] == Final[str]
   assert annotations["prefix"] == Final[str]
-  assert annotations["epochs"] == Final[int]
+  assert annotations["trains"] == Final[bool]
 
 
-def test_rows_and_loss_sum_buffers_are_registered():
+def test_the_trains_flag_is_on_for_a_training_round():
+  assert _floor().model().trains is True
+
+
+def test_the_accumulator_buffers_are_registered():
   instance = _floor().model()
   buffers = dict(instance.named_buffers())
-  assert set(buffers) == {"rows", "loss_sum"}
+  assert set(buffers) == {"rows", "loss_sum", "seen"}
   assert buffers["rows"].shape == (1,)
   assert buffers["loss_sum"].shape == (1,)
+  assert buffers["seen"].shape == (1,)
 
 
 def test_the_metrics_accumulator_is_the_one_that_was_passed():
@@ -147,57 +159,17 @@ def test_two_builds_do_not_overwrite_each_others_class():
 
 # --- Dataset resolution ---
 
-def test_default_features_are_derived_from_the_schema_minus_target():
-  instance = _floor().model()
-  assert instance.features == ["sepal_length", "sepal_width", "petal_length", "petal_width"]
 
-
-def test_default_features_exclude_string_fields():
-  class Notes(Dataset):
-    text = String(); score = Float(); label = Integer()
-
-  def notes_source(data: Notes) -> Dict[str, torch.Tensor]:
-    return data.tensors()
-
-  plan = build_train(
-    net=MyNet(), source=notes_source, loss=Loss.cross_entropy, target="label",
-  )
-  assert plan.model().features == ["score"]
-
-
-def test_explicit_features_are_honoured_in_order():
-  instance = _floor(features=["petal_width", "sepal_length"]).model()
-  assert instance.features == ["petal_width", "sepal_length"]
-
-
-def test_a_dataset_class_as_source_defaults_the_target_to_its_last_numeric_field():
-  instance = build_train(net=MyNet(), source=Iris, loss=Loss.cross_entropy).model()
+def test_a_dataset_class_as_source_uses_the_explicit_target():
+  instance = build_train(net=MyNet(), source=Iris, target="species", loss=Loss.cross_entropy).model()
   assert instance.target == "species"
-  assert instance.features == ["sepal_length", "sepal_width", "petal_length", "petal_width"]
 
 
 def test_a_dataset_class_as_source_installs_a_method_named_source():
-  model = build_train(net=MyNet(), source=Iris, loss=Loss.cross_entropy).model
+  model = build_train(net=MyNet(), source=Iris, target="species", loss=Loss.cross_entropy).model
   assert model.source.__name__ == "source"
   annotated = [v for k, v in model.source.__annotations__.items() if k != "return"]
   assert annotated == [Iris]
-
-
-def test_source_annotating_two_datasets_derives_features_from_their_union():
-  class Extra(Dataset):
-    weight = Float(); flag = Integer()
-
-  def joined(iris: Iris, extra: Extra) -> Dict[str, torch.Tensor]:
-    out = iris.tensors()
-    out.update(extra.tensors())
-    return out
-
-  instance = build_train(
-    net=MyNet(), source=joined, loss=Loss.cross_entropy, target="species",
-  ).model()
-  assert instance.features == [
-    "sepal_length", "sepal_width", "petal_length", "petal_width", "weight", "flag",
-  ]
 
 
 @pytest.mark.parametrize("bad", [42, "Iris", object()])
@@ -214,6 +186,23 @@ def test_source_without_a_dataset_annotation_raises():
     build_train(net=MyNet(), source=bare, loss=Loss.cross_entropy, target="species")
 
 
+def test_a_zero_parameter_function_source_is_refused_for_taking_too_few_parameters():
+  def empty_source() -> Dict[str, torch.Tensor]:
+    return {}
+
+  with pytest.raises(ValueError, match=r"def source\(data: MyDataset\) -> Rows.*one or more parameters.* takes 0"):
+    build_train(net=MyNet(), source=empty_source, loss=Loss.cross_entropy, target="species")
+
+
+def test_a_zero_parameter_object_source_is_refused_for_taking_too_few_parameters():
+  class EmptySource(ifed.Source):
+    def forward(self) -> Dict[str, torch.Tensor]:
+      return {}
+
+  with pytest.raises(ValueError, match=r"def forward\(self, data: MyDataset\) -> Rows.*one or more parameters.* takes 0"):
+    build_train(net=MyNet(), source=EmptySource(), loss=Loss.cross_entropy, target="species")
+
+
 def test_source_taking_self_raises():
   def method(self, data: Iris) -> Dict[str, torch.Tensor]:
     return data.tensors()
@@ -222,7 +211,7 @@ def test_source_taking_self_raises():
     build_train(net=MyNet(), source=method, loss=Loss.cross_entropy, target="species")
 
 
-def test_source_annotating_four_datasets_raises():
+def test_a_function_source_reads_four_datasets_in_annotation_order():
   class A(Dataset):
     a = Float()
 
@@ -238,8 +227,9 @@ def test_source_annotating_four_datasets_raises():
   def four(a: A, b: B, c: C, d: D) -> Dict[str, torch.Tensor]:
     return a.tensors()
 
-  with pytest.raises(ValueError, match="annotates 4 datasets and joins at most 3"):
-    build_train(net=MyNet(), source=four, loss=Loss.cross_entropy, target="a")
+  plan = build_train(net=MyNet(), source=four, loss=Loss.cross_entropy, target="a")
+  assert "_IFED_USER_SOURCE(d0, d1, d2, d3)" in inspect.getsource(plan.model.source)
+  assert type(plan.model())._ifed_local.datasets == (A, B, C, D)
 
 
 def test_source_with_a_non_dataset_parameter_raises():
@@ -258,11 +248,11 @@ def test_source_annotating_the_same_dataset_twice_raises():
     build_train(net=MyNet(), source=twice, loss=Loss.cross_entropy, target="species")
 
 
-# --- target= and features= ---
+# --- target= ---
 
-def test_a_written_source_needs_the_target_named():
-  with pytest.raises(ValueError, match="only defaults when source= is a Dataset class"):
-    build_train(net=MyNet(), source=source, loss=Loss.cross_entropy)
+def test_a_written_source_defaults_to_target():
+  plan = build_train(net=MyNet(), source=source, loss=Loss.cross_entropy)
+  assert plan.model().target == "target"
 
 
 def test_a_dataset_class_as_source_refuses_a_target_it_does_not_declare():
@@ -290,67 +280,7 @@ def test_a_string_target_raises_instead_of_a_missing_key_on_the_agent():
     return data.tensors()
 
   with pytest.raises(ValueError, match="string field"):
-    build_train(net=MyNet(), source=notes_source, loss=Loss.mse, target="text")
-
-
-def test_a_dataset_class_as_source_refuses_a_feature_it_does_not_declare():
-  with pytest.raises(ValueError, match="does not\ndeclare|does not declare"):
-    build_train(
-      net=MyNet(), source=Iris, loss=Loss.cross_entropy, features=["nope", "sepal_width"],
-    )
-
-
-def test_a_written_source_may_name_a_feature_it_computes():
-  def computed(data: Iris) -> Dict[str, torch.Tensor]:
-    out = data.tensors()
-    out["big"] = out["petal_length"] * 2.0
-    return out
-
-  instance = build_train(
-    net=MyNet(), source=computed, loss=Loss.cross_entropy, target="species",
-    features=["big", "sepal_width"],
-  ).model()
-  assert instance.features == ["big", "sepal_width"]
-
-
-def test_a_string_field_named_as_a_feature_raises_instead_of_a_missing_key():
-  class Notes(Dataset):
-    text = String(); score = Float(); label = Integer()
-
-  def notes_source(data: Notes) -> Dict[str, torch.Tensor]:
-    return data.tensors()
-
-  with pytest.raises(ValueError, match="string field"):
-    build_train(
-      net=MyNet(), source=notes_source, loss=Loss.cross_entropy, target="label",
-      features=["text"],
-    )
-
-
-def test_duplicate_feature_names_raise():
-  with pytest.raises(ValueError, match="more than once"):
-    _floor(features=["sepal_width", "sepal_width"])
-
-
-def test_features_as_a_bare_string_raises_instead_of_being_read_per_character():
-  with pytest.raises(TypeError, match="takes a list of field names"):
-    _floor(features="sepal_width")
-
-
-def test_target_named_inside_explicit_features_raises():
-  with pytest.raises(ValueError, match="names target"):
-    _floor(features=["sepal_width", "species"])
-
-
-def test_empty_derived_feature_list_raises():
-  class OneField(Dataset):
-    only = Integer()
-
-  def one(data: OneField) -> Dict[str, torch.Tensor]:
-    return data.tensors()
-
-  with pytest.raises(ValueError, match="empty feature list"):
-    build_train(net=MyNet(), source=one, loss=Loss.cross_entropy, target="only")
+    build_train(net=MyNet(), source=Notes, loss=Loss.mse, target="text")
 
 
 # --- what forward is handed ---
@@ -366,24 +296,7 @@ class RowsNet(nn.Module):
     return self.fc(torch.stack([data["petal_length"], data["petal_width"]], dim=1))
 
 
-def test_a_tensor_net_cats_the_feature_columns():
-  from ifed.builder.hooks import _template_forward
-
-  assert _floor().model.forward.__code__ is _template_forward.__code__
-
-
-def test_one_parameter_naming_no_column_is_still_the_cat():
-  class Plain(nn.Module):
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-      return x
-
-  assert _with_net(Plain(), source=Iris).model().features == [
-    "sepal_length", "sepal_width", "petal_length", "petal_width",
-  ]
-
-
-def test_a_lone_parameter_is_the_cat_when_a_source_of_your_own_names_the_columns():
-  # the keys a written source() returns are unknowable, so a lone name cannot be trusted
+def test_a_lone_parameter_reads_the_named_source_tensor():
   def rename(data: Iris) -> Dict[str, torch.Tensor]:
     out = data.tensors()
     return {"sepal_length": out["sepal_length"], "species": out["species"]}
@@ -392,9 +305,9 @@ def test_a_lone_parameter_is_the_cat_when_a_source_of_your_own_names_the_columns
     def forward(self, sepal_length: torch.Tensor) -> torch.Tensor:
       return sepal_length
 
-  plan = build_train(net=Named(), source=rename, target="species", loss=Loss.cross_entropy,
-                     features=["sepal_length"])
-  assert plan.model().features == ["sepal_length"]
+  plan = build_train(net=Named(), source=rename, target="species", loss=Loss.cross_entropy)
+  values = torch.tensor([1.0, 2.0])
+  assert plan.model()({"sepal_length": values}) is values
 
 
 def test_a_dict_annotated_net_is_refused():
@@ -423,35 +336,20 @@ class TwoColumnNet(nn.Module):
     return self.fc(torch.cat([left, right], dim=1))
 
 
+def _body(plan, attr):
+  """The last line of a generated method: its text is the whole binding decision."""
+  return inspect.getsource(getattr(type(plan.model()), attr)).strip().splitlines()[-1].strip()
+
+
 def _args(plan, count):
-  model = plan.model()
-  return [getattr(model, f"arg{i}") for i in range(count)]
+  columns = re.findall(r"data\['([^']+)'\]", _body(plan, "forward"))
+  assert len(columns) == count
+  return columns
 
 
 def test_a_multi_parameter_net_reads_the_columns_its_parameters_name():
-  plan = _with_net(TwoColumnNet(), source=Iris)
+  plan = _with_net(TwoColumnNet())
   assert _args(plan, 2) == ["petal_length", "petal_width"]
-
-
-def test_a_single_parameter_net_still_gets_the_cat_d_tensor():
-  # unchanged: one parameter is the old contract, whatever it is called
-  plan = _with_net(MyNet())
-  assert plan.model().features == ["sepal_length", "sepal_width", "petal_length", "petal_width"]
-  assert not hasattr(plan.model(), "arg0")
-
-
-def test_a_name_bound_net_refuses_features():
-  with pytest.raises(ValueError, match="Nothing would read features="):
-    _with_net(TwoColumnNet(), features=["petal_length"])
-
-
-def test_a_parameter_naming_no_column_raises():
-  class Wrong(nn.Module):
-    def forward(self, petal_length: torch.Tensor, nope: torch.Tensor) -> torch.Tensor:
-      return petal_length
-
-  with pytest.raises(ValueError, match="'nope' matches none of"):
-    _with_net(Wrong(), source=Iris)
 
 
 def test_a_parameter_reading_the_target_raises():
@@ -463,7 +361,7 @@ def test_a_parameter_reading_the_target_raises():
     _with_net(Leaks())
 
 
-def test_trailing_parameters_with_defaults_are_left_at_their_defaults():
+def test_custom_sources_supply_declared_optional_arguments_too():
   class Optional3(nn.Module):
     def __init__(self):
       super().__init__()
@@ -475,26 +373,21 @@ def test_trailing_parameters_with_defaults_are_left_at_their_defaults():
       right = petal_width.reshape([petal_width.size(0), 1]).float()
       return self.fc(torch.cat([left, right], dim=1))
 
-  assert _args(_with_net(Optional3(), source=Iris), 2) == ["petal_length", "petal_width"]
+  assert _args(_with_net(Optional3()), 3) == ["petal_length", "petal_width", "token_type_ids"]
 
 
-def test_a_missing_parameter_before_a_named_one_is_not_skipped():
-  class Gap(nn.Module):
-    def forward(self, nope: torch.Tensor = None,
-                petal_width: torch.Tensor = None) -> torch.Tensor:
-      return petal_width
-
-  with pytest.raises(ValueError, match="cannot skip one"):
-    _with_net(Gap(), source=Iris)
-
-
-def test_more_parameters_than_the_builder_writes_calls_for_raises():
+def test_a_nine_parameter_net_binds_every_column_by_name():
   class Nine(nn.Module):
     def forward(self, a, b, c, d, e, f, g, h, i) -> torch.Tensor:
       return a
 
-  with pytest.raises(ValueError, match="fills at most 8 by name"):
-    _with_net(Nine())
+  def nine(data: Iris) -> Dict[str, torch.Tensor]:
+    out = {name: data.sepal_length.tensor() for name in "abcdefghi"}
+    out["species"] = data.species.tensor()
+    return out
+
+  plan = build_train(net=Nine(), source=nine, target="species", loss=Loss.cross_entropy)
+  assert _args(plan, 9) == list("abcdefghi")
 
 
 def test_a_source_of_your_own_has_its_column_names_taken_on_trust():
@@ -509,7 +402,7 @@ def test_a_source_of_your_own_has_its_column_names_taken_on_trust():
   assert _args(plan, 2) == ["petal_length", "petal_width"]
 
 
-# --- tokenizer= ---
+# --- source= an object ---
 
 class Reviews(Dataset):
   text = String()
@@ -530,376 +423,295 @@ class TextNet(nn.Module):
     return self.fc(emb.sum(dim=1) / mask.sum(dim=1).clamp_min(1.0))
 
 
-def text_source(data: Reviews, tok: ifed.Tokenizer) -> Dict[str, torch.Tensor]:
-  input_ids, attention_mask = data.text.tokenize(tok)
-  return {
-    "input_ids": input_ids, "attention_mask": attention_mask, "label": data.label.tensor(),
-  }
+class ObjSource(ifed.Source):
+  """State in __init__, columns out of forward(): the object shape's whole point."""
+
+  def forward(self, data: Iris) -> Dict[str, torch.Tensor]:
+    return source(data)
 
 
-def bare_annotated_source(data: Reviews, tok: Tokenizer) -> Dict[str, torch.Tensor]:
-  input_ids, attention_mask = data.text.tokenize(tok)
-  return {
-    "input_ids": input_ids, "attention_mask": attention_mask, "label": data.label.tensor(),
-  }
+class LinearNet(nn.Module):
+  def __init__(self):
+    super().__init__()
+    self.fc = nn.Linear(4, 3)
+
+  def forward(self, x: torch.Tensor) -> torch.Tensor:
+    return self.fc(x)
 
 
-def _tok(max_len: int = 8):
-  return ifed.Tokenizer.from_file(_TOK_JSON, max_len)
+class FrozenParamSource(ifed.Source):
+  """Source-only state that must never travel as net= does: a frozen weight, a buffer."""
+
+  def __init__(self):
+    super().__init__()
+    self.w = nn.Parameter(torch.ones(1), requires_grad=False)
+    self.register_buffer("scale", torch.ones(1))
+
+  def forward(self, data: Iris) -> Dict[str, torch.Tensor]:
+    return source(data)
 
 
-def _text_plan(**kwargs):
-  real = _tok()
-  kwargs.setdefault("net", TextNet(real.vocab_size(), real.pad_id()))
-  kwargs.setdefault("source", text_source)
-  kwargs.setdefault("tokenizer", real)
-  kwargs.setdefault("target", "label")
-  kwargs.setdefault("loss", Loss.cross_entropy)
-  return build_train(**kwargs)
+def test_a_dataset_class_source_builds_and_scripts():
+  plan = build_train(net=MyNet(), source=Iris, target="species", loss=Loss.cross_entropy)
+  torch.jit.script(plan.model())
 
 
-def test_the_tokenizer_reaches_the_model_so_the_compile_bakes_it_in():
-  tok = _tok()
-  model = _text_plan(tokenizer=tok).model()
-  assert model.tok is tok
-  assert model.has_tok is True
-  assert model.__class__.__annotations__["has_tok"] == Final[bool]
+def test_a_function_source_builds_and_scripts():
+  torch.jit.script(_floor().model())
 
 
-def test_a_plan_without_a_tokenizer_has_none_of_it():
-  model = _floor().model()
-  assert model.has_tok is False
-  assert not hasattr(model, "tok")
+def test_an_object_source_builds_and_scripts():
+  plan = build_train(net=MyNet(), source=ObjSource(), target="species", loss=Loss.cross_entropy)
+  torch.jit.script(plan.model())
 
 
-def test_the_source_compiles_against_the_native_tokenizer_class():
-  # 'ifed.Tokenizer' is a plain Python class, and TorchScript needs the native one in its place
-  installed = _text_plan().model.source.__globals__["_IFED_USER_SOURCE"]
-  assert installed is not text_source
-  assert isinstance(installed.__globals__["Tokenizer"], torch.ScriptClass)
-  assert isinstance(installed.__globals__["ifed"].Tokenizer, torch.ScriptClass)
+def test_a_source_objects_tokenizer_round_trips_through_the_scripted_model():
+  tok = ifed.Tokenizer.from_file(_TOK_JSON, max_len=8)
+
+  class TextSource(ifed.Source):
+    def __init__(self, tok):
+      super().__init__()
+      self.tok = tok
+
+    def forward(self, data: Reviews) -> Dict[str, torch.Tensor]:
+      input_ids, attention_mask = data.text.tokenize(self.tok)
+      return {
+        "input_ids": input_ids, "attention_mask": attention_mask, "label": data.label.tensor(),
+      }
+
+  plan = build_train(
+    net=TextNet(tok.vocab_size(), tok.pad_id()), source=TextSource(tok), target="label",
+    loss=Loss.cross_entropy,
+  )
+  scripted = torch.jit.script(plan.model())
+  tmp = tempfile.mktemp(suffix=".pt")
+  try:
+    torch.jit.save(scripted, tmp)
+    reloaded = torch.jit.load(tmp)
+    assert reloaded.src.tok.vocab_size() == tok.vocab_size()
+  finally:
+    if os.path.exists(tmp):
+      os.remove(tmp)
 
 
-def test_the_shim_still_answers_for_the_rest_of_the_module():
-  shim = _text_plan().model.source.__globals__["_IFED_USER_SOURCE"].__globals__["ifed"]
-  assert shim.Dataset is ifed.Dataset
+def test_a_source_that_is_also_the_net_is_refused():
+  net = ObjSource()
+  with pytest.raises(ValueError, match="different jobs"):
+    build_train(net=net, source=net, target="species", loss=Loss.cross_entropy)
 
 
-def test_a_bare_tokenizer_annotation_is_read_the_same_way():
-  plan = _text_plan(source=bare_annotated_source)
-  assert plan.model().has_tok is True
+def test_a_source_module_that_does_not_subclass_source_is_refused():
+  class PlainSource(nn.Module):
+    def forward(self, data: Iris) -> Dict[str, torch.Tensor]:
+      return data.tensors()
+
+  with pytest.raises(TypeError, match=r"subclasses ifed\.Source.*class PlainSource\(ifed\.Source\)"):
+    build_train(net=MyNet(), source=PlainSource(), target="species", loss=Loss.cross_entropy)
 
 
-def test_a_source_asking_for_a_tokenizer_needs_one_passed():
-  tok = _tok()
-  with pytest.raises(ValueError, match="no tokenizer="):
+def test_a_source_with_no_forward_at_all_is_refused_by_name():
+  class NoForward(ifed.Source):
+    pass
+
+  with pytest.raises(ValueError, match="NoForward subclasses ifed.Source and defines no forward"):
+    build_train(net=MyNet(), source=NoForward(), target="species", loss=Loss.cross_entropy)
+
+
+def test_a_source_that_names_its_method_source_instead_of_forward_is_refused_by_name():
+  class NamedSource(ifed.Source):
+    def source(self, data: Iris) -> Dict[str, torch.Tensor]:
+      return data.tensors()
+
+  with pytest.raises(ValueError, match="the name on the class is forward, not source"):
+    build_train(net=MyNet(), source=NamedSource(), target="species", loss=Loss.cross_entropy)
+
+
+def test_a_scripted_source_is_refused():
+  with pytest.raises(TypeError, match="scripted or traced"):
     build_train(
-      net=TextNet(tok.vocab_size(), tok.pad_id()), source=text_source, target="label",
+      net=MyNet(), source=torch.jit.script(ObjSource()), target="species",
       loss=Loss.cross_entropy,
     )
 
 
-def test_a_tokenizer_needs_a_source_that_asks_for_it():
-  with pytest.raises(ValueError, match="only reachable through source"):
-    _text_plan(source=source, target="species", net=MyNet())
+def test_a_traced_source_is_refused_too():
+  class TinySource(nn.Module):
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+      return x
 
+  traced = torch.jit.trace(TinySource(), (torch.ones(4),))
+  with pytest.raises(TypeError, match="scripted or traced"):
+    build_train(net=MyNet(), source=traced, target="species", loss=Loss.cross_entropy)
 
-def test_the_tokenizer_parameter_comes_last():
-  def tok_first(tok: ifed.Tokenizer, data: Reviews) -> Dict[str, torch.Tensor]:
-    return {"label": data.label.tensor()}
 
-  with pytest.raises(ValueError, match=r"hands source\(\) the tokenizer last"):
-    _text_plan(source=tok_first)
+def test_a_source_with_a_trainable_parameter_is_refused():
+  class Trainable(ifed.Source):
+    def __init__(self):
+      super().__init__()
+      self.w = nn.Parameter(torch.ones(1))
 
+    def forward(self, data: Iris) -> Dict[str, torch.Tensor]:
+      return data.tensors()
 
-def test_a_dataset_class_source_tokenizes_every_string_field():
-  # source=Reviews needs no source() at all: each String() field becomes ids plus a mask
-  plan = _text_plan(source=Reviews, net=TextNet(_tok().vocab_size()))
-  assert plan.model().emb == ["text"]
-  assert "_IFED_USER_SOURCE" not in plan.model.source.__globals__
+  with pytest.raises(ValueError, match="trainable parameter 'w'"):
+    build_train(net=MyNet(), source=Trainable(), target="species", loss=Loss.cross_entropy)
 
 
-# --- features_emb= ---
+def test_a_source_flipped_trainable_after_build_train_returns_is_refused_on_model():
+  # the caller keeps a live reference to source=, so the re-check runs again in __init__
+  src = FrozenParamSource()
+  plan = build_train(net=MyNet(), source=src, target="species", loss=Loss.cross_entropy)
+  src.w.requires_grad_(True)
+  with pytest.raises(ValueError, match="trainable parameter 'w'"):
+    plan.model()
 
-class Notes(Dataset):
-  title = String()
-  body = String()
-  label = Integer()
 
+def test_a_trainable_submodule_attached_after_build_train_returns_is_refused_on_model():
+  src = FrozenParamSource()
+  plan = build_train(net=MyNet(), source=src, target="species", loss=Loss.cross_entropy)
+  src.extra = nn.Linear(1, 1)
+  with pytest.raises(ValueError, match="trainable parameter 'extra.weight'"):
+    plan.model()
+
 
-class BodyNet(nn.Module):
-  """Names one field's columns in full, so two tokenized fields stay unambiguous."""
-
-  def __init__(self):
-    super().__init__()
-    self.emb_layer = nn.Embedding(30, 4)
-    self.fc = nn.Linear(4, 2)
-
-  def forward(self, body_input_ids: torch.Tensor,
-              body_attention_mask: torch.Tensor) -> torch.Tensor:
-    mask = body_attention_mask.unsqueeze(-1).float()
-    return self.fc((self.emb_layer(body_input_ids) * mask).sum(dim=1))
-
-
-class TitleNet(BodyNet):
-  def forward(self, title_input_ids: torch.Tensor,
-              title_attention_mask: torch.Tensor) -> torch.Tensor:
-    mask = title_attention_mask.unsqueeze(-1).float()
-    return self.fc((self.emb_layer(title_input_ids) * mask).sum(dim=1))
-
-
-class BIdsNet(BodyNet):
-  """Reads the columns a dict features_emb= renamed, one name given and the mask following it."""
-
-  def forward(self, b_input_ids: torch.Tensor,
-              b_attention_mask: torch.Tensor) -> torch.Tensor:
-    mask = b_attention_mask.unsqueeze(-1).float()
-    return self.fc((self.emb_layer(b_input_ids) * mask).sum(dim=1))
-
-
-class BShortNet(BodyNet):
-  """Reads the two names a dict features_emb= gave outright."""
-
-  def forward(self, b_ids: torch.Tensor, b_mask: torch.Tensor) -> torch.Tensor:
-    return self.fc((self.emb_layer(b_ids) * b_mask.unsqueeze(-1).float()).sum(dim=1))
-
-
-def _notes_plan(**kwargs):
-  kwargs.setdefault("net", BodyNet())
-  kwargs.setdefault("source", Notes)
-  return _text_plan(**kwargs)
-
-
-def test_features_emb_picks_one_field_out_of_several():
-  assert _notes_plan(features_emb=["body"]).model().emb == ["body"]
-
-
-def test_features_emb_keeps_the_order_it_was_given():
-  assert _notes_plan(features_emb=["body", "title"]).model().emb == ["body", "title"]
-
-
-def test_features_emb_takes_a_tuple_too():
-  assert _notes_plan(features_emb=("body",)).model().emb == ["body"]
-
-
-def test_without_features_emb_every_string_field_is_tokenized():
-  assert _notes_plan().model().emb == ["title", "body"]
-
-
-def test_features_emb_binds_the_columns_of_the_field_it_names():
-  plan = _notes_plan(features_emb=["body"])
-  assert _args(plan, 2) == ["body_input_ids", "body_attention_mask"]
-
-
-def test_a_field_features_emb_leaves_out_produces_no_columns():
-  # 'title' is not tokenized, so the parameter naming its ids matches nothing
-  with pytest.raises(ValueError, match="title_input_ids"):
-    _notes_plan(features_emb=["body"], net=TitleNet())
-
-
-def test_two_tokenized_fields_make_a_plain_parameter_ambiguous():
-  class Plain(BodyNet):
-    def forward(self, input_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
-      return self.fc(self.emb_layer(input_ids).sum(dim=1))
-
-  with pytest.raises(ValueError, match=r"features_emb=\['body'\]"):
-    _notes_plan(net=Plain())
-
-
-def test_features_emb_is_what_lets_an_off_the_shelf_net_bind_by_suffix():
-  class Plain(BodyNet):
-    def forward(self, input_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
-      return self.fc(self.emb_layer(input_ids).sum(dim=1))
-
-  plan = _notes_plan(net=Plain(), features_emb=["body"])
-  assert _args(plan, 2) == ["body_input_ids", "body_attention_mask"]
-
-
-def test_one_parameter_naming_a_column_reads_that_column():
-  class IdsOnly(BodyNet):
-    def forward(self, body_input_ids: torch.Tensor) -> torch.Tensor:
-      return self.fc(self.emb_layer(body_input_ids).sum(dim=1))
-
-  plan = _notes_plan(net=IdsOnly(), features_emb=["body"])
-  assert _args(plan, 1) == ["body_input_ids"]
-  assert plan.model().features == []
-
-
-def test_a_model_that_skips_the_mask_binds_what_it_does_name():
-  # 'token_type_ids' matches no column and is defaulted, so it is left at its default
-  class NoMask(BodyNet):
-    def forward(self, input_ids: torch.Tensor,
-                token_type_ids: torch.Tensor = None) -> torch.Tensor:
-      return self.fc(self.emb_layer(input_ids).sum(dim=1))
-
-  plan = _notes_plan(net=NoMask(), features_emb=["body"])
-  assert _args(plan, 1) == ["body_input_ids"]
-
-
-class PlainNet(BodyNet):
-  """Off the shelf: its parameters are the plain column names, with no field prefix."""
-
-  def forward(self, input_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
-    mask = attention_mask.unsqueeze(-1).float()
-    return self.fc((self.emb_layer(input_ids) * mask).sum(dim=1))
-
-
-def test_a_dict_names_the_columns_a_field_becomes():
-  plan = _notes_plan(net=PlainNet(),
-                     features_emb={"body": ("input_ids", "attention_mask")})
-  assert plan.model().emb == ["body"]
-  assert _args(plan, 2) == ["input_ids", "attention_mask"]
-
-
-def test_a_dict_entry_of_one_name_raises():
-  with pytest.raises(TypeError, match=r"\('b_input_ids', 'attention_mask'\)"):
-    _notes_plan(net=BIdsNet(), features_emb={"body": "b_input_ids"})
-
-
-def test_the_two_names_in_a_dict_are_taken_as_they_are():
-  model = _notes_plan(net=BShortNet(), features_emb={"body": ("b_ids", "b_mask")}).model()
-  assert model.emb_ids == ["b_ids"]
-  assert model.emb_mask == ["b_mask"]
-
-
-def test_a_dict_keeps_the_order_it_was_given():
-  plan = _notes_plan(net=BShortNet(), features_emb={"body": ("b_ids", "b_mask"),
-                                                   "title": ("t_ids", "t_mask")})
-  assert plan.model().emb == ["body", "title"]
-  assert plan.model().emb_ids == ["b_ids", "t_ids"]
-
-
-def test_a_dict_lets_a_stock_net_bind_with_both_fields_tokenized():
-  # the list form cannot: two '<field>_input_ids' make a plain 'input_ids' ambiguous
-  plan = _notes_plan(net=PlainNet(),
-                     features_emb={"body": ("input_ids", "attention_mask"),
-                                   "title": ("t_ids", "t_mask")})
-  assert plan.model().emb == ["body", "title"]
-  assert _args(plan, 2) == ["input_ids", "attention_mask"]
-
-
-def test_the_ambiguous_parameter_message_names_the_dict_form():
-  with pytest.raises(ValueError, match=r"features_emb=\{'body': \('input_ids', '<mask>'\)\}"):
-    _notes_plan(net=PlainNet())
-
-
-def test_a_dict_naming_an_unknown_field_raises():
-  with pytest.raises(ValueError, match=r"names \['nope'\], which"):
-    _notes_plan(features_emb={"nope": ("input_ids", "attention_mask")})
-
-
-def test_a_dict_naming_a_numeric_field_raises():
-  with pytest.raises(ValueError, match="declares as numeric fields"):
-    _notes_plan(features_emb={"label": ("input_ids", "attention_mask")})
-
-
-def test_an_empty_dict_raises():
-  with pytest.raises(ValueError, match=r"features_emb=\{\}\) names no field"):
-    _notes_plan(features_emb={})
-
-
-def test_a_dict_entry_of_three_names_raises():
-  with pytest.raises(TypeError, match="the two column names it becomes"):
-    _notes_plan(features_emb={"body": ("a_ids", "a_mask", "a_extra")})
-
-
-def test_a_dict_entry_that_names_nothing_raises():
-  with pytest.raises(TypeError, match=r"gives 'body' 3"):
-    _notes_plan(features_emb={"body": 3})
-
-
-def test_a_column_named_after_a_field_of_the_dataset_raises():
-  with pytest.raises(ValueError, match=r"would write \['label'\]"):
-    _notes_plan(features_emb={"body": ("label", "b_mask")})
-
-
-def test_two_fields_given_the_same_column_raises():
-  with pytest.raises(ValueError, match=r"gives \['input_ids'\]"):
-    _notes_plan(features_emb={"body": ("input_ids", "b_mask"),
-                              "title": ("input_ids", "t_mask")})
-
-
-def test_a_column_forward_cannot_take_as_a_parameter_raises():
-  with pytest.raises(ValueError, match="cannot take as parameter names"):
-    _notes_plan(features_emb={"body": ("b ids", "b-mask")})
-
-
-def test_a_dict_without_a_tokenizer_raises():
-  with pytest.raises(ValueError, match="needs a tokenizer"):
-    build_train(net=PlainNet(), source=Notes, target="label", loss=Loss.cross_entropy,
-                features_emb={"body": ("input_ids", "attention_mask")})
-
-
-def test_a_dict_with_a_source_of_your_own_raises():
-  with pytest.raises(ValueError, match="source= is a function of your own"):
-    _text_plan(features_emb={"text": ("input_ids", "attention_mask")})
-
-
-def test_features_emb_naming_an_unknown_field_raises():
-  with pytest.raises(ValueError, match=r"names \['nope'\], which"):
-    _notes_plan(features_emb=["nope"])
-
-
-def test_features_emb_naming_a_numeric_field_raises():
-  with pytest.raises(ValueError, match="declares as numeric fields"):
-    _notes_plan(features_emb=["label"])
-
-
-def test_features_emb_repeating_a_field_raises():
-  with pytest.raises(ValueError, match="more than once"):
-    _notes_plan(features_emb=["body", "body"])
-
-
-def test_an_empty_features_emb_raises():
-  with pytest.raises(ValueError, match="names no field"):
-    _notes_plan(features_emb=[])
-
-
-def test_features_emb_as_a_bare_string_raises():
-  with pytest.raises(TypeError, match=r"takes a list of String\(\) field names"):
-    _notes_plan(features_emb="body")
-
-
-def test_features_emb_with_a_source_of_your_own_raises():
-  with pytest.raises(ValueError, match="source= is a function of your own"):
-    _text_plan(features_emb=["text"])
-
-
-def test_features_emb_without_a_tokenizer_raises():
-  with pytest.raises(ValueError, match="needs a tokenizer"):
-    build_train(net=BodyNet(), source=Notes, target="label", loss=Loss.cross_entropy,
-                features_emb=["body"])
-
-
-def test_a_dataset_class_source_needs_a_string_field_to_tokenize():
-  with pytest.raises(ValueError, match="declares none"):
-    _text_plan(source=Iris, target="species", net=MyNet())
-
-
-def test_an_auto_tokenized_class_source_needs_a_net_that_reads_the_columns():
-  with pytest.raises(ValueError, match="Name it after a column"):
-    _text_plan(source=Reviews, net=nn.Linear(4, 2))
-
-
-def test_a_standard_signature_finds_the_tokenized_columns_by_suffix():
-  # 'input_ids' is the HF parameter name; the free source() prefixes it with the field
-  plan = _text_plan(source=Reviews, net=TextNet(_tok().vocab_size()))
-  assert _args(plan, 2) == ["text_input_ids", "text_attention_mask"]
-
-
-def test_an_ambiguous_suffix_match_raises():
-  class TwoTexts(Dataset):
-    review = String()
-    summary = String()
-    label = Integer()
-
-  with pytest.raises(ValueError, match=r"nor exactly one '<field>_input_ids'"):
-    _text_plan(source=TwoTexts, net=TextNet(_tok().vocab_size()))
-
-
-def test_tokenizer_takes_what_from_file_returns():
-  with pytest.raises(TypeError, match="ifed.Tokenizer.from_file"):
-    _text_plan(tokenizer="tokenizer.json")
+def test_a_source_annotating_no_dataset_is_refused():
+  class NoDataset(ifed.Source):
+    def forward(self, data: torch.Tensor) -> Dict[str, torch.Tensor]:
+      return {"x": data}
+
+  with pytest.raises(ValueError, match="annotates none"):
+    build_train(net=MyNet(), source=NoDataset(), target="species", loss=Loss.cross_entropy)
+
+
+def test_an_object_source_reads_four_datasets_in_annotation_order():
+  class A(Dataset):
+    a = Float()
+
+  class B(Dataset):
+    b = Float()
+
+  class C(Dataset):
+    c = Float()
+
+  class D(Dataset):
+    d = Float()
+
+  class FourDatasets(ifed.Source):
+    def forward(self, a: A, b: B, c: C, d: D) -> Dict[str, torch.Tensor]:
+      return a.tensors()
+
+  plan = build_train(net=MyNet(), source=FourDatasets(), target="a", loss=Loss.cross_entropy)
+  assert "self.src(d0, d1, d2, d3)" in inspect.getsource(plan.model.source)
+  assert type(plan.model())._ifed_local.datasets == (A, B, C, D)
+
+
+def test_a_source_returning_the_wrong_type_is_refused():
+  class WrongReturn(ifed.Source):
+    def forward(self, data: Iris) -> torch.Tensor:
+      return data.tensors()["sepal_length"]
+
+  with pytest.raises(ValueError, match=r"Dict\[str, torch.Tensor\]"):
+    build_train(net=MyNet(), source=WrongReturn(), target="species", loss=Loss.cross_entropy)
+
+
+def test_a_source_with_no_return_annotation_at_all_is_refused():
+  class NoReturnAnnotation(ifed.Source):
+    def forward(self, data: Iris):
+      return data.tensors()
+
+  with pytest.raises(ValueError, match=r"Dict\[str, torch.Tensor\]"):
+    build_train(
+      net=MyNet(), source=NoReturnAnnotation(), target="species", loss=Loss.cross_entropy,
+    )
+
+
+def test_a_frozen_parameter_and_a_buffer_on_the_source_are_not_refused():
+  plan = build_train(
+    net=MyNet(), source=FrozenParamSource(), target="species", loss=Loss.cross_entropy,
+  )
+  torch.jit.script(plan.model())
+
+
+def test_a_frozen_parameter_and_a_buffer_on_the_source_round_trip_through_the_scripted_model():
+  src = FrozenParamSource()
+  src.w.copy_(torch.tensor([7.0]))
+  src.scale.copy_(torch.tensor([2.5]))
+  plan = build_train(net=MyNet(), source=src, target="species", loss=Loss.cross_entropy)
+  scripted = torch.jit.script(plan.model())
+  tmp = tempfile.mktemp(suffix=".pt")
+  try:
+    torch.jit.save(scripted, tmp)
+    reloaded = torch.jit.load(tmp)
+    assert reloaded.src.w.item() == pytest.approx(7.0)
+    assert reloaded.src.scale.item() == pytest.approx(2.5)
+  finally:
+    if os.path.exists(tmp):
+      os.remove(tmp)
+
+
+def test_only_nets_parameters_are_seeded():
+  plan = build_train(
+    net=LinearNet(), source=FrozenParamSource(), target="species", loss=Loss.cross_entropy,
+    strategy=FedSgd(),
+  )
+  assert sorted(plan.init().params) == ["fc.bias", "fc.weight"]
+
+
+def test_plan_loss_does_not_mutate_the_callers_source_object():
+  src = FrozenParamSource()
+  plan = build_train(
+    net=LinearNet(), source=src, target="species", loss=Loss.cross_entropy,
+    strategy=FedSgd(), batch_size=None, shuffle=False,
+  )
+  rows = [
+    {"sepal_length": 5.1, "sepal_width": 3.5, "petal_length": 1.4, "petal_width": 0.2,
+     "species": 0},
+  ] * 4
+  plan.loss(plan.init().params, ifed.BuiltInDataset("Iris", rows))
+  assert src.training is True
+  assert src.scale.device.type == "cpu"
+  assert plan.model._ifed_local.model.src is not src
+
+
+@pytest.mark.skipif(not torch.backends.mps.is_available(), reason="no MPS device on this machine")
+def test_plan_loss_on_another_device_does_not_move_the_callers_source_object():
+  src = FrozenParamSource()
+  plan = build_train(
+    net=LinearNet(), source=src, target="species", loss=Loss.cross_entropy,
+    strategy=FedSgd(), batch_size=None, shuffle=False,
+  )
+  rows = [
+    {"sepal_length": 5.1, "sepal_width": 3.5, "petal_length": 1.4, "petal_width": 0.2,
+     "species": 0},
+  ] * 4
+  plan.loss(plan.init().params, ifed.BuiltInDataset("Iris", rows), device="mps")
+  assert src.scale.device.type == "cpu"
+  assert plan.model._ifed_local.model.src.scale.device.type == "mps"
+
+
+def test_tokenizer_kwarg_is_gone():
+  with pytest.raises(TypeError, match="unexpected keyword argument 'tokenizer'"):
+    build_train(
+      net=MyNet(), source=source, target="species", loss=Loss.cross_entropy, tokenizer=None,
+    )
+
+
+def test_features_emb_kwarg_is_gone():
+  with pytest.raises(TypeError, match="unexpected keyword argument 'features_emb'"):
+    build_train(
+      net=MyNet(), source=source, target="species", loss=Loss.cross_entropy,
+      features_emb=["x"],
+    )
+
+
+def test_source_is_a_real_base_class_that_adds_nothing_to_nn_module():
+  assert ifed.Source is not torch.nn.Module
+  assert issubclass(ifed.Source, torch.nn.Module)
+  assert set(vars(ifed.Source)) - set(vars(torch.nn.Module)) <= {"__doc__", "__module__"}
+
+
+def test_emb_names_is_gone():
+  assert not hasattr(ifed, "EmbNames")
 
 
 # --- loss= ---
@@ -939,6 +751,31 @@ def test_a_loss_taking_star_args_is_refused():
 
   with pytest.raises(ValueError, match=r"\*rest"):
     _floor(loss=fn)
+
+
+def test_a_loss_requiring_a_keyword_argument_is_refused_at_build_time():
+  def loss(output: torch.Tensor, target: torch.Tensor, *, scale: float) -> torch.Tensor:
+    return output.sum() * scale
+
+  with pytest.raises(ValueError, match="build_train.*loss=.*scale"):
+    _floor(loss=loss)
+
+
+@pytest.mark.parametrize("as_module", [False, True])
+def test_a_source_requiring_a_keyword_dataset_is_refused_at_build_time(as_module):
+  class ExtraKeyword(Dataset):
+    value = Float()
+
+  def source(data: Iris, *, extra: ExtraKeyword) -> Dict[str, torch.Tensor]:
+    return data.tensors()
+
+  class KeywordSource(ifed.Source):
+    def forward(self, data: Iris, *, extra: ExtraKeyword) -> Dict[str, torch.Tensor]:
+      return data.tensors()
+
+  with pytest.raises(ValueError, match="build_train.*source=.*positional"):
+    build_train(net=MyNet(), source=KeywordSource() if as_module else source,
+                loss=Loss.cross_entropy, target="species")
 
 
 def test_a_source_taking_star_args_is_refused():
@@ -1051,7 +888,7 @@ def test_holdout_must_be_a_fraction(bad):
 
 
 def test_at_none_would_schedule_nothing_and_raises():
-  with pytest.raises(ValueError, match="never run"):
+  with pytest.raises(ValueError, match="stage.*1..7"):
     _floor(evaluate=Evaluate(accuracy, at=EvalStage.NONE))
 
 
@@ -1062,7 +899,7 @@ def test_at_takes_a_combination_of_stages():
 
 
 def test_at_must_be_an_eval_stage():
-  with pytest.raises((TypeError, ValueError), match="at="):
+  with pytest.raises((TypeError, ValueError), match="Evaluate.at"):
     _floor(evaluate=Evaluate(accuracy, at="after_train"))
 
 
@@ -1079,7 +916,7 @@ def test_metrics_must_be_a_metrics_instance(bad):
 
 def test_an_accumulator_with_update_gets_it_called_and_a_plain_one_does_not():
   with_update = _floor(evaluate=accuracy, metrics=MulticlassMetrics(3)).model
-  without = _floor(evaluate=accuracy, metrics=Metrics().register_avg("acc")).model
+  without = _floor(evaluate=accuracy, metrics=Metrics().register(avg=["acc"])).model
   assert "update" in with_update._track.__code__.co_names
   assert "update" not in without._track.__code__.co_names
 
@@ -1093,8 +930,8 @@ def test_an_unregistered_score_raises_instead_of_guessing():
     m.track("acc", 1.0, ctx, 3.0)
 
 
-def test_register_avg_makes_the_score_a_row_weighted_average():
-  m = Metrics().register_avg("acc")
+def test_avg_makes_the_score_a_row_weighted_average():
+  m = Metrics().register(avg=["acc"])
   ctx = EvalContext(4, -1, False, False, True)
   m.track("acc", 1.0, ctx, 3.0)
   m.track("acc", 0.0, ctx, 1.0)
@@ -1102,7 +939,7 @@ def test_register_avg_makes_the_score_a_row_weighted_average():
 
 
 def test_one_register_call_takes_several_names():
-  m = Metrics().register_sum("hits", "misses")
+  m = Metrics().register(sum=["hits", "misses"])
   ctx = EvalContext(4, -1, False, False, True)
   m.track("hits", 2.0, ctx)
   m.track("misses", 1.0, ctx)
@@ -1118,25 +955,25 @@ def test_evaluating_with_nothing_registered_raises_at_build_time():
 
 
 def test_an_accumulator_that_only_registers_a_histogram_is_enough():
-  plan = _floor(evaluate=accuracy, metrics=Metrics().register_histogram("classes"))
+  plan = _floor(evaluate=accuracy, metrics=Metrics().register(histogram=["classes"]))
   assert plan.model is not None
 
 
 def test_registering_no_name_raises():
   with pytest.raises(ValueError, match="at least one"):
-    Metrics().register_avg()
+    Metrics().register(avg=[])
 
 
-def test_register_sum_adds_the_score_up_instead():
-  m = Metrics().register_sum("errors")
+def test_sum_adds_the_score_up_instead():
+  m = Metrics().register(sum=["errors"])
   ctx = EvalContext(4, -1, False, False, True)
   m.track("errors", 2.0, ctx, 10.0)
   m.track("errors", 3.0, ctx, 10.0)
   assert m.collect().scalars["after_train_errors_sum"] == 5.0
 
 
-def test_register_min_and_max_keep_the_edges():
-  m = Metrics().register_min("low").register_max("high")
+def test_min_and_max_keep_the_edges():
+  m = Metrics().register(min=["low"], max=["high"])
   ctx = EvalContext(4, -1, False, False, True)
   for value in (0.5, 0.1, 0.9):
     m.track("low", value, ctx)
@@ -1147,7 +984,7 @@ def test_register_min_and_max_keep_the_edges():
 
 
 def test_an_unweighted_average_ignores_the_row_count():
-  m = Metrics().register_avg("balance", weighted=False)
+  m = Metrics().register(avg=["balance"], weighted=False)
   ctx = EvalContext(4, -1, False, False, True)
   m.track("balance", 1.0, ctx, 99.0)
   m.track("balance", 0.0, ctx, 1.0)
@@ -1157,8 +994,8 @@ def test_an_unweighted_average_ignores_the_row_count():
 
 
 def test_an_unweighted_score_gives_every_agent_one_vote():
-  big = Metrics().register_avg("balance", weighted=False)
-  small = Metrics().register_avg("balance", weighted=False)
+  big = Metrics().register(avg=["balance"], weighted=False)
+  small = Metrics().register(avg=["balance"], weighted=False)
   ctx = EvalContext(4, -1, False, False, True)
   big.track("balance", 1.0, ctx, 1000.0)
   small.track("balance", 0.0, ctx, 1.0)
@@ -1166,31 +1003,124 @@ def test_an_unweighted_score_gives_every_agent_one_vote():
   assert merged.scalars["after_train_balance"] == pytest.approx(0.5)
 
 
+def test_one_register_call_takes_every_kind():
+  m = Metrics().register(avg=["acc"], sum=["hits"], min=["low"], max=["high"],
+                         histogram=["classes"])
+  assert sorted(m.registered()) == ["acc", "classes", "high", "hits", "low"]
+
+
+def test_a_second_call_holds_the_unweighted_names():
+  m = Metrics().register(avg=["acc"]).register(avg=["balance"], weighted=False)
+  ctx = EvalContext(4, -1, False, False, True)
+  m.track("acc", 1.0, ctx, 99.0)
+  m.track("acc", 0.0, ctx, 1.0)
+  m.track("balance", 1.0, ctx, 99.0)
+  m.track("balance", 0.0, ctx, 1.0)
+  scalars = m.collect().scalars
+  assert scalars["after_train_acc_avg"] == pytest.approx(0.99)
+  assert scalars["after_train_balance_avg"] == pytest.approx(0.5)
+
+
+def test_registering_no_kind_at_all_raises():
+  with pytest.raises(ValueError, match="at least one of avg=, sum=, min=, max="):
+    Metrics().register()
+
+
+def test_a_kind_takes_its_names_as_a_plain_list_and_nothing_else():
+  with pytest.raises(TypeError, match=r"register\(sum=\.\.\.\) takes a plain list"):
+    Metrics().register(sum={"hits": True})
+  with pytest.raises(TypeError, match=r"register\(avg=\.\.\.\) takes a plain list"):
+    Metrics().register(avg={"balance": False})
+  with pytest.raises(TypeError, match=r"register\(avg=\.\.\.\) takes metric names, got tuple"):
+    Metrics().register(avg=[("balance", {"weighted": False})])
+
+
+def test_weighted_false_needs_an_average_to_apply_to():
+  with pytest.raises(TypeError, match=r"register\(weighted=False\) says how this call's avg="):
+    Metrics().register(sum=["hits"], histogram=["classes"], weighted=False)
+
+
+def test_weighted_rides_alongside_the_kinds_that_carry_no_weight():
+  m = Metrics().register(avg=["balance"], sum=["hits"], weighted=False)
+  ctx = EvalContext(4, -1, False, False, True)
+  m.track("balance", 1.0, ctx, 99.0)
+  m.track("balance", 0.0, ctx, 1.0)
+  m.track("hits", 3.0, ctx, 99.0)
+  m.track("hits", 4.0, ctx, 1.0)
+  scalars = m.collect().scalars
+  assert scalars["after_train_balance_avg"] == pytest.approx(0.5)
+  assert scalars["after_train_hits_sum"] == 7.0
+
+
+def test_one_name_as_a_bare_string_is_refused_before_it_becomes_letters():
+  with pytest.raises(TypeError, match=r"takes the names as a list, not one string"):
+    Metrics().register(avg="acc")
+
+
+def test_weighted_takes_only_true_or_false():
+  with pytest.raises(TypeError, match="takes True or False"):
+    Metrics().register(avg=["acc"], weighted="yes")
+
+
+def test_the_histogram_option_takes_the_bin_boundaries_as_a_list():
+  with pytest.raises(TypeError, match="bin boundaries as a list"):
+    Metrics().register(histogram={"classes": 4})
+
+
 def test_the_same_name_cannot_reduce_two_ways():
-  m = Metrics().register_sum("errors")
+  m = Metrics().register(sum=["errors"])
   with pytest.raises(ValueError, match="already registered"):
-    m.register_max("errors")
+    m.register(max=["errors"])
+
+
+@pytest.mark.parametrize("registration,error", [
+  ({"avg": ["pending", 42]}, TypeError),
+  ({"avg": ["pending"], "sum": ["pending"]}, ValueError),
+  ({"sum": ["pending", "existing"]}, ValueError),
+  ({"avg": ["pending"], "min": []}, ValueError),
+  ({"avg": ["pending"], "sum": ["after_train_invalid"]}, ValueError),
+  ({"avg": ["pending"], "histogram": {"bins": [0.0, "invalid"]}}, ValueError),
+])
+def test_failed_registration_leaves_no_partial_names(registration, error):
+  m = Metrics().register(avg=["existing"])
+  with pytest.raises(error):
+    m.register(**registration)
+  assert m.registered() == ["existing"]
+  assert m.register(sum=["pending"]) is m
+  m.track("pending", 3.0, EvalContext(0))
+  assert m.collect().scalars == {"pending_sum": 3.0}
+
+
+def test_failed_registration_preserves_existing_histogram_boundaries():
+  m = Metrics().register(histogram={"latency": [0.0, 1.0], "size": [0.0, 10.0]})
+  with pytest.raises(ValueError):
+    m.register(histogram={"latency": [0.0, 0.5, 1.0], "size": [0.0, "invalid"]})
+  m.track("latency", [2.0], EvalContext(0))
+  m.track("size", [3.0], EvalContext(0))
+  bundle = m.collect()
+  assert bundle.histograms == {"latency": [2.0], "size": [3.0]}
+  assert bundle.histogram_edges == {"latency": [0.0, 1.0], "size": [0.0, 10.0]}
 
 
 def test_registering_a_name_the_accumulator_owns_raises():
   with pytest.raises(ValueError, match="reserved"):
-    MulticlassMetrics(3).register_sum("correct")
+    MulticlassMetrics(3).register(sum=["correct"])
 
 
 def test_registering_a_stage_prefixed_name_raises():
   with pytest.raises(ValueError, match="stage prefix"):
-    Metrics().register_sum("after_train_errors")
+    Metrics().register(sum=["after_train_errors"])
 
 
 def test_registering_the_same_reduction_twice_is_fine():
-  m = Metrics().register_sum("errors").register_sum("errors")
+  m = Metrics().register(sum=["errors"]).register(sum=["errors"])
   assert m is not None
 
 
 # --- histograms ---
 
 def test_a_registered_histogram_takes_a_count_vector():
-  m = Metrics().register_histogram("scores", edges=[0.0, 0.5, 1.0])
+  m = Metrics().register(histogram={"scores": [0.0, 0.5, 1.0]})
   ctx = EvalContext(4, -1, False, False, True)
   m.track("scores", [1.0, 2.0], ctx)
   m.track("scores", [3.0, 0.0], ctx)
@@ -1201,33 +1131,33 @@ def test_a_registered_histogram_takes_a_count_vector():
 
 def test_an_unregistered_histogram_raises():
   m = Metrics()
-  with pytest.raises(ValueError, match="register_histogram"):
+  with pytest.raises(ValueError, match="histogram="):
     m.track("scores", [1.0], EvalContext(4, -1, False, False, True))
 
 
 def test_a_histogram_cannot_be_returned_as_a_number():
-  m = Metrics().register_histogram("scores")
+  m = Metrics().register(histogram=["scores"])
   ctx = EvalContext(4, -1, False, False, True)
   with pytest.raises(ValueError, match="registered as a histogram"):
     m.track("scores", 1.0, ctx)
 
 
 def test_a_scalar_cannot_be_returned_as_a_list():
-  m = Metrics().register_avg("acc")
+  m = Metrics().register(avg=["acc"])
   ctx = EvalContext(4, -1, False, False, True)
   with pytest.raises(ValueError, match="not a list"):
     m.track("acc", [1.0], ctx)
 
 
 def test_a_registered_scalar_takes_an_int_as_an_ordinary_score():
-  m = Metrics().register_sum("hits")
+  m = Metrics().register(sum=["hits"])
   ctx = EvalContext(4, -1, False, False, True)
   m.track("hits", 3, ctx)
   assert m.collect().scalars["after_train_hits_sum"] == 3.0
 
 
 def test_an_int_score_still_cannot_fill_a_histogram():
-  m = Metrics().register_histogram("scores")
+  m = Metrics().register(histogram=["scores"])
   ctx = EvalContext(4, -1, False, False, True)
   with pytest.raises(ValueError, match="registered as a histogram"):
     m.track("scores", 3, ctx)
@@ -1237,7 +1167,7 @@ def test_histograms_from_two_agents_add_up_bin_by_bin():
   ctx = EvalContext(4, -1, False, False, True)
   bundles = []
   for counts in ([1.0, 2.0], [10.0, 20.0]):
-    m = Metrics().register_histogram("scores")
+    m = Metrics().register(histogram=["scores"])
     m.track("scores", counts, ctx)
     bundles.append(m.collect())
   merged, _ = aggregate_metrics(bundles)
@@ -1247,7 +1177,7 @@ def test_histograms_from_two_agents_add_up_bin_by_bin():
 def test_rows_are_permuted_only_when_a_holdout_is_drawn_from_them():
   from ifed.builder.hooks import _asis, _permute
   assert _floor().model.source.__globals__["_IFED_PERMUTE"] is _asis
-  plan = _floor(evaluate=accuracy, metrics=Metrics().register_avg("acc"))
+  plan = _floor(evaluate=accuracy, metrics=Metrics().register(avg=["acc"]))
   assert plan.model.source.__globals__["_IFED_PERMUTE"] is _permute
 
 
@@ -1255,7 +1185,7 @@ def test_an_evaluate_may_return_a_histogram_in_the_dict():
   def spread(output: torch.Tensor, target: torch.Tensor) -> Scores:
     return {"acc": 1.0, "scores": [float(output.sum().item())]}
 
-  metrics = Metrics().register_avg("acc").register_histogram("scores")
+  metrics = Metrics().register(avg=["acc"], histogram=["scores"])
   model = _floor(evaluate=spread, metrics=metrics).model
   assert "evaluate" in dir(model)
 
@@ -1282,6 +1212,25 @@ def test_strategy_missing_a_phase_raises():
     _floor(strategy=Half())
 
 
+@pytest.mark.parametrize("phase", ["init", "prepare", "aggregate", "finalize"])
+def test_a_strategy_phase_requiring_a_keyword_argument_is_refused_at_build_time(phase):
+  def callback(self, *args: List[AgentState], scale):
+    return None
+
+  strategy = FedAvg()
+  setattr(strategy, phase, callback.__get__(strategy))
+  with pytest.raises(ValueError, match=f"the {phase} phase.*scale"):
+    _floor(strategy=strategy)
+
+
+def test_a_strategy_phase_can_have_an_optional_keyword_argument():
+  class Configured(FedAvg):
+    def init(self, *, initial_round=7) -> ServerState:
+      return super().init()._replace(round=initial_round)
+
+  assert _floor(strategy=Configured()).init().round == 7
+
+
 @pytest.mark.parametrize("phase,extra", [("init", 1), ("prepare", 2), ("finalize", 3)])
 def test_a_strategy_phase_whose_arity_does_not_match_its_call_raises(phase, extra):
   names = ", ".join(f"a{i}" for i in range(extra))
@@ -1295,8 +1244,8 @@ def test_a_strategy_phase_whose_arity_does_not_match_its_call_raises(phase, extr
 
 def test_an_aggregate_without_a_generic_annotation_raises_at_build_time():
   class Unannotated(FedAvg):
-    def aggregate(self, agent_states):
-      return super().aggregate(agent_states)
+    def aggregate(self, agent_states, *, agent_schema):
+      return super().aggregate(agent_states, agent_schema=agent_schema)
 
   with pytest.raises(ValueError, match="generic like 'list"):
     _floor(strategy=Unannotated())
@@ -1314,12 +1263,23 @@ def test_a_fedavg_subclass_overriding_one_phase_supplies_the_other_three():
   assert plan.init.__func__ is FedAvg.init
 
 
-def test_the_signature_names_one_shared_fedavg_and_no_build_mutates_it():
-  default = build_train.__kwdefaults__["strategy"]
-  assert isinstance(default, FedAvg)
-  before = (default.weighted, default.local_epochs, default.optimizer)
-  _floor()
-  assert (default.weighted, default.local_epochs, default.optimizer) == before
+def test_default_builds_have_independent_strategies():
+  first = _floor().prepare.__self__
+  second = _floor().prepare.__self__
+  assert isinstance(first, FedAvg)
+  assert first is not second
+  first.max_skipped = 0.0
+  assert second.max_skipped == 0.5
+
+
+def test_two_default_builds_do_not_share_one_optimizer():
+  first = _floor().model()
+  second = _floor().model()
+  first_optimizer = _federated_configs[type(first)].flow.optimizer
+  second_optimizer = _federated_configs[type(second)].flow.optimizer
+  assert first_optimizer is not second_optimizer
+  first_optimizer.lr = 0.5
+  assert second_optimizer.lr != 0.5
 
 
 def test_two_strategies_do_not_share_one_default_optimizer():
@@ -1333,7 +1293,7 @@ def test_two_strategies_do_not_share_one_default_optimizer():
 def test_the_strategys_optimizer_must_be_an_optimizer_instance(bad):
   strategy = FedAvg()
   strategy.optimizer = bad
-  with pytest.raises(TypeError, match="strategy.optimizer"):
+  with pytest.raises(TypeError, match="optimizer"):
     _floor(strategy=strategy)
 
 
@@ -1399,22 +1359,6 @@ def test_a_seed_you_pass_yourself_wins_over_the_net():
   assert _with_net(MyNet(), strategy=FedSgd(chosen)).init().params is chosen
 
 
-def test_export_is_read_off_the_strategy():
-  def write(state, out_dir):
-    ...
-
-  strategy = FedAvg()
-  strategy.export = write
-  assert _floor(strategy=strategy).export is write
-
-
-def test_export_must_be_callable():
-  strategy = FedAvg()
-  strategy.export = 42
-  with pytest.raises(TypeError, match="strategy.export"):
-    _floor(strategy=strategy)
-
-
 def test_input_dir_must_be_a_path():
   with pytest.raises(TypeError, match="input_dir"):
     _floor(input_dir=42)
@@ -1444,12 +1388,12 @@ def test_a_strategy_input_dir_attribute_is_not_read(tmp_path):
 
 def test_net_must_be_an_nn_module():
   with pytest.raises(TypeError, match="nn.Module"):
-    build_train(net=MyNet, source=Iris, loss=Loss.cross_entropy)
+    build_train(net=MyNet, source=Iris, target="species", loss=Loss.cross_entropy)
 
 
 @pytest.mark.parametrize("bad", [0, -1, 1.5, True, "32"])
 def test_batch_size_must_be_a_positive_int_or_none(bad):
-  with pytest.raises(TypeError, match="batch_size="):
+  with pytest.raises(TypeError, match="batch_size"):
     _floor(batch_size=bad)
 
 
@@ -1459,8 +1403,29 @@ def test_batch_size_none_is_one_full_batch():
 
 
 def test_shuffle_must_be_a_bool():
-  with pytest.raises(TypeError, match="shuffle="):
+  with pytest.raises(TypeError, match="shuffle"):
     _floor(shuffle=1)
+
+
+@pytest.mark.parametrize("epochs", [True, 1.0, 1.9, "3", None, float("nan"), float("inf")])
+def test_builder_rejects_invalid_epochs_before_returning_a_plan(epochs):
+  with pytest.raises(ValueError, match="local_epochs"):
+    _floor(strategy=FedAvg(local_epochs=epochs))
+
+
+@pytest.mark.parametrize("optimizer", [
+  Optimizer.Sgd(lr=-0.1), Optimizer.Adam(lr=float("nan")),
+  Optimizer.AdamW(beta2=1.0), Optimizer.Sgd(momentum=True), "adam",
+])
+def test_builder_rejects_invalid_optimizer_before_returning_a_plan(optimizer):
+  with pytest.raises((TypeError, ValueError), match="optimizer"):
+    _floor(strategy=FedAvg(optimizer=optimizer))
+
+
+@pytest.mark.parametrize("stage", [True, 1.0, 1.9, "3", None])
+def test_builder_does_not_coerce_evaluation_stages(stage):
+  with pytest.raises(TypeError, match="Evaluate.at"):
+    _floor(evaluate=Evaluate(accuracy, at=stage))
 
 
 # --- FedAvg in isolation ---
@@ -1479,40 +1444,40 @@ def _p(value, key="w"):
 
 def test_fedavg_weighted_raises_when_no_agent_reports_n_sum():
   with pytest.raises(ValueError, match="reported\nnone|reported none"):
-    FedAvg().aggregate([_agent(_p(1.0)), _agent(_p(3.0))])
+    FedAvg().aggregate([_agent(_p(1.0)), _agent(_p(3.0))], agent_schema=ifed.AgentSchema(AgentState))
 
 
 def test_fedavg_weighted_raises_when_every_n_sum_is_zero():
   with pytest.raises(ValueError, match="no agent with rows to average"):
-    FedAvg().aggregate([_agent(_p(1.0), 0), _agent(_p(3.0), 0)])
+    FedAvg().aggregate([_agent(_p(1.0), 0), _agent(_p(3.0), 0)], agent_schema=ifed.AgentSchema(AgentState))
 
 
 def test_fedavg_weighted_skips_an_agent_reporting_a_negative_n_sum():
   with pytest.warns(RuntimeWarning, match="negative"):
-    out = FedAvg().aggregate([_agent(_p(1.0), -5), _agent(_p(3.0), 5)])
+    out = FedAvg().aggregate([_agent(_p(1.0), -5), _agent(_p(3.0), 5)], agent_schema=ifed.AgentSchema(AgentState))
   assert float(out.params["w"]) == pytest.approx(3.0)
 
 
 def test_fedavg_weighted_skips_an_agent_reporting_a_non_finite_n_sum():
   with pytest.warns(RuntimeWarning, match="not finite"):
-    out = FedAvg().aggregate([_agent(_p(1.0), float("inf")), _agent(_p(3.0), 5)])
+    out = FedAvg().aggregate([_agent(_p(1.0), float("inf")), _agent(_p(3.0), 5)], agent_schema=ifed.AgentSchema(AgentState))
   assert float(out.params["w"]) == pytest.approx(3.0)
 
 
 def test_fedavg_weighted_raises_when_every_reported_n_is_unusable():
-  with pytest.raises(ValueError, match="no agent with rows to average"):
-    FedAvg().aggregate([_agent(_p(1.0), -5), _agent(_p(3.0), float("nan"))])
+  with pytest.raises(ValueError, match="FedAvg has no agent metrics it can pool"):
+    FedAvg().aggregate([_agent(_p(1.0), -5), _agent(_p(3.0), float("nan"))], agent_schema=ifed.AgentSchema(AgentState))
 
 
 def test_fedavg_names_why_it_skipped_each_agent_of_a_round_with_none_left():
   with pytest.raises(ValueError, match=r"0: .*negative.*1: .*not finite"):
-    FedAvg().aggregate([_agent(_p(1.0), -5), _agent(_p(3.0), float("nan"))])
+    FedAvg().aggregate([_agent(_p(1.0), -5), _agent(_p(3.0), float("nan"))], agent_schema=ifed.AgentSchema(AgentState))
 
 
 def test_fedavg_weighted_averages_by_n_sum():
   light = {"w": torch.tensor([0.0]), "b": torch.tensor([10.0])}
   heavy = {"w": torch.tensor([4.0]), "b": torch.tensor([20.0])}
-  out = FedAvg().aggregate([_agent(light, 1), _agent(heavy, 3)])
+  out = FedAvg().aggregate([_agent(light, 1), _agent(heavy, 3)], agent_schema=ifed.AgentSchema(AgentState))
   assert sorted(out.params) == ["b", "w"]
   assert float(out.params["w"]) == pytest.approx(3.0)
   assert float(out.params["b"]) == pytest.approx(17.5)
@@ -1522,60 +1487,61 @@ def test_fedavg_reads_the_row_count_through_the_bundle_not_a_literal_suffix():
   # the reduction suffix is the bundle's business: FedAvg asks for 'n' and takes what it gets
   light = AgentState(params=_p(0.0), metrics=MetricsBundle(scalars={"n": 1.0}, histograms={}))
   heavy = AgentState(params=_p(4.0), metrics=MetricsBundle(scalars={"n": 3.0}, histograms={}))
-  out = FedAvg().aggregate([light, heavy])
+  out = FedAvg().aggregate([light, heavy], agent_schema=ifed.AgentSchema(AgentState))
   assert float(out.params["w"]) == pytest.approx(3.0)
 
 
 def test_fedavg_unweighted_weights_equally_when_no_agent_reports_n_sum():
-  out = FedAvg(weighted=False).aggregate([_agent(_p(0.0)), _agent(_p(4.0))])
+  out = FedAvg(weighted=False).aggregate([_agent(_p(0.0)), _agent(_p(4.0))], agent_schema=ifed.AgentSchema(AgentState))
   assert float(out.params["w"]) == pytest.approx(2.0)
 
 
 def test_fedavg_unweighted_drops_zero_row_agents_instead_of_averaging_them_in():
   with pytest.warns(RuntimeWarning, match="no rows"):
-    out = FedAvg(weighted=False).aggregate([_agent(_p(0.0), 0), _agent(_p(4.0), 9)])
+    out = FedAvg(weighted=False).aggregate([_agent(_p(0.0), 0), _agent(_p(4.0), 9)], agent_schema=ifed.AgentSchema(AgentState))
   assert float(out.params["w"]) == pytest.approx(4.0)
 
 
 def test_fedavg_unweighted_raises_when_every_n_sum_is_zero():
   with pytest.raises(ValueError, match="no agent with rows to average"):
-    FedAvg(weighted=False).aggregate([_agent(_p(1.0), 0)])
+    FedAvg(weighted=False).aggregate([_agent(_p(1.0), 0)], agent_schema=ifed.AgentSchema(AgentState))
 
 
 def test_fedavg_aggregate_on_an_empty_agent_list_raises_value_error_not_index_error():
   with pytest.raises(ValueError, match="of the 0 agents"):
-    FedAvg().aggregate([])
+    FedAvg().aggregate([], agent_schema=ifed.AgentSchema(AgentState))
 
 
 @pytest.mark.parametrize("broken", [float("nan"), float("inf")])
 def test_fedavg_skips_the_agent_whose_params_are_not_finite(broken):
   with pytest.warns(RuntimeWarning, match="not finite"):
-    out = FedAvg().aggregate([_agent(_p(broken), 99), _agent(_p(1.0), 1)])
+    out = FedAvg().aggregate([_agent(_p(broken), 99), _agent(_p(1.0), 1)], agent_schema=ifed.AgentSchema(AgentState))
   assert float(out.params["w"]) == pytest.approx(1.0)
 
 
 def test_fedavg_skips_the_agent_that_sent_no_params():
   with pytest.warns(RuntimeWarning, match="no params"):
-    out = FedAvg().aggregate([_agent(_p(1.0), 1), _agent(None, 99)])
+    out = FedAvg().aggregate([_agent(_p(1.0), 1), _agent(None, 99)], agent_schema=ifed.AgentSchema(AgentState))
   assert float(out.params["w"]) == pytest.approx(1.0)
 
 
 def test_fedavg_drops_the_metrics_of_an_agent_whose_params_it_skipped():
   # skipping is all-or-nothing: the round reports the rows that shaped the model, and no others
   with pytest.warns(RuntimeWarning):
-    out = FedAvg().aggregate([_agent(_p(1.0), 10), _agent(None, 30)])
+    out = FedAvg().aggregate([_agent(_p(1.0), 10), _agent(None, 30)], agent_schema=ifed.AgentSchema(AgentState))
   assert out.metrics.scalars["n"] == 10.0
 
 
 def test_fedavg_raises_when_no_agent_of_the_round_is_usable():
   with pytest.raises(ValueError, match="no agent result it can average"):
-    FedAvg().aggregate([_agent(None, 1), _agent(_p(float("nan")), 1)])
+    FedAvg().aggregate([_agent(None, 1), _agent(_p(float("nan")), 1)], agent_schema=ifed.AgentSchema(AgentState))
 
 
 def test_fedavg_skips_the_minority_that_disagrees_on_parameter_names():
   with pytest.warns(RuntimeWarning, match="majority"):
     out = FedAvg().aggregate(
-      [_agent(_p(1.0, "a"), 1), _agent(_p(3.0, "a"), 1), _agent(_p(100.0, "b"), 98)]
+      [_agent(_p(1.0, "a"), 1), _agent(_p(3.0, "a"), 1), _agent(_p(100.0, "b"), 98)],
+      agent_schema=ifed.AgentSchema(AgentState),
     )
   assert list(out.params) == ["a"]
   assert float(out.params["a"]) == pytest.approx(2.0)
@@ -1583,21 +1549,21 @@ def test_fedavg_skips_the_minority_that_disagrees_on_parameter_names():
 
 def test_fedavg_raises_when_agents_disagree_on_parameter_names():
   with pytest.raises(ValueError, match="different parameter names"):
-    FedAvg().aggregate([_agent(_p(1.0, "a"), 1), _agent(_p(1.0, "b"), 1)])
+    FedAvg().aggregate([_agent(_p(1.0, "a"), 1), _agent(_p(1.0, "b"), 1)], agent_schema=ifed.AgentSchema(AgentState))
 
 
 def test_fedavg_raises_when_agents_disagree_on_a_broadcastable_shape():
   left = {"w": torch.zeros(3)}
   right = {"w": torch.zeros(1)}
   with pytest.raises(ValueError, match="different parameter shapes"):
-    FedAvg().aggregate([_agent(left, 1), _agent(right, 1)])
+    FedAvg().aggregate([_agent(left, 1), _agent(right, 1)], agent_schema=ifed.AgentSchema(AgentState))
 
 
 def test_fedavg_raises_when_agents_disagree_on_parameter_dtype():
   left = {"w": torch.zeros(2, dtype=torch.float32)}
   right = {"w": torch.zeros(2, dtype=torch.float64)}
   with pytest.raises(ValueError, match="different parameter shapes or dtypes"):
-    FedAvg().aggregate([_agent(left, 1), _agent(right, 1)])
+    FedAvg().aggregate([_agent(left, 1), _agent(right, 1)], agent_schema=ifed.AgentSchema(AgentState))
 
 
 # --- one agent's bundle must not fail the round either ---
@@ -1616,7 +1582,7 @@ def test_fedavg_skips_an_agent_whose_scalar_keys_differ_from_the_majority():
   with pytest.warns(RuntimeWarning, match="majority"):
     out = FedAvg().aggregate([
       _bundled(1.0, dict(full)), _bundled(3.0, dict(full)), _bundled(100.0, {"n_sum": 980.0}),
-    ])
+    ], agent_schema=ifed.AgentSchema(AgentState))
   assert out.metrics.scalars == {"n": 20.0, "loss": 2.0}
   # the off-majority agent's params are out of the average with its bundle, 980 rows and all
   assert float(out.params["w"]) == pytest.approx(2.0)
@@ -1628,7 +1594,7 @@ def test_fedavg_skips_an_agent_whose_histogram_length_differs_from_the_majority(
       _bundled(1.0, {"n_sum": 1.0}, {"h": [1.0, 2.0]}),
       _bundled(3.0, {"n_sum": 1.0}, {"h": [1.0, 2.0]}),
       _bundled(100.0, {"n_sum": 98.0}, {"h": [1.0, 2.0, 3.0]}),
-    ])
+    ], agent_schema=ifed.AgentSchema(AgentState))
   assert out.metrics.histograms["h"] == [2.0, 4.0]
   assert float(out.params["w"]) == pytest.approx(2.0)
 
@@ -1638,7 +1604,7 @@ def test_fedavg_skips_an_agent_reporting_an_avg_weight_that_cannot_pool():
     out = FedAvg().aggregate([
       _bundled(1.0, {"n_sum": 1.0, "loss_avg": 4.0}, weights={"loss_avg": 1.0}),
       _bundled(100.0, {"n_sum": 98.0, "loss_avg": 9.0}, weights={"loss_avg": -1.0}),
-    ])
+    ], agent_schema=ifed.AgentSchema(AgentState))
   assert out.metrics.scalars["loss"] == pytest.approx(4.0)
   assert float(out.params["w"]) == pytest.approx(1.0)
 
@@ -1646,7 +1612,47 @@ def test_fedavg_skips_an_agent_reporting_an_avg_weight_that_cannot_pool():
 def test_fedavg_leaves_a_two_way_metric_split_to_the_bundle_check():
   # two agents, two schemas: no majority, so the precise ragged-key error stands
   with pytest.raises(ValueError, match="key sets differ"):
-    FedAvg().aggregate([_bundled(1.0, {"n_sum": 1.0}), _bundled(3.0, {"n_sum": 1.0, "x_sum": 1.0})])
+    FedAvg().aggregate([_bundled(1.0, {"n_sum": 1.0}), _bundled(3.0, {"n_sum": 1.0, "x_sum": 1.0})], agent_schema=ifed.AgentSchema(AgentState))
+
+
+@pytest.mark.parametrize("strategy", [MetricAgg, FedAvg, FedSgd])
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+@pytest.mark.parametrize("kind", ["avg", "sum", "min", "max", "histogram"])
+def test_nonfinite_metrics_skip_the_whole_agent_contribution(strategy, value, kind):
+  key = "score_" + ("sum" if kind == "histogram" else kind)
+  good = _bundled(2.0, {"n_sum": 10.0, key: 4.0}, {"distribution": [1.0, 2.0]})
+  bad = _bundled(
+    100.0, {"n_sum": 90.0, key: 100.0 if kind == "histogram" else value},
+    {"distribution": [value, 3.0] if kind == "histogram" else [100.0, 200.0]},
+  )
+  metric = "distribution" if kind == "histogram" else key
+  with pytest.warns(RuntimeWarning, match=f"1: .*not finite.*{metric}"):
+    result = strategy().aggregate([good, bad], agent_schema=ifed.AgentSchema(AgentState))
+  assert result.metrics.scalars == {"n": 10.0, "score": 4.0}
+  assert result.metrics.histograms == {"distribution": [1.0, 2.0]}
+  if result.params is not None:
+    assert result.params["w"].item() == pytest.approx(2.0)
+
+
+def test_nonfinite_metrics_do_not_vote_for_the_majority_schema():
+  agents = [
+    _bundled(1.0, {"n_sum": 1.0, "other_avg": float("nan")}),
+    _bundled(2.0, {"n_sum": 10.0, "score_avg": 4.0}),
+    _bundled(1.0, {"n_sum": 1.0, "other_avg": float("inf")}),
+  ]
+  with pytest.warns(RuntimeWarning, match="not finite"):
+    result = MetricAgg(max_skipped=2 / 3).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
+  assert result.metrics.scalars == {"n": 10.0, "score": 4.0}
+
+
+@pytest.mark.parametrize("strategy", [MetricAgg, FedAvg, FedSgd])
+def test_nonfinite_metrics_respect_the_skip_budget(strategy):
+  agents = [
+    _bundled(1.0, {"n_sum": 10.0, "score_avg": 4.0}),
+    _bundled(1.0, {"n_sum": 10.0, "score_avg": float("nan")}),
+  ]
+  with pytest.raises(ValueError, match="max_skipped=0.0"):
+    strategy(max_skipped=0.0).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
 
 
 def test_fedavg_raises_when_no_agent_bundle_can_pool():
@@ -1654,7 +1660,7 @@ def test_fedavg_raises_when_no_agent_bundle_can_pool():
     FedAvg().aggregate([
       _bundled(1.0, {"n_sum": 1.0, "loss_avg": 4.0}, weights={"loss_avg": -1.0}),
       _bundled(3.0, {"n_sum": 1.0, "loss_avg": 9.0}, weights={"loss_avg": float("nan")}),
-    ])
+    ], agent_schema=ifed.AgentSchema(AgentState))
 
 
 def test_fedsgd_skips_an_agent_whose_scalar_keys_differ_from_the_majority():
@@ -1662,7 +1668,7 @@ def test_fedsgd_skips_an_agent_whose_scalar_keys_differ_from_the_majority():
   with pytest.warns(RuntimeWarning, match="majority"):
     out = FedSgd(_p(0.0)).aggregate([
       _bundled(1.0, dict(full)), _bundled(3.0, dict(full)), _bundled(100.0, {"n_sum": 980.0}),
-    ])
+    ], agent_schema=ifed.AgentSchema(AgentState))
   assert float(out.params["w"]) == pytest.approx(2.0)
 
 
@@ -1671,27 +1677,27 @@ def test_fedsgd_skips_an_agent_whose_scalar_keys_differ_from_the_majority():
 def test_fedavg_fails_the_round_when_the_skipped_share_is_over_max_skipped():
   agents = [_agent(_p(1.0), 10), _agent(_p(1.0), 10), _agent(None, 10), _agent(None, 10)]
   with pytest.raises(ValueError, match="max_skipped=0.25"):
-    FedAvg(max_skipped=0.25).aggregate(agents)
+    FedAvg(max_skipped=0.25).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
 
 
 def test_fedavg_averages_a_round_whose_skipped_share_is_within_max_skipped():
   agents = [_agent(_p(1.0), 10), _agent(_p(2.0), 10), _agent(_p(3.0), 10), _agent(None, 10)]
   with pytest.warns(RuntimeWarning, match="no params"):
-    out = FedAvg(max_skipped=0.25).aggregate(agents)
+    out = FedAvg(max_skipped=0.25).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
   assert float(out.params["w"]) == pytest.approx(2.0)
 
 
 def test_fedavg_allows_half_a_round_to_be_skipped_by_default():
   agents = [_agent(_p(1.0), 10), _agent(_p(3.0), 10), _agent(None, 10), _agent(None, 10)]
   with pytest.warns(RuntimeWarning, match="no params"):
-    out = FedAvg().aggregate(agents)
+    out = FedAvg().aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
   assert float(out.params["w"]) == pytest.approx(2.0)
 
 
 def test_fedavg_fails_a_round_where_more_than_half_is_skipped_by_default():
   agents = [_agent(_p(1.0), 10), _agent(None, 10), _agent(None, 10), _agent(None, 10)]
   with pytest.raises(ValueError, match="3 of 4"):
-    FedAvg().aggregate(agents)
+    FedAvg().aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
 
 
 def test_fedavg_names_every_skipped_agent_by_its_place_in_the_round():
@@ -1704,7 +1710,7 @@ def test_fedavg_names_every_skipped_agent_by_its_place_in_the_round():
     AgentState(params=None, metrics=MetricsBundle(dict(scalars), {}, None, {"loss_avg": 1.0})),
   ]
   with pytest.warns(RuntimeWarning, match=r"0: .*avg weight.*3: .*no params"):
-    out = FedAvg(max_skipped=0.5).aggregate(agents)
+    out = FedAvg(max_skipped=0.5).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
   assert float(out.params["w"]) == pytest.approx(2.0)
 
 
@@ -1713,16 +1719,21 @@ def test_fedavg_rejects_a_max_skipped_outside_zero_to_one():
     FedAvg(max_skipped=1.5)
 
 
+def test_fedavg_rejects_a_max_skipped_that_is_not_a_number():
+  with pytest.raises(ValueError, match="max_skipped"):
+    FedAvg(max_skipped="0.9")
+
+
 def test_fedavg_with_max_skipped_zero_fails_on_a_single_bad_agent():
   agents = [_agent(_p(1.0), 10), _agent(_p(1.0), 10), _agent(None, 10)]
   with pytest.raises(ValueError, match="max_skipped=0"):
-    FedAvg(max_skipped=0.0).aggregate(agents)
+    FedAvg(max_skipped=0.0).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
 
 
 def test_fedsgd_takes_max_skipped_too():
   agents = [_agent(_p(1.0), 10), _agent(_p(1.0), 10), _agent(None, 10), _agent(None, 10)]
   with pytest.raises(ValueError, match="max_skipped=0.25"):
-    FedSgd(_p(0.0), max_skipped=0.25).aggregate(agents)
+    FedSgd(_p(0.0), max_skipped=0.25).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
 
 
 # --- an empty params dict is an unusable result, not a schema the round can average ---
@@ -1730,14 +1741,14 @@ def test_fedsgd_takes_max_skipped_too():
 def test_fedavg_all_empty_params_round_raises_instead_of_wiping_the_model():
   agents = [_agent({}, 10), _agent({}, 10), _agent({}, 10)]
   with pytest.raises(ValueError, match="empty params dict"):
-    FedAvg().aggregate(agents)
+    FedAvg().aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
 
 
 @pytest.mark.parametrize("weighted", [True, False])
 def test_fedsgd_all_empty_round_raises_whether_or_not_it_weights(weighted):
   agents = [_agent({}, 10), _agent({}, 10), _agent({}, 10)]
   with pytest.raises(ValueError, match="empty params dict"):
-    FedSgd(_p(10.0), weighted=weighted).aggregate(agents)
+    FedSgd(_p(10.0), weighted=weighted).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
 
 
 def test_fedavg_one_empty_agent_among_two_good_ones_still_completes_the_round():
@@ -1749,7 +1760,7 @@ def test_fedavg_one_empty_agent_among_two_good_ones_still_completes_the_round():
     _agent({"w": torch.tensor([4.0]), "b": torch.tensor([20.0])}, 30),
   ]
   with pytest.warns(RuntimeWarning, match="empty params dict"):
-    final_state = strategy.finalize(strategy.aggregate(agents), inter_state)
+    final_state = strategy.finalize(strategy.aggregate(agents, agent_schema=ifed.AgentSchema(AgentState)), inter_state)
   assert sorted(final_state.params) == ["b", "w"]
   assert float(final_state.params["w"]) == pytest.approx(3.0)
   assert float(final_state.params["b"]) == pytest.approx(17.5)
@@ -1758,7 +1769,7 @@ def test_fedavg_one_empty_agent_among_two_good_ones_still_completes_the_round():
 def test_fedavg_majority_empty_round_fails_on_max_skipped_not_on_the_one_good_agent_left():
   agents = [_agent({}, 10), _agent({}, 10), _agent(_p(5.0), 10)]
   with pytest.raises(ValueError, match="max_skipped=0.5"):
-    FedAvg(max_skipped=0.5).aggregate(agents)
+    FedAvg(max_skipped=0.5).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
 
 
 def test_fedavg_aggregate_result_does_not_depend_on_agent_submission_order():
@@ -1766,8 +1777,8 @@ def test_fedavg_aggregate_result_does_not_depend_on_agent_submission_order():
   b = _agent({"w": torch.tensor([4.0]), "b": torch.tensor([2.0])}, 30)
   c = _agent({"b": torch.tensor([3.0]), "w": torch.tensor([9.0])}, 5)  # reversed keys
 
-  forward = FedAvg().aggregate([a, b, c])
-  shuffled = FedAvg().aggregate([c, a, b])
+  forward = FedAvg().aggregate([a, b, c], agent_schema=ifed.AgentSchema(AgentState))
+  shuffled = FedAvg().aggregate([c, a, b], agent_schema=ifed.AgentSchema(AgentState))
 
   assert list(forward.params) == list(shuffled.params)
   for key in forward.params:
@@ -1777,7 +1788,7 @@ def test_fedavg_aggregate_result_does_not_depend_on_agent_submission_order():
 def test_fedavg_skips_an_agent_whose_reported_rows_dwarf_the_round():
   agents = [_agent(_p(1.0), 1e308), _agent(_p(1.0), 10), _agent(_p(4.0), 30)]
   with pytest.warns(RuntimeWarning, match="far over the round's median"):
-    out = FedAvg().aggregate(agents)
+    out = FedAvg().aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
   assert float(out.params["w"]) == pytest.approx(3.25)
 
 
@@ -1844,42 +1855,269 @@ def test_fedsgd_finalize_without_carried_weights_says_so():
 
 
 def test_fedsgd_aggregate_averages_the_gradients_equally():
-  out = FedSgd(_p(0.0)).aggregate([_agent(_p(0.0)), _agent(_p(4.0))])
+  out = FedSgd(_p(0.0)).aggregate([_agent(_p(0.0)), _agent(_p(4.0))], agent_schema=ifed.AgentSchema(AgentState))
   assert float(out.params["w"]) == pytest.approx(2.0)
 
 
 def test_fedsgd_skips_an_agent_that_sent_no_gradients():
   with pytest.warns(RuntimeWarning, match="no params"):
-    out = FedSgd(_p(0.0)).aggregate([_agent(None), _agent(_p(1.0))])
+    out = FedSgd(_p(0.0)).aggregate([_agent(None), _agent(_p(1.0))], agent_schema=ifed.AgentSchema(AgentState))
   assert float(out.params["w"]) == pytest.approx(1.0)
 
 
 def test_fedsgd_drops_a_zero_row_agent_instead_of_averaging_its_gradient_in():
   with pytest.warns(RuntimeWarning, match="no rows"):
-    out = FedSgd(_p(0.0)).aggregate([_agent(_p(0.0), 0), _agent(_p(4.0), 9)])
+    out = FedSgd(_p(0.0)).aggregate([_agent(_p(0.0), 0), _agent(_p(4.0), 9)], agent_schema=ifed.AgentSchema(AgentState))
   assert float(out.params["w"]) == pytest.approx(4.0)
 
 
 def test_fedsgd_raises_when_no_agent_of_the_round_has_rows():
   with pytest.raises(ValueError, match="no agent with rows to average"):
-    FedSgd(_p(0.0)).aggregate([_agent(_p(1.0), 0)])
+    FedSgd(_p(0.0)).aggregate([_agent(_p(1.0), 0)], agent_schema=ifed.AgentSchema(AgentState))
 
 
 def test_fedsgd_weighted_weights_each_gradient_by_the_rows_behind_it():
-  out = FedSgd(_p(0.0), weighted=True).aggregate([_agent(_p(0.0), 1), _agent(_p(4.0), 3)])
+  out = FedSgd(_p(0.0), weighted=True).aggregate([_agent(_p(0.0), 1), _agent(_p(4.0), 3)], agent_schema=ifed.AgentSchema(AgentState))
   assert float(out.params["w"]) == pytest.approx(3.0)
 
 
 def test_fedsgd_weighted_names_itself_when_an_agent_reports_no_rows():
   with pytest.raises(ValueError, match="FedSgd"):
-    FedSgd(_p(0.0), weighted=True).aggregate([_agent(_p(1.0))])
+    FedSgd(_p(0.0), weighted=True).aggregate([_agent(_p(1.0))], agent_schema=ifed.AgentSchema(AgentState))
 
 
 def test_fedsgd_is_a_fedavg_so_a_subclass_of_either_supplies_every_phase():
   assert issubclass(FedSgd, FedAvg)
 
 
+# --- MetricAgg in isolation ---
+
+def test_metric_agg_never_carries_parameters_through_any_of_its_four_phases():
+  strategy = MetricAgg()
+  server = strategy.init()
+  agent_state, inter = strategy.prepare(server)
+  aggr = strategy.aggregate([_agent(_p(1.0), 10), _agent(_p(3.0), 30)], agent_schema=ifed.AgentSchema(AgentState))
+  assert server.params is None
+  assert agent_state.params is None
+  assert aggr.params is None
+  assert strategy.finalize(aggr, inter).params is None
+
+
+def test_metric_agg_prepare_sends_no_parameters_even_when_the_server_state_carries_some():
+  # every agent measures the weights the plan baked in, not the ones a state carries
+  state = ServerState(params=_p(7.0), round=0, metrics=MetricsBundle(scalars={}, histograms={}))
+  agent_state, _ = MetricAgg().prepare(state)
+  assert agent_state.params is None
+
+
+def test_metric_agg_pools_agents_that_reported_no_row_count():
+  # FedAvg would skip both for want of an 'n' to weight by
+  out = MetricAgg().aggregate([_bundled(1.0, {"acc_avg": 0.4}), _bundled(3.0, {"acc_avg": 0.8})], agent_schema=ifed.AgentSchema(AgentState))
+  assert out.metrics.scalars["acc"] == pytest.approx(0.6)
+
+
+def test_metric_agg_pools_an_agent_that_reported_no_rows():
+  out = MetricAgg().aggregate([_agent(_p(1.0), 0), _agent(_p(1.0), 10)], agent_schema=ifed.AgentSchema(AgentState))
+  assert out.metrics.scalars["n"] == pytest.approx(10.0)
+
+
+def test_metric_agg_pools_a_zero_row_agent_without_calling_it_a_skip():
+  # the sum is 10.0 whether zero pools or skips, so only the absence of the warning tells them apart
+  with warnings.catch_warnings():
+    warnings.simplefilter("error")
+    out = MetricAgg().aggregate([_agent(_p(1.0), 0), _agent(_p(1.0), 10)], agent_schema=ifed.AgentSchema(AgentState))
+  assert out.metrics.scalars["n"] == pytest.approx(10.0)
+
+
+def test_metric_agg_skips_an_agent_reporting_a_non_finite_n_sum():
+  # the round's 'n' is a sum, so one inf would be the only number the measurement reports
+  with pytest.warns(RuntimeWarning, match="not finite"):
+    out = MetricAgg().aggregate([_agent(_p(1.0), float("inf")), _agent(_p(1.0), 10)], agent_schema=ifed.AgentSchema(AgentState))
+  assert out.metrics.scalars["n"] == pytest.approx(10.0)
+
+
+def test_metric_agg_skips_an_agent_reporting_a_negative_n_sum():
+  with pytest.warns(RuntimeWarning, match="negative"):
+    out = MetricAgg().aggregate([_agent(_p(1.0), -5), _agent(_p(1.0), 10)], agent_schema=ifed.AgentSchema(AgentState))
+  assert out.metrics.scalars["n"] == pytest.approx(10.0)
+
+
+@pytest.mark.parametrize("count", [float("nan"), float("inf"), -1.0])
+@pytest.mark.parametrize("key", ["n", "n_sum"])
+@pytest.mark.parametrize("strategy", [MetricAgg, FedAvg, FedSgd])
+def test_strategies_invalid_counts_do_not_outvote_a_valid_metric_schema(count, key, strategy):
+  agents = [
+    _bundled(100.0, {key: count, "other_avg": 9.0}),
+    _bundled(1.0, {key: 10.0, "acc_avg": 0.6}),
+    _bundled(100.0, {key: count, "other_avg": 9.0}),
+  ]
+  with pytest.warns(RuntimeWarning, match=r"0: .*'n'.*2: .*'n'"):
+    out = strategy(max_skipped=2 / 3).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
+  assert out.metrics.scalars["acc"] == pytest.approx(0.6)
+  assert "other" not in out.metrics.scalars
+  if key == "n_sum":
+    assert out.metrics.scalars["n"] == 10.0
+  if out.params is not None:
+    assert out.params["w"].item() == pytest.approx(1.0)
+
+
+def test_metric_agg_invalid_counts_do_not_change_which_valid_schema_wins():
+  agents = [
+    _bundled(1.0, {"n_sum": float("nan"), "other_avg": 9.0}),
+    _bundled(1.0, {"n_sum": 10.0, "other_avg": 9.0}),
+    _bundled(1.0, {"n_sum": 10.0, "acc_avg": 0.4}),
+    _bundled(1.0, {"n_sum": 10.0, "acc_avg": 0.8}),
+    _bundled(1.0, {"n_sum": -1.0, "other_avg": 9.0}),
+  ]
+  with pytest.warns(RuntimeWarning, match="3 of 5") as reported:
+    out = MetricAgg(max_skipped=0.6).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
+  assert out.metrics.scalars == {"n": 20.0, "acc": pytest.approx(0.6)}
+  message = str(reported[0].message)
+  assert '0: "reported an \'n\' that is not finite' in message
+  assert "1: 'off the majority metric keys'" in message
+  assert '4: "reported a negative \'n\'' in message
+
+
+def test_metric_agg_invalid_counts_do_not_break_a_tie_between_valid_schemas():
+  agents = [
+    _bundled(1.0, {"n_sum": 10.0, "acc_avg": 0.6}),
+    _bundled(1.0, {"n_sum": 10.0, "other_avg": 9.0}),
+    _bundled(1.0, {"n_sum": float("nan"), "other_avg": 9.0}),
+  ]
+  with pytest.warns(RuntimeWarning, match="not finite"):
+    with pytest.raises(ValueError, match="key sets differ"):
+      MetricAgg(max_skipped=1.0).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
+
+
+def test_metric_agg_invalid_counts_still_count_toward_the_skip_budget():
+  agents = [
+    _bundled(1.0, {"n_sum": float("nan"), "other_avg": 9.0}),
+    _bundled(1.0, {"n_sum": 10.0, "acc_avg": 0.6}),
+    _bundled(1.0, {"n_sum": -1.0, "other_avg": 9.0}),
+  ]
+  with pytest.raises(ValueError, match="max_skipped=0.5"):
+    MetricAgg().aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
+
+
+def test_metric_agg_raises_in_its_own_words_when_every_row_count_is_unusable():
+  with pytest.raises(ValueError, match="MetricAgg has no agent metrics it can pool"):
+    MetricAgg().aggregate([_agent(_p(1.0), float("inf")), _agent(_p(1.0), -5)], agent_schema=ifed.AgentSchema(AgentState))
+
+
+def test_metric_agg_pools_an_agent_whose_parameters_are_not_finite():
+  # nothing averages the parameters, so a nan among them cannot reach the round's result
+  out = MetricAgg().aggregate([_agent(_p(float("nan")), 10), _agent(_p(1.0), 10)], agent_schema=ifed.AgentSchema(AgentState))
+  assert out.metrics.scalars["n"] == pytest.approx(20.0)
+  assert out.params is None
+
+
+def test_metric_agg_pools_an_agent_that_sent_no_parameters_at_all():
+  out = MetricAgg().aggregate([_agent(None, 10), _agent(_p(1.0), 10)], agent_schema=ifed.AgentSchema(AgentState))
+  assert out.metrics.scalars["n"] == pytest.approx(20.0)
+
+
+def test_metric_agg_skips_the_agent_whose_avg_weight_cannot_pool():
+  with pytest.warns(RuntimeWarning, match="avg weight"):
+    out = MetricAgg().aggregate([
+      _bundled(1.0, {"acc_avg": 0.9}, weights={"acc_avg": -1.0}),
+      _bundled(1.0, {"acc_avg": 0.4}, weights={"acc_avg": 1.0}),
+      _bundled(1.0, {"acc_avg": 0.8}, weights={"acc_avg": 1.0}),
+    ], agent_schema=ifed.AgentSchema(AgentState))
+  assert out.metrics.scalars["acc"] == pytest.approx(0.6)
+
+
+def test_metric_agg_raises_when_no_agent_reported_a_bundle_it_can_pool():
+  with pytest.raises(ValueError, match="MetricAgg has no agent metrics it can pool"):
+    MetricAgg().aggregate([
+      _bundled(1.0, {"acc_avg": 0.4}, weights={"acc_avg": float("nan")}),
+      _bundled(3.0, {"acc_avg": 0.8}, weights={"acc_avg": float("inf")}),
+    ], agent_schema=ifed.AgentSchema(AgentState))
+
+
+def test_metric_agg_aggregate_on_an_empty_agent_list_raises_value_error_not_index_error():
+  with pytest.raises(ValueError, match="of the 0 agents"):
+    MetricAgg().aggregate([], agent_schema=ifed.AgentSchema(AgentState))
+
+
+def test_metric_agg_pools_a_round_whose_skipped_share_is_within_max_skipped():
+  with pytest.warns(RuntimeWarning, match="majority"):
+    out = MetricAgg(max_skipped=0.25).aggregate([
+      _bundled(1.0, {"acc_avg": 0.4}), _bundled(1.0, {"acc_avg": 0.6}),
+      _bundled(1.0, {"acc_avg": 0.8}), _bundled(1.0, {"other_avg": 9.0}),
+    ], agent_schema=ifed.AgentSchema(AgentState))
+  assert out.metrics.scalars["acc"] == pytest.approx(0.6)
+
+
+def test_metric_agg_fails_the_round_when_the_skipped_share_is_over_max_skipped():
+  with pytest.raises(ValueError, match="max_skipped=0.25"):
+    MetricAgg(max_skipped=0.25).aggregate([
+      _bundled(1.0, {"acc_avg": 0.4}), _bundled(1.0, {"acc_avg": 0.6}),
+      _bundled(1.0, {"a_avg": 1.0}), _bundled(1.0, {"b_avg": 2.0}),
+    ], agent_schema=ifed.AgentSchema(AgentState))
+
+
+def test_metric_agg_with_max_skipped_zero_fails_on_a_single_bad_agent():
+  with pytest.raises(ValueError, match="max_skipped=0"):
+    MetricAgg(max_skipped=0.0).aggregate([
+      _bundled(1.0, {"acc_avg": 0.4}), _bundled(1.0, {"acc_avg": 0.6}),
+      _bundled(1.0, {"other_avg": 9.0}),
+    ], agent_schema=ifed.AgentSchema(AgentState))
+
+
+def test_metric_agg_rejects_a_max_skipped_outside_zero_to_one():
+  with pytest.raises(ValueError, match="max_skipped"):
+    MetricAgg(max_skipped=1.5)
+
+
+@pytest.mark.parametrize("strategy", [FedAvg, MetricAgg])
+def test_a_numpy_float_is_a_number_for_max_skipped(strategy):
+  # np.float32 is not a float subclass, so an isinstance((int, float)) check would refuse it
+  assert strategy(max_skipped=numpy.float32(0.5)).max_skipped == pytest.approx(0.5)
+  assert strategy(max_skipped=numpy.float64(0.25)).max_skipped == pytest.approx(0.25)
+
+
+@pytest.mark.parametrize("strategy", [FedAvg, MetricAgg])
+def test_a_bool_is_not_a_share_of_a_round(strategy):
+  # True is a Real in range, so it would otherwise pass as "skip the whole round"
+  with pytest.raises(ValueError, match="max_skipped"):
+    strategy(max_skipped=True)
+  with pytest.raises(ValueError, match="max_skipped"):
+    strategy(max_skipped=False)
+
+
+def test_metric_agg_rejects_a_max_skipped_that_is_not_a_number():
+  with pytest.raises(ValueError, match="max_skipped"):
+    MetricAgg(max_skipped="0.9")
+
+
+def test_metric_agg_runs_no_optimizer_and_one_local_epoch():
+  assert MetricAgg().optimizer is None
+  assert MetricAgg().local_epochs == 1
+
+
+def test_metric_agg_finalize_counts_the_round():
+  out = MetricAgg().finalize(
+    AggrState(params=None, metrics=MetricsBundle(scalars={}, histograms={})),
+    InterState(round=4),
+  )
+  assert out.round == 5
+
+
+def test_metric_agg_finalize_carries_the_pooled_metrics_into_the_server_state():
+  bundle = MetricsBundle(scalars={"acc": 0.5}, histograms={})
+  out = MetricAgg().finalize(AggrState(params=None, metrics=bundle), InterState(round=0))
+  assert out.metrics is bundle
+
+
+def test_metric_agg_is_not_a_fedavg_so_it_inherits_none_of_the_averaging():
+  assert not issubclass(MetricAgg, FedAvg)
+
+
 # --- the Strategy shape ---
+
+def test_metric_agg_matches_the_strategy_shape():
+  assert isinstance(MetricAgg(), Strategy)
+
 
 def test_the_shipped_strategies_match_the_strategy_shape():
   assert isinstance(FedAvg(), Strategy)
@@ -1890,7 +2128,7 @@ def test_four_methods_are_a_strategy_without_inheriting_anything():
   class Mine:
     def init(self): ...
     def prepare(self, server_state): ...
-    def aggregate(self, agent_states): ...
+    def aggregate(self, agent_states, *, agent_schema): ...
     def finalize(self, aggr_state, inter_state): ...
 
   assert isinstance(Mine(), Strategy)
@@ -1900,7 +2138,7 @@ def test_a_missing_phase_is_not_a_strategy():
   class Missing:
     def init(self): ...
     def prepare(self, server_state): ...
-    def aggregate(self, agent_states): ...
+    def aggregate(self, agent_states, *, agent_schema): ...
 
   assert not isinstance(Missing(), Strategy)
 
@@ -1932,12 +2170,12 @@ def test_an_off_the_shelf_net_cannot_be_scripted_but_can_be_traced():
 
 
 def test_a_traced_net_reads_its_column_names_off_its_schema():
-  plan = _with_net(_traced(OffTheShelf()), source=Iris)
+  plan = _with_net(_traced(OffTheShelf()))
   assert _args(plan, 2) == ["petal_length", "petal_width"]
 
 
 def test_a_traced_net_keeps_its_own_class_name():
-  assert _with_net(_traced(OffTheShelf()), source=Iris).model.__name__ == "OffTheShelf"
+  assert _with_net(_traced(OffTheShelf())).model.__name__ == "OffTheShelf"
 
 
 def test_a_traced_net_returning_a_dict_says_how_to_make_it_a_tuple():
@@ -1947,10 +2185,10 @@ def test_a_traced_net_returning_a_dict_says_how_to_make_it_a_tuple():
 
   traced = torch.jit.trace(Keyed(), (torch.ones(4, 1), torch.ones(4, 1)), strict=False)
   with pytest.raises(ValueError, match="return_dict=False"):
-    _with_net(traced, source=Iris)
+    _with_net(traced)
 
 
-def test_a_traced_net_binds_up_to_the_cap():
+def test_a_traced_net_binds_every_column_its_schema_names():
   class Wide(nn.Module):
     def forward(self, a, b, c, d, e, f, g, h):
       return a

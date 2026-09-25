@@ -1,0 +1,9 @@
+- name: Iris
+  path: ./iris.parquet
+- name: Counts
+  schema:
+    count: int32
+  values:
+    - { count: 5 }
+    - { count: 3 }
+    - { count: 7 }

@@ -1,27 +1,39 @@
-# Where an example's ifed comes from, decided by target: a local one (test, simulation, docker)
-# runs this checkout's build output, a remote one runs what is published, the way a consumer
-# installs it — otherwise a developer checkout never exercises the packaged bridge at all.
-# Sourced, not run; the caller has already cd'd into the example directory.
-#
-#   prepare_env <mode>
+# Sourced from an example directory; IFED_LOCAL_SDK overrides target defaults.
 
 prepare_env() {
   local dist=../../engine/pytorch/python/dist
   local bridge=../../engine/pytorch/agent/build/native-libs
-  local sync=() pkg
+  local sync=() pkg use_local
 
-  case "$1" in
-    test | simulation | docker) ;;
-    *)  # A lock, a find-links dir or a bridge path pointing into this checkout would keep
-        # serving it here, which is the whole thing a remote target is meant to prove wrong.
-        if grep -q 'engine/pytorch/python/dist' uv.lock 2>/dev/null; then rm -f uv.lock; fi
-        unset UV_FIND_LINKS IFED_BRIDGE_PATH
-        # An earlier local run left same-version local wheels behind, and uv keeps a package
-        # it already has at that version.
-        uv sync --reinstall-package ifed-sdk --reinstall-package ifed-server-abi \
-                --reinstall-package ifed-agent-abi
-        return ;;
+  case "${IFED_LOCAL_SDK:-}" in
+    true | false) use_local="$IFED_LOCAL_SDK" ;;
+    "")
+      case "$1" in
+        test | simulation | docker) use_local=true ;;
+        *) use_local=false ;;
+      esac ;;
+    *) echo "IFED_LOCAL_SDK must be true or false." >&2; return 1 ;;
   esac
+
+  if [[ "$use_local" == false ]]; then
+    if grep -q 'engine/pytorch/python/dist' uv.lock 2>/dev/null; then rm -f uv.lock; fi
+    unset UV_FIND_LINKS IFED_BRIDGE_PATH
+    # Reinstall same-version packages left by a previous local run.
+    uv sync --quiet --reinstall-package ifed-sdk --reinstall-package ifed-server-abi \
+            --reinstall-package ifed-agent-abi
+    return
+  fi
+
+  if [[ "${IFED_LOCAL_SDK:-}" == true ]]; then
+    local version wheel
+    version=$(cat ../../engine/pytorch/python/VERSION)
+    wheel="$dist/ifed_sdk-$version-py3-none-any.whl"
+    if [[ ! -f "$wheel" ]]; then
+      echo "Local SDK wheel missing: $wheel" >&2
+      echo "Build it with: make -C ../../engine/pytorch/python wheels-pure" >&2
+      return 1
+    fi
+  fi
 
   # Simulated agents and the compile step need the bridge from this checkout when there is one:
   # a published bridge has a different hash, and FEDERATE would stall instead of failing.
@@ -33,12 +45,14 @@ prepare_env() {
     echo "Using ifed wheels from $dist"
     export UV_FIND_LINKS="$dist"
     # A lock resolved against the registry pins the local build away, so drop it.
-    grep -q 'engine/pytorch/python/dist' uv.lock 2>/dev/null || rm -f uv.lock
+    if [[ "${IFED_LOCAL_SDK:-}" == true ]] || ! grep -q 'engine/pytorch/python/dist' uv.lock 2>/dev/null; then
+      rm -f uv.lock
+    fi
     # A rebuilt wheel keeps its version, and uv skips a package it already has at that version.
     # Names not in this project are ignored, so the whole dist can be listed.
     while read -r pkg; do sync+=(--reinstall-package "$pkg"); done < <(
       ls "$dist"/*.whl | sed -E 's#.*/([a-z0-9_]+)-[0-9].*#\1#' | tr '_' '-' | sort -u
     )
   fi
-  uv sync ${sync+"${sync[@]}"}
+  uv sync --quiet ${sync+"${sync[@]}"}
 }

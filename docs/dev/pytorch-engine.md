@@ -1,71 +1,87 @@
 # PyTorch engine
 
-[IFED](../../README.md) / [Docs](../README.md) / [Dev](README.md) / PyTorch engine
+[Docs](../README.md) / [Platform developers](README.md) / PyTorch engine
 
-The PyTorch engine ([`engine/pytorch/`](../../engine/pytorch/)) compiles user `plan.py` files into TorchScript artifacts, runs server callbacks in embedded CPython, and runs agent training in a C++ libtorch loop via JNI.
+This page describes how the Python SDK, server runtime and native agent execute a plan. Task authors should start with the [PyTorch guides](../tasks/pytorch/README.md).
 
-## Plan compilation: `compile_plan.py`
+## Authoring and compilation
 
-[`engine/pytorch/common/src/main/resources/compile_plan.py`](../../engine/pytorch/common/src/main/resources/compile_plan.py) does the heavy lifting:
+The mainstream entry point is an explicit Python `Plan`, usually created by a builder. A script constructs it and calls `submit` or `session`; Kotlin CLI directory discovery does not own this path.
 
-1. Imports the user's `plan.py`.
-2. Finds the single `nn.Module` subclass and the `@staticmethod federate()` to extract `FederateConfig`.
-3. **Inspects `forward(self, ...)` and `loss(self, ...)`** signatures via `inspect.signature` + `get_type_hints`. For each parameter typed with a `Dataset` subclass, records the dataset name in `forward_params` / `loss_params`.
-4. **Rewrites the body** of `forward`/`loss`: `data.field_name` (where `data: Iris`) is rewritten to unpack from a flat `Dict[str, Tensor]` argument that crosses the TorchScript boundary.
-5. Runs `torch.jit.script` on the rewritten module. The output is a `.pt` file.
-6. **Auto-detects frozen params** via `_detect_frozen_param_prefixes(model)` — scans `named_parameters()`, finds `requires_grad=False`, and emits `exclude_param_prefixes` (coalesced top-level prefixes) + an `exact_params` list. The C++ saver uses these to drop frozen weights before serialization.
-7. Compiles virtual dataset builders (`make()` methods on `Dataset` subclasses) into separate scripted modules. Builder bodies are rewritten so `cls.X` / `self.X` references normalize to `self.X`, and `Foo.Record(...)` constructor calls are rewritten to NamedTuple calls.
-8. Writes `config.json` (a `FederateConfigJson`) alongside the `.pt` file with all metadata: optimizer, batch size, datasets schemas, forward/loss bindings, exclude_param_prefixes.
+1. [Builders](../../engine/pytorch/python/sdk/src/ifed/builder/__init__.py) assemble a `FederatedModel` around a network, source, loss/evaluation functions and strategy. They derive dataset bindings, metric registration and `AgentSchema` from these components.
+2. [Compiler](../../engine/pytorch/python/sdk/src/ifed/compiler/compiler.py) accepts the model and callbacks explicitly. It resolves/binds the agent schema and bundles the callbacks.
+3. [Analysis](../../engine/pytorch/python/sdk/src/ifed/compiler/analyze.py) reads flow, model methods, datasets and state annotations. [Transpilation](../../engine/pytorch/python/sdk/src/ifed/compiler/transpile.py) generates the module used by TorchScript, including dataset-view access.
+4. The compiler scripts and saves the agent model, writes JSON configuration, builds a [state codec](../../engine/pytorch/python/sdk/src/ifed/compiler/codec.py), and serializes the initial state.
 
-## Config types: `FederateConfigJson.kt`
+The output directory contains `agent/model.pt`, `agent/config.json`, `server/callbacks.pkl`, `server/state_codec.pt` and, when supplied, `init_state.pt`. Compiler output directories are recreated during compilation, so use a dedicated build directory.
 
-[`engine/pytorch/common/src/main/kotlin/FederateConfigJson.kt`](../../engine/pytorch/common/src/main/kotlin/FederateConfigJson.kt) is a Jackson-typed Kotlin model of the JSON written by `compile_plan.py`. It replaces the old `Map<String, Any?>` shuffle. Both the tool (during plan create) and the agent (during federate) deserialize through the same types.
+[FederateConfigJson.kt](../../engine/pytorch/common/src/main/kotlin/FederateConfigJson.kt) represents the agent configuration on the JVM side. It is a runtime configuration contract, not a user task YAML format.
 
-## C++ training loop: `training_loop.cpp`
+## Server callbacks and state
 
-[`engine/pytorch/agent/src/main/cpp/training_loop.cpp`](../../engine/pytorch/agent/src/main/cpp/training_loop.cpp) is the libtorch-based runner:
+[`_serverplan.py`](../../engine/pytorch/python/sdk/src/ifed/_serverplan.py) wraps callbacks with file-based adapters and delegates serialization to [ifed-server-abi](../../engine/pytorch/python/abi/server/src/ifed_server_abi/__init__.py). The runtime reference set is currently `cloudpickle`, `ifed_server_abi`, `numpy` and `torch`; other captured Python code is bundled by value where supported. This does not turn arbitrary native dependencies or external files into deployable assets.
 
-- Loads the scripted model (`torch::jit::load`).
-- Iterates the configured `local_epochs` × `num_batches`.
-- For each batch: slices the safetensors columns by index, builds a flat `Dict[str, Tensor]` per dataset, calls `model.run_method("forward", ...)`, then `model.run_method("loss", ...)`, backward, optimizer step.
-- Builders run record-by-record via `model.run_method("make", ...)` with `Optional` return — `IValue::isNone()` signals filter (transformer) or stop (generator).
-- At save time, drops keys matching `exclude_param_prefixes` or in `exact_params`.
+Direct call-time SDK imports in callbacks are rejected. A [dry run](../../engine/pytorch/python/sdk/src/ifed/_dryrun.py) exercises the bundle on synthetic state in a subprocess without the SDK import path. It has a 30-second timeout and covers only paths reached by that state. `Compiler(verify=False)` skips this additional exercise, not the runtime requirements.
 
-Device selection: model and batch tensors are moved to the target device (`cuda` / `mps` / `cpu`). Datasets stay as CPU safetensors on disk; per-batch transfer.
+[`_wire.py`](../../engine/pytorch/python/sdk/src/ifed/_wire.py) and the codec define typed state conversion. The server uses [PytorchServerEngine](../../engine/pytorch/server/src/main/kotlin/PytorchServerEngine.kt) and [PytorchServerBridge](../../engine/pytorch/server/src/main/kotlin/PytorchServerBridge.kt) to invoke prepare, aggregate and finalize through embedded CPython. Initialization for the Python submission path is evaluated locally and uploaded as initial state.
 
-## Agent engine: `PytorchAgentEngine.kt`
+Agent input/output state is distinct from server-only intermediate state. See the [callback state flow](../tasks/pytorch/server-callbacks.md#state-flow) for the author contract. Built-in aggregation validates agent contributions against the declared [schema](../../engine/pytorch/python/sdk/src/ifed/agent_schema.py), and skips invalid contributions according to the strategy's budget.
 
-[`engine/pytorch/agent/.../PytorchAgentEngine.kt`](../../engine/pytorch/agent/) ties it together on the agent side:
+## Native agent execution
 
-1. Materializes datasets as safetensors files in the work dir.
-2. Runs builders (transformers/generators) by feeding records to the scripted `Builder` modules.
-3. Calls into `LibtorchBridge` (JNI → `training_loop.cpp`) with the model `.pt`, the safetensors paths, and `config.json`.
-4. Reads back the saved updated `state_dict` and returns it as the agent's `AgentState`.
+[PytorchAgentEngine](../../engine/pytorch/agent/src/main/kotlin/PytorchAgentEngine.kt) materializes datasets, extracts the agent bundle and invokes the [LibtorchBridge](../../engine/pytorch/agent/src/main/kotlin/LibtorchBridge.kt). The C++ [training loop](../../engine/pytorch/agent/src/main/cpp/training_loop.cpp):
+
+1. Loads the scripted model, selects the device and loads incoming agent state.
+2. Opens CPU dataset views and calls `source` once, then releases dataset resources when possible.
+3. Validates source row counts. Training/evaluation slice named tensors into batches and transfer batches to the execution device; collect flow proceeds to the contribution without forward/backward training.
+4. Calls `dump` and serializes the outgoing state, excluding frozen parameters from parameter updates.
+
+Model parameters and registered buffers move to the execution device before source processing. Dataset views remain CPU-backed, so ordinary CPU attributes are required for preprocessing tensor state that interacts with those views. Network layers belong in the network, not a trainable source module.
+
+The local Python player uses the same native agent ABI. It is not an eager Python approximation of the training loop. Its orchestration and server phases run locally, without remote service assignment or artifact transport.
 
 ## GPU detection
 
-[`engine/pytorch/agent/src/main/kotlin/LibtorchBridge.kt`](../../engine/pytorch/agent/src/main/kotlin/LibtorchBridge.kt) calls into C++:
+Libtorch device detection selects CUDA, MPS or CPU. The agent diagnostic uses an actual forward/backward computation to check execution capability. Requirements select the permitted execution mode; see the [task device guide](../tasks/pytorch/gpu.md).
 
-- `pytorch_gpu_device()` returns `"cuda"`, `"mps"`, or `"cpu"`.
-- `pytorch_gpu_device_name()` returns a human-readable name.
-
-The check runs a real forward+backward pass on the device to prove it works (not just `torch.cuda.is_available()`). The detection happens once at agent startup; `Requirements.gpu` in the task spec selects the actual device.
+Apple Silicon's standard native distribution supports MPS. Linux CUDA requires an appropriate CUDA libtorch build and the agent's `IFED_ALLOW_PYTORCH_CUDA=true` configuration. Sandbox GPU access also needs device/library permissions; see [sandbox](sandbox.md) and [agent CLI](../cli/agent.md).
 
 ## Build variants
 
-```bash
-# CPU build (default)
-./engine/pytorch/agent/deploy.sh linux-x86_64
+Native builds use `LIBTORCH_VARIANT` (Gradle property or environment), with CPU as the default and CUDA available on supported Linux targets. [Local SDK setup](pytorch-local-sdk.md) builds host wheels. See [build prerequisites](build.md) and the [agent build](../../engine/pytorch/agent/build.gradle.kts) for native resolution and packaging.
 
-# CUDA 12.6 build
-./engine/pytorch/agent/deploy.sh linux-x86_64 --variant cuda
-```
+## Local development
 
-`LIBTORCH_VARIANT` (Gradle property or env var) is read by the build; `IFED_ALLOW_PYTORCH_CUDA=true` is read by the agent at runtime to opt into the CUDA libtorch download.
+The [Python workspace](../../engine/pytorch/python/README.md) owns SDK/ABI builds and tests. For an explicit compiler call, use `Compiler(output_dir=..., input_dir=...).compile(model=..., init=..., prepare=..., aggregate=..., finalize=...)`. It returns artifact paths; ordinary user scripts should let `submit`/`session` invoke it.
 
-## See also
+Low-level `play_plan(plan, ...)` and `run_plan(plan, ...)` in [the player](../../engine/pytorch/python/sdk/src/ifed/player/__init__.py) execute explicit plans. Legacy directory-oriented helpers remain implementation compatibility surfaces; new documentation and examples use explicit plans. Do not recreate directory discovery in the submission path.
 
-- [Engine factories](engine-factories.md) — Inproc vs Sandbox dispatch.
-- [Sandbox](sandbox.md) — what wraps the worker process.
-- [PyTorch model](../tasks/pytorch/model.md) — the user-facing surface.
-- [GPU support (task-side)](../tasks/pytorch/gpu.md) — the user-facing flag.
+## Incoming agent state limits
+
+The executor limits each agent-state download to 16 GiB while streaming from
+artifact storage. Exceeding the limit removes the partial file and fails the
+aggregation without retrying. This is an executor download limit; it does not
+limit direct uploads to GCS or other artifact-storage backends.
+
+Before decoding an agent state, the PyTorch server engine streams its ZIP
+contents into a regenerated archive with a 16 GiB total unpacked-byte limit.
+This covers both TorchScript archives and the ZIP payload inside IFED states.
+It counts actual decompressed bytes across all entries, including strings and
+tensor data, rather than trusting archive size metadata. Plain CPKL states are
+bounded by their byte size. Temporary checked copies are removed after the phase,
+including on failure. Regenerating the archive avoids handing unchecked ZIP data
+to PyTorch and uses a 64 KiB copy buffer. IFED payloads also need a temporary copy
+without their eight-byte header so Java can read PyTorch's ZIP64 offsets.
+
+These are per-submission byte limits, not a round-wide disk budget or a bound on
+decoded Python/PyTorch memory. Linux production workers use a cgroup memory limit
+(`IFED_SANDBOX_MEMORY_LIMIT_MB`) that includes native allocations. macOS and Linux
+without delegated cgroups only set JVM limits, which do not bound PyTorch memory.
+Direct SDK/local Python execution does not pass through these server checks.
+The SDK validates incoming field types but does not impose container-element or
+string-specific budgets.
+
+
+## Related implementation
+
+[SDK execution and progress](pytorch-sdk.md) covers client ownership, attachment and rendering. [Engine factories](engine-factories.md) and [sandbox](sandbox.md) cover process isolation.

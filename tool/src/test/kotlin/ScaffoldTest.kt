@@ -181,9 +181,9 @@ class ScaffoldTest {
   }
 
   @Test
-  fun `pytorch Makefile template contains simulate target`() {
+  fun `pytorch Makefile template does not advertise CLI simulation`() {
     val content = pytorchMakefileTemplate()
-    assertTrue(content.contains("simulate:"), "Makefile template should declare a 'simulate' target")
+    assertFalse(content.contains("simulate:"), "Python local execution is not a CLI simulation")
   }
 
   @Test
@@ -208,18 +208,18 @@ class ScaffoldTest {
   }
 
   @Test
-  fun `pytorch Makefile template contains ifed binary resolution line`() {
+  fun `pytorch Makefile executes Python directly`() {
     val content = pytorchMakefileTemplate()
-    // The line detects whether ~/.local/ifed/ifed exists; if so uses it, otherwise falls back to 'ifed' on PATH
-    assertTrue(content.contains("IFED :="), "Makefile template should assign the IFED variable")
-    assertTrue(content.contains("~/.local/ifed/ifed"), "Makefile template should reference the local ifed binary path")
+    assertTrue(content.contains("uv run python plan.py --server stgn"))
+    assertTrue(content.contains("uv run python plan.py --server prod"))
+    assertFalse(content.contains("task run"))
   }
 
   // --- PyTorch: pyproject.toml template content (pure unit tests, no Python venv required) ---
 
   private fun pytorchPyprojectTemplate(): String {
     return checkNotNull(
-      ScaffoldTest::class.java.classLoader.getResourceAsStream("pyproject.toml")
+      ScaffoldTest::class.java.classLoader.getResourceAsStream("templates/pytorch/pyproject.toml")
     ) { "engine pyproject.toml not found on classpath" }
       .bufferedReader().readText()
   }
@@ -245,8 +245,8 @@ class ScaffoldTest {
       "pyproject.toml template must declare [project.dependencies]"
     )
     assertTrue(
-      content.contains("torch=="),
-      "pyproject.toml template must pin torch"
+      content.contains("ifed-sdk=="),
+      "pyproject.toml template must pin ifed-sdk"
     )
   }
 
@@ -344,23 +344,23 @@ class ScaffoldTest {
 
   @Test
   @Tag("pytorch")
-  fun `scaffold pytorch task creates task yaml`() {
+  fun `scaffold pytorch task does not create task yaml`() {
     assumeTrue(isPython3Available(), "Skipping: python3 not available")
     val taskDir = scaffoldPytorch("my-pytorch-task")
-    assertTrue(
+    assertFalse(
       Files.exists(taskDir.resolve("task.yaml")),
-      "task.yaml should exist after scaffolding a PyTorch task"
+      "PyTorch task settings live in Python"
     )
   }
 
   @Test
   @Tag("pytorch")
-  fun `scaffold pytorch task creates simulation yaml`() {
+  fun `scaffold pytorch task does not create simulation yaml`() {
     assumeTrue(isPython3Available(), "Skipping: python3 not available")
     val taskDir = scaffoldPytorch("my-pytorch-task")
-    assertTrue(
+    assertFalse(
       Files.exists(taskDir.resolve("simulation.yaml")),
-      "simulation.yaml should exist after scaffolding a PyTorch task"
+      "The Python scaffold runs locally without CLI simulation"
     )
   }
 

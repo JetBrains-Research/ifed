@@ -2,9 +2,7 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Tasks](README.md) / Quickstart
 
-Install the CLI, scaffold a task, run it in simulation. Two parallel paths follow — pick the one that matches your engine.
-
-`ifed task run` targets production unless told otherwise. Everything below stays local: `ifed task play` needs no server, and `ifed task run --server simulation` runs the whole stack on your machine.
+Choose [PyTorch](pytorch/quickstart.md) to train a model from Python, or follow the [Kotlin walkthrough](#kotlin-quickstart) below for a computation on typed records. Both start locally.
 
 ## Install
 
@@ -16,83 +14,7 @@ Other channels: see [upgrade](../cli/upgrade.md).
 
 ## PyTorch quickstart
 
-The "hello world" PyTorch task is an Iris classifier: 4 features → 3 species, trained federated with FedAvg (Federated Averaging — see [glossary](../glossary.md)) over a few iterations.
-
-### Scaffold
-
-```bash
-ifed task pytorch my_task
-```
-
-This creates a `my_task/` directory with `plan.py`, `task.yaml`, `simulation.yaml`, `pyproject.toml` (declaring Python dependencies — see [dependencies](pytorch/dependencies.md)), and a `type` marker.
-
-### Plan structure
-
-`plan.py` defines:
-
-```python
-from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, MetricsBundle, load_params, dump_params
-
-class Iris(Dataset):
-  sepal_length = Float()
-  sepal_width = Float()
-  petal_length = Float()
-  petal_width = Float()
-  species = Integer()
-
-class IrisClassifier(FederatedModel):
-  def __init__(self):
-    super().__init__(
-      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9)),
-      batch_size=32,
-    )
-    self.fc1 = nn.Linear(4, 16)
-    self.fc2 = nn.Linear(16, 3)
-
-  def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
-    features = torch.stack([
-      iris.sepal_length.tensor(), iris.sepal_width.tensor(),
-      iris.petal_length.tensor(), iris.petal_width.tensor(),
-    ], dim=1)
-    return {"features": features, "label": iris.species.tensor()}
-
-  def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
-    return self.fc2(torch.relu(self.fc1(data["features"])))
-
-  def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
-    return torch.nn.functional.cross_entropy(output, data["label"].long())
-
-  def load(self, state: AgentState) -> None:
-    load_params(state.params)
-
-  def dump(self) -> AgentState:
-    sc: Dict[str, float] = {}
-    hist: Dict[str, List[float]] = {}
-    return AgentState(params=dump_params(), metrics=MetricsBundle(scalars=sc, histograms=hist))
-```
-
-Plus the four server callbacks `init`, `prepare`, `aggregate`, `finalize` (see [PyTorch server callbacks](pytorch/server-callbacks.md)).
-
-The model subclasses `FederatedModel` and declares its training config in `__init__`. `source()` turns the raw `Iris` dataset into the `Dict[str, Tensor]` the model trains on; `forward()`/`loss()` consume that dict.
-
-### Smoke test (no infrastructure)
-
-```bash
-ifed task play my_task     # runs plan.py's __main__ (play mode) in eager mode
-```
-
-### Run in simulation
-
-```bash
-ifed task run my_task --server simulation   # spins up local Temporal + agents
-```
-
-### Next steps
-
-- [PyTorch model](pytorch/model.md) — `FederatedModel`, `source()`, TorchScript constraints, loss method.
-- [Datasets](pytorch/datasets.md) — `Dataset` subclasses with column descriptors and the `source()` column API.
-- [Federate config](pytorch/federate-config.md) — optimizers, batch size, epochs.
-- Hello-world example: [`examples/pytorch-iris-classification/`](../../examples/pytorch-iris-classification/README.md).
+Follow [Train your first model](pytorch/quickstart.md) to create a Python task, run it on local sample data, and save its weights.
 
 ## Kotlin quickstart
 

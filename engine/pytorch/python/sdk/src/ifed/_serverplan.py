@@ -2,6 +2,7 @@
 ABI write it. Which modules travel is the ABI's call, from the reader's catalog."""
 
 import dis
+import inspect
 import os
 
 import ifed_server_abi
@@ -47,7 +48,7 @@ def server_state_cls(bundle_path) -> type:
 
 def _reject_call_time_imports(callback) -> None:
   """A call-time import of this package would run on the reader, which has no copy of it."""
-  code = callback.__code__
+  code = inspect.unwrap(callback).__code__
   for ins in dis.get_instructions(code):
     imported = ins.argval or ""
     if ins.opname != "IMPORT_NAME" or imported.split(".")[0] != _SDK_ROOT:

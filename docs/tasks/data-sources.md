@@ -2,7 +2,9 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Tasks](README.md) / Data sources
 
-For local simulation, `simulation.yaml` describes how each simulated agent gets its data. Five options. Pick by trade-off.
+For Python scripts, start with [Supply your data](pytorch/datasets.md). The YAML examples below configure agent datastores and Kotlin simulation; they are not PyTorch task configuration.
+
+Agent datastore specifications support the five sources below. Kotlin simulation nests these under `datasets` in `simulation.yaml`; Python examples pass a dataset list to `ifed agent` and submit from Python. For in-process Python execution, `LocalDatastore` accepts rows and local Parquet files.
 
 ## Comparison
 
@@ -30,7 +32,7 @@ Records written directly in the YAML. Schema is mandatory.
         - { sepal_length: 7.0, sepal_width: 3.2, species: 1 }
 ```
 
-See [`examples/pytorch-inline-values/`](../../examples/pytorch-inline-values/README.md), [`examples/kotlin-inline-values/`](../../examples/kotlin-inline-values/README.md).
+See [`examples/kotlin-inline-values/`](../../examples/kotlin-inline-values/README.md).
 
 ## Local parquet
 
@@ -43,8 +45,6 @@ See [`examples/pytorch-inline-values/`](../../examples/pytorch-inline-values/REA
 
 Schema is inferred from the parquet column types. Use this when you have data exported from pandas, Spark, or DuckDB.
 
-See [`examples/pytorch-parquet-local/`](../../examples/pytorch-parquet-local/README.md).
-
 ## Remote parquet
 
 ```yaml
@@ -54,8 +54,6 @@ See [`examples/pytorch-parquet-local/`](../../examples/pytorch-parquet-local/REA
 ```
 
 Files are downloaded once and cached in `~/.ifed/cache/`. Schema is inferred. Most common form for public datasets.
-
-See [`examples/pytorch-parquet-url/`](../../examples/pytorch-parquet-url/README.md).
 
 ## Safetensors
 
@@ -69,8 +67,6 @@ Column-oriented; each field is a separate tensor inside the file. Fast loading; 
 
 Each tensor must be rank 1 — one scalar per record. A rank 2 or higher tensor infers to an array
 column, which datasets do not support, and the agent rejects it when the dataset is created.
-
-See [`examples/pytorch-safetensors/`](../../examples/pytorch-safetensors/README.md).
 
 ## IFED datastore
 
@@ -93,11 +89,8 @@ Then reference the directory in `simulation.yaml`:
       format: ifed
 ```
 
-See [`examples/pytorch-ifed-store/`](../../examples/pytorch-ifed-store/README.md).
-
 ## See also
 
 - [simulation.yaml](simulation-yaml.md) — full schema reference.
 - [CLI: data](../cli/data.md) — `ifed data` subcommands.
 - [Agent SDK](../dev/agent-sdk.md) — how a real agent populates its datastore.
-- Examples for each format: [`pytorch-inline-values/`](../../examples/pytorch-inline-values/README.md), [`pytorch-parquet-url/`](../../examples/pytorch-parquet-url/README.md), [`pytorch-parquet-local/`](../../examples/pytorch-parquet-local/README.md), [`pytorch-safetensors/`](../../examples/pytorch-safetensors/README.md), [`pytorch-ifed-store/`](../../examples/pytorch-ifed-store/README.md).

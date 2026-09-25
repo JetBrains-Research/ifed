@@ -7,6 +7,7 @@ import os
 import shutil
 
 from ifed._torchscript import save as jit_save, script as jit_script
+from ifed.agent_schema import _bind_agent_schema, _resolve_agent_schema
 
 CALLBACK_NAMES = ("prepare", "aggregate", "finalize")
 
@@ -51,6 +52,7 @@ class Compiler:
 
   def compile(
     self, *, model, init=None, init_state=None, prepare=None, aggregate=None, finalize=None,
+    agent_schema=None,
   ) -> CompileResult:
     """``init_state`` is a state already computed; ``init`` is the callback that computes one.
 
@@ -73,6 +75,9 @@ class Compiler:
     with _in(self.input_dir):
       callbacks = resolve_callbacks([], prepare=prepare, aggregate=aggregate, finalize=finalize)
       if callbacks:
+        schema = _resolve_agent_schema(model, callbacks["aggregate"], agent_schema)
+        if getattr(callbacks["aggregate"], "_ifed_agent_schema", None) is not schema:
+          callbacks["aggregate"] = _bind_agent_schema(callbacks["aggregate"], schema)
         bundle = os.path.join(server_dir, CALLBACKS_NAME)
         dump_callbacks(callbacks, bundle)
         # dump already rejected a call-time SDK import in a callback body; this proves the

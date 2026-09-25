@@ -1,7 +1,7 @@
 """plan.loss: the plan's own loss over rows the driver holds, and the round it has to match."""
 
 from pathlib import Path
-from typing import Dict
+from typing import Dict, List
 
 import pytest
 import torch
@@ -18,7 +18,7 @@ def _repo_root() -> Path:
   raise RuntimeError("could not locate repo root above " + __file__)
 
 
-IRIS_PATH = str(_repo_root() / "examples" / "pytorch-script" / "iris.parquet")
+IRIS_PATH = str(_repo_root() / "examples" / "pytorch-builder" / "iris.parquet")
 IRIS = ifed.ParquetDataset("Iris", path=IRIS_PATH)
 
 
@@ -32,8 +32,7 @@ class Extra(Dataset):
 
 
 class Wide(Dataset):
-  """Iris declared at the width a pandas-written file carries, under its own name: two Dataset
-  classes of one name share one generated view, so the schema of the last one declared wins."""
+  """Iris declared at the width a pandas-written file carries."""
 
   sepal_length = Float(bits=64); sepal_width = Float(bits=64)
   petal_length = Float(bits=64); petal_width = Float(bits=64); species = Integer()
@@ -112,9 +111,17 @@ class Embed(nn.Module):
     return self.fc(pooled)
 
 
+def iris_source(data: Iris) -> Dict[str, torch.Tensor]:
+  out = data.tensors()
+  out["x"] = torch.stack([
+    out["sepal_length"], out["sepal_width"], out["petal_length"], out["petal_width"],
+  ], dim=1)
+  return out
+
+
 def _plan(**kwargs):
   kwargs.setdefault("net", MyNet())
-  kwargs.setdefault("source", Iris)
+  kwargs.setdefault("source", iris_source)
   kwargs.setdefault("target", "species")
   kwargs.setdefault("loss", Loss.cross_entropy)
   kwargs.setdefault("strategy", FedSgd())
@@ -123,13 +130,25 @@ def _plan(**kwargs):
   return ifed.build_train(**kwargs)
 
 
+class TextSource(ifed.Source):
+  def __init__(self, tokenizer):
+    super().__init__()
+    self.tokenizer = tokenizer
+
+  def forward(self, data: Reviews) -> Dict[str, torch.Tensor]:
+    input_ids, attention_mask = data.text.tokenize(self.tokenizer)
+    return {
+      "input_ids": input_ids, "attention_mask": attention_mask, "label": data.label.tensor(),
+    }
+
+
 def _text_plan():
   tokenizer = ifed.Tokenizer.from_file(
-    str(_repo_root() / "examples" / "pytorch-text-classification" / "tokenizer.json"), 16,
+    str(_repo_root() / "examples" / "pytorch-text-session" / "tokenizer.json"), 16,
   )
   return _plan(
-    net=Embed(tokenizer.vocab_size(), tokenizer.pad_id()), source=Reviews,
-    features_emb=["text"], target="label", tokenizer=tokenizer,
+    net=Embed(tokenizer.vocab_size(), tokenizer.pad_id()), source=TextSource(tokenizer),
+    target="label",
   )
 
 
@@ -199,7 +218,7 @@ def test_it_leaves_the_callers_random_stream_where_it_found_it():
   holdout is drawn here: a call that costs nothing and sends nothing must not shift a seeded
   stream the caller draws its own noise from."""
   plan = _plan(evaluate=Evaluate(_accuracy, holdout=0.4),
-               metrics=ifed.Metrics().register_avg("acc"))
+               metrics=ifed.Metrics().register(avg=["acc"]))
   seed = plan.init().params
   torch.manual_seed(0)
   before = torch.get_rng_state().clone()
@@ -227,8 +246,182 @@ def test_two_calls_at_the_same_weights_give_the_same_number():
   assert plan.loss(seed, IRIS) == pytest.approx(first, rel=1e-9)
 
 
+class StatefulRows(Dataset):
+  value = Float()
+  target = Float()
+
+
+@pytest.fixture(params=["cpu", "mps", "cuda"])
+def scoring_device(request):
+  device = request.param
+  if device == "mps" and not torch.backends.mps.is_available():
+    pytest.skip("MPS unavailable")
+  if device == "cuda" and not torch.cuda.is_available():
+    pytest.skip("CUDA unavailable")
+  return device
+
+
+@pytest.mark.parametrize("source_on_device", [False, True])
+@pytest.mark.parametrize("batch_size", [None, 2])
+def test_scoring_batches_preserve_rows_types_and_isolation(scoring_device, source_on_device, batch_size):
+  from ifed.builder.local import _forward
+
+  source_device = scoring_device if source_on_device else "cpu"
+  values = torch.arange(20, dtype=torch.float32, device=source_device).reshape(5, 4)[:, ::2]
+  row_ids = torch.arange(5, device=source_device)
+  mask = row_ids % 2 == 0
+  images = torch.arange(30, dtype=torch.float32, device=source_device).reshape(5, 2, 3).transpose(1, 2)
+  data = {"x": values, "target": values, "row_id": row_ids, "mask": mask, "image": images}
+  original = values.cpu().clone()
+
+  for _ in range(2):
+    batches = list(_forward(lambda batch: batch["x"].add_(100), data, batch_size, scoring_device))
+    assert [len(output) for output, _ in batches] == ([5] if batch_size is None else [2, 2, 1])
+    torch.testing.assert_close(torch.cat([output.cpu() for output, _ in batches]), original + 100)
+    torch.testing.assert_close(torch.cat([batch["target"].cpu() for _, batch in batches]), original)
+    torch.testing.assert_close(torch.cat([batch["row_id"].cpu() for _, batch in batches]), row_ids.cpu())
+    torch.testing.assert_close(torch.cat([batch["mask"].cpu() for _, batch in batches]), mask.cpu())
+    torch.testing.assert_close(torch.cat([batch["image"].cpu() for _, batch in batches]), images.cpu())
+    for _, batch in batches:
+      assert all(column.device.type == scoring_device for column in batch.values())
+      assert all(column.is_contiguous() for column in batch.values())
+    torch.testing.assert_close(values.cpu(), original)
+
+
+class InplaceScoringNet(nn.Module):
+  def __init__(self):
+    super().__init__()
+    self.weight = nn.Parameter(torch.ones(()))
+
+  def forward(self, x: torch.Tensor) -> torch.Tensor:
+    x.add_(1)
+    return x * self.weight
+
+
+def aliased_scoring_source(data: StatefulRows) -> ifed.Rows:
+  values = data.value.tensor()
+  return {"x": values.unsqueeze(1), "target": values}
+
+
+def test_loss_is_stable_when_forward_modifies_an_aliased_input(scoring_device):
+  plan = ifed.build_train(net=InplaceScoringNet(), source=aliased_scoring_source, loss=Loss.mse)
+  data = StatefulRows.from_columns(value=[1., 2., 3., 4., 5.], target=[0.] * 5)
+  params = plan.init_state.params
+  for batch_size in [2, 5, 2]:
+    assert plan.loss(params, data, batch_size=batch_size, device=scoring_device) == pytest.approx(1.)
+  assert data.columns["value"] == [1., 2., 3., 4., 5.]
+
+
+@pytest.mark.parametrize("input_count,target_count", [(2, 3), (3, 2), (0, 3), (3, 0)])
+@pytest.mark.parametrize("target_first", [False, True])
+@pytest.mark.parametrize("batch_size", [None, 1])
+def test_mismatched_source_rows_fail_before_forward(input_count, target_count, target_first, batch_size):
+  class MustNotRun(nn.Linear):
+    def forward(self, input: torch.Tensor) -> torch.Tensor:
+      raise AssertionError("forward must not run on inconsistent source rows")
+
+  def source(data: StatefulRows) -> ifed.Rows:
+    features = data.value.tensor()[:input_count].unsqueeze(1)
+    labels = data.target.tensor()[:target_count]
+    if target_first:
+      return {"target": labels, "input": features}
+    return {"input": features, "target": labels}
+
+  plan = ifed.build_train(net=MustNotRun(1, 1), source=source, loss=Loss.mse, batch_size=batch_size)
+  data = StatefulRows.from_rows([
+    {"value": 1.0, "target": 1.0}, {"value": 2.0, "target": 2.0},
+    {"value": 3.0, "target": 1000.0},
+  ])
+  with pytest.raises(ValueError, match="inconsistent row counts") as error:
+    plan.loss(plan.init_state.params, data)
+  assert f"input={input_count}" in str(error.value)
+  assert f"target={target_count}" in str(error.value)
+
+
+@pytest.mark.parametrize("count,expected", [(0, 0.0), (2, 2.5)])
+@pytest.mark.parametrize("batch_size", [None, 1])
+def test_filtering_all_source_columns_together_still_scores(count, expected, batch_size):
+  def source(data: StatefulRows) -> ifed.Rows:
+    return {"input": data.value.tensor()[:count].unsqueeze(1),
+            "target": data.target.tensor()[:count]}
+
+  plan = ifed.build_train(net=nn.Linear(1, 1), source=source, loss=Loss.mse, batch_size=batch_size)
+  params = {"weight": torch.zeros(1, 1), "bias": torch.zeros(1)}
+  data = StatefulRows.from_rows([
+    {"value": 1.0, "target": 1.0}, {"value": 2.0, "target": 2.0},
+    {"value": 3.0, "target": 1000.0},
+  ])
+  assert plan.loss(params, data) == pytest.approx(expected)
+
+
+def test_source_returning_no_columns_has_a_clear_error():
+  def source(data: StatefulRows) -> ifed.Rows:
+    return {}
+
+  plan = ifed.build_train(net=nn.Linear(1, 1), source=source, loss=Loss.mse)
+  data = StatefulRows.from_rows([{"value": 1.0, "target": 1.0}])
+  with pytest.raises(ValueError, match=r"source\(\) is missing 'input'.*Available fields: \[\]"):
+    plan.loss(plan.init_state.params, data)
+
+
+class StatefulSource(ifed.Source):
+  history: List[float]
+
+  def __init__(self):
+    super().__init__()
+    self.calls = 0
+    self.offset = torch.zeros(1, device="cpu")
+    self.history = []
+
+  def forward(self, data: StatefulRows) -> ifed.Rows:
+    self.calls += 1
+    self.offset.add_(1.0)
+    self.history.append(1.0)
+    if self.training:
+      raise ValueError("source must run in eval mode")
+    if bool((data.value.tensor() < 0).any()):
+      raise ValueError("negative input")
+    return {
+      "input": (data.value.tensor() + self.calls + self.offset + len(self.history)).unsqueeze(1),
+      "target": data.target.tensor(),
+    }
+
+
+@pytest.mark.parametrize("device", [
+  "cpu", pytest.param("mps", marks=pytest.mark.skipif(
+    not torch.backends.mps.is_available(), reason="MPS unavailable",
+  )),
+])
+@pytest.mark.parametrize("failure", [None, "source", "batch"])
+def test_each_loss_call_starts_with_fresh_source_state(device, failure):
+  source = StatefulSource()
+  plan = ifed.build_train(
+    net=nn.Linear(1, 1), source=source, target="target", loss=Loss.mse,
+  )
+  params = {"weight": torch.ones(1, 1), "bias": torch.zeros(1)}
+  data = StatefulRows.from_rows([
+    {"value": 1.0, "target": 0.0}, {"value": 2.0, "target": 0.0},
+  ])
+  assert plan.loss(params, data, device=device) == pytest.approx(20.5)
+  if failure == "source":
+    invalid = StatefulRows.from_rows([{"value": -1.0, "target": 0.0}])
+    with pytest.raises(ValueError, match="negative input"):
+      plan.loss(params, invalid, device=device)
+  elif failure == "batch":
+    with pytest.raises(ValueError, match="at least one row"):
+      plan.loss(params, data, batch_size=0, device=device)
+  else:
+    shifted = {"weight": params["weight"] * 2, "bias": params["bias"]}
+    assert plan.loss(shifted, data, device=device) == pytest.approx(82.0)
+  assert plan.loss(params, data, device=device) == pytest.approx(20.5)
+  assert source.calls == 0
+  assert torch.equal(source.offset, torch.zeros(1))
+  assert source.history == []
+  assert source.training
+
+
 def test_it_adds_nothing_to_the_metrics_accumulator():
-  metrics = ifed.Metrics().register_avg("acc")
+  metrics = ifed.Metrics().register(avg=["acc"])
   plan = _plan(metrics=metrics)
   plan.loss(plan.init().params, IRIS)
   assert metrics.collect().scalars == {}
@@ -242,6 +435,20 @@ def test_rows_written_in_the_script_score_the_same_as_the_parquet_file():
   seed = plan.init().params
   rows = ifed.BuiltInDataset("Iris", _rows())
   assert plan.loss(seed, rows) == pytest.approx(plan.loss(seed, IRIS), rel=1e-6)
+
+
+def test_tensor_columns_score_the_same_as_rows_and_train_locally():
+  plan = _plan()
+  seed = plan.init().params
+  rows = _rows()
+  data = Iris.from_columns(**{name: torch.tensor([row[name] for row in rows]) for name in rows[0]})
+  originals = {name: value.clone() for name, value in data.columns.items()}
+  expected = plan.loss(seed, Iris.from_rows(rows))
+  assert plan.loss(seed, data) == pytest.approx(expected, rel=1e-6)
+  state = _round(plan, ifed.LocalDatastore(datasets=[data, data]))
+  assert state.metrics.scalars["loss"] == pytest.approx(expected, rel=1e-6)
+  for name, value in data.columns.items():
+    torch.testing.assert_close(value, originals[name])
 
 
 def test_a_named_forward_reads_its_own_columns():
@@ -271,7 +478,7 @@ def test_a_source_of_your_own_runs_here_too():
   """The rows go through the plan's own source(), so a filter in it moves the number the same
   way it moves the round's."""
   def source(data: Iris) -> Dict[str, torch.Tensor]:
-    return data.filter(data.sepal_length.tensor() > 5.0).tensors()
+    return iris_source(data.filter(data.sepal_length.tensor() > 5.0))
 
   plan = _plan(source=source)
   seed = plan.init().params
@@ -284,6 +491,7 @@ def test_a_source_that_reads_two_datasets_runs_here_too():
   def source(iris: Iris, extra: Extra) -> Dict[str, torch.Tensor]:
     out = iris.tensors()
     out["bonus"] = extra.bonus.tensor()
+    out["x"] = torch.stack([out["sepal_length"], out["sepal_width"], out["petal_length"], out["petal_width"], out["bonus"]], dim=1)
     return out
 
   plan = _plan(net=FiveColumn(), source=source)
@@ -307,8 +515,7 @@ def test_a_categorical_column_reads_here_as_it_does_in_the_agent():
   metadata tells the agent's reader to."""
   def source(data: Grouped) -> Dict[str, torch.Tensor]:
     return {
-      "value": data.value.tensor(),
-      "group": data.group.tensor().to(torch.float32),
+      "x": torch.stack([data.value.tensor(), data.group.tensor().float()], dim=1),
       "species": data.species.tensor(),
     }
 
@@ -328,7 +535,7 @@ def test_a_holdout_plan_scores_every_row_and_so_parts_from_the_round():
   """A round with evaluate= trains on a random 1 - holdout share and reports the loss of only
   those rows. This scores them all, and the random row order it draws does not move the mean."""
   plan = _plan(evaluate=Evaluate(_accuracy, holdout=0.4),
-               metrics=ifed.Metrics().register_avg("acc"))
+               metrics=ifed.Metrics().register(avg=["acc"]))
   seed = plan.init().params
   first = plan.loss(seed, IRIS)
   # a fresh row order per call only reorders the summation, so the mean holds to float noise
@@ -337,8 +544,7 @@ def test_a_holdout_plan_scores_every_row_and_so_parts_from_the_round():
 
   agents = 2
   state = _round(plan, ifed.LocalDatastore(datasets=[IRIS] * agents))
-  # n sums over agents, and each trained on 60% of its rows
-  assert state.metrics.scalars["n"] == pytest.approx(len(_rows()) * 0.6 * agents)
+  assert state.metrics.scalars["n"] == pytest.approx(int(len(_rows()) * 0.6) * agents)
   assert first != pytest.approx(state.metrics.scalars["loss"], rel=1e-6)
 
 
@@ -352,6 +558,19 @@ def test_a_plan_written_by_hand_is_refused():
   )
   with pytest.raises(ValueError, match="was written by hand"):
     hand.loss({}, IRIS)
+
+
+def test_a_hand_written_plan_that_happens_to_annotate_stash_is_not_called_a_collect_plan():
+  plan = _plan()
+  hand = ifed.Plan(
+    model=type("WithStash", (), {"__annotations__": {"stash": Dict[str, torch.Tensor]}}),
+    init=plan.init, prepare=plan.prepare, aggregate=plan.aggregate, finalize=plan.finalize,
+  )
+  with pytest.raises(ValueError) as caught:
+    hand.loss({}, IRIS)
+  message = str(caught.value)
+  assert "was written by hand" in message
+  assert "build_collect" not in message
 
 
 def test_a_dataset_the_plan_does_not_read_is_refused():
@@ -370,7 +589,7 @@ def test_a_bare_row_list_is_refused():
 def test_a_field_the_plan_reads_and_the_rows_do_not_carry_is_refused():
   plan = _plan()
   rows = [{name: value for name, value in row.items() if name != "petal_width"} for row in _rows()]
-  with pytest.raises(ValueError, match="carries no such column"):
+  with pytest.raises(ValueError, match="Iris.*row 0.*missing fields.*petal_width"):
     plan.loss(plan.init().params, ifed.BuiltInDataset("Iris", rows))
 
 
@@ -378,21 +597,21 @@ def test_a_row_that_omits_a_field_is_refused():
   plan = _plan()
   rows = _rows()
   rows[0] = {name: value for name, value in rows[0].items() if name != "petal_width"}
-  with pytest.raises(ValueError, match="does not carry the same number of every column"):
+  with pytest.raises(ValueError, match="Iris.*row 0.*missing fields.*petal_width"):
     plan.loss(plan.init().params, ifed.BuiltInDataset("Iris", rows))
 
 
 def test_a_string_where_a_tensor_column_is_expected_is_refused():
   plan = _plan()
   rows = [{**row, "petal_width": str(row["petal_width"])} for row in _rows()]
-  with pytest.raises(ValueError, match="carries text there"):
+  with pytest.raises(TypeError, match="Iris.*petal_width.*expected torch.float32"):
     plan.loss(plan.init().params, ifed.BuiltInDataset("Iris", rows))
 
 
 def test_a_number_where_a_string_field_is_declared_is_refused():
   plan = _text_plan()
   rows = [{**row, "text": index} for index, row in enumerate(REVIEWS)]
-  with pytest.raises(ValueError, match="carries numbers there"):
+  with pytest.raises(TypeError, match="Reviews.*text.*expected string"):
     plan.loss(plan.init().params, ifed.BuiltInDataset("Reviews", rows))
 
 
@@ -436,10 +655,17 @@ def test_a_column_wider_than_the_plan_declares_is_refused_with_a_way_out(tmp_pat
 
 
 def test_both_ways_out_of_a_double_column_score_the_original_file(tmp_path):
-  """The two the message names -- declare the field at the file's width, or cast the column --
-  reach the same number as the float32 file, since source() cats its columns as float."""
+  def wide_source(data: Wide) -> Dict[str, torch.Tensor]:
+    return {
+      "x": torch.stack([
+        data.sepal_length.tensor(), data.sepal_width.tensor(),
+        data.petal_length.tensor(), data.petal_width.tensor(),
+      ], dim=1).float(),
+      "species": data.species.tensor(),
+    }
+
   path = _double(tmp_path)
-  wide = _plan(source=Wide)
+  wide = _plan(source=wide_source)
   narrow = _plan()
   seed = narrow.init().params
   declared = wide.loss(wide.init().params, ifed.ParquetDataset("Wide", path=path))

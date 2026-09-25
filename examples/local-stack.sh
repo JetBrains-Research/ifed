@@ -8,7 +8,21 @@
 
 start_local_stack() {
   local work="$1" agents="${2:-2}" store="${3:-datastore.yaml}"
-  ifed server --port 0 --work-dir "$work/server" >"$work/server.log" 2>&1 &
+  local cli=(ifed)
+  if [[ "${IFED_LOCAL_SDK:-}" != false ]]; then
+    local repo jars
+    repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+    jars=("$repo"/tool/build/libs/tool-*-all.jar)
+    if [[ ${#jars[@]} -eq 1 && -f "${jars[0]}" ]]; then
+      cli=(java -Djava.awt.headless=true -jar "${jars[0]}")
+      echo "Using ifed CLI from ${jars[0]}"
+    elif [[ "${IFED_LOCAL_SDK:-}" == true ]]; then
+      echo "Local simulation requires one built CLI JAR in $repo/tool/build/libs." >&2
+      echo "Build it with: ./gradlew :tool:shadowJar (from the repository root)." >&2
+      return 1
+    fi
+  fi
+  "${cli[@]}" server --port 0 --work-dir "$work/server" >"$work/server.log" 2>&1 &
   local server_pid=$!
   PIDS+=("$server_pid")
   local _ i
@@ -21,7 +35,7 @@ start_local_stack() {
   [[ -n "$server" ]] || { cat "$work/server.log" >&2; return 1; }
   # `ifed agent` is a single agent, so the population's cardinality decides how many to start.
   for ((i = 1; i <= agents; i++)); do
-    ifed agent "$store" --server "$server" --population /hive >"$work/agent-$i.log" 2>&1 &
+    "${cli[@]}" agent "$store" --server "$server" --population "${IFED_POPULATION:-/hive}" >"$work/agent-$i.log" 2>&1 &
     PIDS+=($!)
   done
 }

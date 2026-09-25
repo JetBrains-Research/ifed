@@ -1,54 +1,45 @@
-# IFED PyTorch Python Packages
+# PyTorch Python workspace
 
-Three packages that implement the IFED PyTorch pipeline, developed together as a
-[uv](https://docs.astral.sh/uv/) workspace.
+Task authors: start with the [PyTorch guides](../../../docs/tasks/pytorch/README.md). This directory is for developing and packaging the SDK and its runtime ABIs.
 
-| Package | pip name | import | Purpose |
-|---------|----------|--------|---------|
-| `sdk/` | `ifed-sdk` | `import ifed` | Everything client-side: plan types and DSL, compiler, server phases, agent runtime, local player |
-| `abi/server/` | `ifed-server-abi` | `import ifed_server_abi` | Runtime ABI the executor loads a compiled server plan through |
-| `abi/agent/` | `ifed-agent-abi` | `import ifed_agent_abi` | Ships the per-platform compiled C++ bridge |
+| Directory | Package | Role |
+|---|---|---|
+| `sdk/` | `ifed-sdk` | Authoring, compilation, local execution and remote client |
+| `abi/agent/` | `ifed-agent-abi` | Python binding and platform-specific native agent bridge |
+| `abi/server/` | `ifed-server-abi` | Server callback execution contract |
 
-Inside `ifed`:
+These form a uv workspace. SDK and ABI packages have independent versions; deployment/runtime requirements must respect their compatibility.
 
-| Module | Purpose |
-|--------|---------|
-| `ifed` | User-facing types and configuration DSL for task plans |
-| `ifed.server` | `push_metrics` — live metrics from a server callback |
-| `ifed.compiler` | Compiles `plan.py` into TorchScript artifacts + config JSON |
-| `ifed.phases` | Runs server phases (prepare / aggregate / finalize) |
-| `ifed.agent` | Agent-side training over the C++ libtorch bridge |
-| `ifed.player` | Runs the full federated pipeline locally, end-to-end |
+## Build and test
 
-```
-sdk ─ abi/agent     abi/server (standalone: no ifed, no torch declared)
-```
-
-`ifed-server-abi` is versioned independently of the shared `VERSION`, because the
-executor pins it and the point of the split is that it moves rarely.
-
-## Build & test
-
-The packages form a uv workspace; one sync installs them all in editable mode:
+From this directory:
 
 ```bash
 uv sync --all-packages
-uv run python -m pytest sdk/tests
+make build-native
+make test
 ```
 
-Wheels are built via the `Makefile` (`make wheels`): platform-independent wheels
-for `sdk`/`abi/server`, plus a per-platform `ifed-agent-abi` wheel carrying the compiled
-C++ bridge.
-
-## Compiling a plan
+`make test` configures `IFED_BRIDGE_PATH` and prepares the Iris parquet fixture. For focused tests after native setup:
 
 ```bash
-python -m ifed.compiler <plan_dir_or_file> <output_dir>
+IFED_BRIDGE_PATH="$(pwd)/../agent/build/native-libs" \
+uv run python -m pytest sdk/tests/test_task.py sdk/tests/test_remote_submit.py
 ```
 
-This writes `<output_dir>/agent/{model.pt,config.json}`, the server plan
-(`<output_dir>/server/{callbacks.pkl,state_codec.pt}`), and — when the plan
-defines `init` — `<output_dir>/init_state.pt`.
+Native builds require the [build prerequisites](../../../docs/dev/build.md). Keep Python source unchanged while tests run.
 
-Task writers import only from `ifed`; the compiler and the phase runner inspect
-plan objects structurally (duck-typed) rather than importing plan modules.
+## Wheels
+
+```bash
+make wheels-pure
+make wheel-native-host
+```
+
+These build into `dist` without publishing. `make wheels-native-linux` uses Docker for Linux variants; `make wheels` rebuilds the full set. Use [local SDK setup](../../../docs/dev/pytorch-local-sdk.md) to exercise packaged wheels from a fresh task directory.
+
+`make publish` and `make publish-dist` publish packages and are separate release actions.
+
+## Implementation
+
+[Engine architecture](../../../docs/dev/pytorch-engine.md) explains builders, compilation, artifacts and native execution. [SDK execution](../../../docs/dev/pytorch-sdk.md) explains handles, Futures, attachment and progress rendering.

@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.artifactStorage.factory
 
 import kotlinx.coroutines.test.runTest
+import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
@@ -73,6 +74,27 @@ class DownloadByteCapTest {
       checksummed.download(ref, target, maxBytes = 1024)
     }
     assertFalse(Files.exists(target))
+  }
+
+  @Test
+  fun groupDownloadAppliesCapToEachState() = runTest {
+    val storage = CountingStorage(ByteArray(1025))
+    val group = ArtifactGroupReference("", listOf(ArtifactReference("k", "")))
+    assertThrows<MaxDownloadSizeExceededException> {
+      group.download(storage, tmp, maxBytes = 1024)
+    }
+    assertEquals(1, storage.reads.get())
+    assertFalse(Files.exists(tmp.resolve("agent_state_0.bin")))
+  }
+
+  @Test
+  fun groupDownloadAcceptsExactLimit() = runTest {
+    val content = ByteArray(1024)
+    val storage = CountingStorage(content)
+    val group = ArtifactGroupReference("", listOf(ArtifactReference("k", ""), ArtifactReference("j", "")))
+    val paths = group.download(storage, tmp, maxBytes = 1024)
+    assertEquals(2, paths.size)
+    paths.forEach { assertArrayEquals(content, Files.readAllBytes(it)) }
   }
 
   private class CountingStorage(private val content: ByteArray) : ArtifactStorage {

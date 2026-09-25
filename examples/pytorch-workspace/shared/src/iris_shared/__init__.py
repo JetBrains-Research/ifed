@@ -1,24 +1,15 @@
-"""Schema and helpers shared by every task in the workspace.
+from pathlib import Path
+import ifed
 
-Both `task-a` and `task-b` import `Iris` and `fedavg` from here, so the dataset
-definition and the aggregation rule live in exactly one place.
-"""
+class Iris(ifed.Dataset):
+  sepal_length = ifed.Float()
+  sepal_width = ifed.Float()
+  petal_length = ifed.Float()
+  petal_width = ifed.Float()
+  species = ifed.Integer()
 
-from typing import Dict, List
-
-import torch
-
-from ifed import Dataset, Float, Integer
-
-
-class Iris(Dataset):
-  sepal_length = Float()
-  sepal_width = Float()
-  petal_length = Float()
-  petal_width = Float()
-  species = Integer()
-
-
-def fedavg(param_sets: List[Dict[str, torch.Tensor]]) -> Dict[str, torch.Tensor]:
-  keys = param_sets[0].keys()
-  return {k: torch.stack([p[k] for p in param_sets]).mean(dim=0) for k in keys}
+def datastore(options):
+  if options.server is None:
+    iris = Iris.from_parquet(Path(__file__).resolve().parents[3] / "iris.parquet")
+    return ifed.LocalDatastore(datasets=[iris] * options.cardinality)
+  return ifed.FederatedDatastore(**options)

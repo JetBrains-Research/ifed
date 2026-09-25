@@ -1,33 +1,34 @@
-"""Google device flow against ``~/.ifed/credentials.json``, shared with the `ifed` CLI."""
+"""Noninteractive authentication from the shared CLI credential cache."""
 
-import html
 import json
 import os
 import re
 import stat
-import sys
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
-# Installed-application credentials: semi-public by design, copied from the Kotlin CLI.
-CLIENT_ID = "291466669625-n7tsou4n40g5leqri9krc8av2d6oqhg3.apps.googleusercontent.com"
-CLIENT_SECRET = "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"
+from ifed.errors import DriverError
+from ifed.remote._deadline import Deadline
 
-DEVICE_CODE_URL = "https://oauth2.googleapis.com/device/code"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
-SCOPE = "openid email profile"
-DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 
 _INSTANT = re.compile(
   r"^(\d{4}-\d{2}-\d{2})[Tt ](\d{2}:\d{2}(?::\d{2})?)(?:\.(\d+))?(Z|z|[+-]\d{2}:?\d{2})?$"
 )
 
 
-class AuthError(RuntimeError):
-  """Authentication could not be completed."""
+class AuthError(DriverError):
+  """Authentication could not be completed without user action."""
+
+  def __init__(self, message):
+    super().__init__(
+      message + " The Python SDK does not support interactive login. "
+      "Run 'ifed login' in a terminal and sign in with an authorized "
+      "Google account. The SDK automatically reuses ~/.ifed/credentials.json.",
+      status=401,
+    )
 
 
 class AuthRejected(AuthError):
@@ -39,22 +40,22 @@ def credentials_path() -> str:
   return os.path.join(os.path.expanduser("~"), ".ifed", "credentials.json")
 
 
-def bearer() -> str:
-  """The id_token to send as ``Authorization: Bearer`` — oauth2-proxy checks OIDC, not access."""
+def bearer(*, rejected=None, deadline=None) -> str:
+  """Reuse or refresh CLI credentials without prompting."""
+  deadline = deadline or Deadline()
+  deadline.remaining()
   cached = load()
-  if cached and not is_expired(cached):
+  if cached and cached["id_token"] != rejected and not is_expired(cached):
     return cached["id_token"]
   if cached and cached.get("refresh_token"):
     try:
-      return save(_refresh(cached))["id_token"]
+      refreshed = _refresh(cached, deadline=deadline)
     except AuthRejected:
-      pass  # the grant is gone; anything else (network, server fault) must not become a prompt
-  return force_bearer()
-
-
-def force_bearer() -> str:
-  """Run the device flow unconditionally and replace the cache."""
-  return save(_device_flow())["id_token"]
+      raise AuthError("The cached refresh token was rejected.") from None
+    if refreshed["id_token"] == rejected:
+      raise AuthError("Refreshing credentials did not replace the rejected ID token.")
+    return save(refreshed)["id_token"]
+  raise AuthError("No usable credentials are available.")
 
 
 def load():
@@ -64,7 +65,10 @@ def load():
       cached = json.load(handle)
     if not isinstance(cached, dict):
       return None
-    if not cached.get("id_token") or not cached.get("expiry"):
+    for key in ("client_id", "client_secret", "id_token"):
+      if not isinstance(cached.get(key), str) or not cached[key].strip():
+        return None
+    if not isinstance(cached.get("expiry"), str):
       return None
     parse_instant(cached["expiry"])
     return cached
@@ -73,10 +77,12 @@ def load():
 
 
 def save(credentials: dict) -> dict:
-  """Write the four snake_case keys the CLI expects, owner-only."""
+  """Write the shared CLI credential format, owner-only."""
   path = credentials_path()
   os.makedirs(os.path.dirname(path), exist_ok=True)
   body = {
+    "client_id": credentials["client_id"],
+    "client_secret": credentials["client_secret"],
     "access_token": credentials["access_token"],
     "refresh_token": credentials.get("refresh_token"),
     "id_token": credentials["id_token"],
@@ -115,57 +121,24 @@ def format_instant(moment: datetime) -> str:
   return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
-def _device_flow() -> dict:
-  started = _post(DEVICE_CODE_URL, {"client_id": CLIENT_ID, "scope": SCOPE})
-  url = started.get("verification_url") or started.get("verification_uri")
-  print(f"Authentication required, visit: {url}")
-  print(f"And enter code: {started['user_code']}")
-  _show_link(url)
-  interval = float(started.get("interval") or 5)
-  deadline = time.monotonic() + float(started.get("expires_in") or 1800)
-  sys.stdout.write("Waiting for authentication")
-  sys.stdout.flush()
-  while time.monotonic() < deadline:
-    time.sleep(interval)
-    sys.stdout.write(".")
-    sys.stdout.flush()
-    response = _post(TOKEN_URL, {
-      "client_id": CLIENT_ID,
-      "client_secret": CLIENT_SECRET,
-      "device_code": started["device_code"],
-      "grant_type": DEVICE_CODE_GRANT,
-    }, raise_on_error=False)
-    error = response.get("error")
-    if error == "authorization_pending":
-      continue
-    if error == "slow_down":
-      interval += 5
-      continue
-    if error:
-      raise AuthError(f"{error} - {response.get('error_description') or 'No details'}")
-    print(" done!")
-    print("Authentication successful!")
-    return _credentials(response)
-  raise AuthError("Authentication timed out. Please try again.")
-
-
-def _refresh(cached: dict) -> dict:
+def _refresh(cached: dict, *, deadline=None) -> dict:
   response = _post(TOKEN_URL, {
-    "client_id": CLIENT_ID,
-    "client_secret": CLIENT_SECRET,
+    "client_id": cached["client_id"],
+    "client_secret": cached["client_secret"],
     "refresh_token": cached["refresh_token"],
     "grant_type": "refresh_token",
-  })
+  }, deadline=deadline)
   return _credentials(response, cached)
 
 
-def _credentials(response: dict, previous=None) -> dict:
-  previous = previous or {}
-  id_token = response.get("id_token") or previous.get("id_token")
+def _credentials(response: dict, previous: dict) -> dict:
+  id_token = response.get("id_token")
   if not id_token:
     raise AuthError("Token response carried no id_token")
   expires_in = float(response.get("expires_in") or 3600)
   return {
+    "client_id": previous["client_id"],
+    "client_secret": previous["client_secret"],
     "access_token": response.get("access_token") or previous.get("access_token") or "",
     "refresh_token": response.get("refresh_token") or previous.get("refresh_token"),
     "id_token": id_token,
@@ -173,41 +146,20 @@ def _credentials(response: dict, previous=None) -> dict:
   }
 
 
-def _post(url: str, form: dict, raise_on_error: bool = True) -> dict:
+def _post(url: str, form: dict, *, deadline=None) -> dict:
+  deadline = deadline or Deadline()
   data = urllib.parse.urlencode(form).encode("utf-8")
   request = urllib.request.Request(
     url, data=data, headers={"Content-Type": "application/x-www-form-urlencoded"}
   )
-  try:
-    with urllib.request.urlopen(request, timeout=30) as response:
-      return json.loads(response.read().decode("utf-8"))
-  except urllib.error.HTTPError as error:
-    body = error.read().decode("utf-8", "replace")
+
+  def send():
     try:
-      parsed = json.loads(body)
-    except ValueError:
-      raise AuthError(f"{url} failed: HTTP {error.code} {body[:200]}") from error
-    if raise_on_error and parsed.get("error"):
-      raise AuthRejected(
-        f"{parsed['error']} - {parsed.get('error_description') or 'No details'}"
-      ) from error
-    return parsed
+      with urllib.request.urlopen(request, timeout=deadline.remaining(30)) as response:
+        return json.loads(deadline.read(response).decode("utf-8"))
+    except urllib.error.HTTPError as error:
+      error.close()
+      error_type = AuthRejected if error.code in (400, 401) else AuthError
+      raise error_type(f"Token refresh failed: HTTP {error.code}.") from None
 
-
-def _show_link(url: str) -> None:
-  if not url or not _is_web_url(url):
-    return
-  try:
-    from IPython.display import HTML, display
-    escaped = html.escape(url, quote=True)
-    display(HTML(f'<a href="{escaped}" target="_blank" rel="noopener">{escaped}</a>'))
-  except Exception:
-    pass
-
-
-def _is_web_url(url: str) -> bool:
-  """Only http(s) becomes a clickable link: a javascript:/data: href executes on click."""
-  try:
-    return urllib.parse.urlsplit(url).scheme.lower() in ("http", "https")
-  except ValueError:
-    return False
+  return deadline.call(send)

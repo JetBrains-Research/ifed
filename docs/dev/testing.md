@@ -42,8 +42,9 @@ The root `./test.sh` wraps the tiers; pass one or more flags (they run in sequen
 ./test.sh --small                     # light I/O + PyTorch (uv venv + libtorch)
 ./test.sh --medium                    # sandbox / process isolation
 ./test.sh --big                       # slow full-CLI end-to-end
-./test.sh --huge                      # Docker tests + Python SDK suite + the smoke examples
-./test.sh --tiny --small --medium --big --huge   # the whole suite
+./test.sh --sdk                       # Python SDK tests, no Docker
+./test.sh --huge                      # Docker tests + the smoke examples
+./test.sh --tiny --small --medium --big --sdk --huge   # the whole suite
 
 # Bare Gradle (everything but Docker + slow CLI)
 ./gradlew test
@@ -53,8 +54,21 @@ The root `./test.sh` wraps the tiers; pass one or more flags (they run in sequen
 ./gradlew :driver:server:test --tests "DriverTest" -Pifed.tier=huge
 ```
 
+`--sdk` builds the native bridge, prepares the Python workspace, and runs the SDK suite. In CI it runs as an independent job on relevant PR changes, reusing cached native libraries when their build inputs match.
+
+To check Python packaging on your machine without Docker:
+
+```bash
+make -C engine/pytorch/python clean-dist wheels-pure wheel-native-host
+make -C engine/pytorch/python test-wheels
+```
+
+The wheel check installs the three freshly built IFED wheels into a temporary environment and
+runs two local training iterations. It uses the bundled native bridge, clears development
+overrides, and checks the resulting model parameters. Only the host platform is tested.
+
 `--huge` ends with the example suite, run as `examples/test.sh test simulation docker --smoke`:
-the smoke set is `kotlin-counter` and `pytorch-inline-values`, one example per engine, which is
+the smoke set is `kotlin-counter` and `pytorch-text-session`, one example per engine, which is
 also what `stgn` and `prod` run. A plain `./examples/test.sh` runs all of them.
 
 ## Local prerequisites
@@ -74,6 +88,13 @@ Temporal UI: [https://localhost:55007](https://localhost:55007) (self-signed cer
 ## Test layering preference
 
 Prefer unit + tool tests over driver E2E. The driver E2E is the slowest layer and exercises Temporal containers; unit tests on the engine factories and `tool/`-level tests cover most behavior at lower cost.
+
+The five-source reader integration test creates inline, Parquet, HTTP Parquet, Safetensors, and IFED datastore fixtures locally and checks that their schemas, rows, and totals agree. It requires no deployed agents or external downloads:
+
+```bash
+./gradlew :agent:hive:test --tests "DataFormatsIntegrationTest"
+```
+
 
 ## See also
 

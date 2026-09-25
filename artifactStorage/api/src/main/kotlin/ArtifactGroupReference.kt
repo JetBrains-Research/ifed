@@ -21,7 +21,7 @@ data class ArtifactGroupReference(
     )
   }
 
-  suspend fun download(storage: ArtifactStorage, targetDir: Path): List<Path> {
+  suspend fun download(storage: ArtifactStorage, targetDir: Path, maxBytes: Long? = null): List<Path> {
     withContext(Dispatchers.IO) {
       targetDir.toFile().mkdirs()
     }
@@ -30,7 +30,7 @@ data class ArtifactGroupReference(
       ungroup().mapIndexed { index, ref ->
         async(Dispatchers.IO) {
           val targetPath = targetDir.resolve("agent_state_$index.bin")
-          storage.download(ref, targetPath)
+          storage.download(ref, targetPath, maxBytes = maxBytes)
           targetPath
         }
       }.awaitAll()

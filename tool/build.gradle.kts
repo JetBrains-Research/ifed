@@ -125,6 +125,8 @@ tasks.withType<Test> {
     // A scaffolded task's own venv resolves `ifed-sdk` by version, which the index may not have yet.
     dependsOn(rootProject.tasks.named("buildPytorchWheels"))
     environment("UV_FIND_LINKS", rootProject.file("engine/pytorch/python/dist").absolutePath)
+    // Task-local environments must use the same CPU PyTorch build as the test runtime.
+    environment("UV_INDEX", "https://download.pytorch.org/whl/cpu")
   }
   if (tierNeedsNative) dependsOn(":engine:pytorch:agent:copyLibtorchDeps")
   systemProperty(

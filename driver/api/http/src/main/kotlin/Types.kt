@@ -68,6 +68,20 @@ data class FederatedIterationStatus(
   val sourceChecksum: String, // checksum of the accepted spec's sourceState; "" before the iteration is recorded
   val targetState: ArtifactReference? = null, // set iff this iteration completed successfully
   val error: String? = null, // set iff this iteration failed
+  val targetReference: ArtifactReference? = null,
+)
+
+@NoArg
+data class FederatedTaskAttachment(
+  val taskId: String,
+  val engine: ComputationEngine,
+  val iterationCount: Long,
+  val storage: ArtifactStorageSpec,
+  val currentStatePath: String?,
+  val currentState: ArtifactReference?,
+  val requestedIteration: Long,
+  val completedIteration: Long,
+  val iteration: FederatedIterationStatus?,
 )
 
 fun FederatedIterationStatus.isFinished() = targetState != null || error != null

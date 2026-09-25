@@ -10,7 +10,7 @@ production. Both decide what to touch from the same affected-set resolver.
 
 | Trigger | Workflow | Outcome |
 |---------|----------|---------|
-| Pull request | `ci.yaml` | build + the four fast test tiers + version gate |
+| Pull request | `ci.yaml` | build + the four fast JVM tiers + Python SDK tests + version gate |
 | Merge queue | `ci.yaml` | the same, plus the huge tier |
 | Push to `main` | `cd.yaml` | publish libs and CLI, deploy stgn, verify, promote prod, verify |
 
@@ -22,7 +22,8 @@ production. Both decide what to touch from the same affected-set resolver.
 | `versions` | `ubuntu-24.04` | `script/ci/check-versions.sh` — blocking version gate |
 | `build` | `ubuntu-latest-8-cores-x64` | `./gradlew build -x test`; skipped when `build_needed` is false |
 | `test (tiny/small/medium/big)` | `ubuntu-latest-8-cores-x64` | `./test.sh --<tier>`, one job per tier |
-| `test (huge)` | `ubuntu-latest-8-cores-x64` | `./test.sh --huge` — Docker, Python SDK, examples; merge queue only |
+| `test-sdk` | `ubuntu-latest-8-cores-x64` | Python SDK suite; runs on relevant PR and merge-queue changes without Docker or the full JVM build |
+| `test (huge)` | `ubuntu-latest-8-cores-x64` | `./test.sh --huge` — Docker and examples; merge queue only |
 | `ci-ok` | `ubuntu-24.04` | the single required status check; its context is its display name, `CI OK` |
 
 `ci-ok` is the single required check, and the workflow file it runs comes from the PR head — so a
@@ -33,10 +34,10 @@ which cannot authenticate to the index the Docker image builds pull from. `ci-ok
 cases in its summary. `script/ci/workflow-gates.test.sh` pins the gate and the `merge_group`
 trigger together: losing either would make the pardon permanent and the tier would never run.
 
-The second pardon is the gate flags: `build`, the JVM tiers and the docker tier may each be
+The second pardon is the gate flags: `build`, the JVM tiers, the SDK suite and the docker tier may each be
 `skipped` when the `affected` job reported that no changed path reaches *that* job (see
 [affected detection](#affected-detection)). Each job is pardoned by its own flag —
-`build_needed`, `tests_needed`, `huge_needed` — so a flag never excuses a gate it does not govern.
+`build_needed`, `tests_needed`, `huge_needed`, `sdk_needed` — so a flag never excuses a gate it does not govern.
 The verdict reads them off `needs.affected.outputs`, so a `skipped` job is pardoned only on a run
 whose resolver said so — a PR that writes `if: false` on a tier still fails.
 
@@ -56,6 +57,12 @@ run's ninety minutes are lost. Five cycles measured before the example phase was
 set took 90, 95, 102, 106 and 106 minutes, all of it `test-huge`; every other job is done twenty
 minutes in. The smoke set brought a cycle to 62 minutes, 54 of them `test-huge`. Raising the
 timeout only buys patience; splitting the tier itself is #291.
+
+### Python SDK native cache
+
+`test-sdk` caches `engine/pytorch/agent/build/native-libs` using the native sources, CMake/Gradle configuration, libtorch version (in the agent build file), CPU variant, OS, architecture, and installed toolchain versions. Python-only edits reuse an exact match; there is no fallback to an older bridge. Native libraries are saved immediately after a successful build, even if subsequent SDK tests fail. The test suite always runs when `sdk_needed` is true.
+
+GitHub caches are branch-scoped: subsequent pushes to the same PR can reuse its cache, but a new PR may need a first build. Runner toolchain updates also invalidate it. This cache belongs to the SDK job; the existing JVM jobs retain their own build behavior.
 
 ### Gradle cache
 
@@ -116,11 +123,15 @@ and the simulation refuses to run a task venv whose minor differs from its own w
 `the task venv reports python=3.12, simulation runs 3.13`.
 
 The `huge` tier runs the example suite with `--smoke`, so each of its three modes (`test`,
-`simulation`, `docker`) runs `kotlin-counter` and `pytorch-inline-values` and nothing else: one
+`simulation`, `docker`) runs `kotlin-counter` and `pytorch-text-session` and nothing else: one
 example per engine, both carrying their data inline, which is what a deployment check needs. The
 `stgn` and `prod` modes restrict themselves the same way with or without the flag, so `verify-stgn`
-and `verify-prod` submit two tasks instead of 34. A `--filter` names the examples itself and wins
+and `verify-prod` run two examples instead of 18. A `--filter` names the examples itself and wins
 over the smoke set, and a plain local `./examples/test.sh` still runs the full matrix.
+
+The huge CI job builds Compose images one at a time (`COMPOSE_PARALLEL_LIMIT=1`, with Bake
+disabled) to limit concurrent Gradle JVMs. During image builds, the harness logs available host
+memory and disk space once a minute so diagnostics survive a runner shutdown.
 
 `:engine:sandbox:agent:service:processResources` compiles a diagnostic plan with the test venv, so
 `:setupPytorchVenv` — a `uv sync` of `engine/pytorch/python/uv.lock` — is reachable from both
@@ -147,7 +158,11 @@ which this pipeline does not set up.
 
 One image tag per run: `main-<short-sha>`, computed in `affected` and passed explicitly to every
 `upgrade.sh`, so prod promotes exactly the tag staging graded. macOS runners have no Docker daemon,
-so the macOS jobs build only the macOS bridge and the macOS `ifed-agent-abi` wheel.
+so the macOS jobs build the macOS bridge, the macOS `ifed-agent-abi` wheel and pure Python wheels.
+Both wheel jobs run `test-wheels` directly on the host before uploading artifacts: a clean install
+must compile and run a local training task using the bundled bridge. A failure blocks wheel
+publication. This checks macOS arm64 and Linux x86_64; the Linux arm64 wheel is built but not
+executed. Pure Python wheels are uploaded only by the Linux job.
 
 Each stage is **one matrix job** over `affected.outputs.deploy` — the affected deployables that
 declare an `upgrade.sh` pair, the CLI among them. Nothing in a `helm upgrade` orders one against
@@ -221,7 +236,8 @@ sandbox worker's engines, `bridgeVersion` and `agentAbiVersion` reach the C++ br
    system and the CI machinery (`gradlew`, `gradlew.bat`, `gradle/`, `gradle.properties`,
    `settings.gradle.kts`, root `build.gradle.kts`, `buildSrc/`, `script/common/`, `script/ci/`,
    `.dockerignore`, `.github/`, `.gitmodules`), the uv workspace root
-   (`engine/pytorch/python/{pyproject.toml,uv.lock,playground,README.md}`),
+   (`engine/pytorch/python/{pyproject.toml,uv.lock,playground,README.md}`), Python build/test
+   orchestration (`engine/pytorch/python/{Makefile,deploy.sh,test-wheels.sh,wheel-smoke.py}`),
    `engine/pytorch/python/diag-task/pyproject.toml` (a stamped pin the diagnostic-plan compile does
    not read), the two test-only modules (`artifactStorage/gcp/server`,
    `engine/factory/inproc/server`), `temporal/certs/` (local TLS material, excluded from every image
@@ -231,6 +247,10 @@ There is no fan-out: a `gradle.properties` bump or a `cd.yaml` edit deploys **no
 paths shape how a deployable is built, not what it is, and each one picks the change up on the
 next deploy it has a reason to run. The alternative — marking all 17 — turned every build-system
 touch into a full-fleet deploy and a 40-minute run.
+
+Python orchestration changes still trigger SDK tests, but do not require new package versions.
+Each ABI package is released when its own sources, metadata or packaging inputs change;
+the agent ABI also has a bridge-version lock to detect native changes.
 
 The ignore list is applied before ownership, so an ignored path really does mark nothing — which
 means an entry that covers a shipping module would overrule the dependency graph in silence. The
@@ -250,7 +270,7 @@ both deploy matrices on its own.
 
 ### Does this change need the tests?
 
-Three flags sit beside the deploy set, one per gated job, and they are the only affected-set
+Four flags sit beside the deploy set, one per gated job, and they are the only affected-set
 outputs CI reads:
 
 | flag | gates | false when no changed path is |
@@ -258,10 +278,11 @@ outputs CI reads:
 | `build_needed` | `build` | anything a job could check |
 | `tests_needed` | `test (tiny/small/medium/big)` | test logic |
 | `huge_needed` | `test (huge)` | test logic or compose config |
+| `sdk_needed` | `test-sdk` | SDK/ABI Python sources, native bridge sources/build configuration, example fixtures, or SDK CI machinery |
 
 So a docs-only PR costs a minute instead of ninety, and `ci-verdict.jq` pardons each skip on
-exactly the runs that reported that job's flag. The three are nested — `tests_needed` implies
-`huge_needed` implies `build_needed` — so a tier can never run without the build it needs.
+exactly the runs that reported that job's flag. The first three are nested — `tests_needed` implies
+`huge_needed` implies `build_needed` — so a JVM tier can never run without the build it needs. The SDK flag is independent: that job prepares its own native libraries.
 
 Each changed path is sorted into one of four obligations, and the strongest claim in the change
 set wins.
@@ -300,8 +321,9 @@ name is the one thing all of them share. A file merely *named* `prod` is not cau
 `driver/server/Dockerfile` beside the chart still demands every job.
 
 `script/ci/`, `.github/` and root `build.gradle.kts` are exempt for a different reason than prose:
-the tiers cannot prove anything about them that the always-on `affected` job does not already
-prove. It runs `affected.test.sh`, `check-examples.test.sh` and `workflow-gates.test.sh`, and that
+the JVM tiers do not add to what the always-on `affected` job proves. Relevant SDK CI/build
+changes still trigger `test-sdk`. The `affected` job runs `affected.test.sh`,
+`check-examples.test.sh` and `workflow-gates.test.sh`, and that
 last suite asserts the gate algebra itself — including that no tier can silently lose its gate or
 its trigger, which is the one failure mode a workflow edit could otherwise hide. It also runs
 `dumpDeployables`, which configures the root build script, so a root `build.gradle.kts` that does
@@ -367,18 +389,16 @@ stays silent.
 
 ## Verify gate
 
-`examples/test.sh` exits 0 whenever nothing failed, and it records a failed `setup.sh`, an
-unreachable server or a not-applicable mode as `SKIP`. A run that verified nothing is therefore
-a green run, and prod would promote on it. `script/ci/check-examples.sh <log> <env>` reads the
+`examples/test.sh` fails on task or setup errors; an explicitly unsupported mode is `SKIP`.
+The verification gate also rejects a run that verified nothing. `script/ci/check-examples.sh <log> <env>` reads the
 suite's own summary line and fails when it is missing, appears more than once, reports zero
-passes, or reports any skip at all. The smoke set holds nothing `should_skip` drops — `pytorch-gpu`,
-the one example that never runs against a remote, is not in it — so a skip there means a broken
-`setup.sh`. Both `verify-stgn` and `verify-prod` pipe the suite through `tee` and then run it.
+passes, or reports any skip at all. Neither smoke example declines remote execution,
+so a skip in that set indicates incomplete verification. Both `verify-stgn` and `verify-prod` pipe the suite through `tee` and then run it.
 Putting a remote-skipping example in the smoke set means raising `MAX_SKIPS` in that script.
 
 The suite also has to fail inside the job's 90 minutes. Each submit gets `REMOTE_SUBMIT_TIMEOUT`
 (600s), so the two-example smoke set costs at most twenty minutes against an unreachable server;
-the full 34 would spend 5h40m and the job would be killed mid-list, with no summary for
+the full 18 could spend three hours and the job would be killed mid-list, with no summary for
 `check-examples.sh` to read. After `REMOTE_MAX_STUCK_SUBMITS` (3) submits in a row that never
 return, `examples/test.sh` stops, records the rest as `ERROR` and prints the summary, so the stage
 fails with the reason visible however long the list grows.
@@ -388,8 +408,11 @@ Google's device OAuth flow, cached in `~/.ifed/credentials.json` — and `auth/b
 `@jetbrains.com` Google identities, so the CD service account's id token is rejected and a runner
 has no browser to answer a device code with. `verify-stgn` and `verify-prod` therefore write
 `IFED_CI_CREDENTIALS` to that file before the suite and delete it after; the CLI refreshes the
-token itself. Without the secret every submit blocks on a device code until `examples/test.sh`
-times it out.
+token itself, as does the Python SDK. Without the secret, Python SDK submissions fail
+immediately with authentication setup instructions; CLI submissions may block on a device
+code until `examples/test.sh` times them out. The credentials JSON must include `client_id`
+and `client_secret` alongside the tokens; replace older `IFED_CI_CREDENTIALS` secrets with
+the complete file saved by a fresh `ifed login`.
 
 ## The first run
 
@@ -453,7 +476,7 @@ Repository **secrets**:
 | `FEDOR_PUBLISH_TOKEN` | CLI channel and bridge uploads to the file repository |
 | `UV_PUBLISH_USERNAME` / `UV_PUBLISH_PASSWORD` | Python index. Also written to `~/.netrc`, but only in the jobs that read the index: `versions` (lock resolution), `deploy-stgn` (the image builds that mount it), and `verify-*` (the example suite) |
 | `SPACE_MAVEN_USERNAME` / `SPACE_MAVEN_PASSWORD` | agent SDK Maven publish |
-| `IFED_CI_CREDENTIALS` | The CLI's `~/.ifed/credentials.json` for a `@jetbrains.com` CI user, written by `verify-stgn` and `verify-prod` so the example suite can submit remote tasks. Refill it from a local `ifed` login when the refresh token stops working; the OAuth client is Internal, so the token has no fixed expiry and is only lost to a revoke or a password change |
+| `IFED_CI_CREDENTIALS` | The CLI's `~/.ifed/credentials.json` for a `@jetbrains.com` CI user, written by `verify-stgn` and `verify-prod` so the example suite can submit remote tasks. Refill it from a local `ifed login` when the refresh token stops working; the OAuth client is Internal, so the token has no fixed expiry and is only lost to a revoke or a password change |
 
 `ensure_gcloud_account` demands an `@jetbrains.com` login, which a federated identity is not; CD sets
 `CLOUDSDK_CORE_ACCOUNT` at workflow level, and the function early-returns.

@@ -1,21 +1,25 @@
 """IFED local player — compiles a plan and runs the full federated pipeline."""
 
 import json
+import logging
 import os
 import tempfile
 from typing import Any, Union
 
+import numpy as np
 import torch
 from safetensors.torch import save_file
 
 from ifed_server_abi import CALLBACKS_NAME, ServerAbi
 
+from ifed._progress import ProgressMode, progress_for
 from ifed._wire import CODEC_NAME
 from ifed.phases import load_state, save_agent_state, server_state_cls
 from ifed.agent import train as agent_train, detect_device
 
 # what an agent holds: one dict per agent, or just how many agents hold nothing
 Agents = Union[int, list[dict[str, Any]], None]
+_LOG = logging.getLogger(__name__)
 
 
 _SCHEMA_DTYPE_MAP = {
@@ -26,9 +30,12 @@ _SCHEMA_DTYPE_MAP = {
 
 
 class _DatasetMeta:
-  def __init__(self, categoricals: set[str], dtypes: dict[str, torch.dtype]):
+  def __init__(self, categoricals: set[str], dtypes: dict[str, torch.dtype],
+               shapes: dict[str, tuple], strings: set[str]):
     self.categoricals = categoricals
     self.dtypes = dtypes
+    self.shapes = shapes
+    self.strings = strings
 
 
 def _read_dataset_meta(config_json_path: str) -> dict[str, _DatasetMeta]:
@@ -45,7 +52,11 @@ def _read_dataset_meta(config_json_path: str) -> dict[str, _DatasetMeta]:
       dt = _SCHEMA_DTYPE_MAP.get(f.get("type", ""))
       if dt is not None:
         dtypes[f["name"]] = dt
-    result[ds_name] = _DatasetMeta(categoricals=cats, dtypes=dtypes)
+    result[ds_name] = _DatasetMeta(
+      categoricals=cats, dtypes=dtypes,
+      shapes={f["name"]: tuple(f.get("shape", ())) for f in fields},
+      strings={f["name"] for f in fields if f.get("type") == "string"},
+    )
   return result
 
 
@@ -58,7 +69,11 @@ def _meta_from_schema(dataset_class: Any) -> _DatasetMeta:
     if dtype is not None:
       dtypes[field.name] = dtype
   cats = {f.name for f in fields if f.dtype == "categorical"}
-  return _DatasetMeta(categoricals=cats, dtypes=dtypes)
+  return _DatasetMeta(
+    categoricals=cats, dtypes=dtypes,
+    shapes={f.name: tuple(f.shape) for f in fields},
+    strings={f.name for f in fields if f.dtype == "string"},
+  )
 
 
 def _encode_string_column(values: list[str]) -> tuple[torch.Tensor, torch.Tensor]:
@@ -196,21 +211,85 @@ def _materialize_parquet(
   save_file(tensors, os.path.join(out_dir, f"{ds_name}.safetensors"), metadata=metadata)
 
 
-def _row_tensors(rows: list[dict]):
-  """One tensor per column of hand-written rows, plus the columns that hold text.
+def _numpy_tensor(value: torch.Tensor):
+  value = value.detach().cpu()
+  if value.dtype == torch.bfloat16:
+    value = value.float()
+  return value.numpy()
 
-  A column's type comes from its first value, which is the contract BuiltInDataset states.
-  """
+
+def _numeric_column(values, dtype: torch.dtype, shape: tuple, field: str):
+  if isinstance(values, torch.Tensor):
+    normalized = _numpy_tensor(values)
+  elif isinstance(values, np.ndarray):
+    normalized = values
+  else:
+    normalized = [_numpy_tensor(value) if isinstance(value, torch.Tensor) else value
+                  for value in values]
+  try:
+    column = np.asarray(normalized)
+  except (TypeError, ValueError) as error:
+    raise ValueError(f"{field}: expected shape {shape} per row: {error}") from None
+  expected = (len(values), *shape)
+  if column.shape != expected:
+    raise ValueError(f"{field}: expected column shape {expected}, got {column.shape}")
+  kinds = "fiu" if dtype.is_floating_point else "b" if dtype == torch.bool else "iu"
+  if not dtype.is_floating_point and dtype != torch.bool and column.size:
+    limits = torch.iinfo(dtype)
+    integers = column.dtype.kind in "iu" or (
+      column.dtype.kind == "O" and all(isinstance(value, int) for value in column.flat))
+    if integers and (int(column.min()) < limits.min or int(column.max()) > limits.max):
+      raise ValueError(f"{field}: value outside {dtype} range [{limits.min}, {limits.max}]")
+  if column.size and column.dtype.kind not in kinds:
+    raise TypeError(f"{field}: expected {dtype} values, got {column.dtype}")
+  tensor = torch.tensor(np.ascontiguousarray(column), dtype=dtype)
+  if dtype.is_floating_point and np.any(np.isfinite(column) & ~np.isfinite(tensor.numpy())):
+    raise ValueError(f"{field}: finite value overflows {dtype}")
+  return tensor
+
+
+def _in_memory_tensors(ds_name: str, source: list[dict] | dict, meta: _DatasetMeta | None):
+  """Materialize rows or columns using the same schema checks."""
+  if isinstance(source, dict):
+    from ifed.task import _check_columns
+
+    count = _check_columns(ds_name, source)
+    missing = set(meta.shapes).difference(source) if meta else set()
+    if missing:
+      raise ValueError(f"dataset '{ds_name}': missing columns {sorted(missing)}")
+    return _column_tensors(ds_name, source, count, meta)
   columns: dict[str, list] = {}
-  for row in rows:
+  declared = set(meta.shapes) if meta else set()
+  for index, row in enumerate(source):
+    missing = declared.difference(row)
+    if missing:
+      raise ValueError(f"dataset '{ds_name}' row {index}: missing fields {sorted(missing)}")
     for k, v in row.items():
       columns.setdefault(k, []).append(v)
+  return _column_tensors(ds_name, columns, len(source), meta)
+
+
+def _column_tensors(ds_name: str, columns: dict, count: int, meta: _DatasetMeta | None):
   tensors = {}
   string_col_names = []
   for name, values in columns.items():
-    if isinstance(values[0], str):
+    field = f"dataset '{ds_name}' column '{name}'"
+    if len(values) != count:
+      raise ValueError(f"{field}: must be present in every row")
+    dtype = meta.dtypes.get(name) if meta else None
+    is_text = isinstance(values[0], str) and (dtype is None or name in meta.categoricals)
+    if is_text or (meta and name in meta.strings):
+      if meta and meta.shapes.get(name, ()):
+        raise ValueError(f"{field}: text requires scalar shape, got {meta.shapes[name]}")
+      for index, value in enumerate(values):
+        if not isinstance(value, str):
+          raise TypeError(f"{field} row {index}: expected string, got {type(value).__name__}")
       tensors[f"{name}.__offsets__"], tensors[f"{name}.__data__"] = _encode_string_column(values)
       string_col_names.append(name)
+    elif dtype is not None:
+      tensors[name] = _numeric_column(values, dtype, meta.shapes[name], field)
+    elif isinstance(values, torch.Tensor):
+      tensors[name] = values.detach().cpu().clone().contiguous()
     elif isinstance(values[0], torch.Tensor):
       tensors[name] = torch.stack(values)
     elif isinstance(values[0], bool):
@@ -218,17 +297,18 @@ def _row_tensors(rows: list[dict]):
     elif isinstance(values[0], int):
       tensors[name] = torch.tensor(values, dtype=torch.int64)
     else:
-      tensors[name] = torch.tensor(values, dtype=torch.float32)
+      column = torch.tensor(np.ascontiguousarray(values) if isinstance(values, np.ndarray) else values)
+      tensors[name] = column.float() if column.is_floating_point() else column
   return tensors, string_col_names
 
 
-def _materialize_agent(agent_data: dict[str, list], out_dir: str, meta_map: dict[str, _DatasetMeta] | None = None):
+def _materialize_agent(agent_data: dict[str, list | dict], out_dir: str, meta_map: dict[str, _DatasetMeta] | None = None):
   os.makedirs(out_dir, exist_ok=True)
-  for ds_name, rows in agent_data.items():
-    if not rows:
+  for ds_name, source in agent_data.items():
+    if not source:
       continue
     meta = (meta_map or {}).get(ds_name)
-    tensors, string_col_names = _row_tensors(rows)
+    tensors, string_col_names = _in_memory_tensors(ds_name, source, meta)
     metadata = _dataset_metadata(tensors, string_col_names, [], meta)
     save_file(tensors, os.path.join(out_dir, f"{ds_name}.safetensors"), metadata=metadata)
 
@@ -246,7 +326,7 @@ def dataset_columns(
     table = _read_table(ds_name, os.fspath(source), getattr(source, "transform", None))
     tensors, string_col_names, null_col_names = _parquet_tensors(ds_name, table, meta.dtypes)
   else:
-    tensors, string_col_names = _row_tensors(source)
+    tensors, string_col_names = _in_memory_tensors(ds_name, source, meta)
     null_col_names = []
   return tensors, _dataset_metadata(tensors, string_col_names, null_col_names, meta)
 
@@ -277,7 +357,7 @@ def _project_dir() -> str:
 
 
 def _compile(task_dir: str, work_dir: str, input_dir: str | None = None):
-  from ifed.compiler import Compiler, load, report
+  from ifed.compiler import Compiler, load
 
   # A task is submitted as a directory, so play one as a directory too: loading a single
   # file would pick up siblings only by import side effect, in a different order.
@@ -285,23 +365,34 @@ def _compile(task_dir: str, work_dir: str, input_dir: str | None = None):
   if os.path.isfile(plan_path):
     plan_path = os.path.dirname(plan_path)
   output_dir = os.path.join(work_dir, "build")
-  print(f"Compiling {plan_path}")
+  _LOG.debug("Compiling %s", plan_path)
   plan = load(plan_path)
   result = Compiler(
     output_dir=output_dir, input_dir=input_dir or plan.plan_dir,
   ).compile(model=plan.model, init=plan.init, **plan.callbacks)
-  report(result)
+  _LOG.debug("Compiled model: %s; config: %s; initial state: %s",
+             result.model_pt, result.config_json, result.init_state)
   return (
     result.model_pt, result.config_json, result.server_dir, result.init_state,
-    plan.export,
   )
 
 
-def _run_agents(model_pt, config_json, agent_state_path, agent_dirs, work_dir, device):
+def _local_progress(progress, phase, iteration, total, agents, received=0):
+  percentage = None
+  if total:
+    units = 3 + agents
+    completed = {"Prepare": 0, "Federate": 1 + received,
+                 "Aggregate": 1 + agents, "Finalize": 2 + agents}[phase]
+    percentage = (1 + (iteration - 1) * units + completed) * 100 // (1 + total * units)
+  progress.update(phase, iteration=iteration, total=total, received=received,
+                  expected=agents, percentage=percentage)
+
+
+def _run_agents(model_pt, config_json, agent_state_path, agent_dirs, work_dir, device,
+                progress, iteration, total):
   agent_result_paths = []
   for a, ds_dir in enumerate(agent_dirs):
-    label = f"agent {a + 1}/{len(agent_dirs)}" if len(agent_dirs) > 1 else "agent"
-    print(f"  {label}")
+    _local_progress(progress, "Federate", iteration, total, len(agent_dirs), a)
     result_path = os.path.join(work_dir, f"agent_result_{a}.pt")
     agent_train(
       model_path=model_pt,
@@ -312,50 +403,75 @@ def _run_agents(model_pt, config_json, agent_state_path, agent_dirs, work_dir, d
       device=device,
     )
     agent_result_paths.append(result_path)
+    _local_progress(progress, "Federate", iteration, total, len(agent_dirs), a + 1)
   return agent_result_paths
 
 
-def play_agent(task_dir: str, agent_state, dataset: tuple[str, list]):
-  plan_path = os.path.abspath(task_dir)
-  work_dir = tempfile.mkdtemp(prefix="ifed-play-agent-")
-  device = detect_device()
+def _resolve_device(device: str) -> str:
+  if not isinstance(device, str) or device not in ("auto", "cpu", "mps", "cuda"):
+    raise ValueError(f"device={device!r}: choose 'auto', 'cpu', 'mps', or 'cuda'.")
+  if device == "cpu":
+    return device
+  available = detect_device()
+  if device == "auto":
+    return available
+  if device != available:
+    raise ValueError(
+      f"device={device!r} is unavailable in the local runtime (detected {available!r}). "
+      "Choose device='auto' or device='cpu'."
+    )
+  return device
 
-  model_pt, config_json, server_dir, _, _ = _compile(plan_path, work_dir)
 
-  # the codec types the write from its own schema, so the caller's class identity is irrelevant
-  agent_state_cls = type(agent_state)
-  agent_state_path = os.path.join(work_dir, "agent_state.pt")
-  save_agent_state(agent_state, agent_state_path, os.path.join(server_dir, CODEC_NAME))
+def play_agent(task_dir: str, agent_state, dataset: tuple[str, list], *, device: str = "auto",
+               progress: ProgressMode = "auto"):
+  progress = progress_for(progress, title="Local agent")
+  with progress.operation():
+    try:
+      progress.update("Compiling")
+      device = _resolve_device(device)
+      plan_path = os.path.abspath(task_dir)
+      work_dir = tempfile.mkdtemp(prefix="ifed-play-agent-")
 
-  meta_map = _read_dataset_meta(config_json)
-  ds_name, records = dataset
-  ds_dir = os.path.join(work_dir, "datasets")
-  _materialize_agent({ds_name: records}, ds_dir, meta_map=meta_map)
+      model_pt, config_json, server_dir, _ = _compile(plan_path, work_dir)
 
-  result_path = os.path.join(work_dir, "agent_result.pt")
-  print("  agent")
-  agent_train(
-    model_path=model_pt,
-    config_path=config_json,
-    input_state_path=agent_state_path,
-    dataset_dir=ds_dir,
-    output_state_path=result_path,
-    device=device,
-  )
+      # the codec types the write from its own schema, so the caller's class identity is irrelevant
+      agent_state_cls = type(agent_state)
+      agent_state_path = os.path.join(work_dir, "agent_state.pt")
+      save_agent_state(agent_state, agent_state_path, os.path.join(server_dir, CODEC_NAME))
 
-  result = load_state(result_path, type(agent_state))
-  if (type(result) is not agent_state_cls
-      and isinstance(agent_state_cls, type)
-      and issubclass(agent_state_cls, tuple)
-      and getattr(type(result), "_fields", None) == getattr(agent_state_cls, "_fields", None)):
-    result = agent_state_cls(*result)
-  print(f"done — device={device}")
-  return result
+      meta_map = _read_dataset_meta(config_json)
+      ds_name, records = dataset
+      ds_dir = os.path.join(work_dir, "datasets")
+      _materialize_agent({ds_name: records}, ds_dir, meta_map=meta_map)
+
+      result_path = os.path.join(work_dir, "agent_result.pt")
+      progress.update("Federate")
+      agent_train(
+        model_path=model_pt,
+        config_path=config_json,
+        input_state_path=agent_state_path,
+        dataset_dir=ds_dir,
+        output_state_path=result_path,
+        device=device,
+      )
+
+      result = load_state(result_path, type(agent_state))
+      if (type(result) is not agent_state_cls
+          and isinstance(agent_state_cls, type)
+          and issubclass(agent_state_cls, tuple)
+          and getattr(type(result), "_fields", None) == getattr(agent_state_cls, "_fields", None)):
+        result = agent_state_cls(*result)
+      progress.update("Completed", finished=True)
+      return result
+    except BaseException as error:
+      progress.update("Interrupted" if isinstance(error, KeyboardInterrupt) else "Failed", finished=True)
+      raise
 
 
 def play(task_dir: str | None = None, agents: Agents = None, iterations: int = 1,
          work_dir: str | None = None, input_dir: str | None = None,
-         output_dir: str | None = None) -> Any:
+         *, device: str = "auto", progress: ProgressMode = "auto") -> Any:
   """Rehearses how a plan is really executed, discovery over the task directory included.
 
   With no argument the task directory is found from the script being run, so a plan says
@@ -364,22 +480,22 @@ def play(task_dir: str | None = None, agents: Agents = None, iterations: int = 1
   plan_path = os.path.abspath(task_dir) if task_dir is not None else _project_dir()
   return _play(
     lambda work: _compile(plan_path, work, input_dir=input_dir),
-    agents=agents, iterations=iterations, work_dir=work_dir, output_dir=output_dir,
+    agents=agents, iterations=iterations, work_dir=work_dir, device=device, progress=progress,
   )
 
 
 def play_plan(plan: Any, agents: Agents = None, iterations: int = 1,
               work_dir: str | None = None, input_dir: str | None = None,
-              output_dir: str | None = None, announce: bool = True) -> Any:
+              announce: bool = True, *, device: str = "auto", progress: ProgressMode = "auto") -> Any:
   """play() for a plan held as live objects — notebook cells, a script — with no task directory.
 
-  `plan` is anything carrying `model`, `init`, `prepare`, `aggregate`, `finalize` and `export`.
-  `announce` prints where a caller-owned `work_dir` left its artifacts.
+  `plan` is anything carrying `model`, `init`, `prepare`, `aggregate` and `finalize`.
+  `announce` logs where a caller-owned `work_dir` left its artifacts.
   """
   return _play(
     lambda work: _compile_plan(plan, work, input_dir=input_dir),
-    agents=agents, iterations=iterations, work_dir=work_dir, output_dir=output_dir,
-    announce=announce,
+    agents=agents, iterations=iterations, work_dir=work_dir,
+    announce=announce, device=device, progress=progress,
   )
 
 
@@ -395,7 +511,7 @@ def _state_of(plan, input_dir: str | None):
 
 
 def _compile_plan(plan, work_dir: str, input_dir: str | None):
-  from ifed.compiler import Compiler, report
+  from ifed.compiler import Compiler
 
   # Live objects have no plan directory, so relative paths resolve against input_dir, or
   # where the caller stands.
@@ -406,10 +522,10 @@ def _compile_plan(plan, work_dir: str, input_dir: str | None):
     model=plan.model, init=plan.init, init_state=_state_of(plan, input_dir),
     prepare=plan.prepare, aggregate=plan.aggregate, finalize=plan.finalize,
   )
-  report(result)
+  _LOG.debug("Compiled model: %s; config: %s; initial state: %s",
+             result.model_pt, result.config_json, result.init_state)
   return (
     result.model_pt, result.config_json, result.server_dir, result.init_state,
-    getattr(plan, "export", None),
   )
 
 
@@ -441,18 +557,22 @@ def _is_parquet(source) -> bool:
 class Run:
   """A compiled plan with its agents materialized, stepped one iteration at a time."""
 
-  def __init__(self, compile_fn, *, agents: Agents = None, work_dir: str):
+  def __init__(self, compile_fn, *, agents: Agents = None, work_dir: str, device: str = "auto",
+               progress: ProgressMode = "auto", iterations=None):
     import shutil
 
+    self._progress = progress_for(progress, title="Local task")
+    self._iterations = iterations
     held_by = _agent_specs(agents)
+    self.device = _resolve_device(device)
     os.makedirs(work_dir, exist_ok=True)
     self.work_dir = work_dir
-    self.device = detect_device()
     self.iteration = 0
-    model_pt, config_json, server_dir, init_state, export_fn = compile_fn(work_dir)
+    self._progress.update("Compiling")
+    model_pt, config_json, server_dir, init_state = compile_fn(work_dir)
+    self._progress.update("Preparing datasets")
     self._model_pt = model_pt
     self._config_json = config_json
-    self._export_fn = export_fn
     meta_map = _read_dataset_meta(config_json)
 
     self._agent_dirs: list[str] = []
@@ -472,17 +592,12 @@ class Run:
     self._inter_state_path = os.path.join(work_dir, "inter_state.pt")
     self._aggr_state_path = os.path.join(work_dir, "aggr_state.pt")
     shutil.copy2(init_state, self._server_state_path)
-    print("  init (from compiled state)")
+    self._progress.update("Initialized")
     self._abi = ServerAbi(os.path.join(server_dir, CALLBACKS_NAME))
 
   @property
   def agents(self) -> int:
     return len(self._agent_dirs)
-
-  @property
-  def exports(self) -> bool:
-    """Whether the plan defines export()."""
-    return self._export_fn is not None
 
   def seed(self, state) -> None:
     """Continue from a state built here rather than from the last iteration's."""
@@ -493,18 +608,18 @@ class Run:
   def step(self) -> Any:
     """Run one iteration and return the server state it produced."""
     agent_state_path = os.path.join(self.work_dir, "agent_state.pt")
-    print("  prepare")
+    _local_progress(self._progress, "Prepare", self.iteration + 1, self._iterations, self.agents)
     self._abi.prepare(self._server_state_path, agent_state_path, self._inter_state_path)
 
     agent_result_paths = _run_agents(
       self._model_pt, self._config_json, agent_state_path, self._agent_dirs, self.work_dir,
-      self.device,
+      self.device, self._progress, self.iteration + 1, self._iterations,
     )
 
-    print("  aggregate")
+    _local_progress(self._progress, "Aggregate", self.iteration + 1, self._iterations, self.agents, self.agents)
     self._abi.aggregate(agent_result_paths, self._aggr_state_path)
 
-    print("  finalize")
+    _local_progress(self._progress, "Finalize", self.iteration + 1, self._iterations, self.agents, self.agents)
     self._abi.finalize(self._aggr_state_path, self._inter_state_path, self._server_state_path)
     self.iteration += 1
     return self.state()
@@ -513,41 +628,36 @@ class Run:
     """The current server state, decoded."""
     return load_state(self._server_state_path, server_state_cls(self._abi.bundle_path))
 
-  def export(self, state, out_dir: str) -> None:
-    if self._export_fn is None:
-      raise ValueError("the plan has no export()")
-    os.makedirs(out_dir, exist_ok=True)
-    self._export_fn(state, out_dir)
-
 
 def run_plan(plan: Any, *, agents: Agents = None, work_dir: str,
-             input_dir: str | None = None) -> Run:
+             input_dir: str | None = None, device: str = "auto",
+             progress: ProgressMode = "auto") -> Run:
   """A Run over a plan held as live objects: compiled and materialized, not yet stepped."""
   return Run(
     lambda work: _compile_plan(plan, work, input_dir=input_dir),
-    agents=agents, work_dir=work_dir,
+    agents=agents, work_dir=work_dir, device=device, progress=progress,
   )
 
 
 def _play(compile_fn, *, agents: Agents, iterations: int,
-          work_dir: str | None, output_dir: str | None, announce: bool = True):
+          work_dir: str | None, announce: bool = True,
+          device: str = "auto", progress: ProgressMode = "auto"):
   """The pipeline itself: materialize the agents, then prepare/train/aggregate/finalize."""
   cleanup = work_dir is None
   if work_dir is None:
     work_dir = tempfile.mkdtemp(prefix="ifed-play-")
-  run = Run(compile_fn, agents=agents, work_dir=work_dir)
-
-  for i in range(iterations):
-    print(f"iteration {i + 1}/{iterations}")
-    run.step()
-
-  result = run.state()
-
-  if output_dir is not None and run.exports:
-    run.export(result, output_dir)
-    print(f"exported result to {output_dir}")
-
-  print(f"done — {iterations} iteration(s), {run.agents} agent(s), device={run.device}")
-  if not cleanup and announce:
-    print(f"artifacts in {work_dir}")
-  return result
+  progress = progress_for(progress, title="Local task")
+  with progress.operation():
+    try:
+      run = Run(compile_fn, agents=agents, work_dir=work_dir, device=device,
+                progress=progress, iterations=iterations)
+      for _ in range(iterations):
+        run.step()
+      result = run.state()
+      progress.update("Completed", iteration=iterations, total=iterations, finished=True)
+      if not cleanup and announce:
+        _LOG.info("Artifacts in %s", work_dir)
+      return result
+    except BaseException as error:
+      progress.update("Interrupted" if isinstance(error, KeyboardInterrupt) else "Failed", finished=True)
+      raise

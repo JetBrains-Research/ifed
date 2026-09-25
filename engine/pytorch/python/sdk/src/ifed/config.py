@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from enum import IntFlag
+import math
 from typing import NamedTuple, Optional, Union
+from weakref import WeakKeyDictionary
 
 
 class EvalContext(NamedTuple):
@@ -171,8 +173,8 @@ class Flow:
       result = {
         "kind": "train",
         "optimizer": self.optimizer._to_json() if self.optimizer is not None else None,
-        "local_epochs": int(self.local_epochs),
-        "shuffle": bool(self.shuffle),
+        "local_epochs": self.local_epochs,
+        "shuffle": self.shuffle,
       }
       if self.evaluate is not None:
         result["evaluate"] = {
@@ -194,14 +196,47 @@ class Flow:
       return {"kind": "collect"}
 
 
+def _finite_number(value) -> bool:
+  if isinstance(value, bool) or not isinstance(value, (int, float)):
+    return False
+  try:
+    return math.isfinite(value)
+  except OverflowError:
+    return False
+
+
+def _validate_optimizer(optimizer) -> None:
+  if optimizer is None:
+    return
+  if not isinstance(optimizer, _OptimizerBase):
+    raise TypeError(f"Flow.Train.optimizer must be an Optimizer instance or None; got {optimizer!r}.")
+  config = optimizer._to_json()
+  for name, value in [("lr", config["lr"]), *config["params"].items()]:
+    is_beta = name in ("beta1", "beta2")
+    if not _finite_number(value) or value < 0 or (is_beta and value >= 1):
+      bounds = "in [0, 1)" if is_beta else ">= 0"
+      raise ValueError(f"Flow.Train.optimizer.{name} must be a finite number {bounds}; got {value!r}.")
+
+
+def _validate_batch_size(batch_size) -> None:
+  if batch_size is not None and (isinstance(batch_size, bool)
+                                 or not isinstance(batch_size, int) or batch_size < 1):
+    raise TypeError(f"batch_size must be a positive int or None for one full batch; got {batch_size!r}.")
+
+
 def _validate_flow(flow: Union["Flow.Train", "Flow.Evaluate", "Flow.Collect"]) -> None:
   if isinstance(flow, (Flow.Evaluate, Flow.Collect)):
     return
-  epochs = int(flow.local_epochs)
-  if epochs < 1:
+  if not isinstance(flow, Flow.Train):
+    raise TypeError(f"flow must be Flow.Train, Flow.Evaluate, or Flow.Collect; got {flow!r}.")
+  epochs = flow.local_epochs
+  if isinstance(epochs, bool) or not isinstance(epochs, int) or epochs < 1:
     raise ValueError(
-      f"Flow.Train.local_epochs must be >= 1; got {flow.local_epochs}."
+      f"Flow.Train.local_epochs must be an int >= 1; got {epochs!r}."
     )
+  if not isinstance(flow.shuffle, bool):
+    raise TypeError(f"Flow.Train.shuffle must be True or False; got {flow.shuffle!r}.")
+  _validate_optimizer(flow.optimizer)
   if flow.optimizer is None and flow.local_epochs != 1:
     raise ValueError(
       "Flow.Train(optimizer=None) (FedSGD) requires local_epochs == 1; "
@@ -210,14 +245,17 @@ def _validate_flow(flow: Union["Flow.Train", "Flow.Evaluate", "Flow.Collect"]) -
     )
   if flow.evaluate is not None:
     ev = flow.evaluate
-    if not (0.0 < ev.dataset_frac < 1.0):
+    if not isinstance(ev, TrainEvaluate):
+      raise TypeError(f"Flow.Train.evaluate must be TrainEvaluate or None; got {ev!r}.")
+    if not _finite_number(ev.dataset_frac) or not (0.0 < ev.dataset_frac < 1.0):
       raise ValueError(
-        f"TrainEvaluate.dataset_frac must be in (0, 1); got {ev.dataset_frac}."
+        f"TrainEvaluate.dataset_frac (Evaluate.holdout) must be a finite number in (0, 1); got {ev.dataset_frac!r}."
       )
-    stage_int = int(ev.stage)
-    if stage_int < 1 or stage_int > 7:
+    if isinstance(ev.stage, bool) or not isinstance(ev.stage, int):
+      raise TypeError(f"TrainEvaluate.stage (Evaluate.at) must be an EvalStage bitmask; got {ev.stage!r}.")
+    if ev.stage < 1 or ev.stage > 7:
       raise ValueError(
-        f"TrainEvaluate.stage must be a bitmask in 1..7; got {stage_int}."
+        f"TrainEvaluate.stage (Evaluate.at) must be a bitmask in 1..7; got {ev.stage!r}."
       )
 
 
@@ -228,16 +266,14 @@ class FederateConfig:
     flow: Union["Flow.Train", "Flow.Evaluate", "Flow.Collect"],
     batch_size: Optional[int] = None,
   ):
-    if not isinstance(flow, (Flow.Train, Flow.Evaluate, Flow.Collect)):
-      raise TypeError(
-        f"FederateConfig.flow must be Flow.Train, Flow.Evaluate, or "
-        f"Flow.Collect; got {type(flow).__name__}."
-      )
     _validate_flow(flow)
+    _validate_batch_size(batch_size)
     self.flow = flow
     self.batch_size = batch_size
 
   def _to_json(self) -> dict:
+    _validate_flow(self.flow)
+    _validate_batch_size(self.batch_size)
     return {
       "flow": self.flow._to_json(),
       "batch_size": self.batch_size if self.batch_size is not None else -1,
@@ -246,7 +282,7 @@ class FederateConfig:
 
 import torch.nn as nn
 
-_federated_configs: dict[type, FederateConfig] = {}
+_federated_configs: WeakKeyDictionary[type, FederateConfig] = WeakKeyDictionary()
 
 class FederatedModel(nn.Module):
   """Base class for federated learning models.
@@ -279,5 +315,4 @@ class FederatedModel(nn.Module):
     batch_size: Optional[int] = None,
   ):
     super().__init__()
-    _validate_flow(flow)
     _federated_configs[type(self)] = FederateConfig(flow=flow, batch_size=batch_size)

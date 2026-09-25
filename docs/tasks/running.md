@@ -1,68 +1,46 @@
 # Running tasks
 
-[IFED](../../README.md) / [Docs](../README.md) / [Tasks](README.md) / Running tasks
+[IFED](../../README.md) / [Docs](../README.md) / [Tasks](README.md) / Running
 
-Three modes, fastest feedback first.
+## PyTorch
 
-## Smoke test (no infrastructure)
+Run your Python script directly:
 
 ```bash
-ifed task play <task>
+uv run python plan.py
 ```
 
-Compiles the plan and runs it in a single process. PyTorch runs the plan's `__main__` block — an eager-mode `federate()` (driven by `play()`) that mirrors the C++ training loop closely enough to catch logic bugs. Kotlin's `test()` invokes your callbacks directly.
+The [PyTorch execution guide](pytorch/running.md) covers local and remote runs, authentication, progress, cancellation and attachment. Use [sessions](pytorch/sessions.md) to control iterations yourself.
+
+## Kotlin smoke test
+
+```bash
+ifed task play my_task
+```
+
+This compiles `Plan.kt` and runs its `test()` function.
 
 ## Local simulation
 
-```bash
-ifed task run <task> --server simulation
-```
-
-Spins up an embedded Temporal server, the IFED services (driver, assigner, executor, artifact storage), and the agents from `simulation.yaml`. The full pipeline runs locally — orchestration, artifact transfer, agent assignment, training. Useful for end-to-end validation.
-
-`--server` defaults to `prod`, so omitting it submits a real task to production. Simulation must be asked for by name.
-
-Common flags:
+For Kotlin:
 
 ```bash
-ifed task run my_task --no-wait        # don't block until completion
-ifed task run my_task --no-cleanup     # keep simulation temp files for debugging
-ifed task run my_task --output ./results  # run the plan's export() into ./results
-ifed task run my_task --plain          # disable TUI, single-line carriage-return output
+ifed task run my_task --server simulation
 ```
 
-For the full flag list see [CLI: task](../cli/task.md).
-
-Anything your plan code writes to stdout during simulation appears in your terminal — see [Kotlin: tracing during simulation](kotlin/plan.md#tracing-during-simulation) and [PyTorch: tracing during simulation](pytorch/server-callbacks.md#tracing-during-simulation).
+The CLI starts a local stack and the agents described by [simulation.yaml](simulation-yaml.md). Use `--no-cleanup` to retain simulation files for diagnosis. Python repository examples provide their own `./run.sh simulation` launcher; see [examples](../examples/README.md).
 
 ## Remote server
 
-```bash
-ifed task run <task>              # prod, the default server
-ifed task run <task> --server stgn
-```
-
-Submits the task to a remote IFED server where real (non-simulated) agents participate with their actual private data. `prod` and `stgn` are built-in aliases; any HTTPS URL also works.
-
-Before submitting, check that enough matching agents are actually connected with [`ifed browse`](../cli/browse.md) — it counts available agents by population, version, engine, and hardware, the same dimensions a task matches on.
-
-For a local driver endpoint, set storage env vars:
+For Kotlin:
 
 ```bash
-IFED_STORAGE_TYPE=http \
-IFED_STORAGE_HTTP_ENDPOINT=http://localhost:15003 \
-ifed task run my_task --server http://localhost:15004
+ifed login
+ifed task run my_task --server stgn
 ```
+
+`--server` defaults to `prod`. Check that matching agents and datasets exist with [`ifed browse`](../cli/browse.md). Settings are in [task.yaml](task-yaml.md); explicit CLI flags override them.
 
 ## TUI vs `--plain`
 
-`ifed task run` (and `ifed task run --resume <task-id>`) renders a Mordant-framed live-updating panel showing iteration progress and aggregated error categories while it waits. When `--plain` is set, or the terminal is non-interactive, it falls back to single-line carriage-return output plus a compact error summary at the end.
-
-## See also
-
-- [Viewing results](viewing-results.md) — `export`/`--output`, `--resume`, `status`.
-- [CLI: browse](../cli/browse.md) — check available agents before submitting.
-- [CLI: task](../cli/task.md) — every flag in detail.
-- [Troubleshooting](troubleshooting.md) — error categories and remediation.
-- [task.yaml](task-yaml.md) — `iterations`, `cardinality`, etc.
-- [simulation.yaml](simulation-yaml.md) — agents that get spawned in simulation.
+Kotlin `task run` displays a live task panel. `--plain` uses simpler terminal output. `--no-wait` submits without waiting; `--resume <task-id>` reopens a remote task. See [CLI task reference](../cli/task.md) for all options and [results](viewing-results.md) for output files.

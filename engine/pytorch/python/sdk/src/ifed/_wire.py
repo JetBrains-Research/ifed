@@ -1,13 +1,12 @@
 """On-disk state format, shared by the compiler, the server and the C++ bridge.
 
-Every state file is an 8-byte magic header followed by a payload:
+State formats:
 
-- ``IFED`` + torch pickle — the agent-bound state. The C++ bridge reads this one,
-  so it must stay in torch's own wire format.
-- ``CPKL`` + pickle — server, inter and aggregate states. Data only: NamedTuple
+- ``IFED`` + native torch pickle — incoming agent contributions, with an 8-byte header.
+- ``CPKL`` + pickle — server, inter and aggregate states, with an 8-byte header. NamedTuple
   identity is stripped on write and rebuilt from the callback's annotation on read,
   so no class reference reaches the wire.
-- ``PK\\x03\\x04`` — legacy scripted ``_StateWrapper`` archives, read-only.
+- ``PK\\x03\\x04`` — scripted state codecs sent to agents, and legacy plan-owned archives.
 """
 
 import os

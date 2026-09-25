@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.engine.pytorch.server
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.jetbrains.ifed.engine.api.server.*
 import org.jetbrains.ifed.engine.pytorch.common.PytorchServerPlanBundle
 import org.slf4j.LoggerFactory
@@ -42,11 +43,21 @@ class PytorchServerEngine(venvPath: Path) : ServerEngine {
   override suspend fun aggregate(ctx: AggregateEngineContext) {
     PytorchServerPlanBundle.load(Path.of(ctx.planPath)).use { plan ->
       ensureParent(ctx.aggrStatePath)
-      runPhase("aggregate", plan, buildMap {
-        put("agent_state_paths", ctx.agentStatePaths)
-        put("aggr_state_path", ctx.aggrStatePath)
-        ctx.metricsSinkPath?.let { put("metrics_sink_path", it) }
-      })
+      val checkedDir = Files.createTempDirectory(Path.of(ctx.aggrStatePath).toAbsolutePath().parent, "agent-states-")
+      try {
+        val states = ctx.agentStatePaths.mapIndexed { index, path ->
+          val target = checkedDir.resolve("$index.state")
+          prepareAgentState(Path.of(path), target)
+          target.toString()
+        }
+        runPhase("aggregate", plan, buildMap {
+          put("agent_state_paths", states)
+          put("aggr_state_path", ctx.aggrStatePath)
+          ctx.metricsSinkPath?.let { put("metrics_sink_path", it) }
+        })
+      } finally {
+        deleteRecursivelyNoFollow(checkedDir)
+      }
     }
   }
 

@@ -1,5 +1,5 @@
 # ifed fish completion
-# Commands: task data browse server agent upgrade
+# Commands: task data browse server agent upgrade login
 
 function __ifed_task_dirs
   set -l token (commandline -ct)
@@ -16,7 +16,7 @@ function __ifed_task_dirs
   end
 end
 
-set -l commands task data browse server agent upgrade
+set -l commands task data browse server agent upgrade login
 set -l task_commands kotlin pytorch run wait status play view logs
 set -l data_commands new store list info read
 
@@ -26,6 +26,7 @@ complete -c ifed -f
 # Top-level commands
 complete -c ifed -n "not __fish_seen_subcommand_from $commands" -a task -d "Federated task commands"
 complete -c ifed -n "not __fish_seen_subcommand_from $commands" -a data -d "Dataset management commands"
+complete -c ifed -n "not __fish_seen_subcommand_from $commands" -a login -d "Sign in with Google"
 complete -c ifed -n "not __fish_seen_subcommand_from $commands" -a browse -d "Browse available agents by criteria"
 complete -c ifed -n "not __fish_seen_subcommand_from $commands" -a server -d "Start IFED server"
 complete -c ifed -n "not __fish_seen_subcommand_from $commands" -a agent -d "Start IFED agent"

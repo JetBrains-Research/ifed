@@ -92,40 +92,7 @@ class PytorchTaskPlan(
     return taskDir.resolve("plan.py")
   }
 
-  override suspend fun export(stateFile: Path, outDir: Path) {
-    val serverDir = tmpDir.resolve("server")
-    if (!serverDir.exists()) return  // no compiled bundle (e.g. standalone wait) — leave raw blob
-    // export() runs where the plan source is, so it never travels in the server bundle
-    val script = """
-import sys, os
-from ifed.compiler.plan import _load_plan
-from ifed.phases import CALLBACKS_NAME, load_state, server_state_cls
-
-server_dir, state_file, out_dir = sys.argv[1], sys.argv[2], sys.argv[3]
-export = None
-for module in _load_plan(os.getcwd())[0]:
-    fn = getattr(module, "export", None)
-    if callable(fn):
-        export = fn
-        break
-if export is not None:
-    state = load_state(state_file, server_state_cls(os.path.join(server_dir, CALLBACKS_NAME)))
-    os.makedirs(out_dir, exist_ok=True)
-    export(state, out_dir)
-    os.remove(state_file)  # export() produced the real output; drop the raw blob
-"""
-    val scriptFile = tmpDir.resolve("export_state.py").toFile()
-    scriptFile.parentFile.mkdirs()
-    scriptFile.writeText(script)
-    val out = Shell.run(
-      listOf("uv", "run", "python", scriptFile.absolutePath,
-        serverDir.toAbsolutePath().toString(),
-        stateFile.toAbsolutePath().toString(),
-        outDir.toAbsolutePath().toString()),
-      dir = taskDir,
-    )
-    if (out.isNotBlank()) println(out.trim())
-  }
+  override suspend fun export(stateFile: Path, outDir: Path) {}
 
   override fun datasetFields(): Map<String, Map<String, String>> {
     val config = compiled().federateConfig

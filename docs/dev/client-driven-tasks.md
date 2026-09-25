@@ -259,8 +259,11 @@ Any DP noise, clipping or aggregation threshold must be implemented inside the s
 ## Clients
 
 The Python SDK implements this contract: `ifed.session(plan, datastore)` creates the task with
-`iterationCount: 0` and `Session.step(state)` requests one iteration and waits for it — see
-[Manual Iterations](../../examples/pytorch-session/README.md).
+`iterationCount: 0`. `Session.step(state=None)` starts one iteration and returns a standard
+`concurrent.futures.Future`; call `.result()` to wait for its state or error. A wait timeout
+does not cancel the iteration; `future.cancel()` requests cancellation of that iteration and
+waits for confirmation. See
+[Manual Iterations](../../examples/pytorch-client-optimizer/README.md).
 
 ## Not for `ifed task run`
 
@@ -272,3 +275,25 @@ loop for the CLI to follow to completion.
 
 - [Workflows](workflows.md) — `FederatedTaskWorkflow` signal/query catalog.
 - [Artifact storage](artifact-storage.md) — `ArtifactStorageSpec`, signing, `ArtifactReference`.
+
+
+## Attachment
+
+`GET /driver/v1/tasks/{task-id}/attachment` returns the engine, task mode,
+last successful state (initial state before any success), and the latest accepted iteration. One
+workflow query captures this snapshot, including an accepted request whose child has not
+started yet. Attachment itself starts no work.
+
+`currentStatePath` is the canonical storage path; `currentState` is its signed download
+reference. Build the next iteration's `sourceState` from `currentStatePath` and
+`currentState.checksum`. Iteration responses similarly
+separate canonical `targetReference` from signed `targetState`. Signed paths must not be
+used as iteration inputs. The response exposes public artifact storage configuration. The SDK uses the supplied local
+plan to decode state; no server plan is downloaded. `submit(..., attach_to=task_id)` reopens
+a managed task, and `session(..., attach_to=task_id)` reopens a client-driven task.
+
+Client-driven submissions may now supply `computation.sourceState` to preserve the exact
+initial state for later attachment. This does not run an iteration. The Python SDK sends it
+for both managed and client-driven tasks. Existing sessions with no saved initial state
+can still restore their last successful state, if any. These additions require a driver
+rollout, with no agent or native ABI changes.

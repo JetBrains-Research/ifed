@@ -17,7 +17,6 @@ class _Plan:
     self.prepare = module.prepare
     self.aggregate = module.aggregate
     self.finalize = module.finalize
-    self.export = None
 
 
 @pytest.fixture(scope="module")

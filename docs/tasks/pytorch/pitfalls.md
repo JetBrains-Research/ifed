@@ -1,145 +1,28 @@
-# Pitfalls
+# Common mistakes
 
-[IFED](../../../README.md) / [Docs](../../README.md) / [Tasks](../README.md) / [PyTorch](README.md) / Pitfalls
+[Docs](../../README.md) / [PyTorch](README.md) / Common mistakes
 
-A short list of issues that bite first-time plan authors. Most come from TorchScript compilation having narrower rules than eager Python; the metrics ones come from federation, where a per-agent shortcut turns into a wrong task-level number.
-
-## Flat layers
-
-TorchScript compilation does **not** see custom helper classes defined alongside the model. If you build a wrapper module like:
-
-```python
-class MyEncoder(nn.Module):           # NOT seen by TorchScript
-  def __init__(self):
-    super().__init__()
-    self.fc = nn.Linear(16, 16)
-  def forward(self, x): ...
-
-class MyModel(FederatedModel):
-  def __init__(self):
-    super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)))
-    self.enc = MyEncoder()           # will fail to script
-```
-
-…the script step fails because `MyEncoder` is not a known type at compilation time.
-
-**Fix:** flatten the layers onto the model directly:
-
-```python
-class MyModel(FederatedModel):
-  def __init__(self):
-    super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)))
-    self.enc_fc = nn.Linear(16, 16)
-```
-
-Keep reference/policy submodules flat (`policy_fc1`, `ref_fc1`, …) and use a method on the model (`self._ref_score(...)`) to encapsulate logic instead of a submodule class.
-
-## Class constants don't round-trip TorchScript
-
-A class-level constant like:
-
-```python
-class Model(FederatedModel):
-  beta = 0.1                       # class attribute
-```
-
-does not round-trip cleanly through `torch.jit.script`. The scripted module won't preserve it.
-
-**Fix:** set it as an instance attribute in `__init__` with an explicit type:
-
-```python
-class Model(FederatedModel):
-  def __init__(self):
-    super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)))
-    self.beta: float = 0.1
-```
+| Symptom | Fix |
+|---|---|
+| Network input name is missing | A custom source must return the names in `net.forward`; `nn.Sequential` and `nn.Linear` use `input`. See [input binding](reference/builders.md#input-binding). |
+| Tensor rows do not match | Filter features, labels and auxiliary tensors together. Every source output needs the same first dimension. |
+| Class-label or loss shape error | Use integer labels with cross-entropy and match the output/target shapes described in [losses](model.md#choose-the-loss). |
+| File not found when building | Resolve assets from an explicit directory or `Path(__file__)`; see [existing weights](external-weights.md#locate-assets-explicitly). |
+| CPU/GPU mismatch in preprocessing | Keep source tensor state on CPU and network layers in `net`; see [devices](gpu.md#preprocessing-stays-on-cpu). |
+| Custom module does not compile | Use supported TorchScript operations or provide a suitable traced network. Custom `nn.Module` subclasses are supported; there is no general flat-layer requirement for builder networks. |
+| Saved weights have missing keys | Frozen parameters are not returned as updates. Restore them from the original model before loading the trainable result. |
+| SDK import fails inside a server callback | Move the import to module scope; see [callback constraints](server-callbacks.md#callback-constraints). |
 
 ## Multi-dataset alignment
 
-When `source()` consumes multiple datasets, **IFED does not match their records for you.** Each dataset is passed in independently with its own row count and ordering — there is no implicit pairing of `data1[i]` with `data2[i]`.
-
-**You own the alignment.** Reconcile the datasets inside `source()` and return a single `Dict[str, Tensor]` whose values all share one first dimension `N`. The usual tool is a key join (`a.join(b, on="id", how="inner")`), which pairs rows explicitly. Plain index-wise slicing (`a_col[:n]`, `b_col[:n]`) is only safe if you can *guarantee* row `i` of each dataset already refers to the same entity — don't rely on it otherwise, since per-agent row counts and ordering can differ.
-
-Note this is a `source()`-level concern, not a per-batch one: you align the datasets once over the agent's full data, return one dict, and batches are sliced from that single aligned dict.
-
-## Tensor shapes in `source()`
-
-A scalar field's `.tensor()` is a `[N]` tensor, not `[N, 1]`. If your model wants a feature column, `unsqueeze(1)` (or build the matrix with `torch.stack([...], dim=1)`) inside `source()`:
-
-```python
-def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
-  features = torch.stack([
-    iris.sepal_length.tensor(),   # [N]
-    iris.sepal_width.tensor(),
-    iris.petal_length.tensor(),
-    iris.petal_width.tensor(),
-  ], dim=1)                      # [N, 4]
-  return {"features": features, "label": iris.species.tensor()}
-```
-
-For vector fields declared with `Float(N)`, `.tensor()` is already `[N_records, N]` — no stacking needed.
-
-## `int64` for class labels
-
-Cross-entropy / NLL losses require `int64` targets. `Integer()` is stored as `int64`, but a `.long()` cast costs nothing and makes the intent explicit:
-
-```python
-return torch.nn.functional.cross_entropy(output, data["label"].long())
-```
-
-## `dump`, not `save`
-
-The model's state-export method must be named `dump`, not `save` — `save` is reserved by the TorchScript module serializer (`torch::jit::Module.save`). Pair it with `load` (mirrors `pickle.dump` / `pickle.load`).
-
-## Helper scripts run at compile time — prefix them with `_`
-
-A plan may span several `.py` files in the task directory; the compiler loads and **executes every one of them** to find the model, the callbacks and the state types wherever you put them. A standalone helper with top-level side effects — e.g. a one-time data generator that calls `safetensors.save_file(...)` at import — therefore runs on every compile, and any public name it shares with a plan callback is reported as a conflict.
-
-**Fix:** prefix non-plan files with an underscore. The loader skips any `_*.py` file (and `_*`/`.` package directory), so it is never part of the plan:
-
-```
-my_task/
-├── plan.py            # part of the plan
-├── model.py           # part of the plan
-└── _create_data.py    # ignored — run it yourself: python _create_data.py
-```
-
-## `track_avg` counts calls, not records
-
-`track_avg(name, value, ctx)` divides by the number of calls. Called once per batch, the ragged final batch (say 3 rows) weighs exactly as much as every full one (say 64 rows), so the reported mean is not the mean over records — and the same skew repeats when the server pools per-agent means.
-
-**Fix:** pass the batch's row count as `weight`. The denominator travels with the metric, so both the per-agent mean and the pooled one are exact:
-
-```python
-def evaluate(self, output, data, ctx: EvalContext) -> None:
-  loss = F.cross_entropy(output, data["label"].long())
-  self.metrics.track_avg("loss", loss.item(), ctx, weight=float(data["label"].numel()))
-```
-
-A count is not an average: track it with `track_sum`, which needs no denominator and pools by addition.
-
-```python
-self.metrics.track_sum("n_outliers", float(mask.sum().item()), ctx)   # not track_avg
-```
+Separate datasets arrive with independent ordering and row counts. Join by an identity key when rows must correspond; truncating both to the same length does not align them. See [preprocessing](virtual-datasets.md#combine-datasets-explicitly).
 
 ## Every agent must report the same metric keys
 
-`aggregate_metrics` requires identical `scalars`, `histograms` and `avg_weights` key sets across the agents and raises `ValueError` on a ragged bundle. The usual cause is a data-dependent `track_*` call:
+Return each registered score on every evaluation call, even when zero. Use consistent histogram boundaries. Built-in strategies skip invalid contributions as a whole; they fail when the skip budget is exceeded or none remain. See [metrics](metrics.md#reserved-names).
 
-```python
-def evaluate(self, output, data, ctx: EvalContext) -> None:
-  if data["label"].sum() > 0:                      # agents without positives report nothing
-    self.metrics.track_avg("pos_score", ..., ctx)
-```
+## `track_avg` counts calls, not records
 
-**Fix:** track unconditionally and encode "nothing happened" in the value — `track_sum` a `0.0` count, or track the numerator and denominator separately and divide on the server.
+Builder evaluation supplies row weights for registered averages. When calling low-level `track_avg` directly, its default weight is one per call; pass the batch count explicitly to compute a row-weighted mean. See [metric reference](reference/metrics.md#metrics).
 
-The other cause is an agent that evaluated nothing: a `source()` returning no records, or too few to carve an evaluation split (see [`dataset_frac`](federate-config.md#evaluation)). The error names the bundle index, which is the agent's position in the aggregate's state list.
-
-## See also
-
-- [Model](model.md) — TorchScript constraints in detail.
-- [Metrics](metrics.md) — accumulators, reductions, and server-side pooling.
-- [Datasets](datasets.md) — column descriptors and the `source()` column API.
-- [Transforming data in `source()`](virtual-datasets.md) — feature engineering and alignment.
-- [RL recipes](rl-recipes.md) — building auxiliary tensors in `source()`.
+For authentication, remote availability and resource failures, use [troubleshooting](../troubleshooting.md).

@@ -263,11 +263,12 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
     assertTrue(Files.isRegularFile(interStatePath), "inter state should exist after prepare")
     assertContainsParams(agentStatePath, tempDir)
 
+    val contributionPath = CompiledPlan.echoAgentParameters(venvDir, agentStatePath)
     val aggrStatePath = tempDir.resolve("aggr.state")
     engine.aggregate(
       AggregateEngineContext(
         planPath = planPath.toString(),
-        agentStatePaths = listOf(agentStatePath.toString()),
+        agentStatePaths = listOf(contributionPath.toString()),
         aggrStatePath = aggrStatePath.toString(),
         taskId = "",
       )
@@ -382,8 +383,9 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
     assertTrue(Files.isRegularFile(interStatePath), "inter state should exist after prepare")
     assertContainsParams(agentStatePath, tempDir)
 
+    val contributionPath = CompiledPlan.echoAgentParameters(venvDir, agentStatePath)
     val aggrStatePath = tempDir.resolve("aggr.state")
-    engine.aggregate(AggregateEngineContext(planPath = planPath.toString(), agentStatePaths = listOf(agentStatePath.toString()), aggrStatePath = aggrStatePath.toString(), taskId = ""))
+    engine.aggregate(AggregateEngineContext(planPath = planPath.toString(), agentStatePaths = listOf(contributionPath.toString()), aggrStatePath = aggrStatePath.toString(), taskId = ""))
     assertTrue(Files.isRegularFile(aggrStatePath), "aggr state should exist after aggregate")
     assertNoNanInf(aggrStatePath, tempDir)
 

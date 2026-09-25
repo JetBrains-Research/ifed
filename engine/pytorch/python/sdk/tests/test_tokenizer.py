@@ -1,6 +1,4 @@
 import os
-import subprocess
-import sys
 import tempfile
 
 import pytest
@@ -9,13 +7,14 @@ import torch
 from ifed_agent_abi import get_library
 get_library()
 
+from helpers import string_column as _sc
+
 Tokenizer = torch.classes.ifed.Tokenizer
-StringColumn = torch.classes.ifed.StringColumn
 
 # tests/ → sdk/ → python/ → pytorch/ → engine/ → repo root
 _TOK_JSON = os.path.normpath(os.path.join(
   os.path.dirname(os.path.abspath(__file__)),
-  "../../../../../examples/pytorch-text-classification/tokenizer.json",
+  "../../../../../examples/pytorch-text-session/tokenizer.json",
 ))
 
 
@@ -23,18 +22,6 @@ def _tok(max_len: int = 16) -> "torch.classes.ifed.Tokenizer":
   with open(_TOK_JSON, "r", encoding="utf-8") as f:
     blob = f.read()
   return Tokenizer(blob, max_len)
-
-
-def _sc(values: list) -> "torch.classes.ifed.StringColumn":
-  encoded = [v.encode("utf-8") for v in values]
-  offsets = [0]
-  for b in encoded:
-    offsets.append(offsets[-1] + len(b))
-  flat = b"".join(encoded)
-  return StringColumn.from_raw(
-    torch.tensor(offsets, dtype=torch.int64),
-    torch.frombuffer(bytearray(flat), dtype=torch.uint8).clone() if flat else torch.empty(0, dtype=torch.uint8),
-  )
 
 
 # --- Tokenizer custom-class construction and accessors ---
@@ -361,20 +348,3 @@ def test_sdk_from_file_missing_path_raises():
   import ifed
   with pytest.raises((FileNotFoundError, OSError)):
     ifed.Tokenizer.from_file("/nonexistent/path/tokenizer.json", max_len=16)
-
-
-# --- compile test: plan.py with self.tok scripts without error ---
-
-def test_compile_tokenizer_plan():
-  example_dir = os.path.normpath(os.path.join(
-    os.path.dirname(os.path.abspath(__file__)),
-    "../../../../../examples/pytorch-text-classification",
-  ))
-  plan_path = os.path.join(example_dir, "plan.py")
-  r = subprocess.run(
-    [sys.executable, plan_path],
-    capture_output=True, text=True,
-    timeout=120, env={**os.environ},
-    cwd=example_dir,
-  )
-  assert r.returncode == 0, r.stderr

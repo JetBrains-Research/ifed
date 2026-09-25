@@ -25,9 +25,7 @@ class Reviews(ifed.Dataset):
 def _plan(*datasets) -> Plan:
   model = type("Model", (), {})
   if datasets:
-    from ifed.builder import _local
-
-    model._ifed_local = _local.Spec(datasets=tuple(datasets))
+    model._ifed_datasets = tuple(datasets)
   callbacks = {name: (lambda *a: None) for name in ("init", "prepare", "aggregate", "finalize")}
   return Plan(model=model, **callbacks)
 
@@ -92,22 +90,21 @@ def test_from_rows_still_rejects_an_empty_list():
 
 # --- from_columns ---
 
-def test_from_columns_makes_one_row_per_value():
+def test_from_columns_preserves_columns():
   data = Reviews.from_columns(text=["good", "bad"], group=["a", "b"], label=[1, 0])
   assert data.name == "Reviews"
-  assert data.rows == [
-    {"text": "good", "group": "a", "label": 1},
-    {"text": "bad", "group": "b", "label": 0},
-  ]
+  assert data.columns == {"text": ["good", "bad"], "group": ["a", "b"], "label": [1, 0]}
+  assert data.rows is None
 
 
 def test_from_columns_takes_a_tensor_column():
-  data = Iris.from_columns(sepal_length=torch.tensor([5.1, 4.9]), species=[0, 1])
-  assert len(data.rows) == 2
-  assert data.rows[1]["species"] == 1
+  values = torch.tensor([5.1, 4.9])
+  data = Iris.from_columns(sepal_length=values, species=[0, 1])
+  assert data.columns["sepal_length"] is values
+  assert data.columns["species"] == [0, 1]
 
 
-def test_from_columns_checks_the_rows_it_built():
+def test_from_columns_checks_declared_fields():
   with pytest.raises(ValueError, match="species"):
     Iris.from_columns(sepal_length=[5.1, 4.9])
 
@@ -125,6 +122,18 @@ def test_from_columns_rejects_a_bare_string_column():
 def test_from_columns_rejects_a_column_with_no_length():
   with pytest.raises(TypeError, match="one value per record"):
     Iris.from_columns(sepal_length=5.1, species=0)
+
+
+def test_from_columns_rejects_a_scalar_tensor():
+  with pytest.raises(TypeError, match="one value per record"):
+    Iris.from_columns(sepal_length=torch.tensor(5.1), species=[0])
+
+
+def test_dataset_requires_exactly_one_input_format():
+  with pytest.raises(ValueError, match="exactly one"):
+    BuiltInDataset("Iris", [{"species": 0}], columns={"species": [0]})
+  with pytest.raises(ValueError, match="exactly one"):
+    BuiltInDataset("Iris")
 
 
 def test_from_columns_needs_a_column():
@@ -201,10 +210,15 @@ def test_a_matching_local_datastore_passes():
   assert submit(_plan(Iris), store) is not None
 
 
-def test_a_federated_override_naming_an_unknown_dataset_is_rejected():
+@pytest.mark.parametrize("run", [submit, session])
+def test_a_federated_override_naming_an_unknown_dataset_is_rejected(run, monkeypatch):
+  def unexpected_submission(*args, **kwargs):
+    pytest.fail("Invalid dataset names must be rejected before driver submission.")
+
+  monkeypatch.setattr("ifed.remote._client.submit_to_driver", unexpected_submission)
   store = FederatedDatastore(datasets=[FederatedDataset("Petals", min_count=5)])
   with pytest.raises(ValueError, match="Unknown dataset"):
-    submit(_plan(Iris), store)
+    run(_plan(Iris), store)
 
 
 def test_a_federated_override_carrying_the_alias_passes():

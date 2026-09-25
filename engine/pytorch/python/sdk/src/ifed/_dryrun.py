@@ -16,6 +16,8 @@ import torch
 from ifed import _adapters
 from ifed._wire import save_python_state
 
+_TIMEOUT_SECONDS = 30
+
 
 def exercise(bundle_path, sdk_root: str) -> None:
   import ifed_server_abi
@@ -31,10 +33,16 @@ def exercise(bundle_path, sdk_root: str) -> None:
   with tempfile.TemporaryDirectory(prefix="ifed-dryrun-") as work:
     server_state = os.path.join(work, "server.state")
     save_python_state(state, server_state)
-    done = subprocess.run(
-      [sys.executable, "-c", _READER, os.fspath(bundle_path), work, server_state, sdk_root],
-      capture_output=True, text=True,
-    )
+    try:
+      done = subprocess.run(
+        [sys.executable, "-c", _READER, os.fspath(bundle_path), work, server_state, sdk_root],
+        capture_output=True, text=True, timeout=_TIMEOUT_SECONDS,
+      )
+    except subprocess.TimeoutExpired:
+      raise TimeoutError(
+        f"Callback verification timed out after {_TIMEOUT_SECONDS} seconds for '{bundle_path}'. "
+        "Check for blocking server callbacks, or use Compiler(..., verify=False) to skip the dry-run."
+      ) from None
   if done.returncode != 0:
     raise ValueError(
       f"'{bundle_path}' fails when run without '{sdk_root}' installed, so it will fail on "

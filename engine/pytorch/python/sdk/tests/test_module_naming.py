@@ -11,6 +11,9 @@ import subprocess
 import sys
 import textwrap
 
+from ifed.builder.hooks import (
+  _collect_dump_template, _collect_load_template, _collect_source_template, _source_template,
+)
 from ifed.compiler.plan import _module_name, _sibling_imports
 
 PLAN = '''
@@ -132,3 +135,47 @@ def test_dependency_order_beats_alphabetical_order(tmp_path):
   """)
   r = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
   assert "SAME OBJECT" in r.stdout, f"rc={r.returncode}\n{r.stdout[-1200:]}\n{r.stderr[-1200:]}"
+
+
+# --- the generated model hooks are named by the digest of their own text ---
+
+def test_two_collect_sources_of_the_same_shape_share_one_module():
+  # one module per shape, so the template is shared and _install clones it per plan
+  assert _collect_source_template(1, "fn") is _collect_source_template(1, "fn")
+
+
+def test_a_collect_source_over_two_datasets_gets_a_module_of_its_own():
+  one = _collect_source_template(1, "fn").__module__
+  two = _collect_source_template(2, "fn").__module__
+  assert one != two
+
+
+def test_a_mapper_backed_collect_source_does_not_share_a_free_maps_module():
+  mapper = _collect_source_template(1, "obj").__module__
+  free = _collect_source_template(1, "fn").__module__
+  assert mapper != free
+
+
+def test_a_collect_source_does_not_share_a_training_sources_module():
+  collect = _collect_source_template(1, "fn").__module__
+  train = _source_template(1, "fn", ["x"], "target", "Net").__module__
+  assert collect != train
+
+
+def test_the_collect_dump_module_is_stable_across_calls():
+  assert _collect_dump_template().__module__ == _collect_dump_template().__module__
+
+
+def test_the_collect_dump_and_load_do_not_share_a_module():
+  assert _collect_dump_template().__module__ != _collect_load_template().__module__
+
+
+def test_a_generated_hook_module_is_named_after_the_hook():
+  name = _collect_dump_template().__module__
+  assert name.startswith("_ifed_dump_")
+  assert name.isidentifier()
+
+
+def test_a_generated_hook_is_reachable_in_sys_modules_under_its_own_name():
+  fn = _collect_load_template()
+  assert sys.modules[fn.__module__].load is fn

@@ -48,4 +48,23 @@ object CompiledPlan {
     Files.copy(artifacts.initState, serverStatePath)
     return serverStatePath
   }
+
+  // Simulate a contribution that returns the prepared parameters without training.
+  fun echoAgentParameters(venvDir: Path, input: Path): Path {
+    val result = input.resolveSibling("${input.fileName}.result")
+    val script = """
+      import sys, torch
+      from ifed.phases import load_state
+      from ifed._wire import IFED_MAGIC, write_blob
+
+      params, _ = load_state(sys.argv[1])
+      write_blob(sys.argv[2], IFED_MAGIC, torch._C._pickle_save((params, {"_": 0.0})))
+    """.trimIndent()
+    val process = ProcessBuilder(
+      venvDir.resolve("bin/python").toString(), "-c", script, input.toString(), result.toString(),
+    ).redirectErrorStream(true).start()
+    val output = process.inputStream.bufferedReader().readText()
+    check(process.waitFor() == 0) { "agent contribution creation failed:\n$output" }
+    return result
+  }
 }

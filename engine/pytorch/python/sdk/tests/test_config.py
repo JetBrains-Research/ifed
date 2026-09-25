@@ -345,3 +345,102 @@ def test_federated_model_collect():
   cfg = _federated_configs.get(type(m))
   assert cfg is not None
   assert isinstance(cfg.flow, Flow.Collect)
+
+
+@pytest.mark.parametrize("epochs", [True, False, 1.0, 1.9, "3", None, float("nan"), float("inf")])
+def test_handwritten_model_rejects_non_integer_epochs(epochs):
+  with pytest.raises(ValueError, match="local_epochs") as error:
+    FederatedModel(flow=Flow.Train(optimizer=Optimizer.Sgd(), local_epochs=epochs))
+  assert repr(epochs) in str(error.value)
+
+
+@pytest.mark.parametrize("flow", [Flow.Train(), Flow.Evaluate(), Flow.Collect()])
+@pytest.mark.parametrize("batch_size", [True, False, 0, -1, 1.0, 1.9, "32"])
+def test_handwritten_model_rejects_invalid_batch_size(flow, batch_size):
+  with pytest.raises(TypeError, match="batch_size"):
+    FederatedModel(flow=flow, batch_size=batch_size)
+
+
+@pytest.mark.parametrize("shuffle", [0, 1, "false", None])
+def test_handwritten_model_rejects_non_boolean_shuffle(shuffle):
+  with pytest.raises(TypeError, match="shuffle"):
+    FederatedModel(flow=Flow.Train(shuffle=shuffle))
+
+
+@pytest.mark.parametrize("optimizer,field", [
+  (Optimizer.Sgd, "lr"), (Optimizer.Sgd, "momentum"), (Optimizer.Sgd, "weight_decay"),
+  (Optimizer.Adam, "lr"), (Optimizer.Adam, "beta1"), (Optimizer.Adam, "beta2"),
+  (Optimizer.Adam, "weight_decay"), (Optimizer.AdamW, "lr"),
+  (Optimizer.AdamW, "beta1"), (Optimizer.AdamW, "beta2"), (Optimizer.AdamW, "weight_decay"),
+])
+@pytest.mark.parametrize("value", [-0.1, float("nan"), float("inf"), float("-inf"), True, "0.1", None])
+def test_invalid_optimizer_values_fail_during_model_construction(optimizer, field, value):
+  with pytest.raises(ValueError, match=f"optimizer.{field}") as error:
+    FederatedModel(flow=Flow.Train(optimizer=optimizer(**{field: value})))
+  assert repr(value) in str(error.value)
+
+
+@pytest.mark.parametrize("optimizer", [Optimizer.Adam, Optimizer.AdamW])
+@pytest.mark.parametrize("field", ["beta1", "beta2"])
+@pytest.mark.parametrize("value", [1.0, 1.1])
+def test_adam_betas_must_be_less_than_one(optimizer, field, value):
+  with pytest.raises(ValueError, match=f"optimizer.{field}"):
+    FederateConfig(flow=Flow.Train(optimizer=optimizer(**{field: value})))
+
+
+@pytest.mark.parametrize("optimizer", [
+  Optimizer.Sgd(lr=0, momentum=2, weight_decay=0),
+  Optimizer.Adam(lr=0, beta1=0, beta2=0, weight_decay=0),
+  Optimizer.AdamW(lr=0, beta1=0, beta2=0.999999, weight_decay=0),
+])
+def test_valid_optimizer_boundaries_serialize_without_changes(optimizer):
+  config = FederateConfig(flow=Flow.Train(optimizer=optimizer, local_epochs=3), batch_size=None)
+  wire = config._to_json()
+  assert wire["flow"]["optimizer"] == optimizer._to_json()
+  assert wire["flow"]["local_epochs"] == 3
+  assert wire["batch_size"] == -1
+
+
+@pytest.mark.parametrize("stage", [True, False, 1.0, 1.9, "3", None])
+def test_evaluation_stage_is_not_coerced(stage):
+  with pytest.raises(TypeError, match="stage"):
+    FederatedModel(flow=Flow.Train(evaluate=TrainEvaluate(stage=stage, dataset_frac=0.2)))
+
+
+@pytest.mark.parametrize("fraction", [True, "0.2", None, float("nan"), float("inf")])
+def test_invalid_evaluation_fraction_names_the_setting(fraction):
+  with pytest.raises(ValueError, match="dataset_frac"):
+    FederatedModel(flow=Flow.Train(evaluate=TrainEvaluate(stage=EvalStage.AFTER_TRAIN,
+                                                        dataset_frac=fraction)))
+
+
+@pytest.mark.parametrize("field,value", [("optimizer", "adam"), ("evaluate", True)])
+def test_invalid_nested_configuration_names_the_setting(field, value):
+  with pytest.raises(TypeError, match=field):
+    FederatedModel(flow=Flow.Train(**{field: value}))
+
+
+@pytest.mark.parametrize("field,value", [
+  ("local_epochs", 1.9), ("shuffle", "false"), ("optimizer", "adam"),
+  ("evaluate", TrainEvaluate(stage=True, dataset_frac=0.2)),
+])
+def test_mutated_flow_is_checked_before_serialization(field, value):
+  config = FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd()))
+  setattr(config.flow, field, value)
+  with pytest.raises((TypeError, ValueError)):
+    config._to_json()
+
+
+def test_mutated_optimizer_is_checked_before_serialization():
+  optimizer = Optimizer.Adam()
+  config = FederateConfig(flow=Flow.Train(optimizer=optimizer))
+  optimizer.lr = float("nan")
+  with pytest.raises(ValueError, match="optimizer.lr"):
+    config._to_json()
+
+
+def test_mutated_batch_size_is_checked_before_serialization():
+  config = FederateConfig(flow=Flow.Evaluate(), batch_size=32)
+  config.batch_size = True
+  with pytest.raises(TypeError, match="batch_size"):
+    config._to_json()

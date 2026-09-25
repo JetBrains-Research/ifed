@@ -15,6 +15,9 @@ interface FederatedTaskWorkflow {
   fun execute(task: WorkflowTask): FederatedTaskResult
 
   @QueryMethod
+  fun getAttachment(): TaskAttachmentSnapshot
+
+  @QueryMethod
   fun getProgress(): IterationProgress
 
   @SignalMethod

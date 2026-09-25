@@ -36,6 +36,51 @@ def test_each_field_becomes_a_property():
     assert isinstance(getattr(Mixed, name), property)
 
 
+@pytest.mark.parametrize("replacement", [
+  pytest.param(Float(2, bits=64), id="float-width"),
+  pytest.param(Integer(2), id="dtype"),
+  pytest.param(Float(9), id="shape"),
+  pytest.param(Float(1, 2), id="rank"),
+  pytest.param(Float(2, tags=["feature"]), id="tags"),
+])
+def test_redeclaring_dataset_preserves_the_original_schema(replacement):
+  from ifed.compiler.plan import _extract_dataset_schema
+
+  original = type("Redefined", (Dataset,), {"x": Float(2)})
+  schema = original.schema
+  redefined = type("Redefined", (Dataset,), {"x": replacement})
+
+  assert redefined is not original
+  assert redefined.__module__ != original.__module__
+  assert original.schema is schema
+  assert original.schema[0].dtype == "float32"
+  assert original.schema[0].shape == (2,)
+  assert original.schema[0].bits == 32
+  assert original.schema[0].tags == []
+  assert redefined.schema[0] is replacement
+  assert _extract_dataset_schema(original) == [
+    {"name": "x", "type": "float32", "shape": [2]},
+  ]
+
+
+def test_identical_declarations_reuse_the_class_without_replacing_its_schema():
+  first = type("Repeated", (Dataset,), {"x": Float(2, tags=["feature"])})
+  schema = first.schema
+  second = type("Repeated", (Dataset,), {"x": Float(2, tags=["feature"])})
+
+  assert second is first
+  assert second.schema is schema
+
+
+def test_field_order_is_part_of_dataset_identity():
+  first = type("Ordered", (Dataset,), {"x": Float(), "y": Float()})
+  second = type("Ordered", (Dataset,), {"y": Float(), "x": Float()})
+
+  assert second is not first
+  assert [field.name for field in first.schema] == ["x", "y"]
+  assert [field.name for field in second.schema] == ["y", "x"]
+
+
 def test_field_accessor_matches_dtype():
   from ifed import _viewgen
 

@@ -134,6 +134,8 @@ warning: reached only 1/3 replicas — counts may be undercounted
 
 ## Authentication
 
+Use [`ifed login`](login.md) to sign in explicitly or replace revoked credentials.
+
 `browse` is a human-facing command and authenticates with your OIDC identity (the same login flow as `task`), not an agent credential. On first use against a hosted cluster it will prompt you to sign in; the token is cached and refreshed automatically.
 
 ## Limitations

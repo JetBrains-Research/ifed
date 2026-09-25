@@ -7,50 +7,55 @@ its validation only: the model methods it installs are in ``hooks``, the strateg
 to is in ``strategies``, and the states they pass around are in ``states``.
 """
 
-import collections
 import copy
 import inspect
 import itertools
 import os
-import sys
 import types
 from typing import (
-  Any, Callable, Dict, Final, List, Optional, Tuple, Type, TypeVar, Union, get_args, get_origin,
+  Callable, Dict, Final, List, Optional, Tuple, Type, Union, get_args, get_origin,
   get_type_hints,
 )
 
 import torch
 
+from ifed._codegen import publish_class
 from ifed.config import (
-  EvalStage, FederatedModel, Flow, Optimizer, TrainEvaluate, _OptimizerBase,
-  _validate_flow,
+  EvalStage, FederatedModel, Flow, Optimizer, TrainEvaluate,
+  _validate_batch_size, _validate_flow,
 )
 from ifed.builder.hooks import (
-  _NAMED_FORWARDS, _NAMED_FORWARDS_FIRST, _SOURCE_TEMPLATES, _asis, _permute, _template_dump, _template_eval,
-  _template_forward, _template_forward_first,
-  _template_load, _template_loss, _template_track,
+  _asis, _collect_dump_template, _collect_load_template, _collect_source_template,
+  _named_forward_template, _tabular_forward_template, _permute, _source_template, _template_dump, _template_eval,
+  _template_load, _template_loss, _template_no_loss, _template_track,
   _template_track_update,
 )
 from ifed.builder import local as _local
 from ifed.metrics import Metrics
-from ifed.builder.strategies import FedAvg, Strategy
+from ifed.agent_schema import AgentSchema
+from ifed.builder.strategies import FedAvg, MetricAgg, Strategy
 from ifed.task import Plan
-from ifed.tokenizer import Tokenizer, _is_tokenizer, _native
 from ifed.types import Dataset
 
-# the net is a submodule, so dump_params() sees `net.fc1.weight`; the wire carries `fc1.weight`
 _SOURCE_SHAPE = "def source(data: MyDataset) -> Rows"
-_TOKENIZER_SHAPE = "def source(data: MyDataset, tok: ifed.Tokenizer) -> Rows"
+# the same source(), written as a module's own method
+_SOURCE_OBJ_SHAPE = "def forward(self, data: MyDataset) -> Rows"
 _LOSS_SHAPE = "def loss(output: Output, target: Target) -> LossValue"
+# a third parameter is the whole Rows dict source() returned, for a loss reading more columns
+_LOSS_ARITIES: Final = (2, 3)
 _EVALUATE_SHAPE = "def evaluate(output: Output, target: Target) -> Scores"
+# build_collect's two halves: what one agent measures, and what the server makes of it
+_MAP_SHAPE = "def map(raw: MyDataset) -> MyStats"
+# the same map, written as a Mapper's own method
+_MAP_OBJ_SHAPE = "def forward(self, raw: MyDataset) -> MyStats"
+_REDUCE_SHAPE = "def reduce(states: List[MyStats]) -> MyServerState"
+# the same reduce, written as a Reducer's own method
+_REDUCE_OBJ_SHAPE = "def reduce(self, states: List[MyStats]) -> MyServerState"
 # what evaluate() may ask for past output and target
 _EVALUATE_EXTRAS: Final = ("data",)
 
+# the net is a submodule, so dump_params() sees `net.fc1.weight`; the wire carries `fc1.weight`
 _PREFIX = "net."
-
-# what the two columns a tokenized field becomes are called by default
-_IDS = "input_ids"
-_MASK = "attention_mask"
 
 # absent, as opposed to a strategy that deliberately sets the slot to None
 _UNSET = object()
@@ -59,7 +64,7 @@ _UNSET = object()
 _PHASES = {
   "init": ("init() -> ServerState", 0),
   "prepare": ("prepare(server_state) -> (AgentState, inter_state)", 1),
-  "aggregate": ("aggregate(agent_states) -> AggrState", 1),
+  "aggregate": ("aggregate(agent_states, *, agent_schema) -> AggrState", 1),
   "finalize": ("finalize(aggr_state, inter_state) -> ServerState", 2),
 }
 
@@ -70,6 +75,40 @@ _builds = itertools.count(1)
 
 # one batch of rows, a tensor per column: 'return data.tensors()'
 Rows = Dict[str, torch.Tensor]
+
+
+class Source(torch.nn.Module):
+  """A source with state: ``__init__`` holds the state, ``forward`` is the ``source()``.
+
+  Subclass it for a transform that carries data -- a tokenizer, a vocabulary, a lookup table,
+  a buffer -- and annotate ``forward`` with the datasets it reads.
+  ``build_train(source=...)`` takes a subclass of this, not a bare ``nn.Module``.
+  """
+
+
+class Mapper(torch.nn.Module):
+  """The agent half of a collect round, with state: ``__init__`` holds it, ``forward`` maps.
+
+  Subclass it and write ``forward(self, raw: MyDataset) -> MyStats``, returning the NamedTuple
+  the agent sends. Whatever ``__init__`` puts on ``self`` -- a column list read off
+  ``MyDataset.schema``, a vocabulary, a threshold table -- is scripted into the compiled model
+  and travels to every agent, which is why this and not a free function is the shape to reach
+  for: a free ``map`` cannot iterate a list constant under TorchScript, while a ``List[str]``
+  set on ``self`` iterates fine.
+  """
+
+
+class Reducer:
+  """The server half of a collect round: ``reduce`` turns the agents' stats into the state.
+
+  Subclass it and write ``reduce(self, states: List[MyStats]) -> MyServerState``, which
+  produces the final server state -- a collect round has no finalize to write after it.
+  It runs on the server as plain Python, never scripted, so it may hold and use anything.
+  Override ``init(self) -> MyServerState`` when the state the task uploads for round one
+  cannot be derived from the annotations, which is what a bare ``torch.Tensor`` field means;
+  ``reduce`` is never handed it, so it is not an accumulator to add into.
+  """
+
 
 # what one evaluate() call measured: 'return {"acc": correct / rows}'. A list of numbers is
 # a histogram: bin counts added up element-wise across agents.
@@ -84,40 +123,8 @@ Target = torch.Tensor
 # the one number loss() returns, still attached to the graph
 LossValue = torch.Tensor
 
-D1 = TypeVar("D1", bound=Dataset, contravariant=True)
-D2 = TypeVar("D2", bound=Dataset, contravariant=True)
-D3 = TypeVar("D3", bound=Dataset, contravariant=True)
-
-# one alias per arity: 'Callable[[Dataset], Rows]' rejects a source() taking a subclass
-_Source1 = Callable[[D1], Rows]
-_Source2 = Callable[[D1, D2], Rows]
-_Source3 = Callable[[D1, D2, D3], Rows]
-# the same three, plus the tokenizer build_train hands whoever asks for it last
-_Source1T = Callable[[D1, Tokenizer], Rows]
-_Source2T = Callable[[D1, D2, Tokenizer], Rows]
-_Source3T = Callable[[D1, D2, D3, Tokenizer], Rows]
-
-SourceFn = Union[
-  # def source(iris: Iris) -> Rows
-  _Source1[Any],
-  # def source(iris: Iris, weather: Weather) -> Rows
-  _Source2[Any, Any],
-  # def source(iris: Iris, weather: Weather, soil: Soil) -> Rows
-  _Source3[Any, Any, Any],
-  # def source(reviews: Reviews, tok: ifed.Tokenizer) -> Rows
-  _Source1T[Any],
-  _Source2T[Any, Any],
-  _Source3T[Any, Any, Any],
-]
-
-# which String() fields are tokenized, and what the two columns each becomes are called
-EmbNames = Union[
-  # ['title', 'body'] -> title_input_ids, title_attention_mask, body_input_ids, ...
-  List[str],
-  Tuple[str, ...],
-  # {'text': ('input_ids', 'attention_mask')} -> those two names, as given
-  Dict[str, Union[Tuple[str, str], List[str]]],
-]
+# def source(iris: Iris, weather: Weather) -> Rows: annotated datasets define every parameter
+SourceFn = Callable[..., Rows]
 
 LossFn = Union[
   # def loss(output: Output, target: Target) -> LossValue
@@ -141,7 +148,7 @@ class Evaluate:
     fn: ``fn(output, target) -> Scores``, plus, by name, a ``data: Rows`` parameter for the
       rest of ``source()``'s columns. Every name it returns must be registered on ``metrics``
       first, which is what says how the score reduces; a name registered with
-      ``register_histogram`` returns a ``List[float]`` of bin counts instead of a number.
+      ``register(histogram=...)`` returns a ``List[float]`` of bin counts instead of a number.
       The stage itself is not passed: to read it, pass ``metrics=`` a ``Metrics``
       subclass whose ``update(output, target, ctx)`` runs alongside.
     holdout: Rows kept out of training and evaluated instead, as a fraction in (0, 1).
@@ -156,174 +163,76 @@ class Evaluate:
     self.at = at
 
 
-# read-only config, so one instance is the default for every build
-_FEDAVG = FedAvg()
-
-
 def build_train(*, net: torch.nn.Module,
-                source: Union[SourceFn, Type[Dataset], torch.nn.Module],
+                source: Union[SourceFn, Source, Type[Dataset]],
                 loss: LossFn,
-                target: Optional[str] = None,
-                features: Optional[List[str]] = None,
-                features_emb: Optional[EmbNames] = None,
+                target: str = "target",
                 batch_size: Optional[int] = 32,
                 shuffle: bool = True,
                 evaluate: Union[Evaluate, EvaluateFn, None] = None,
                 metrics: Optional[Metrics] = None,
-                strategy: Strategy = _FEDAVG,
-                tokenizer: Optional[torch.ScriptObject] = None,
+                strategy: Optional[Strategy] = None,
                 input_dir: Union[str, "os.PathLike", None] = None) -> Plan:
   """Assemble a training ``Plan`` around ``net``, which knows nothing about IFED.
 
-  The floor is a dataset, a net and a loss::
+  Source prepares the named tensors the network reads::
 
-    plan = ifed.build_train(net=MyNet(), source=Iris, loss=Loss.cross_entropy)
+    plan = ifed.build_train(net=MyNet(), source=source, target="label", loss=Loss.cross_entropy)
 
   Args:
     net: The ``nn.Module`` to train, and the plan's name. One instance per build; it becomes
       the ``net`` submodule, and the prefix is stripped again on the wire so the parameters a
       task returns load straight into a fresh ``net`` of the same class. Its own ``forward``
-      decides what it is handed, so nothing about the module has to be written for IFED: one
-      parameter reads the ``features`` columns cat'd into one float tensor, and two or more
-      read the columns their own names match. A model TorchScript cannot compile -- one with
+      parameters read tensors of the same names from a custom Source without reshaping or casting.
+      A model TorchScript cannot compile -- one with
       ``**kwargs``, or a Hugging Face class -- can be handed over already traced:
       ``torch.jit.trace`` keeps its argument names, so the columns still bind by name, and a
       tuple output is read as its first element.
-    source: A ``Dataset`` class, a free ``source(data: MyDataset) -> Dict[str, Tensor]``
-      function, or a stateful ``nn.Module`` whose ``forward`` has that same signature. A
-      module is useful when preprocessing owns scripted configuration such as category
-      vocabularies or normalization factors. A class gets you ``return data.tensors()``, plus
-      ``target`` defaulting to its last numeric field; a function or module can join datasets,
-      rename, or compute columns and must name ``target=`` itself. Either way ``source()``
-      builds what the net reads, so nothing else reshapes the data.
+    source: A ``Dataset`` class, a ``source(data: MyDataset) -> Rows`` function, or an
+      ``ifed.Source`` instance whose ``forward`` is that function. A Dataset class selects
+      every numeric field except ``target``, flattens each row, and concatenates in declaration
+      order into one float tensor. It requires one network argument and rejects string fields.
+      Write a function when you join datasets, encode text, or choose different features.
+      Subclass ``ifed.Source`` when the transform has data behind it -- a tokenizer,
+      a vocabulary, a lookup table, a buffer: the instance becomes the ``src`` submodule, so
+      everything it holds is baked into the compiled model and travels to every agent. Its
+      parameters are not trained -- ``net=`` is what trains and what travels -- so a
+      ``requires_grad`` parameter on it is refused. Either way ``source()`` builds what the
+      net reads, so nothing else reshapes the data.
     loss: ``loss(output, target) -> Tensor``, or the same with a third ``data`` parameter for
       the rest of ``source()``'s columns. ``Loss.cross_entropy``, ``Loss.mse`` and
-      ``Loss.bce`` are shipped. No ``self``: the row count and the mean loss the server
-      needs are counted around the call.
-    target: The schema field the loss reads, and the one field left out of the features.
-      Defaults to the last numeric field when ``source`` is a ``Dataset`` class.
-    features: The schema fields concatenated into the net's input, in order. Defaults to
-      every numeric field except ``target``, and is refused when the net reads the columns
-      by name.
-    features_emb: The ``String()`` fields ``tokenizer=`` turns into token columns, and what
-      the two columns each field becomes are called. It names fields, never columns, and takes
-      either a list or a dict. Omitted, every ``String()`` field the dataset declares is
-      tokenized, in declaration order, into ``<field>_input_ids`` and
-      ``<field>_attention_mask``.
-
-      A **list** -- or a tuple -- picks the fields, and the order it names them is the order
-      they are tokenized in. The columns keep the default names, so ``['body']`` gives
-      ``body_input_ids`` and ``body_attention_mask``, and ``title`` is not tokenized at all::
-
-        features_emb=['body']
-        features_emb=['body', 'title']
-
-      A **dict** picks the same fields and names their columns: the key is the field, the value
-      is the pair ``(ids, mask)``. Both names are given, so nothing is derived::
-
-        features_emb={'text': ('input_ids', 'attention_mask')}
-        features_emb={'title': ('a_input_ids', 'a_mask'),
-                      'body': ('b_input_ids', 'b_mask')}
-
-      Naming the columns is what lets a stock ``forward(input_ids, attention_mask)`` bind while
-      more than one field is tokenized: a parameter finds ``<field>_<name>`` only when exactly
-      one column matches, and the dict gives it the exact name instead.
-
-      Refused, each saying so: a bare string, an empty list or dict, a field the dataset does
-      not declare, a numeric field (those go in ``features=``), the same field twice, a dict
-      entry that is not two names, a column named after a field the dataset declares (it would
-      replace that field's own column), the same column name twice, a column name ``forward``
-      cannot take as a parameter, no ``tokenizer=``, and ``source=`` a function of your own --
-      that one calls ``tokenize()`` itself and names the columns it returns.
+      ``Loss.bce`` are shipped. Return a scalar batch mean; the builder handles row counts
+      and gradient normalization when no local optimizer is used.
+    target: The source output tensor the loss reads; it cannot be a network input.
+      Defaults to ``"target"`` for every source; set it explicitly for another output name.
     batch_size: Samples per batch. ``None`` is the whole dataset in one batch.
     shuffle: Shuffle the training data each epoch.
     evaluate: ``Evaluate(fn, holdout=..., at=...)``, or a bare ``fn`` for its defaults.
       Holding rows out re-orders ``source()``'s rows at random each round, so the holdout
       is not one end of a sorted column.
-    metrics: The accumulator ``evaluate`` measures into, and the one the round's own
-      ``n_sum``/``loss_avg`` are added to. Defaults to ``Metrics()``; pass
+    metrics: The accumulator for training and evaluation metrics. The builder registers
+      ``n`` as a sum and ``loss`` as a weighted average. Defaults to ``Metrics()``; pass
       ``BinaryMetrics()``, ``MulticlassMetrics(n)`` or ``RegressionMetrics()`` to get a
       confusion matrix or an error sum from ``evaluate`` for free. Its
-      ``register_avg/_sum/_min/_max/_histogram(*names)`` declare every name ``evaluate``
-      records and how each reduces, inside the agent and across them:
-      ``Metrics().register_avg("acc").register_max("worst_batch")``.
+      ``register(avg=[...], sum=..., min=..., max=..., histogram=...)`` declares every name
+      ``evaluate`` records and how each reduces, inside the agent and across them:
+      ``Metrics().register(avg=["acc"], max=["worst_batch"])``. Each kind takes a plain list
+      of names; ``histogram=`` maps a name to its bin boundaries, and ``weighted=False`` makes
+      the call's averages count one vote per agent instead of one per row.
     strategy: The object owning the four server phases -- ``init``, ``prepare``,
-      ``aggregate``, ``finalize`` -- and the agents' ``optimizer``, ``local_epochs`` and
-      ``export``. Defaults to ``FedAvg()``. ``FedSgd()`` is the other one
-      shipped; for anything else subclass either and override the phase you want, or write a
-      class with those four methods.
-    tokenizer: An ``ifed.Tokenizer.from_file(...)``, baked into the compiled model, so no
-      tokenizer.json ships to the agents. With ``source=`` a Dataset class every ``String()``
-      field it declares is tokenized for free, into ``<field>_input_ids`` and
-      ``<field>_attention_mask``; with a ``source()`` of your own it arrives as the last
-      parameter, annotated ``ifed.Tokenizer``, and you name the columns yourself. The path it
-      was loaded from is read where you call ``from_file``, not where the build stands. The net
-      is yours, so size its embedding with ``tok.vocab_size()`` and ``tok.pad_id()``; an
-      off-the-shelf ``forward(input_ids, attention_mask)`` finds both columns by name.
+      ``aggregate``, ``finalize`` -- and the agents' ``optimizer`` and ``local_epochs``.
+      Defaults to ``FedAvg()``. ``FedSgd()`` is the other one shipped; for anything else
+      subclass either and override the phase you want, or write a class with those four
+      methods.
     input_dir: The directory the build reads from: it is where the compile step stands, so a
       relative path in the model's ``__init__``, in ``init()`` or in a callback resolves
       against it. Must exist. Defaults to the caller's directory.
   """
-  if not isinstance(net, torch.nn.Module):
-    raise TypeError(f"build_train(net=...) takes an nn.Module, got {type(net).__name__}.")
-  name = _net_name(net)
+  caller = "build_train"
+  name = _resolve_net(net, caller)
+  datasets, shape, source_fn, source_obj, from_class = _resolve_source(source, net, caller)
 
-  if tokenizer is not None and not _is_tokenizer(tokenizer):
-    raise TypeError(
-      f"build_train(tokenizer=...) takes what ifed.Tokenizer.from_file(path, max_len) returns "
-      f"-- a native tokenizer with the tokenizer.json baked in -- got "
-      f"{type(tokenizer).__name__}."
-    )
-
-  # the Dataset metaclass returns a generated view class, so this marker is the only test
-  from_class = getattr(source, "_ifed_dataset", False) is True
-  source_is_module = isinstance(source, torch.nn.Module)
-  if from_class:
-    datasets = (source,)
-    source = None
-  elif source_is_module:
-    _require_source_module(source)
-    datasets, tok_param = _source_datasets(source.forward)
-    if tok_param is not None:
-      raise ValueError(
-        "build_train(source=nn.Module) does not support tokenizer= yet; use a free source() "
-        "function when tokenization is needed."
-      )
-  elif not inspect.isfunction(source):
-    raise TypeError(
-      f"build_train(source=...) takes a plain function '{_SOURCE_SHAPE}', an nn.Module, or "
-      f"a Dataset class to get one for free, got {type(source).__name__}."
-    )
-  else:
-    _require_free_fn("source", source, _SOURCE_SHAPE, (1, 2, 3, 4))
-    datasets, tok_param = _source_datasets(source)
-    if tok_param is not None and tokenizer is None:
-      raise ValueError(
-        f"source() takes {tok_param!r} annotated ifed.Tokenizer and build_train got no "
-        f"tokenizer= to fill it with. Pass tokenizer=ifed.Tokenizer.from_file(path, max_len)."
-      )
-    if tok_param is None and tokenizer is not None:
-      raise ValueError(
-        f"build_train(tokenizer=...) is only reachable through source(), and this one takes "
-        f"no parameter for it. Write '{_TOKENIZER_SHAPE}', where the tokenizer comes last."
-      )
-
-  schema = _field_names(datasets, tensors_only=False)
-  tensor_names = _field_names(datasets, tensors_only=True)
-  text_names = [f for f in schema if f not in tensor_names]
-  auto_tokenized = from_class and tokenizer is not None
-  if auto_tokenized and not text_names:
-    raise ValueError(
-      f"build_train(tokenizer=...) tokenizes the string fields of source=, and "
-      f"{_label(datasets)} declares none: its fields are {schema}. Declare the text as "
-      f"String(), or drop tokenizer=."
-    )
-  emb_names, emb_ids, emb_mask = _resolve_emb(
-    features_emb, from_class, tokenizer, text_names, datasets, schema,
-  )
-  tokenized_names = [c for pair in zip(emb_ids, emb_mask) for c in pair]
-
-  loss_arity = _require_free_fn("loss", loss, _LOSS_SHAPE, (2, 3))
+  loss_arity = _require_free_fn("loss", loss, _LOSS_SHAPE, _LOSS_ARITIES, caller)
   evaluate = Evaluate(evaluate) if callable(evaluate) else evaluate
   if evaluate is not None and not isinstance(evaluate, Evaluate):
     raise TypeError(
@@ -333,211 +242,21 @@ def build_train(*, net: torch.nn.Module,
   evaluate_extras = ()
   if evaluate is not None:
     evaluate_extras = _require_extras(
-      "evaluate", evaluate.fn, _EVALUATE_SHAPE, 2, _EVALUATE_EXTRAS,
+      "evaluate", evaluate.fn, _EVALUATE_SHAPE, 2, _EVALUATE_EXTRAS, caller,
     )
 
-  if target is None and from_class and tensor_names:
-    target = tensor_names[-1]
-  if target is None:
-    raise ValueError(
-      f"build_train needs target=<field name>: the loss reads that field, and it is the one "
-      f"field left out of the features. {_label(datasets)} declares {schema}. It only defaults "
-      f"when source= is a Dataset class."
-    )
-  # a written source() can compute a column, so only the names it cannot produce are refused
-  if from_class and target not in schema:
-    raise ValueError(
-      f"build_train(target={target!r}) is not a field of {_label(datasets)}, whose fields "
-      f"are {schema}, and source= is that class, so source() returns exactly those."
-    )
-  if target in schema and target not in tensor_names:
-    raise ValueError(
-      f"build_train(target={target!r}) is a string field of {_label(datasets)}, and "
-      f"data.tensors() does not return those, so the agent would fail looking the name up. "
-      f"Declare a numeric field for the label, or compute one in source()."
-    )
-
-  if _net_takes_rows(net):
-    raise ValueError(
-      f"{name}.forward is annotated Dict[str, torch.Tensor], which is FederatedModel's own "
-      f"contract rather than a shape build_train fills. Name its parameters after the columns "
-      f"source() returns, up to {max(_NAMED_FORWARDS)} of them, or write the model by hand if "
-      f"it has to read the rows dict itself."
-    )
-  unwrap = _net_returns_tuple(net, name)
-  net_params = _forward_params(net)
-  bound: List[str] = []
-  if len(net_params) > max(_NAMED_FORWARDS):
-    raise ValueError(
-      f"{name}.forward takes {len(net_params)} parameters and build_train fills at most "
-      f"{max(_NAMED_FORWARDS)} by name. Return fewer, wider columns from source(), or write "
-      f"the model by hand."
-    )
-  known = (tensor_names + tokenized_names) if from_class else None
-  # one parameter reads a column only when it names one; with a source() of your own the names
-  # are unknowable, so there a lone parameter is always handed the cat'd tensor
-  lone_column = (
-    len(net_params) == 1 and known is not None
-    and _column_for(net_params[0][0], known) is not None
+  target, bound, unwrap = _resolve_columns(
+    net, from_class, datasets, target, caller,
   )
-  if len(net_params) > 1 or lone_column:
-    bound = _bind_forward(name, net_params, known, target)
-  # only the cat'd tensor has to be float, and only it leaves the string columns behind
-  if auto_tokenized and not bound:
-    raise ValueError(
-      f"build_train(tokenizer=...) tokenized {emb_names} into {sorted(tokenized_names)}, "
-      f"int64 ids an embedding reads, and {name}.forward takes one "
-      f"parameter named {net_params[0][0]!r}, which matches none of them, so it is handed one "
-      f"cat'd float tensor of the numeric fields. Name it after a column: {sorted(known)}."
-    )
-  if bound:
-    if features is not None:
-      how = f"names its columns itself: its parameters read {bound}"
-      raise ValueError(
-        f"build_train(features=...) names the columns that are cat'd into the one tensor "
-        f"forward reads, and {name}.forward {how}. Nothing would read features=, so drop it "
-        f"and pick the columns in {name}.forward, or stop returning them from source()."
-      )
-    feature_names = []
-  elif features is None:
-    feature_names = [f for f in tensor_names if f != target]
-  else:
-    if not isinstance(features, (list, tuple)):
-      raise TypeError(
-        f"build_train(features=...) takes a list of field names, got "
-        f"{type(features).__name__}. Write features=['one_name'] even for a single field."
-      )
-    unknown = [f for f in features if f not in schema]
-    if from_class and unknown:
-      raise ValueError(
-        f"build_train(features=...) names {unknown}, which {_label(datasets)} does not "
-        f"declare; its fields are {schema}. source= is that class, so source() returns "
-        f"exactly those; pass a source() of your own to compute a column."
-      )
-    text = [f for f in features if f in schema and f not in tensor_names]
-    if text:
-      raise ValueError(
-        f"build_train(features=...) names {text}, which {_label(datasets)} declares as string "
-        f"fields. data.tensors() does not return them, so the agent would fail looking the "
-        f"name up. Declare numeric fields for them, or compute them in source()."
-      )
-    if target in features:
-      raise ValueError(
-        f"build_train(features=...) names target={target!r} as a feature, so the net would "
-        f"read the label it is asked to predict. Drop it from features=."
-      )
-    repeated = sorted(f for f, n in collections.Counter(features).items() if n > 1)
-    if repeated:
-      raise ValueError(
-        f"build_train(features=...) names {repeated} more than once, so the net would read the "
-        f"same column twice instead of the field you meant. Name each field once."
-      )
-    feature_names = list(features)
-  if not bound and not feature_names:
-    raise ValueError(
-      f"build_train resolved an empty feature list, so the net would have nothing to read: "
-      f"{_label(datasets)} declares {schema}, target={target!r} is excluded, and string fields "
-      f"do not reach data.tensors(). Pass features= naming numeric fields."
-    )
-
-  if metrics is None:
-    metrics = Metrics()
-  elif not isinstance(metrics, Metrics):
-    raise TypeError(
-      f"build_train(metrics=...) takes an ifed.Metrics -- Metrics(), BinaryMetrics(), "
-      f"MulticlassMetrics(n), RegressionMetrics(), or a subclass of your own -- got "
-      f"{type(metrics).__name__}."
-    )
-  # an accumulator with update() has its own names, so it may legitimately register none
-  if evaluate is not None and not metrics.registered() and not hasattr(type(metrics), "update"):
-    raise ValueError(
-      f"build_train(evaluate=...) records names, and every one of them is registered on "
-      f"metrics= first -- that registration is what says how the score reduces across agents. "
-      f"Nothing is registered on this {type(metrics).__name__}. Pass "
-      f"metrics=Metrics().register_avg('acc'), or register_sum/_min/_max/_histogram."
-    )
-
-  # the weights a server-side step starts from are the ones this net bakes into the model, so
-  # the caller never passes them; copy first, one strategy instance may build more than one plan
-  if getattr(strategy, "seed", _UNSET) is None:
-    strategy = copy.copy(strategy)
-    strategy.seed = {
-      name: value.detach().clone()
-      for name, value in net.named_parameters() if value.requires_grad
-    }
-
-  phases = {}
-  for phase, (shape, arity) in _PHASES.items():
-    fn = getattr(strategy, phase, None)
-    if not callable(fn):
-      raise ValueError(
-        f"build_train(strategy={type(strategy).__name__}) has no callable {phase}(); a strategy "
-        f"owns all four server phases -- init, prepare, aggregate and finalize. Subclass "
-        f"FedAvg or FedSgd and override the one you want to change."
-      )
-    phases[phase] = fn
-    _require_phase_arity(phase, fn, shape, arity)
-  _require_agent_state_annotation(phases["aggregate"])
-
-  optimizer = getattr(strategy, "optimizer", _UNSET)
-  optimizer = Optimizer.Sgd() if optimizer is _UNSET else optimizer
-  local_epochs = getattr(strategy, "local_epochs", 1)
-  export = getattr(strategy, "export", None)
-
-  if optimizer is not None and not isinstance(optimizer, _OptimizerBase):
-    raise TypeError(
-      f"strategy.optimizer takes an Optimizer instance like Optimizer.Sgd(lr=0.01), got "
-      f"{optimizer!r}. None is FedSGD, as everywhere else in the SDK -- agents send raw "
-      f"gradients -- which is what FedSgd sets."
-    )
-  # bool is an int, and 0 or a negative reach the wire as one full batch, same as None
-  if batch_size is not None and (isinstance(batch_size, bool)
-                                 or not isinstance(batch_size, int) or batch_size < 1):
-    raise TypeError(
-      f"build_train(batch_size=...) takes a positive int or None for one full batch, got "
-      f"{batch_size!r}."
-    )
-  if not isinstance(shuffle, bool):
-    raise TypeError(
-      f"build_train(shuffle=...) takes True or False, got {shuffle!r}; anything else reaches "
-      f"the wire as bool(...), so a truthy value would shuffle after you asked it not to."
-    )
-  if export is not None and not callable(export):
-    raise TypeError(
-      f"strategy.export is what task.export(dir) calls, so it takes a callable, got {export!r}."
-    )
-  if input_dir is not None:
-    if not isinstance(input_dir, (str, os.PathLike)):
-      raise TypeError(
-        f"build_train(input_dir=...) is the directory the build reads its files from, so it "
-        f"takes a path, got {input_dir!r}."
-      )
-    input_dir = os.path.realpath(os.fspath(input_dir))
-    if not os.path.isdir(input_dir):
-      raise ValueError(
-        f"build_train(input_dir={input_dir!r}) is not a directory. It is where the build reads "
-        f"its files, so it has to exist before the plan is built."
-      )
+  metrics = _resolve_metrics(metrics, evaluate is not None, caller)
+  if strategy is None:
+    strategy = FedAvg()
+  phases, optimizer, local_epochs = _resolve_training_strategy(strategy, net, caller)
+  _validate_batch_size(batch_size)
+  input_dir = _resolve_input_dir(input_dir, caller)
 
   train_evaluate = None
   if evaluate is not None:
-    if not isinstance(evaluate.holdout, float) or not (0.0 < evaluate.holdout < 1.0):
-      raise ValueError(
-        f"Evaluate(holdout=...) is the fraction of each agent's rows kept out of training and "
-        f"evaluated instead, so it takes a float in (0, 1), got {evaluate.holdout!r}."
-      )
-    try:
-      stage = int(evaluate.at)
-    except (TypeError, ValueError):
-      raise TypeError(
-        f"Evaluate(at=...) takes EvalStage values combined with '|', got {evaluate.at!r}."
-      ) from None
-    if stage < 1 or stage > 7:
-      raise ValueError(
-        f"Evaluate(at=...) takes EvalStage.BEFORE_TRAIN, EvalStage.AFTER_EPOCH, "
-        f"EvalStage.AFTER_TRAIN, or those combined with '|', got {evaluate.at!r}. "
-        f"EvalStage.NONE would schedule nothing, so evaluate= would never run."
-      )
     train_evaluate = TrainEvaluate(stage=evaluate.at, dataset_frac=evaluate.holdout)
 
   flow = Flow.Train(
@@ -547,27 +266,22 @@ def build_train(*, net: torch.nn.Module,
     evaluate=train_evaluate,
   )
   _validate_flow(flow)
-  epochs = int(flow.local_epochs)
 
-  module = _new_module(name)
+  forward = _tabular_forward_template if from_class else _named_forward_template
   methods = {
-    "forward": _install("forward", _forward_template(bound, unwrap)),
+    "forward": _install("forward", forward(bound, unwrap)),
     "loss": _install("loss", _template_loss, {"_IFED_USER_LOSS": loss}),
     "load": _install("load", _template_load),
     "dump": _install("dump", _template_dump),
   }
-  injected = {f"_IFED_D{i}": dataset for i, dataset in enumerate(datasets)}
-  if source is not None and not source_is_module:
-    injected["_IFED_USER_SOURCE"] = (
-      _bind_tokenizer(source) if tokenizer is not None else source
-    )
   # a fresh row order each round is only worth its cost when a holdout is drawn from it
-  injected["_IFED_PERMUTE"] = _permute if evaluate is not None else _asis
+  injected, annotations = _source_injections(
+    datasets,
+    _IFED_USER_SOURCE=source_fn,
+    _IFED_PERMUTE=_permute if evaluate is not None else _asis,
+  )
   methods["source"] = _install(
-    "source",
-    _SOURCE_TEMPLATES[len(datasets) - 1],
-    injected,
-    {f"d{i}": dataset for i, dataset in enumerate(datasets)},
+    "source", _source_template(len(datasets), shape, bound, target, name), injected, annotations,
   )
   if evaluate is not None:
     methods["_track"] = _install(
@@ -578,61 +292,721 @@ def build_train(*, net: torch.nn.Module,
       "evaluate", _template_eval, {"_IFED_USER_EVALUATE": evaluate.fn},
     )
 
+  return _assemble_net(
+    flow=flow,
+    caller=caller,
+    name=name,
+    net=net,
+    methods=methods,
+    datasets=datasets,
+    source_obj=source_obj,
+    metrics=metrics,
+    target=target,
+    batch_size=batch_size,
+    loss_arity=loss_arity,
+    evaluate_extras=evaluate_extras,
+    phases=phases,
+    input_dir=input_dir,
+  )
+
+
+def build_evaluate(*, net: torch.nn.Module,
+                   source: Union[SourceFn, Source, Type[Dataset]],
+                   evaluate: EvaluateFn,
+                   target: str = "target",
+                   batch_size: Optional[int] = 1024,
+                   metrics: Optional[Metrics] = None,
+                   strategy: Optional[Strategy] = None,
+                   input_dir: Union[str, "os.PathLike", None] = None) -> Plan:
+  """Assemble a measuring ``Plan``: every agent scores ``net`` on its own rows, nothing trains.
+
+  The round sends no parameters and returns none -- only the metrics ``evaluate`` records,
+  pooled across the agents::
+
+    plan = ifed.build_evaluate(
+      net=MyNet(), source=source, target="label", evaluate=accuracy,
+      metrics=ifed.Metrics().register(avg=["acc"]),
+    )
+
+  The weights being measured are the ones ``net=`` carries, baked into the compiled model, so
+  load a checkpoint into it before the build to score that checkpoint. Nothing carries
+  forward, so ``submit`` defaults this plan to one iteration: a second round would measure the
+  same weights and its pool would replace the first round's.
+
+  There is no ``loss=``: this flow takes no gradient, so nothing would call it and no ``loss``
+  scalar is reported. ``plan.loss`` is not available either -- build the same net through
+  ``build_train`` to score a loss.
+
+  No stage schedules this round, so a score lands under the plain name ``evaluate`` returned --
+  ``acc``, where ``build_train(evaluate=...)`` reports ``after_train_acc`` -- and the round's
+  ``n`` is the one the accumulator counted, so ``BinaryMetrics``, ``MulticlassMetrics`` and
+  ``RegressionMetrics`` report it while a plain ``Metrics()`` reports none.
+
+  Args:
+    net: The ``nn.Module`` to measure, and the plan's name. Its parameters are not sent and
+      not aggregated, so every agent scores exactly these weights. Each forward parameter reads
+      the tensor of the same name from a custom Source, as in ``build_train``.
+    source: A ``Dataset`` class, a ``source(data: MyDataset) -> Rows`` function, or an
+      ``ifed.Source`` instance whose ``forward`` is that function, exactly as in
+      ``build_train``. No holdout is drawn: every row ``source()`` returns is scored.
+    evaluate: ``evaluate(output, target) -> Scores``, plus, by name, a ``data: Rows``
+      parameter for the rest of ``source()``'s columns. Required -- it is the only thing this
+      round produces -- and a bare function, not ``Evaluate(...)``: ``holdout=`` and ``at=``
+      belong to training. It must return the same names for every agent, every round: the
+      round keeps the largest group of agents whose names match exactly and skips the rest, so
+      a name emitted only when the data asks for it -- ``if hot > 0: scores['rare'] = ...`` --
+      drops whichever agents did not hit that branch. Record every name unconditionally.
+    target: The source output tensor ``evaluate`` reads; it cannot be a network input.
+      Defaults to ``"target"`` for every source; set it explicitly for another output name.
+    batch_size: Rows per forward pass. ``None`` is the whole dataset in one batch, which
+      copies it -- the agent holds the rows twice at peak. A throughput knob here, not a
+      training knob -- nothing steps an optimizer, so the batch only sets how many passes
+      the round makes -- which is why the default is 1024 where ``build_train``'s is 32. It
+      is a trade, not a free win: the pass takes no gradient, but 1024 rows still hold ~32x
+      the activations of 32 on agent hardware you do not pick, so lower it for a net whose
+      layers are wide.
+    metrics: The accumulator ``evaluate`` measures into. Every name ``evaluate`` returns is
+      registered on it first, which is what says how the score reduces across agents:
+      ``Metrics().register(avg=['acc'])``.
+    strategy: The object owning the four server phases. Defaults to ``MetricAgg()``, which pools
+      the metrics and carries no parameters either way. A strategy that averages parameters --
+      ``FedAvg``, ``FedSgd`` -- is not just a poor default: this round sends none, so it finds
+      every agent unusable and the round fails on the server in round one.
+    input_dir: The directory the build reads from. Must exist. Defaults to the caller's
+      directory.
+  """
+  caller = "build_evaluate"
+  name = _resolve_net(net, caller)
+  datasets, shape, source_fn, source_obj, from_class = _resolve_source(source, net, caller)
+
+  if isinstance(evaluate, Evaluate):
+    raise TypeError(
+      f"build_evaluate(evaluate=...) takes the measuring function itself, not "
+      f"Evaluate(fn, holdout=..., at=...): holdout= keeps rows out of training and at= "
+      f"schedules around the epochs, and this flow has neither -- every row is scored, once. "
+      f"Pass the fn, or build_train(evaluate=Evaluate(...)) if you meant to train."
+    )
+  evaluate_extras = _require_extras(
+    "evaluate", evaluate, _EVALUATE_SHAPE, 2, _EVALUATE_EXTRAS, caller,
+  )
+
+  target, bound, unwrap = _resolve_columns(
+    net, from_class, datasets, target, caller,
+  )
+  metrics = _resolve_metrics(metrics, True, caller)
+  if strategy is None:
+    strategy = MetricAgg()
+  phases = _resolve_strategy(strategy, caller)
+  _validate_batch_size(batch_size)
+  input_dir = _resolve_input_dir(input_dir, caller)
+
+  flow = Flow.Evaluate()
+  _validate_flow(flow)
+
+  # no holdout to draw, so the rows reach the measurement as source() left them
+  injected, annotations = _source_injections(
+    datasets, _IFED_USER_SOURCE=source_fn, _IFED_PERMUTE=_asis,
+  )
+
+  forward = _tabular_forward_template if from_class else _named_forward_template
+  methods = {
+    "source": _install(
+      "source", _source_template(len(datasets), shape, bound, target, name), injected, annotations,
+    ),
+    "forward": _install("forward", forward(bound, unwrap)),
+    "loss": _install("loss", _template_no_loss),
+    "_track": _install(
+      "_track",
+      _template_track_update if hasattr(type(metrics), "update") else _template_track,
+    ),
+    "evaluate": _install("evaluate", _template_eval, {"_IFED_USER_EVALUATE": evaluate}),
+    "load": _install("load", _template_load),
+    "dump": _install("dump", _template_dump),
+  }
+
+  return _assemble_net(
+    flow=flow,
+    caller=caller,
+    name=name,
+    net=net,
+    methods=methods,
+    datasets=datasets,
+    source_obj=source_obj,
+    metrics=metrics,
+    target=target,
+    batch_size=batch_size,
+    loss_arity=2,
+    evaluate_extras=evaluate_extras,
+    phases=phases,
+    input_dir=input_dir,
+  )
+
+
+def build_collect(*, map: Union[Callable, Mapper], reduce: Union[Callable, Reducer],
+                  input_dir: Union[str, "os.PathLike", None] = None) -> Plan:
+  """Assemble a collecting ``Plan``: every agent measures its own rows, the server reduces.
+
+  No net, no loss, no gradient. ``map`` runs once per agent over the whole dataset and returns
+  a NamedTuple; ``reduce`` sees one per agent and produces the server state the task hands
+  back::
+
+    class Counts(NamedTuple):
+      rows: int
+      sums: Dict[str, torch.Tensor]
+
+    def count(raw: Iris) -> Counts:
+      width = raw.get_float("sepal_width").tensor()
+      return Counts(rows=raw.len(), sums={"sepal_width": width.sum()})
+
+    def total(states: List[Counts]) -> Counts:
+      return Counts(
+        rows=sum(s.rows for s in states),
+        sums={"sepal_width": sum(s.sums["sepal_width"] for s in states)},
+      )
+
+    plan = ifed.build_collect(map=count, reduce=total)
+
+  Args:
+    map: ``map(raw: MyDataset) -> MyStats``, or an ``ifed.Mapper`` instance whose ``forward``
+      is that. It is scripted and runs on the agent, so it reads the dataset through the view
+      its annotation names and returns a NamedTuple of tensors and numbers. Reach for the
+      ``Mapper`` instance whenever the map needs state -- a column list read off
+      ``MyDataset.schema``, a vocabulary -- because a free function cannot iterate a list
+      constant under TorchScript while state on ``self`` iterates fine. Its parameters never
+      travel, so a ``requires_grad`` one is refused. Return aggregates: what it hands back is
+      sized O(columns), not O(rows), because the server holds every agent's stats at once --
+      ``reduce`` is handed the whole list, so a ``Reducer`` cannot stream them.
+    reduce: ``reduce(states: List[MyStats]) -> MyServerState``, or an ``ifed.Reducer``
+      instance whose ``reduce`` is that. Plain Python on the server, never scripted. What it
+      returns is the final server state, the one ``task.result()`` hands back: there is no
+      finalize to write after it, and saving it is the caller's own business. Each round
+      stands alone -- ``reduce`` sees only the agents of the round it runs in, and its return
+      replaces the state instead of being added to it, so nothing accumulates across rounds,
+      which is why ``submit`` defaults this plan to one iteration. It is also the whole server
+      side, and the trust boundary with it: none of the guards ``FedAvg`` and ``MetricAgg`` apply
+      run here -- no non-finite value skipped, no majority key filter, no outlier weight cap,
+      no ``max_skipped`` budget -- and its return is the result, so there is no next round to
+      recover in. One agent sending ``inf`` reaches ``task.result()`` unless ``reduce`` checks.
+      Round one starts from an empty ``MyServerState`` derived from its annotations; override
+      ``Reducer.init`` to name the uploaded state yourself.
+    input_dir: The directory the build reads from: a relative path in the ``Mapper``'s
+      ``__init__`` or in ``Reducer.init`` resolves against it. Must exist. Defaults to the
+      caller's directory.
+  """
+  caller = "build_collect"
+  mapper = map
+  datasets, shape, map_fn, map_obj, stats = _resolve_map(mapper, caller)
+  reduce_fn, server_state_cls, init_fn = _resolve_reduce(reduce, stats, caller)
+  input_dir = _resolve_input_dir(input_dir, caller)
+
+  flow = Flow.Collect()
+  _validate_flow(flow)
+
+  injected, annotations = _source_injections(datasets, _IFED_USER_MAP=map_fn)
+
+  methods = {
+    "source": _install(
+      "source", _collect_source_template(len(datasets), shape), injected, annotations,
+    ),
+    # forward, loss and evaluate stay absent keys: the collect flow refuses them by name
+    "load": _install(
+      "load", _collect_load_template(), {"_IFED_STATS": stats}, {"state": stats},
+    ),
+    "dump": _install(
+      "dump", _collect_dump_template(), {"_IFED_STATS": stats}, {"return": stats},
+    ),
+  }
+
+  _empty_state(stats, caller)
+
+  def __init__(self):
+    FederatedModel.__init__(self, flow=flow)
+    if map_obj is not None:
+      _refuse_trainable_source(map_obj, caller)
+      self.src = map_obj
+    self.stash = _empty_state(stats, caller)
+
+  return _assemble(
+    caller=caller,
+    name=_collect_name(mapper),
+    methods=methods,
+    datasets=datasets,
+    attributes={"__init__": __init__, "__annotations__": {"stash": stats}},
+    phases=_collect_phases(stats, server_state_cls, reduce_fn, init_fn, caller),
+    input_dir=input_dir,
+  )
+
+
+def _resolve_net(net, caller: str) -> str:
+  """``net=``'s one shape, and the name it gives the plan and the generated class."""
+  if not isinstance(net, torch.nn.Module):
+    raise TypeError(f"{caller}(net=...) takes an nn.Module, got {type(net).__name__}.")
+  return _net_name(net)
+
+
+def _resolve_source(source, net, caller: str):
+  """``source=``'s three shapes: a Dataset class, a written function, or a source module."""
+  # the Dataset metaclass returns a generated view class, so this marker is the only test
+  from_class = getattr(source, "_ifed_dataset", False) is True
+  source_obj = None
+  source_fn = None
+  if from_class:
+    datasets = (source,)
+  elif isinstance(source, torch.nn.Module):
+    source_obj = source
+    datasets = _source_module(source_obj, net, caller)
+  elif not inspect.isfunction(source):
+    raise TypeError(
+      f"{caller}(source=...) takes a Dataset class, a plain function '{_SOURCE_SHAPE}', or "
+      f"an ifed.Source instance whose forward is that function, got {source!r}."
+    )
+  else:
+    source_fn = source
+    # shape only, no ceiling: _source_datasets reads whatever datasets the annotations name
+    _free_fn_arity("source", source, _SOURCE_SHAPE, None, caller)
+    datasets = _source_datasets(source, caller)
+  shape = "class" if from_class else "obj" if source_obj is not None else "fn"
+  return datasets, shape, source_fn, source_obj, from_class
+
+
+def _source_injections(datasets, **named):
+  """What the generated ``source()``'s text names: one global per dataset, plus ``named``.
+
+  ``named`` carries the written hook and the row-order wrapper, each skipped when it is None --
+  there is nothing to inject for a source object, whose ``self.src(...)`` is a submodule call.
+  Returns the globals and the parameter annotations ``_install`` needs.
+  """
+  injected = {f"_IFED_D{i}": dataset for i, dataset in enumerate(datasets)}
+  injected.update({name: fn for name, fn in named.items() if fn is not None})
+  return injected, {f"d{i}": dataset for i, dataset in enumerate(datasets)}
+
+
+def _resolve_columns(net, from_class: bool, datasets, target: str, caller: str):
+  """Resolve the target and the named tensors passed to the network."""
+  name = _net_name(net)
+  schema = _field_names(datasets, tensors_only=False)
+  tensor_names = _field_names(datasets, tensors_only=True)
+  if not isinstance(target, str):
+    raise TypeError(f"{caller}(target=...) takes a tensor name, got {type(target).__name__}.")
+  if not target:
+    raise ValueError(f"{caller}(target=...) needs a non-empty tensor name.")
+  # a written source() can compute a column, so only the names it cannot produce are refused
+  if from_class and target not in schema:
+    raise ValueError(
+      f"{caller}(target={target!r}) is not a field of {_label(datasets)}, whose fields "
+      f"are {schema}, and source= is that class, so source() returns exactly those."
+    )
+  if from_class and target in schema and target not in tensor_names:
+    raise ValueError(
+      f"{caller}(target={target!r}) is a string field of {_label(datasets)}, and "
+      f"data.tensors() does not return those, so the agent would fail looking the name up. "
+      f"Declare a numeric field for the label, or compute one in source()."
+    )
+
+  if _net_takes_rows(net):
+    raise ValueError(
+      f"{name}.forward is annotated Dict[str, torch.Tensor], which is FederatedModel's own "
+      f"contract rather than a shape {caller} fills. Name its parameters after the columns "
+      f"source() returns, or write the model by hand if it has to read the rows dict itself."
+    )
+  unwrap = _net_returns_tuple(net, name, caller)
+  net_params = _forward_params(net)
+  if from_class:
+    strings = [field for field in schema if field not in tensor_names]
+    if strings:
+      raise ValueError(
+        f"{caller}(source={_label(datasets)}) cannot concatenate string fields {strings}. "
+        f"Use a Source function or instance to encode or exclude them."
+      )
+    if len(net_params) != 1:
+      raise ValueError(
+        f"{caller}(source={_label(datasets)}) needs a network with exactly one tensor argument; "
+        f"{name}.forward takes {len(net_params)}. Use a Source function or instance for named inputs."
+      )
+    bound = [field for field in tensor_names if field != target]
+    if not bound:
+      raise ValueError(
+        f"{caller}(source={_label(datasets)}) has no feature fields after excluding target={target!r}."
+      )
+  else:
+    bound = _bind_forward(name, net_params, target)
+  return target, bound, unwrap
+
+
+def _resolve_metrics(metrics, needs_registered: bool, caller: str):
+  """The accumulator the round's own numbers land in, and the scores a written hook records."""
+  if metrics is None:
+    metrics = Metrics()
+  elif not isinstance(metrics, Metrics):
+    raise TypeError(
+      f"{caller}(metrics=...) takes an ifed.Metrics -- Metrics(), BinaryMetrics(), "
+      f"MulticlassMetrics(n), RegressionMetrics(), or a subclass of your own -- got "
+      f"{type(metrics).__name__}."
+    )
+  # an accumulator with update() has its own names, so it may legitimately register none
+  if needs_registered and not metrics.registered() and not hasattr(type(metrics), "update"):
+    raise ValueError(
+      f"{caller}(evaluate=...) records names, and every one of them is registered on "
+      f"metrics= first -- that registration is what says how the score reduces across agents. "
+      f"Nothing is registered on this {type(metrics).__name__}. Pass "
+      f"metrics=Metrics().register(avg=['acc']), or sum=/min=/max=/histogram=."
+    )
+  return metrics
+
+
+def _resolve_training_strategy(strategy, net, caller: str):
+  """The four server phases off the strategy object, plus the three agent-side slots it owns."""
+  # Copy before deriving a seed because one strategy instance may build several plans.
+  if getattr(strategy, "seed", _UNSET) is None:
+    strategy = copy.copy(strategy)
+    strategy.seed = {
+      name: value.detach().clone()
+      for name, value in net.named_parameters() if value.requires_grad
+    }
+
+  optimizer = getattr(strategy, "optimizer", _UNSET)
+  optimizer = Optimizer.Sgd() if optimizer is _UNSET else optimizer
+  local_epochs = getattr(strategy, "local_epochs", 1)
+
+  return _resolve_strategy(strategy, caller), optimizer, local_epochs
+
+
+def _resolve_strategy(strategy, caller: str):
+  """Resolve and validate the four server phase callbacks."""
+  phases = {}
+  for phase, (shape, arity) in _PHASES.items():
+    fn = getattr(strategy, phase, None)
+    if not callable(fn):
+      raise ValueError(
+        f"{caller}(strategy={type(strategy).__name__}) has no callable {phase}(); a strategy "
+        f"owns all four server phases -- init, prepare, aggregate and finalize. Subclass "
+        f"FedAvg or FedSgd and override the one you want to change."
+      )
+    phases[phase] = fn
+    _require_phase_arity(phase, fn, shape, arity)
+  _require_agent_state_annotation(phases["aggregate"])
+
+  return phases
+
+
+def _resolve_input_dir(input_dir, caller: str):
+  """Where the build reads its files from, resolved to an absolute directory that exists."""
+  if input_dir is None:
+    return None
+  if not isinstance(input_dir, (str, os.PathLike)):
+    raise TypeError(
+      f"{caller}(input_dir=...) is the directory the build reads its files from, so it "
+      f"takes a path, got {input_dir!r}."
+    )
+  input_dir = os.path.realpath(os.fspath(input_dir))
+  if not os.path.isdir(input_dir):
+    raise ValueError(
+      f"{caller}(input_dir={input_dir!r}) is not a directory. It is where the build reads "
+      f"its files, so it has to exist before the plan is built."
+    )
+  return input_dir
+
+
+def _resolve_map(mapper, caller: str):
+  """``map=``'s two shapes: a written function, or a ``Mapper`` whose ``forward`` is one."""
+  if isinstance(mapper, torch.nn.Module):
+    datasets, stats = _mapper_module(mapper, caller)
+    return datasets, "obj", None, mapper, stats
+  if not inspect.isfunction(mapper):
+    raise TypeError(
+      f"{caller}(map=...) takes a plain function '{_MAP_SHAPE}', or an ifed.Mapper instance "
+      f"whose forward is that function, got {mapper!r}."
+    )
+  # shape only, no ceiling: _source_datasets reads whatever datasets the annotations name
+  _free_fn_arity("map", mapper, _MAP_SHAPE, None, caller)
+  datasets = _source_datasets(mapper, caller, kw="map", shape=_MAP_SHAPE)
+  stats = _state_return(mapper, "map", _MAP_SHAPE, caller)
+  return datasets, "fn", mapper, None, stats
+
+
+def _mapper_module(mapper: torch.nn.Module, caller: str):
+  """The datasets and the stats class a ``Mapper``'s ``forward`` annotates, once it passes."""
+  label = type(mapper).__name__
+  if isinstance(mapper, torch.jit.ScriptModule):
+    raise TypeError(
+      f"{caller}(map=...) takes an unscripted ifed.Mapper and got a scripted or traced module. "
+      f"The datasets and the stats class are read off its forward annotations, which a "
+      f"ScriptModule no longer carries. Pass the module itself -- {caller} scripts it."
+    )
+  if not isinstance(mapper, Mapper):
+    raise TypeError(
+      f"{caller}(map=...) takes a module that subclasses ifed.Mapper, and {label} subclasses "
+      f"nn.Module directly. ifed.Mapper is what marks a module as the agent's map: its forward "
+      f"is called once per round over the whole dataset, and everything it holds is scripted "
+      f"into the compiled model. Write 'class {label}(ifed.Mapper)'."
+    )
+  if type(mapper).forward is torch.nn.Module.forward:
+    raise ValueError(
+      f"{label} subclasses ifed.Mapper and defines no forward, and forward is the method "
+      f"{caller} calls as the map -- the name on the class is forward, not map. Write "
+      f"'{_MAP_OBJ_SHAPE}' on it."
+    )
+  _refuse_trainable_source(mapper, caller)
+  forward = type(mapper).forward
+  datasets = _source_datasets(forward, caller, skip_self=True, kw="map", shape=_MAP_OBJ_SHAPE)
+  return datasets, _state_return(forward, "map", _MAP_OBJ_SHAPE, caller)
+
+
+def _resolve_reduce(reduce, stats, caller: str):
+  """``reduce=``'s two shapes, the server state it returns, and the state round one starts from."""
+  if isinstance(reduce, Reducer):
+    label = type(reduce).__name__
+    if not callable(getattr(type(reduce), "reduce", None)):
+      raise ValueError(
+        f"{label} subclasses ifed.Reducer and defines no reduce, and reduce is the method "
+        f"{caller} calls to turn the agents' stats into the server state. Write "
+        f"'{_REDUCE_OBJ_SHAPE}' on it."
+      )
+    fn, shape = reduce.reduce, _REDUCE_OBJ_SHAPE
+  elif not inspect.isfunction(reduce):
+    raise TypeError(
+      f"{caller}(reduce=...) takes a plain function '{_REDUCE_SHAPE}', or an ifed.Reducer "
+      f"instance whose reduce is that function, got {reduce!r}."
+    )
+  else:
+    fn, shape = reduce, _REDUCE_SHAPE
+  _require_free_fn("reduce", fn, shape, (1,), caller)
+  _reduce_states(fn, stats, shape, caller)
+  server_state_cls = _state_return(fn, "reduce", shape, caller)
+
+  init = getattr(reduce, "init", None) if isinstance(reduce, Reducer) else None
+  if init is not None:
+    if not callable(init):
+      raise TypeError(
+        f"{type(reduce).__name__}.init is what names the state round one starts from, so it "
+        f"takes a method 'def init(self) -> {server_state_cls.__name__}', got {init!r}."
+      )
+    _require_phase_arity("init", init, _PHASES["init"][0], 0)
+    return fn, server_state_cls, init
+  empty = _empty_state(server_state_cls, caller, server_state=True)
+
+  def init_empty():
+    return copy.deepcopy(empty)
+
+  init_empty.__annotations__ = {"return": server_state_cls}
+  return fn, server_state_cls, init_empty
+
+
+def _reduce_states(fn, stats, shape: str, caller: str) -> None:
+  """``reduce``'s parameter carries what the agents send, so it names the map's own return."""
+  hints = _hints(fn, "reduce", caller)
+  name = list(inspect.signature(fn).parameters)[0]
+  hint = hints.get(name)
+  args = get_args(hint) if get_origin(hint) is list else ()
+  if not args:
+    raise ValueError(
+      f"{caller} decodes each agent's state from reduce()'s own annotation, so its parameter "
+      f"takes 'List[{stats.__name__}]'; {name!r} is annotated {_type_label(hint)}. Write "
+      f"'{shape}'."
+    )
+  if args[0] is not stats:
+    raise ValueError(
+      f"{caller}(reduce=...) reads 'List[{_type_label(args[0])}]' and map= returns "
+      f"{stats.__name__}, so the agents would send one class and the server decode another. "
+      f"Annotate reduce()'s parameter 'List[{stats.__name__}]'."
+    )
+
+
+def _state_return(fn, kw: str, shape: str, caller: str) -> type:
+  """The NamedTuple a hook returns: the class the wire codec and the round are typed by."""
+  returned = _hints(fn, kw, caller).get("return")
+  if not _is_namedtuple(returned):
+    raise ValueError(
+      f"{caller}({kw}=...) is called as '{shape}', and the class it returns is the one the "
+      f"round carries, so it is annotated with a NamedTuple -- that shape is what the codec "
+      f"rebuilds an instance from. This one returns {_type_label(returned)}. Write "
+      f"'class MyState(NamedTuple): ...' and annotate the return with it."
+    )
+  return returned
+
+
+def _hints(fn, kw: str, caller: str) -> dict:
+  try:
+    return get_type_hints(fn)
+  except Exception as e:
+    raise ValueError(
+      f"{caller}({kw}=...) could not resolve the type hints of "
+      f"'{getattr(fn, '__qualname__', fn)}': {e}"
+    ) from e
+
+
+def _is_namedtuple(cls) -> bool:
+  return isinstance(cls, type) and issubclass(cls, tuple) and hasattr(cls, "_fields")
+
+
+def _type_label(hint) -> str:
+  return getattr(hint, "__name__", None) or str(hint).replace("typing.", "")
+
+
+def _collect_name(mapper) -> str:
+  """The plan's name, and the generated class's: the Mapper's class or the map's own name."""
+  if isinstance(mapper, torch.nn.Module):
+    return type(mapper).__name__
+  return mapper.__name__
+
+
+def _collect_phases(stats, server_state_cls, reduce_fn, init, caller: str) -> dict:
+  """A collect round's four phases: the agents map, ``reduce`` is the whole server side."""
+
+  def prepare(server_state):
+    # an empty MyStats, not the server state: load()'s annotation types the wire codec
+    return _empty_state(stats, caller), server_state
+
+  def finalize(aggr_state, inter_state):
+    return aggr_state
+
+  # read by the adapters to decode each state off disk, so they carry the classes themselves
+  prepare.__annotations__ = {
+    "server_state": server_state_cls, "return": Tuple[stats, server_state_cls],
+  }
+  finalize.__annotations__ = {
+    "aggr_state": server_state_cls,
+    "inter_state": server_state_cls,
+    "return": server_state_cls,
+  }
+  return {"init": init, "prepare": prepare, "aggregate": reduce_fn, "finalize": finalize}
+
+
+# what an empty field is, by the annotation that names it
+_EMPTY_SCALARS = {bool: False, int: 0, float: 0.0, str: ""}
+
+# Optional[X] is spelled two ways, and get_origin gives a different one for each
+_UNION_ORIGINS = (Union, types.UnionType)
+
+
+def _empty_state(cls, caller: str, *, server_state: bool = False):
+  """The empty instance of a state class, derived one field at a time off its annotations.
+
+  ``server_state`` is the class ``reduce`` returns, whose empty instance is the state round one
+  really starts from; without it this is the agents' stats class, which nothing reads empty.
+  """
+  try:
+    hints = get_type_hints(cls)
+  except Exception as e:
+    raise ValueError(
+      f"{caller} starts the round from an empty {cls.__name__} and could not resolve its "
+      f"annotations: {e}"
+    ) from e
+  return cls(*[
+    _empty_value(cls, field, hints.get(field), caller, server_state) for field in cls._fields
+  ])
+
+
+def _empty_value(cls, field: str, hint, caller: str, server_state: bool):
+  origin = get_origin(hint)
+  if origin is dict:
+    return {}
+  if origin is list:
+    return []
+  if origin in _UNION_ORIGINS and type(None) in get_args(hint):
+    return None
+  if isinstance(hint, type) and hint in _EMPTY_SCALARS:
+    return _EMPTY_SCALARS[hint]
+  if _is_namedtuple(hint):
+    return _empty_state(hint, caller, server_state=server_state)
+  # nothing reads the stash before map= fills it, so an empty tensor needs no shape there
+  if hint is torch.Tensor and not server_state:
+    return torch.zeros(0)
+  if hint is torch.Tensor:
+    why = "an empty tensor is a shape, and nothing here can pick the shape you meant"
+  else:
+    why = "nothing here can say what an empty one is"
+  more = ""
+  if server_state:
+    more = (
+      f" A server-state field has one more way out: 'def init(self) -> {cls.__name__}' on an "
+      f"ifed.Reducer names the starting value yourself."
+    )
+  raise ValueError(
+    f"{caller} starts the round from an empty {cls.__name__} and cannot derive one for "
+    f"{field!r}, which is annotated {_type_label(hint)}: {why}. Declare the field "
+    f"Optional[{_type_label(hint)}], which is None until the first round fills it, or a "
+    f"Dict[...], List[...], int, float, bool or str.{more}"
+  )
+
+
+def _assemble_net(*, flow, caller: str, name: str, net, methods: dict, datasets, source_obj,
+                  metrics, target: str, batch_size: Optional[int],
+                  loss_arity: int, evaluate_extras: tuple,
+                  phases: dict, input_dir) -> Plan:
+  """Assemble the model state used by training and evaluation."""
+  trains = isinstance(flow, Flow.Train)
+  if trains:
+    metrics._register_required({"n": "sum", "loss": "avg"})
+
   def __init__(self):
     FederatedModel.__init__(self, flow=flow, batch_size=batch_size)
     self.net = net
-    self.source_module = source if source_is_module else torch.nn.Identity()
+    if source_obj is not None:
+      _refuse_trainable_source(source_obj, caller)
+      self.src = source_obj
     self.metrics = metrics
-    self.features = list(feature_names)
-    for index, column in enumerate(bound):
-      setattr(self, f"arg{index}", column)
     self.target = target
     self.prefix = _PREFIX
-    self.epochs = epochs
-    self.loss_data = loss_arity == 3
     self.eval_data = "data" in evaluate_extras
-    self.has_tok = tokenizer is not None
-    self.from_class = from_class
-    self.source_is_module = source_is_module
-    self.emb = list(emb_names)
-    self.emb_ids = list(emb_ids)
-    self.emb_mask = list(emb_mask)
-    if tokenizer is not None:
-      self.tok = tokenizer
-    self.register_buffer("rows", torch.zeros(1))
-    self.register_buffer("loss_sum", torch.zeros(1))
+    self.from_obj = source_obj is not None
+    self.trains = trains
+    if trains:
+      self.loss_data = loss_arity == 3
+      self.gradients = flow.optimizer is None
+      self.register_buffer("rows", torch.zeros(1))
+      self.register_buffer("loss_sum", torch.zeros(1))
+      self.register_buffer("seen", torch.zeros(1))
+
+  annotations = {
+    # Final, so each name is a constant the dict lookup in forward compiles against
+    "target": Final[str],
+    "prefix": Final[str],
+    # Final, so the templates' data-or-no-data branch folds away before TorchScript sees it
+    "eval_data": Final[bool],
+    "from_obj": Final[bool],
+    "trains": Final[bool],
+  }
+  if trains:
+    annotations["loss_data"] = Final[bool]
+    annotations["gradients"] = Final[bool]
 
   attributes = {
     "__init__": __init__,
-    "__module__": module.__name__,
-    # underscored, so entry.py leaves them out of the TorchScript surface
-    "_ifed_local": _local.Spec(datasets=tuple(datasets), batch_size=batch_size),
-    "_ifed_loss": classmethod(_local.loss),
-    # the weights round one starts from when the server carries none; it is already a submodule,
-    # so this is the same object under a name Plan.init_state reaches without instantiating
+    # Plan.init_state reaches the baked round-one weights without instantiating the model.
     "_ifed_net": net,
     # TorchScript reads Final off the class annotations, which is what makes these constants
-    "__annotations__": {
-      "features": Final[List[str]],
-      # Final, so each name is a constant the dict lookup in forward compiles against
-      **{f"arg{index}": Final[str] for index in range(len(bound))},
-      "target": Final[str],
-      "prefix": Final[str],
-      "epochs": Final[int],
-      # Final, so the templates' data-or-no-data branch folds away before TorchScript sees it
-      "loss_data": Final[bool],
-      "eval_data": Final[bool],
-      "has_tok": Final[bool],
-      "from_class": Final[bool],
-      "source_is_module": Final[bool],
-      "emb": Final[List[str]],
-      "emb_ids": Final[List[str]],
-      "emb_mask": Final[List[str]],
-    },
+    "__annotations__": annotations,
+  }
+  # plan.loss runs the plan's own forward and loss, and only a training flow has both
+  if trains:
+    attributes["_ifed_local"] = _local.Spec(datasets=tuple(datasets), batch_size=batch_size)
+    attributes["_ifed_loss"] = classmethod(_local.loss)
+  schema = AgentSchema(
+    state_type=get_type_hints(methods["dump"])["return"],
+    params={name: (tuple(value.shape), value.dtype)
+            for name, value in net.named_parameters() if trains and value.requires_grad},
+    metrics=metrics.metric_schema(),
+  )
+  return _assemble(
+    caller=caller, name=name, methods=methods, datasets=datasets, attributes=attributes,
+    phases=phases, input_dir=input_dir, agent_schema=schema,
+  )
+
+
+def _assemble(*, caller: str, name: str, methods: dict, datasets, attributes: dict,
+              phases: dict, input_dir, agent_schema=None) -> Plan:
+  """Create the generated model class and attach its server callbacks to a plan."""
+  module = _new_module(name)
+  attributes = {
+    "__module__": module.__name__,
+    "_ifed_caller": caller,
+    "_ifed_datasets": tuple(datasets),
+    **attributes,
     **methods,
   }
   model = type(name, (FederatedModel,), attributes)
-  setattr(module, name, model)
+  publish_class(module, model)
 
   return Plan(
     model=model,
@@ -640,113 +1014,80 @@ def build_train(*, net: torch.nn.Module,
     prepare=phases["prepare"],
     aggregate=phases["aggregate"],
     finalize=phases["finalize"],
-    export=export,
-    input_dir=input_dir,
+    input_dir=input_dir, agent_schema=agent_schema,
   )
 
 
-def _resolve_emb(features_emb, from_class, tokenizer, text_names, datasets, schema):
-  """The ``String()`` fields the generated ``source()`` tokenizes, and the columns each becomes.
-
-  Returns the field names in the order they are tokenized, and the ids and mask column name
-  each one writes, as three lists of the same length.
-  """
-  if features_emb is None:
-    fields = list(text_names) if from_class and tokenizer is not None else []
-    return fields, [f"{f}_{_IDS}" for f in fields], [f"{f}_{_MASK}" for f in fields]
-  if not isinstance(features_emb, (list, tuple, dict)):
+def _source_module(source: torch.nn.Module, net: Optional[torch.nn.Module], caller: str) -> list:
+  """The datasets a source module's ``forward`` annotates, once the module itself passes."""
+  label = type(source).__name__
+  if source is net:
+    raise ValueError(
+      f"{caller} got the same {label} as net= and source=, and the two have different jobs: "
+      f"net= is trained and its parameters travel to the agents and back every round, while "
+      f"source= only turns a dataset into columns and is baked into the model. Pass source= a "
+      f"module of its own, a 'def source(data: MyDataset) -> Rows' function, or the Dataset "
+      f"class to get one for free."
+    )
+  if isinstance(source, torch.jit.ScriptModule):
     raise TypeError(
-      f"build_train(features_emb=...) takes a list of String() field names, or a dict naming "
-      f"the columns each field becomes, got {type(features_emb).__name__}. Write "
-      f"features_emb=['text'] even for a single field."
+      f"{caller}(source=...) takes an unscripted ifed.Source and got a scripted or traced "
+      f"module. source()'s datasets are read off its forward annotations, which a ScriptModule "
+      f"no longer carries, and a trace could never have run on a Dataset view in the first "
+      f"place. Pass the module itself -- {caller} scripts it. Only net= takes a traced "
+      f"module."
     )
-  fields = list(features_emb)
-  if not from_class:
+  if not isinstance(source, Source):
+    raise TypeError(
+      f"{caller}(source=...) takes a module that subclasses ifed.Source, and {label} "
+      f"subclasses nn.Module directly. ifed.Source is what marks a module as the transform "
+      f"rather than the net: its forward is called as source(), its state is baked into the "
+      f"compiled model, and its parameters never travel. Write 'class {label}(ifed.Source)'."
+    )
+  if type(source).forward is torch.nn.Module.forward:
     raise ValueError(
-      f"build_train(features_emb={fields}) names the fields the generated "
-      f"source() tokenizes, and source= is a function of your own. Call "
-      f"data.<field>.tokenize(tok) in it and name the columns it returns."
+      f"{label} subclasses ifed.Source and defines no forward, and forward is the method "
+      f"{caller} calls as source() -- the name on the class is forward, not source. Write "
+      f"'def forward(self, data: MyDataset) -> Dict[str, torch.Tensor]' on it."
     )
-  if tokenizer is None:
+  _refuse_trainable_source(source, caller)
+  forward = type(source).forward
+  datasets = _source_datasets(forward, caller, skip_self=True)
+  returned = get_type_hints(forward).get("return")
+  if get_origin(returned) is not dict or get_args(returned) != (str, torch.Tensor):
     raise ValueError(
-      f"build_train(features_emb={fields}) needs a tokenizer to turn those "
-      f"fields into token columns. Pass tokenizer=ifed.Tokenizer.from_file(path, max_len)."
+      f"{label}.forward is what {caller} calls as source(), so it is annotated "
+      f"'-> Dict[str, torch.Tensor]' -- one tensor per column, the ifed.Rows alias -- and this "
+      f"one is not. Write 'def forward(self, data: MyDataset) -> Dict[str, torch.Tensor]'."
     )
-  if not fields:
-    empty = "{}" if isinstance(features_emb, dict) else "[]"
-    raise ValueError(
-      f"build_train(features_emb={empty}) names no field, so nothing would be tokenized. Name "
-      f"a String() field, or drop features_emb= to tokenize every one of them."
-    )
-  unknown = [f for f in fields if f not in schema]
-  if unknown:
-    raise ValueError(
-      f"build_train(features_emb=...) names {unknown}, which {_label(datasets)} does not "
-      f"declare; its fields are {schema}."
-    )
-  numeric = [f for f in fields if f not in text_names]
-  if numeric:
-    raise ValueError(
-      f"build_train(features_emb=...) names {numeric}, which {_label(datasets)} declares as "
-      f"numeric fields. Only String() fields are tokenized; its string fields are "
-      f"{text_names}. Pass numeric fields as features= instead."
-    )
-  repeated = sorted(f for f, n in collections.Counter(fields).items() if n > 1)
-  if repeated:
-    raise ValueError(
-      f"build_train(features_emb=...) names {repeated} more than once, so the same field "
-      f"would be tokenized twice into the same columns. Name each field once."
-    )
-  ids, mask = _emb_columns(features_emb, fields)
-  columns = ids + mask
-  clash = sorted({c for c in columns if c in schema})
-  if clash:
-    raise ValueError(
-      f"build_train(features_emb=...) would write {clash}, which {_label(datasets)} declares "
-      f"as fields of its own, so the token column would replace the field's. Name the columns "
-      f"something else."
-    )
-  collided = sorted(c for c, n in collections.Counter(columns).items() if n > 1)
-  if collided:
-    raise ValueError(
-      f"build_train(features_emb=...) gives {collided} to more than one column, so one would "
-      f"overwrite the other. Every column carries its own name."
-    )
-  unreadable = sorted(c for c in columns if not c.isidentifier())
-  if unreadable:
-    raise ValueError(
-      f"build_train(features_emb=...) names the columns {unreadable}, which forward cannot "
-      f"take as parameter names, so nothing could read them. Name them like identifiers."
-    )
-  return fields, ids, mask
+  return datasets
 
 
-def _emb_columns(features_emb, fields):
-  """The ids and mask column each field writes: the defaults, or the two names a dict gives."""
-  if not isinstance(features_emb, dict):
-    return [f"{f}_{_IDS}" for f in fields], [f"{f}_{_MASK}" for f in fields]
-  ids, mask = [], []
-  for field in fields:
-    names = features_emb[field]
-    if (isinstance(names, (list, tuple)) and len(names) == 2
-        and all(isinstance(n, str) for n in names)):
-      ids.append(names[0])
-      mask.append(names[1])
-    else:
-      # one name would leave the mask's to a rule the line does not show
-      shown = f"({names!r}, {_MASK!r})" if isinstance(names, str) else "('<ids>', '<mask>')"
-      raise TypeError(
-        f"build_train(features_emb=...) gives {field!r} {names!r}, and a dict gives each field "
-        f"the two column names it becomes: {field!r}: {shown}."
-      )
-  return ids, mask
-
-
-def _forward_template(bound: List[str], unwrap: bool):
-  """``forward``'s two shapes: the columns its parameters name, or one cat'd feature tensor."""
-  if bound:
-    return (_NAMED_FORWARDS_FIRST if unwrap else _NAMED_FORWARDS)[len(bound)]
-  return _template_forward_first if unwrap else _template_forward
+def _refuse_trainable_source(source: torch.nn.Module, caller: str) -> None:
+  """Checked again in the model's ``__init__``: the caller still holds the module by reference."""
+  trainable = [n for n, p in source.named_parameters() if p.requires_grad]
+  if not trainable:
+    return
+  name = trainable[0]
+  kw = "map" if caller == "build_collect" else "source"
+  tail = (
+    "so this one is baked into model.pt, shipped to every agent and then never trained and "
+    "never aggregated. Drop it, or call requires_grad_(False) on it if it is a fixed table."
+  )
+  if caller == "build_collect":
+    why = "a collect round takes no gradient and carries no parameters either way, " + tail
+  elif caller == "build_evaluate":
+    why = "a measuring round takes no gradient and sends no parameters, " + tail
+  else:
+    why = (
+      f"source= transforms and net= trains, so only net's parameters are seeded, sent and "
+      f"aggregated. The net.* dump filter drops this one, so round 2 fails with \"state "
+      f"carries no parameter 'src.{name}'\". Move it into net=, or call "
+      f"requires_grad_(False) on it if it is a fixed table."
+    )
+  raise ValueError(
+    f"{caller}({kw}={type(source).__name__}) holds the trainable parameter {name!r}: {why}"
+  )
 
 
 def _net_schema(net):
@@ -763,7 +1104,7 @@ def _net_name(net) -> str:
   return str(schema.arguments[0].type).split(".")[-1]
 
 
-def _net_returns_tuple(net, name: str) -> bool:
+def _net_returns_tuple(net, name: str, caller: str) -> bool:
   """Whether ``forward``'s outputs arrive as a tuple, as a traced model's do."""
   schema = _net_schema(net)
   if schema is None:
@@ -774,18 +1115,17 @@ def _net_returns_tuple(net, name: str) -> bool:
   if returned == "Tensor":
     return False
   raise ValueError(
-    f"{name}.forward returns {returned}, and build_train reads either one tensor or the first "
+    f"{name}.forward returns {returned}, and {caller} reads either one tensor or the first "
     f"element of a tuple. A Hugging Face model returns a tuple once its config has "
     f"return_dict=False, so set that before you trace it."
   )
 
 
-def _forward_params(net) -> List[Tuple[str, bool]]:
-  """``forward``'s parameters after ``self``, each with whether it has a default."""
+def _forward_params(net) -> List[str]:
+  """The positional tensor arguments of the network's forward method."""
   schema = _net_schema(net)
   if schema is not None:
-    # a trace keeps only the arguments it was traced with, so every one of them is required
-    return [(a.name, a.has_default_value()) for a in schema.arguments[1:]]
+    return [a.name for a in schema.arguments[1:]]
   forward = getattr(type(net), "forward", None)
   if forward is None:
     return []
@@ -794,78 +1134,21 @@ def _forward_params(net) -> List[Tuple[str, bool]]:
   except Exception:
     return []
   return [
-    (p.name, p.default is not inspect.Parameter.empty)
-    for p in params
+    p.name for p in params
     if p.name != "self" and p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
   ]
 
 
-def _column_for(param: str, columns: Optional[List[str]]) -> Optional[str]:
-  """The column a parameter reads: its own name, or the one field prefixing it."""
-  if columns is None:
-    return param
-  if param in columns:
-    return param
-  # 'input_ids' also finds the tokenizer's '<field>_input_ids', as long as one field has it
-  suffixed = [c for c in columns if c.endswith("_" + param)]
-  return suffixed[0] if len(suffixed) == 1 else None
-
-
-def _bind_forward(name: str, params: List[Tuple[str, bool]], columns: Optional[List[str]],
-                  target: str) -> List[str]:
-  """The column each of ``forward``'s parameters reads, by its own name.
-
-  ``columns`` is None for a ``source()`` of your own, whose keys are not knowable here, and the
-  parameter names are then taken as the column names unchecked.
-  """
-  resolved = [_column_for(param, columns) for param, _ in params]
-  taken = 0
-  while taken < len(resolved) and resolved[taken] is not None:
-    taken += 1
-  later = [params[i][0] for i in range(taken, len(params)) if resolved[i] is not None]
-  if later:
-    raise ValueError(
-      f"{name}.forward takes {params[taken][0]!r}, which matches no column, before {later}, "
-      f"which do. build_train fills the parameters in order and cannot skip one, so move the "
-      f"unmatched ones last, or name the column {params[taken][0]!r} in source()."
-    )
-  unmatched = [
-    param for index, (param, has_default) in enumerate(params)
-    if resolved[index] is None and not has_default
-  ]
-  if unmatched:
-    param = unmatched[0]
-    suffixed = [c for c in (columns or []) if c.endswith("_" + param)]
-    fields = sorted(c[: -len(param) - 1] for c in suffixed)
-    if len(suffixed) > 1:
-      # several '<field>_<param>' means the columns are what to narrow, not the parameter
-      named = (f"{fields[0]!r}: ({param!r}, '<mask>')" if param.endswith(_IDS)
-               else f"{fields[0]!r}: ('<ids>', {param!r})")
-      advice = (
-        f"Pass features_emb=['{fields[0]}'] to tokenize one of {fields}, "
-        f"features_emb={{{named}}} to call that column {param!r} outright, or rename the "
-        f"parameter after the column it means."
-      )
-    else:
-      advice = f"Rename the parameter, or return {param!r} from a source() of your own."
-    raise ValueError(
-      f"{name}.forward reads its columns by parameter name, and {param!r} matches none of "
-      f"{sorted(columns or [])}"
-      + (f" (nor exactly one '<field>_{param}': {sorted(suffixed)})" if suffixed else "")
-      + f". {advice}"
-    )
-  bound = [column for column in resolved[:taken] if column is not None]
-  if not bound:
-    raise ValueError(
-      f"{name}.forward resolved no columns at all, so the net would read nothing. Name its "
-      f"parameters after the columns source() returns."
-    )
-  if target in bound:
+def _bind_forward(name: str, params: List[str], target: str) -> List[str]:
+  """Custom Sources supply one tensor per declared network argument."""
+  if not params:
+    raise ValueError(f"{name}.forward needs at least one named tensor argument.")
+  if target in params:
     raise ValueError(
       f"{name}.forward takes a parameter that reads target={target!r}, so the net would be "
       f"handed the label it is asked to predict. Drop that parameter."
     )
-  return bound
+  return params
 
 
 def _net_takes_rows(net) -> bool:
@@ -906,70 +1189,93 @@ def _install(attr: str, template, inject: Optional[dict] = None,
   return built
 
 
-def _require_source_module(source: torch.nn.Module) -> None:
-  """Validate the bound ``forward`` method of a stateful source module."""
-  try:
-    params = list(inspect.signature(source.forward).parameters.values())
-  except (TypeError, ValueError):
-    raise TypeError(
-      f"build_train(source=nn.Module) could not read {type(source).__name__}.forward."
-    ) from None
-  _require_arity(
-    f"build_train(source={type(source).__name__}).forward", params,
-    _SOURCE_SHAPE, 1, len(_SOURCE_TEMPLATES),
-  )
-
-
-def _require_free_fn(kw: str, fn, shape: str, arities: Tuple[int, ...]) -> int:
+def _require_free_fn(kw: str, fn, shape: str, arities: Optional[Tuple[int, ...]],
+                     caller: str) -> int:
   """A caller's own hook takes no ``self``: it is a free function, the wrapper has the self."""
+  taken = _free_fn_arity(kw, fn, shape, arities, caller)
+  if arities is not None and taken not in arities:
+    raise _wrong_arity(kw, shape, arities, taken, caller)
+  return taken
+
+
+def _free_fn_arity(kw: str, fn, shape: str, arities: Optional[Tuple[int, ...]],
+                   caller: str) -> int:
+  """The same shape check without the ceiling; ``arities`` of None is one parameter or more."""
   if not callable(fn):
-    raise TypeError(f"build_train({kw}=...) takes a function '{shape}', got {fn!r}.")
+    raise TypeError(f"{caller}({kw}=...) takes a function '{shape}', got {fn!r}.")
   if isinstance(fn, staticmethod):
     fn = fn.__func__
   try:
-    params = list(inspect.signature(fn).parameters.values())
+    signature = inspect.signature(fn)
+    params = list(signature.parameters.values())
   except (TypeError, ValueError):
     raise TypeError(
-      f"build_train({kw}=...) takes a plain function '{shape}', and the signature of "
+      f"{caller}({kw}=...) takes a plain function '{shape}', and the signature of "
       f"{fn!r} could not be read."
     ) from None
   if params and params[0].name == "self":
     raise ValueError(
-      f"build_train({kw}=...) is called as '{shape}' and takes no self: it is a plain "
+      f"{caller}({kw}=...) is called as '{shape}' and takes no self: it is a plain "
       f"function, not a method of the model. Drop the self parameter."
     )
-  taken = [p for p in params if p.kind is not p.KEYWORD_ONLY]
-  star = next((p for p in taken if p.kind is p.VAR_POSITIONAL), None)
+  taken = [p for p in params if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)]
+  star = next((p for p in params if p.kind is p.VAR_POSITIONAL), None)
   if star is not None:
     raise ValueError(
-      f"build_train({kw}=...) is called as '{shape}', and the one it got takes *{star.name}, "
+      f"{caller}({kw}=...) is called as '{shape}', and the one it got takes *{star.name}, "
       f"which does not say how many arguments it wants -- so write the parameters out, "
-      f"{' or '.join(str(a) for a in arities)} of them."
+      f"{_arity_phrase(arities)} of them."
     )
-  if len(taken) not in arities:
-    raise ValueError(
-      f"build_train({kw}=...) is called as '{shape}' -- "
-      f"{' or '.join(str(a) for a in arities)} parameters -- and the one it got takes "
-      f"{len(taken)}."
-    )
+  if len(taken) < (1 if arities is None else min(arities)):
+    raise _wrong_arity(kw, shape, arities, len(taken), caller)
+  _require_positional_call(f"{caller}({kw}=...)", signature, len(taken), shape)
   return len(taken)
 
 
-def _require_extras(kw: str, fn, shape: str, fixed: int, allowed: Tuple[str, ...]) -> tuple:
+def _require_positional_call(what: str, signature: inspect.Signature, arity: int,
+                             shape: str, **kwargs) -> None:
+  try:
+    signature.bind(*([None] * arity), **kwargs)
+  except TypeError as error:
+    raise ValueError(
+      f"{what} is called as '{shape}' with {arity} positional arguments: {error}. "
+      f"Use the shown signature."
+    ) from None
+
+
+def _wrong_arity(kw: str, shape: str, arities: Optional[Tuple[int, ...]], taken: int,
+                 caller: str) -> ValueError:
+  """The one arity complaint, so the floor and the ceiling read the same."""
+  return ValueError(
+    f"{caller}({kw}=...) is called as '{shape}' -- {_arity_phrase(arities)} parameters -- "
+    f"and the one it got takes {taken}."
+  )
+
+
+def _arity_phrase(arities: Optional[Tuple[int, ...]]) -> str:
+  """``None`` is the unbounded shape: one parameter per dataset, of which there is no ceiling."""
+  if arities is None:
+    return "one or more"
+  return " or ".join(str(a) for a in arities)
+
+
+def _require_extras(kw: str, fn, shape: str, fixed: int, allowed: Tuple[str, ...],
+                    caller: str) -> tuple:
   """The parameters past the fixed ones are opt-ins, taken by name so their order is free."""
-  _require_free_fn(kw, fn, shape, tuple(range(fixed, fixed + len(allowed) + 1)))
+  _require_free_fn(kw, fn, shape, tuple(range(fixed, fixed + len(allowed) + 1)), caller)
   if isinstance(fn, staticmethod):
     fn = fn.__func__
   extras = [p.name for p in inspect.signature(fn).parameters.values()][fixed:]
   unknown = [name for name in extras if name not in allowed]
   if unknown:
     raise ValueError(
-      f"build_train({kw}=...) is called as '{shape}', and past its first {fixed} parameters it "
+      f"{caller}({kw}=...) is called as '{shape}', and past its first {fixed} parameters it "
       f"only fills ones named {', '.join(allowed)} -- {', '.join(unknown)} would never be "
       f"filled. Rename the parameter, or drop it."
     )
   if len(set(extras)) != len(extras):
-    raise ValueError(f"build_train({kw}=...) names {extras} and one of those twice.")
+    raise ValueError(f"{caller}({kw}=...) names {extras} and one of those twice.")
+  _require_positional_call(f"{caller}({kw}=...)", inspect.signature(fn), fixed + len(extras), shape)
   return tuple(name for name in allowed if name in extras)
 
 
@@ -986,28 +1292,18 @@ def _require_agent_state_annotation(fn) -> None:
     f"the aggregate phase decodes each agent's state from its own annotation, so its first "
     f"parameter takes a generic like 'list[AgentState]'; "
     f"{getattr(fn, '__qualname__', fn)} annotates it {hint!r}. Write "
-    f"'def aggregate(self, agent_states: list[AgentState]) -> AggrState'."
+    f"'def aggregate(self, agent_states: list[AgentState], *, agent_schema) -> AggrState'."
   )
 
 
 def _require_phase_arity(phase: str, fn, shape: str, arity: int) -> None:
   """A phase is called by position, so a wrong arity would only surface mid-round."""
   try:
-    params = list(inspect.signature(fn).parameters.values())
+    signature = inspect.signature(fn)
   except (TypeError, ValueError):
     return
-  _require_arity(f"the {phase} phase", params, shape, arity, arity)
-
-
-def _require_arity(what: str, params: list, shape: str, least: int, most: Optional[int]) -> None:
-  if any(p.kind is p.VAR_POSITIONAL or p.kind is p.VAR_KEYWORD for p in params):
-    return
-  taken = [p for p in params if p.kind is not p.KEYWORD_ONLY]
-  needed = [p for p in taken if p.default is p.empty]
-  if len(taken) < least or (most is not None and len(needed) > most):
-    raise ValueError(
-      f"{what} is called as '{shape}', and the one it got takes {len(taken)} parameters."
-    )
+  kwargs = {"agent_schema": None} if phase == "aggregate" else {}
+  _require_positional_call(f"the {phase} phase", signature, arity, shape, **kwargs)
 
 
 def _new_module(name: str) -> types.ModuleType:
@@ -1015,88 +1311,54 @@ def _new_module(name: str) -> types.ModuleType:
   module = types.ModuleType("_ifed_built_" + name + "_" + str(next(_builds)))
   # a fabricated path would make the module look sourceless to inspect and to cloudpickle
   module.__file__ = __file__
-  sys.modules[module.__name__] = module
   return module
 
 
-def _source_datasets(source) -> Tuple[list, Optional[str]]:
-  """The ``Dataset`` subclasses ``source()`` annotates, in order, and its tokenizer parameter."""
-  params = list(inspect.signature(source).parameters)
+def _source_datasets(source, caller: str, *, skip_self: bool = False, kw: str = "source",
+                     shape: Optional[str] = None) -> list:
+  """The ``Dataset`` subclasses the source annotates, in order; ``forward`` has ``self`` first."""
+  if shape is None:
+    shape = _SOURCE_OBJ_SHAPE if skip_self else _SOURCE_SHAPE
+  signature = inspect.signature(source)
+  if skip_self:
+    signature = signature.replace(parameters=list(signature.parameters.values())[1:])
+  params = list(signature.parameters)
+  if not params:
+    raise _wrong_arity(kw, shape, None, 0, caller)
+  _require_positional_call(f"{caller}({kw}=...)", signature, len(params), shape)
   try:
     hints = get_type_hints(source)
   except Exception as e:
     raise ValueError(
-      f"build_train could not resolve the type hints of "
+      f"{caller} could not resolve the type hints of "
       f"'{getattr(source, '__name__', source)}': {e}"
     ) from e
   found = []
   other = []
-  tok_param = None
   for param in params:
     hint = hints.get(param)
-    if _is_tokenizer_hint(hint):
-      if param != params[-1]:
-        raise ValueError(
-          f"build_train hands source() the tokenizer last, and this one declares {param!r} "
-          f"before {params[-1]!r}. Write '{_TOKENIZER_SHAPE}'."
-        )
-      tok_param = param
-      continue
     if getattr(hint, "_ifed_dataset", False) is not True:
       other.append(param)
       continue
     if hint in found:
       raise ValueError(
-        f"build_train(source=...) annotates {hint.__name__} twice. Datasets are bound by class "
+        f"{caller}({kw}=...) annotates {hint.__name__} twice. Datasets are bound by class "
         f"name, so declare {hint.__name__} once and read every field off that parameter."
       )
     found.append(hint)
   if not found:
     raise ValueError(
-      f"build_train reads the dataset off source()'s annotation and "
+      f"{caller} reads the dataset off {kw}()'s annotation and "
       f"'{getattr(source, '__name__', source)}' annotates none. Write it as "
-      f"'{_SOURCE_SHAPE}', where MyDataset subclasses ifed.Dataset."
+      f"'{shape}', where MyDataset subclasses ifed.Dataset."
     )
   if other:
     raise ValueError(
-      f"build_train(source=...) declares {other}, which annotate no Dataset, and the entry "
+      f"{caller}({kw}=...) declares {other}, which annotate no Dataset, and the entry "
       f"binds every parameter to a Dataset by name. Annotate them with Dataset subclasses "
       f"or drop them."
     )
-  if len(found) > len(_SOURCE_TEMPLATES):
-    raise ValueError(
-      f"build_train(source=...) annotates {len(found)} datasets and joins at most "
-      f"{len(_SOURCE_TEMPLATES)}. Read the rest through a dataset of their own."
-    )
-  return found, tok_param
-
-
-def _is_tokenizer_hint(hint) -> bool:
-  """``ifed.Tokenizer`` is the annotation to write; the native class resolves to a ScriptClass."""
-  return hint is Tokenizer or isinstance(hint, torch.ScriptClass)
-
-
-def _bind_tokenizer(source):
-  """The user's ``source()`` under TorchScript, where ``ifed.Tokenizer`` is the native class.
-
-  TorchScript reads the annotation out of the function's own source text, so the name that
-  text spells has to resolve to the native class rather than to the plain Python one.
-  """
-  native = _native()
-  inject = {"Tokenizer": native, "ifed": _IfedShim(native)}
-  return _install(getattr(source, "__name__", "source"), source, inject)
-
-
-class _IfedShim:
-  """The ``ifed`` module with the native tokenizer in the plain class's place."""
-
-  def __init__(self, native):
-    self.Tokenizer = native
-
-  def __getattr__(self, name):
-    import ifed
-
-    return getattr(ifed, name)
+  return found
 
 
 def _field_names(datasets: list, *, tensors_only: bool) -> list:

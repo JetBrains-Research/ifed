@@ -1,4 +1,4 @@
-from typing import Dict, List, NamedTuple, Optional
+from typing import Dict, List, NamedTuple, Optional, Tuple, Union
 
 import torch
 import torch.nn as nn
@@ -52,6 +52,53 @@ class Metrics(nn.Module):
   _histograms: Dict[str, List[float]]
   _histogram_edges: Dict[str, List[float]]
   _reserved: Dict[str, bool]
+  def register(
+      self,
+      *,
+      avg: Optional[List[str]] = ...,
+      sum: Optional[List[str]] = ...,
+      min: Optional[List[str]] = ...,
+      max: Optional[List[str]] = ...,
+      histogram: Union[List[str], Dict[str, List[float]], None] = ...,
+      weighted: bool = ...,
+  ) -> "Metrics":
+    """Register every name ``evaluate()`` returns, under the way it reduces across agents.
+
+    ``avg``, ``sum``, ``min`` and ``max`` take a plain list of names. ``histogram`` maps a name
+    to the ``len(counts) + 1`` bin boundaries its score counts into --
+    ``histogram={"latency": [0.0, 0.5, 1.0]}`` -- and a plain list of names counts the bins with
+    no axis behind them.
+
+    ``weighted`` says how the call's ``avg`` names pool, since only an average carries a weight:
+    ``True``, the default, weights every score by the rows behind it, so the mean is exact over
+    the population; ``False`` gives every call and every agent one vote. It covers the whole
+    call, so a plan wanting both registers twice, and ``weighted=False`` with no ``avg`` name
+    to apply to raises ``TypeError``.
+
+    Returns ``self``, and raises ``ValueError`` for a name already registered another way.
+
+    Example::
+
+      metrics = Metrics().register(avg=["acc"], sum=["hits"])
+    """
+    ...
+  def registered(self) -> List[str]:
+    """The names ``track`` accepts, which is what ``evaluate()`` is allowed to return."""
+    ...
+  def metric_schema(self) -> Dict[str, Union[str, Tuple[float, ...], None]]:
+    """Build-time metric definitions: scalar reductions, histogram edges, or None for axis-free bins."""
+    ...
+  def track(
+      self, name: str, value: Union[float, int, List[float]], ctx: EvalContext,
+      weight: float = 1.0,
+  ) -> None:
+    """Record one score under the reduction ``register`` gave that name.
+
+    ``value`` is a number, or the bin counts for a name registered as a histogram.
+    ``weight`` is read only by a row-weighted ``avg``. An unregistered name raises
+    ``ValueError``; the builder calls this for every name ``evaluate()`` returns.
+    """
+    ...
   def track_avg(self, name: str, value: float, ctx: EvalContext, weight: float = 1.0) -> None:
     """Track a scalar averaged across calls (sum of ``value * weight`` / sum of ``weight``).
 
@@ -156,7 +203,7 @@ class BinaryMetrics(Metrics):
     ``accuracy``, ``precision``, ``recall``, ``f1``, ``fpr``, ``fnr``, ``tnr``
     and ``roc_auc`` + ``pr_auc`` when the histogram is present. The derived bundle
     holds only scalars; the histogram survives on the aggregated bundle across the
-    ``+=`` merge (read it in ``export()`` to plot the curve).
+    ``+=`` merge (read it from ``task.result()`` to plot the curve).
 
   The histogram bins ``sigmoid(logit)`` by label; because the bins sum across
   agents, both pooled AUCs are exact up to bin resolution (≈1e-3 at 100, ≈1e-4
@@ -334,20 +381,25 @@ def aggregate_metrics(
   Strips suffixes from result keys. Histograms sum element-wise across agents
   (raising ``ValueError`` on mismatched lengths).
 
-  Every bundle must carry the same ``scalars``, ``histograms`` and ``avg_weights``
-  key sets; a ragged bundle raises ``ValueError`` naming the divergent keys and
-  the bundles that hold or lack them.
+  Every bundle must carry the same ``histograms`` keys; surviving bundles must
+  also agree on ``scalars`` and ``avg_weights`` keys.
+
+  Malformed histogram boundaries skip the entire bundle with a ``RuntimeWarning``.
+  Boundaries must be finite, strictly increasing, and have ``len(counts) + 1`` entries.
+  Only the largest group agreeing on boundaries is pooled; a tie or no survivors
+  raises ``ValueError``. Missing boundaries form their own group.
 
   Raises ``ValueError`` if the same base name has different suffixes
   (e.g., both ``x_sum`` and ``x_avg``).
 
   Returns ``(bundle, weights)`` where weights are the per-agent row counts
   reported as ``n`` with ``track_sum`` (``n_sum``): the round's own ``n`` --
-  the count the gradient was taken over -- and only if no agent reports one,
+  every row the agent holds -- and only if no agent reports one,
   the latest evaluation stage's ``n`` as a proxy, which tracks dataset size
   only while every agent evaluates the same fraction. An ``n`` tracked with
   any other reduction does not qualify, and the whole population falls back
-  to uniform ``1.0`` weights.
+  to uniform ``1.0`` weights. Weights retain input order, with ``0.0`` for skipped
+  bundles, so ``weighted_fedavg`` excludes their model updates too.
 
   Example::
 
@@ -374,7 +426,8 @@ def weighted_fedavg(
   Normalizes ``weights`` to sum to 1, then returns a weighted sum of
   the parameter dicts.
 
-  Weights are row counts, one per agent in the same order.
+  Weights are row counts, one per agent in the same order. Zero-weight agents
+  are skipped before selecting a parameter schema if positive-weight agents survive.
 
   An agent result the average cannot use is skipped, with a
   ``RuntimeWarning`` naming which and why, so one broken agent cannot fail

@@ -44,6 +44,7 @@ jobs:
       build_needed: ${{ steps.resolve.outputs.build_needed }}
       tests_needed: ${{ steps.resolve.outputs.tests_needed }}
       huge_needed: ${{ steps.resolve.outputs.huge_needed }}
+      sdk_needed: ${{ steps.resolve.outputs.sdk_needed }}
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
@@ -282,6 +283,78 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  test-sdk:
+    name: Test (Python SDK)
+    needs: affected
+    if: needs.affected.outputs.sdk_needed == 'true'
+    runs-on: ubuntu-latest-8-cores-x64
+    timeout-minutes: 45
+    env:
+      LIBTORCH_VARIANT: cpu
+      PYTEST_ADDOPTS: --junitxml=test-results/sdk.xml
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Set up JDK
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3  # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947  # v4.4.3
+        with:
+          cache-read-only: true
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: engine/pytorch/python/uv.lock
+
+      - name: Install native toolchain
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends cmake unzip
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # stable @ 2026-09-03
+
+      - name: Fingerprint native toolchain
+        id: toolchain
+        run: |
+          fingerprint=$({ cat /etc/os-release; c++ --version; cmake --version; rustc --version; java -version 2>&1; } | sha256sum | cut -d ' ' -f 1)
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+
+      - name: Restore native bridge
+        id: bridge-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
+        with:
+          path: engine/pytorch/agent/build/native-libs
+          key: sdk-bridge-v1-${{ runner.os }}-${{ runner.arch }}-cpu-${{ steps.toolchain.outputs.fingerprint }}-${{ hashFiles('engine/pytorch/agent/src/main/cpp/**', 'engine/pytorch/agent/CMakeLists.txt', 'engine/pytorch/agent/build.gradle.kts', 'buildSrc/src/**', 'buildSrc/build.gradle.kts', 'buildSrc/settings.gradle.kts', 'build.gradle.kts', 'settings.gradle.kts', 'gradle.properties', 'gradle/**', 'gradlew', 'engine/pytorch/python/Makefile', '.github/workflows/ci.yaml') }}
+
+      - name: Build native bridge
+        if: steps.bridge-cache.outputs.cache-hit != 'true'
+        run: make -C engine/pytorch/python build-native
+
+      - name: Save native bridge
+        if: steps.bridge-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
+        with:
+          path: engine/pytorch/agent/build/native-libs
+          key: ${{ steps.bridge-cache.outputs.cache-primary-key }}
+
+      - name: Test
+        run: make -C engine/pytorch/python sync test
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: test-reports-sdk
+          path: engine/pytorch/python/test-results/sdk.xml
+          if-no-files-found: ignore
+          retention-days: 14
+
   test-huge:
     name: Test (huge)
     needs: [affected, build]
@@ -294,6 +367,9 @@ jobs:
       && needs.affected.outputs.huge_needed == 'true'
     runs-on: ubuntu-latest-8-cores-x64
     timeout-minutes: 150
+    env:
+      COMPOSE_PARALLEL_LIMIT: '1'
+      COMPOSE_BAKE: 'false'
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
@@ -377,7 +453,7 @@ jobs:
 
   ci-ok:
     name: CI OK
-    needs: [affected, versions, build, test, test-huge]
+    needs: [affected, versions, build, test, test-sdk, test-huge]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

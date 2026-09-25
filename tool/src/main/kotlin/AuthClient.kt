@@ -143,6 +143,8 @@ class AuthClient(
   ): Credentials {
     val token = mapper.readValue<TokenResponse>(body)
     return Credentials(
+      clientId = clientId,
+      clientSecret = clientSecret,
       accessToken = token.accessToken,
       refreshToken = token.refreshToken ?: fallbackRefreshToken,
       idToken = token.idToken ?: fallbackIdToken,

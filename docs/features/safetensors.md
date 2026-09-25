@@ -21,7 +21,7 @@ Typical use: outputs of training pipelines (embeddings, encoded features) where 
 
 ## Example
 
-[pytorch-safetensors](../../examples/pytorch-safetensors/README.md) — Iris safetensors file.
+[Data sources](../tasks/data-sources.md#safetensors) — Safetensors agent configuration.
 
 ## Reference
 

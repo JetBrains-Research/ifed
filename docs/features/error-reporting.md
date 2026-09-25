@@ -13,7 +13,7 @@ DATASET_UNAVAILABLE  ENGINE_CRASH  NETWORK  TIMEOUT  OUT_OF_MEMORY
 SANDBOX_FAILURE  CHECKSUM_FAILED  INVALID_CONFIG  UNKNOWN
 ```
 
-Counts surface in `ifed task status` and `ifed task run` (including `--resume`).
+Counts surface in `ifed task status`, Kotlin `ifed task run`, and the Python remote task handle's `errors()` method.
 
 **Live progress.** `task run` (including `task run --resume`) renders a Mordant-framed live panel by default — iteration progress, agent counts, error counts. Force single-line carriage-return output with `--plain` (also automatic when stdout is not a TTY):
 
@@ -33,7 +33,7 @@ Only logs emitted **during task execution** are forwarded; idle/polling logs are
 
 ## Example
 
-Live behavior shows up on any example run via `ifed task run`. For log streaming and remote-cluster errors, see [Tasks: running](../tasks/running.md).
+Kotlin runs show this in `ifed task run`; Python scripts expose remote status through their task handles. For log streaming and remote-cluster errors, see [Tasks: running](../tasks/running.md).
 
 ## Reference
 

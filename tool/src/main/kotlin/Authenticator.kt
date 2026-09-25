@@ -15,7 +15,7 @@ object Authenticator {
   private const val GOOGLE_CLIENT_SECRET = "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"
 
   private val credentialsFile = File(System.getProperty("user.home"), ".ifed/credentials.json")
-  private val auth = AuthClient(GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET)
+  private val auth by lazy { AuthClient(GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET) }
 
   suspend fun getCredentials(): Credentials {
     val existing = Credentials.load(credentialsFile)
@@ -25,8 +25,9 @@ object Authenticator {
       }
 
       if (existing.refreshToken != null) {
-        //println("Refreshing credentials...")
-        val refreshed = auth.refresh(existing.refreshToken, existing.idToken)
+        val refreshed = AuthClient(existing.clientId, existing.clientSecret).use {
+          it.refresh(existing.refreshToken, existing.idToken)
+        }
         refreshed.save(credentialsFile)
         return refreshed
       }

@@ -29,7 +29,7 @@ Schema is mandatory — values are typed.
 
 ## Example
 
-[pytorch-inline-values](../../examples/pytorch-inline-values/README.md) — Iris records inline in YAML.
+[pytorch-text-session](../../examples/pytorch-text-session/README.md) — inline review text and labels.
 [kotlin-inline-values](../../examples/kotlin-inline-values/README.md) — Kotlin equivalent.
 
 ## Reference

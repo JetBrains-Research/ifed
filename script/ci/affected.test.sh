@@ -198,6 +198,13 @@ check "a workflow change deploys nothing" \
   '[.affected, .any, .unowned]' \
   '[[],false,[]]'
 
+for path in engine/pytorch/python/test-wheels.sh engine/pytorch/python/wheel-smoke.py; do
+  check "wheel test tooling triggers SDK tests without deployment: $path" \
+    "$path" \
+    '[.affected, .unowned, .sdk_needed]' \
+    '[[],[],true]'
+done
+
 check_fails "an ignored path that ships inside a deployable is fatal" \
   'artifactStorage/gcp/server/src/main/kotlin/Main.kt' \
   "$SHADOW_FIXTURE" \
@@ -227,7 +234,33 @@ check "docs-only marks nothing" \
 check "output shape is stable" \
   $'engine/pytorch/python/sdk/ifed/__init__.py\nengine/pytorch/agent/src/main/cpp/training_loop.cpp' \
   '[(keys_unsorted | sort), .deploy, .libs, .tool, .bridge, .wheels, .bumps]' \
-  '[["affected","any","bridge","build_needed","bumps","changed","deploy","huge_needed","libs","shadowed","tests_needed","tool","unowned","wheels"],["tool"],["ifed-sdk"],true,true,true,[{"name":"ifed-sdk","file":"engine/pytorch/python/VERSION","format":"plain"}]]'
+  '[["affected","any","bridge","build_needed","bumps","changed","deploy","huge_needed","libs","sdk_needed","shadowed","tests_needed","tool","unowned","wheels"],["tool"],["ifed-sdk"],true,true,true,[{"name":"ifed-sdk","file":"engine/pytorch/python/VERSION","format":"plain"}]]'
+
+# SDK gating is independent of the JVM/deployment closure.
+for path in engine/pytorch/python/sdk/src/ifed/task.py \
+            engine/pytorch/python/sdk/tests/test_builder.py \
+            engine/pytorch/python/uv.lock \
+            engine/pytorch/agent/src/main/cpp/training_loop.cpp \
+            engine/pytorch/agent/CMakeLists.txt \
+            engine/pytorch/agent/build.gradle.kts \
+            examples/pytorch-text-session/tokenizer.json \
+            buildSrc/src/main/kotlin/kotlin-jvm.gradle.kts \
+            .github/workflows/ci.yaml script/ci/affected.jq; do
+  check "SDK runs for $path" "$path" '.sdk_needed' 'true'
+done
+for path in docs/tasks/pytorch/README.md driver/core/src/main/kotlin/DriverCore.kt \
+            engine/pytorch/agent/src/main/kotlin/PytorchAgentEngine.kt \
+            docker-compose.yaml .github/CODEOWNERS; do
+  check "SDK skips $path" "$path" '.sdk_needed' 'false'
+done
+check "an empty diff still runs SDK tests" '' '.sdk_needed' 'true'
+check "SDK machinery can run without the JVM build" '.github/workflows/ci.yaml' \
+  '[.build_needed, .sdk_needed]' '[false,true]'
+ABI_FIXTURE="$TMP_DIR/abi-deployables.json"
+jq '.deployables["ifed-agent-abi"] = {kind: "py-lib", extraPaths: ["engine/pytorch/python/abi"]}' \
+  "$FIXTURE" > "$ABI_FIXTURE"
+check "ABI changes run SDK tests" 'engine/pytorch/python/abi/agent/src/ifed_agent_abi/__init__.py' \
+  '.sdk_needed' 'true' "$ABI_FIXTURE"
 
 # One square: the CLI is a matrix entry beside the services, not a stage of its own.
 check "the deploy matrix holds the tool and the services together" \
@@ -484,5 +517,31 @@ else
   printf '%s\n' "$out" | sed 's/^/  /'
   exit 1
 fi
+
+for path in Makefile deploy.sh test-wheels.sh wheel-smoke.py; do
+  check "Python orchestration tests without publishing packages: $path" \
+    "engine/pytorch/python/$path" \
+    '[.affected, .bumps, .unowned, .sdk_needed]' \
+    '[[],[],[],true]' \
+    "$ROOT/build/ci/deployables.json"
+done
+
+for package in agent server; do
+  for path in pyproject.toml "src/ifed_${package}_abi/__init__.py"; do
+    check "ABI package changes still require their own release: $package/$path" \
+      "engine/pytorch/python/abi/$package/$path" \
+      '[.libs, [.bumps[].name], .unowned, .sdk_needed]' \
+      "[[\"ifed-$package-abi\"],[\"ifed-$package-abi\"],[],true]" \
+      "$ROOT/build/ci/deployables.json"
+  done
+done
+
+for path in abi/agent/hatch_build.py Dockerfile.native-wheel; do
+  check "native wheel packaging still requires an agent ABI release: $path" \
+    "engine/pytorch/python/$path" \
+    '[.libs, [.bumps[].name], .unowned, .sdk_needed]' \
+    '[["ifed-agent-abi"],["ifed-agent-abi"],[],true]' \
+    "$ROOT/build/ci/deployables.json"
+done
 
 echo "all affected.sh tests passed"

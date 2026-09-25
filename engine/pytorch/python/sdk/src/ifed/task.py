@@ -2,23 +2,35 @@
 
 The datastore decides where the run happens: ``FederatedDatastore`` submits to a driver and
 real agents train on their own data; ``LocalDatastore`` runs the same plan in this process
-over parquet files. Both return a handle with ``wait()``, ``result()`` and ``export()``.
+over parquet files. Both return a handle with ``wait()`` and ``result()``.
 
-``session(plan, datastore)`` runs the same thing one iteration at a time: ``step()`` returns
-the server state each iteration produced, and the next step continues from it.
+``session(plan, datastore)`` runs one iteration at a time: ``step()`` returns a Future
+whose result is the new server state. The next step continues from that state.
 """
 
+import logging
 import os
 import shutil
 import weakref
+from concurrent.futures import Future, wait
+from copy import deepcopy
 from dataclasses import dataclass, field
 from functools import cached_property
+from threading import Lock
 from typing import TYPE_CHECKING, Any, Callable, NoReturn, Optional, Union
+
+from ifed._steps import Steps
+from ifed._progress import ProgressMode, progress_for, show_progress
+from ifed.agent_schema import AgentSchema, _bind_agent_schema, _resolve_agent_schema
 
 if TYPE_CHECKING:
   from ifed.remote import Session, Task
 
 PHASES = ("prepare", "aggregate", "finalize")
+
+# Local compilation and phase execution share process-wide state.
+_LOCAL_EXECUTION = Lock()
+_LOG = logging.getLogger(__name__)
 
 # absent, as opposed to a state that carries the slot and left it None
 _UNSET = object()
@@ -33,11 +45,11 @@ class Plan:
   prepare: Optional[Callable[..., Any]] = None
   aggregate: Optional[Callable[..., Any]] = None
   finalize: Optional[Callable[..., Any]] = None
-  export: Optional[Callable[[Any, str], None]] = None
   # Where the build reads from: the directory the compile step stands in, so init() and the
   # model's __init__ read their files relative to it. The CLI's --input sets it; None
   # compiles where the caller stands.
   input_dir: Optional[str] = None
+  agent_schema: Optional[AgentSchema] = None
 
   def __post_init__(self) -> None:
     if self.model is None:
@@ -52,6 +64,9 @@ class Plan:
         "init= is required: PyTorch's serverComputesInitialState is false, so the initial server "
         "state is computed at compile time and uploaded as sourceState."
       )
+    schema = _resolve_agent_schema(self.model, self.aggregate, self.agent_schema)
+    object.__setattr__(self, "agent_schema", schema)
+    object.__setattr__(self, "aggregate", _bind_agent_schema(self.aggregate, schema))
 
   @property
   def name(self) -> str:
@@ -136,12 +151,25 @@ class Plan:
     """
     run = getattr(self.model, "_ifed_loss", None)
     if run is None:
+      if getattr(self.model, "_ifed_caller", None) == "build_collect":
+        raise ValueError(
+          f"plan.loss scores a forward against a loss, and '{self.name}' was built by "
+          f"build_collect, which has no loss at all: a collecting round takes no gradient, so "
+          f"there is nothing here to score."
+        )
+      if getattr(self.model, "_ifed_caller", None) == "build_evaluate":
+        raise ValueError(
+          f"plan.loss scores a forward against a loss, and '{self.name}' was built by "
+          f"build_evaluate, which takes no loss at all: a measuring round takes no gradient, "
+          f"so there is nothing here to score. Build the same net through build_train to "
+          f"score a loss over rows you hold."
+        )
       raise ValueError(
-        f"plan.loss needs what build_train knows -- which datasets source() reads and in what "
-        f"order -- and '{self.name}' was written by hand, so nothing here knows that. Call "
-        f"model.source(...) with your own dataset views and then model.loss(output, data): it "
-        f"accumulates the same rows and loss_sum buffers, so loss_sum / rows.clamp_min(1) is "
-        f"the number a round reports."
+        f"plan.loss needs what build_train knows -- a forward, a loss, and which datasets "
+        f"source() reads in what order -- and '{self.name}' carries none of it: the model "
+        f"was written by hand. Call model.source(...) with your own dataset views and then "
+        f"model.loss(output, data): it accumulates the same rows and loss_sum buffers, so "
+        f"loss_sum / rows.clamp_min(1) is the number a round reports."
       )
     return run(params, dataset, batch_size=batch_size, device=device)
 
@@ -211,23 +239,30 @@ class ParquetDataset:
 
 @dataclass(frozen=True)
 class BuiltInDataset:
-  """A dataset one local agent holds as rows written in the script, strings included.
+  """A dataset one local agent holds as rows or columns, strings included.
 
-  ``rows`` is one ``{field: value}`` per record; a column's type comes from its first value,
-  so a ``str`` field arrives as text and needs no parquet on disk.
-
-  ``schema`` is the field descriptors the rows must carry -- ``Iris.schema``, which
-  ``Iris.from_rows(rows)`` passes. Given, the rows are checked against it right here, where
-  the mistake is, rather than deep inside the run.
+  Pass either ``rows`` (one dict per record) or ``columns`` (one sequence or tensor per
+  field). Inputs are retained until materialization, which produces independent tensors.
+  ``schema`` supplies declared types and shapes; undeclared fields infer their types.
   """
 
   name: str
-  rows: list[dict[str, Any]]
+  rows: Optional[list[dict[str, Any]]] = None
   schema: tuple = field(default=(), repr=False, compare=False)
+  columns: Optional[dict[str, Any]] = field(default=None, kw_only=True)
 
   def __post_init__(self) -> None:
     if not self.name:
       raise ValueError("BuiltInDataset needs a dataset name.")
+    if (self.rows is None) == (self.columns is None):
+      raise ValueError("BuiltInDataset needs exactly one of rows= or columns=.")
+    if self.columns is not None:
+      _check_columns(self.name, self.columns)
+      missing = {descriptor.name for descriptor in self.schema}.difference(self.columns)
+      if missing:
+        raise ValueError(f"{self.name}: missing columns {sorted(missing)}")
+      _check_row_types(self.name, {name: values[0] for name, values in self.columns.items()}, self.schema)
+      return
     if not self.rows:
       raise ValueError(f"BuiltInDataset('{self.name}') needs rows=[{{field: value}}, ...].")
     for index, row in enumerate(self.rows):
@@ -240,7 +275,7 @@ class BuiltInDataset:
 
   @property
   def _source(self) -> Any:
-    return self.rows
+    return self.columns if self.columns is not None else self.rows
 
 
 def _check_rows(name: str, rows: list, schema: tuple) -> None:
@@ -253,11 +288,15 @@ def _check_rows(name: str, rows: list, schema: tuple) -> None:
         f"{name} row {index} carries no {sorted(missing)}, which {name} declares, so "
         f"source() would fail the same read. The row carries {sorted(row)}."
       )
+  _check_row_types(name, rows[0], schema)
+
+
+def _check_row_types(name: str, row: dict, schema: tuple) -> None:
   for descriptor in schema:
     # a categorical arrives either as its text or as its index, so both kinds are right
     if descriptor.dtype == "categorical":
       continue
-    value = rows[0][descriptor.name]
+    value = row[descriptor.name]
     if descriptor.dtype == "string" and not isinstance(value, str):
       raise TypeError(
         f"{name} declares {descriptor.name!r} String() and the rows hold "
@@ -272,19 +311,22 @@ def _check_rows(name: str, rows: list, schema: tuple) -> None:
       )
 
 
-def _rows_from_columns(name: str, columns: dict) -> list[dict[str, Any]]:
-  """``from_columns(field=[...], ...)`` as the rows ``BuiltInDataset`` holds."""
+def _check_columns(name: str, columns: dict) -> int:
+  """Check column lengths and return the number of records."""
   if not columns:
     raise ValueError(f"{name}.from_columns() needs at least one column, as field=[value, ...].")
   counts = {}
   for field_name, values in columns.items():
     # a str is sized too, and would silently become one record per character
-    if isinstance(values, (str, bytes, dict)) or not hasattr(values, "__len__"):
+    try:
+      if isinstance(values, (str, bytes, dict)):
+        raise TypeError
+      counts[field_name] = len(values)
+    except TypeError:
       raise TypeError(
         f"{name}.from_columns({field_name}=...) takes one value per record -- a list, or a "
         f"tensor whose first dimension is the records -- and got {type(values).__name__}."
-      )
-    counts[field_name] = len(values)
+      ) from None
   if len(set(counts.values())) > 1:
     raise ValueError(
       f"{name}.from_columns() got columns of different lengths ({counts}), so the record "
@@ -293,10 +335,7 @@ def _rows_from_columns(name: str, columns: dict) -> list[dict[str, Any]]:
   count = next(iter(counts.values()))
   if count == 0:
     raise ValueError(f"{name}.from_columns() got {sorted(counts)} empty, so there are no records.")
-  return [
-    {field_name: values[index] for field_name, values in columns.items()}
-    for index in range(count)
-  ]
+  return count
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -309,7 +348,7 @@ class FederatedDatastore:
 
   server: str = "prod"
   population: str = "/"
-  cardinality: int = 2
+  cardinality: int = 1
   assign_delta: int = 0
   datasets: Optional[list[FederatedDataset]] = None
   version: Optional[str] = None
@@ -318,10 +357,10 @@ class FederatedDatastore:
   disk_available_mb: Optional[int] = None
   gpu: Optional[bool] = None
   gpu_memory_mb: Optional[int] = None
-  gpu_name: Optional[str] = None
+  gpu_name: Optional[Union[str, list[str]]] = None
   sandbox_heap_mb: Optional[int] = None
-  platform: Optional[str] = None
-  arch: Optional[str] = None
+  platform: Optional[Union[str, list[str]]] = None
+  arch: Optional[Union[str, list[str]]] = None
   engine_version: Optional[list[str]] = None
   runtime_version: str = "*"
 
@@ -340,7 +379,7 @@ class FederatedDatastore:
 
 @dataclass(frozen=True, kw_only=True)
 class LocalDatastore:
-  """Data on this machine: one parquet file or one row list per dataset per agent.
+  """Data on this machine: one file, row list or column mapping per dataset per agent.
 
   Listing a dataset once per agent is what sets the agent count, so the same file or the same
   rows repeated twice makes two agents.
@@ -359,7 +398,7 @@ class LocalDatastore:
       )
 
   def agents(self) -> list[dict[str, Any]]:
-    """One ``{dataset: source}`` per agent — a parquet path, or the rows held in the script."""
+    """One ``{dataset: source}`` per agent — a parquet path, rows or columns."""
     by_name: dict[str, list[Any]] = {}
     for dataset in self.datasets:
       by_name.setdefault(dataset.name, []).append(dataset._source)
@@ -375,11 +414,14 @@ class LocalTask:
   metrics_url: Optional[str] = None
 
   def __init__(
-    self, *, plan: Plan, datastore: LocalDatastore, iterations: int, keep: bool = False
+    self, *, plan: Plan, datastore: LocalDatastore, iterations: int, keep: bool = False,
+    device: str = "auto", progress: ProgressMode = "auto",
   ) -> None:
+    self._progress = progress_for(progress, title=plan.name)
     self._plan = plan
     self._datastore = datastore
     self._iterations = iterations
+    self._device = device
     self._keep = keep
     self._work_dir: Optional[str] = None
     self._state: Any = None
@@ -393,20 +435,13 @@ class LocalTask:
 
   def wait(self) -> "LocalTask":
     """Run the plan, in this process."""
-    self._run()
+    self._execute()
     return self
 
   def result(self) -> Any:
     """The decoded server state after the last iteration."""
-    self._run()
+    self._execute()
     return self._state
-
-  def export(self, out_dir: str) -> None:
-    """Run the plan's ``export(state, out_dir)`` on the result."""
-    if self._plan.export is None:
-      raise ValueError(f"plan '{self._plan.name}' has no export(); pass export= to Plan()")
-    os.makedirs(out_dir, exist_ok=True)
-    self._plan.export(self.result(), out_dir)
 
   def cancel(self, force: bool = False) -> NoReturn:
     raise ValueError(
@@ -428,29 +463,40 @@ class LocalTask:
   def __repr__(self) -> str:
     return f"LocalTask(plan={self._plan.name!r}, finished={self._done})"
 
+  @show_progress
+  def _execute(self):
+    try:
+      self._run()
+    except BaseException as error:
+      self._progress.update("Interrupted" if isinstance(error, KeyboardInterrupt) else "Failed", finished=True)
+      raise
+
   def _run(self) -> None:
-    if self._done:
-      return
-    import tempfile
+    with _LOCAL_EXECUTION:
+      if self._done:
+        return
+      import tempfile
 
-    from ifed.player import play_plan
+      from ifed.player import play_plan
 
-    agents = _agent_data(self._datastore)
-    if self._work_dir is None:
-      self._work_dir = tempfile.mkdtemp(prefix="ifed-local-")
-      self._finalizer = weakref.finalize(self, _cleanup, self._work_dir, self._keep)
-    # This handle owns the scratch dir, so the player does not announce it.
-    self._state = play_plan(
-      self._plan,
-      agents=agents,
-      iterations=self._iterations,
-      work_dir=self._work_dir,
-      input_dir=self._plan.input_dir,
-      announce=False,
-    )
-    self._done = True
-    if self._keep:
-      print(f"Scratch kept at {self._work_dir}")
+      agents = _agent_data(self._datastore)
+      if self._work_dir is None:
+        self._work_dir = tempfile.mkdtemp(prefix="ifed-local-")
+        self._finalizer = weakref.finalize(self, _cleanup, self._work_dir, self._keep)
+      # This handle owns the scratch dir, so the player does not announce it.
+      self._state = play_plan(
+        self._plan,
+        agents=agents,
+        iterations=self._iterations,
+        work_dir=self._work_dir,
+        input_dir=self._plan.input_dir,
+        announce=False,
+        device=self._device,
+        progress=self._progress,
+      )
+      self._done = True
+      if self._keep:
+        _LOG.info("Scratch kept at %s", self._work_dir)
 
 
 class LocalSession:
@@ -460,15 +506,17 @@ class LocalSession:
   url: Optional[str] = None
   metrics_url: Optional[str] = None
 
-  def __init__(self, *, plan: Plan, datastore: LocalDatastore, keep: bool = False) -> None:
+  def __init__(self, *, plan: Plan, datastore: LocalDatastore, keep: bool = False,
+               device: str = "auto", progress: ProgressMode = "auto") -> None:
+    self._progress = progress_for(progress, title=plan.name)
     self._plan = plan
     self._datastore = datastore
     self._keep = keep
+    self._device = device
     self._work_dir: Optional[str] = None
     self._run: Any = None
-    self._state: Any = None
-    self._stepped = False
-    self._closed = False
+    self._steps = Steps()
+    self._iteration = 0
     self._finalizer: Optional[weakref.finalize] = None
 
   @property
@@ -479,48 +527,52 @@ class LocalSession:
   @property
   def iteration(self) -> int:
     """The number of iterations run so far."""
-    return 0 if self._run is None else self._run.iteration
+    return self._iteration
 
-  def step(self, state: Any) -> Any:
-    """Run one iteration from ``state`` and return the server state it produced.
+  def step(self, state: Any = None) -> Future[Any]:
+    """Start one iteration; None continues from the last successful state (initially init())."""
+    return self._steps.start(lambda: self._execute_step(state))
 
-    ``state`` is required, as on a remote session: pass ``None`` to start from what the run
-    already holds — the plan's ``init()`` state before the first step, the last step's state
-    after it. A remote step also takes ``cardinality``, ``timeout`` and ``poll``; none of the
-    three means anything to an in-process iteration, so this one does not take them.
-    """
-    run = self._start()
-    if state is not None:
-      run.seed(state)
-    self._state = run.step()
-    self._stepped = True
-    return self._state
+  @show_progress
+  def _execute_step(self, state):
+    try:
+      result = self._step(state)
+    except BaseException as error:
+      self._progress.update("Iteration interrupted" if isinstance(error, KeyboardInterrupt) else "Iteration failed",
+                            iteration=self._iteration, finished=True)
+      raise
+    self._progress.update("Iteration completed", iteration=self._iteration, finished=True)
+    return result
+
+  def _step(self, state: Any) -> Any:
+    with _LOCAL_EXECUTION:
+      run = self._start()
+      previous = run.state()
+      self._iteration += 1
+      try:
+        if state is not None:
+          run.seed(state)
+        return run.step()
+      except BaseException:
+        run.seed(previous)
+        raise
 
   def result(self) -> Any:
-    """The state the last ``step()`` produced."""
-    if not self._stepped:
-      raise ValueError("this session has run no iteration yet: call step() first.")
-    return self._state
-
-  def export(self, out_dir: str) -> None:
-    """Run the plan's ``export(state, out_dir)`` on the current state."""
-    if self._plan.export is None:
-      raise ValueError(f"plan '{self._plan.name}' has no export(); pass export= to Plan()")
-    os.makedirs(out_dir, exist_ok=True)
-    self._plan.export(self.result(), out_dir)
+    """Wait for the latest step, or return the initial state if no step has started."""
+    latest = self._steps.latest
+    return latest.result() if latest is not None else deepcopy(self._plan._initial)
 
   def cancel(self, force: bool = False) -> NoReturn:
-    raise ValueError(
-      "a local session has nothing to cancel: an iteration happens inside step(), so it is "
-      "either not started or already finished."
-    )
+    raise ValueError("local iterations cannot be cancelled while running; close() waits for the active step.")
 
   def close(self) -> None:
-    """Delete the local scratch dir, unless it was opened with ``keep=True``."""
+    """Wait for active work, then clean scratch files unless keep=True."""
+    latest = self._steps.close()
+    if latest is not None:
+      wait([latest])
     if self._finalizer is not None:
       self._finalizer()
     self._run = None
-    self._closed = True
 
   def __enter__(self) -> "LocalSession":
     return self
@@ -534,11 +586,6 @@ class LocalSession:
   def _start(self):
     if self._run is not None:
       return self._run
-    if self._closed:
-      raise ValueError(
-        "this session is closed, and stepping it would compile the plan again and start it "
-        "over from init(). result() still holds the last state; open a new session to run more."
-      )
     import tempfile
 
     from ifed.player import run_plan
@@ -547,13 +594,19 @@ class LocalSession:
     self._work_dir = tempfile.mkdtemp(prefix="ifed-local-")
     self._finalizer = weakref.finalize(self, _cleanup, self._work_dir, self._keep)
     if self._keep:
-      print(f"Scratch kept at {self._work_dir}")
-    self._run = run_plan(
-      self._plan,
-      agents=agents,
-      work_dir=self._work_dir,
-      input_dir=self._plan.input_dir,
-    )
+      _LOG.info("Scratch kept at %s", self._work_dir)
+    try:
+      self._run = run_plan(
+        self._plan,
+        agents=agents,
+        work_dir=self._work_dir,
+        input_dir=self._plan.input_dir,
+        device=self._device,
+        progress=self._progress,
+      )
+    except BaseException:
+      self._finalizer()
+      raise
     return self._run
 
 
@@ -586,36 +639,62 @@ def submit(
   plan: Plan,
   datastore: Union[FederatedDatastore, LocalDatastore],
   *,
-  iterations: int = 2,
+  attach_to: Optional[str] = None,
+  iterations: int = 1,
   metrics: Optional[str] = None,
   metrics_project: Optional[str] = None,
   keep: bool = False,
+  cancel_on_exit: bool = True,
+  device: str = "auto",
+  progress: ProgressMode = "auto",
 ) -> Union["Task", LocalTask]:
   """Run ``plan`` over ``datastore`` for ``iterations`` iterations, and return a handle.
 
+  ``iterations`` defaults to one for every plan. Pass a larger count to run more, or use
+  ``session()`` to step through iterations yourself.
+
   ``metrics`` names a metrics backend for the driver to report to. Who contributes and how
   often is the datastore's own business: see ``FederatedDatastore``.
+
+  ``attach_to`` reopens an existing task using the local plan to decode its state.
+  Creation settings apply only to new tasks; attachment uses the datastore's server.
+
+  ``device`` selects local execution: auto (default), cpu, mps, or cuda.
+  ``progress`` is "auto" (notebook/terminal display), True (also plain stderr in scripts), or False.
+
+  ``cancel_on_exit`` cancels unfinished remote work when the handle is closed or its
+  context exits (default True). False leaves remote work running; ``cancel()`` still
+  cancels explicitly. Local execution is unaffected. ``keep`` controls scratch files.
   """
   _check_plan(plan, "submit")
-  _check_datasets(plan, datastore, "submit")
-  if iterations < 1:
+  _check_attach_to(attach_to, datastore)
+  if attach_to is None:
+    _check_datasets(plan, datastore, "submit")
+  if not isinstance(cancel_on_exit, bool):
+    raise TypeError(f"cancel_on_exit must be True or False; got {cancel_on_exit!r}.")
+  if attach_to is None and iterations < 1:
     raise ValueError(
       f"iterations must be at least 1, got {iterations}. To run the iterations yourself, "
       "open a session with ifed.session(plan, datastore) and call step()."
     )
   if isinstance(datastore, LocalDatastore):
     _reject_driver_settings(metrics, metrics_project)
-    return LocalTask(plan=plan, datastore=datastore, iterations=iterations, keep=keep)
+    return LocalTask(plan=plan, datastore=datastore, iterations=iterations, keep=keep, device=device, progress=progress)
   if isinstance(datastore, FederatedDatastore):
+    if attach_to is None and device != "auto":
+      raise ValueError("device= selects local execution only; use FederatedDatastore(gpu=...) for remote runs.")
     from ifed.remote import _client
 
     return _client.submit_to_driver(
       plan,
       datastore,
-      iterations=iterations,
+      iterations=iterations if attach_to is None else 1,
+      attach_to=attach_to,
       metrics=metrics,
       metrics_project=metrics_project,
       keep=keep,
+      cancel_on_exit=cancel_on_exit,
+      progress=progress,
     )
   raise TypeError(
     f"submit() takes a FederatedDatastore or a LocalDatastore, got {type(datastore).__name__}."
@@ -626,47 +705,75 @@ def session(
   plan: Plan,
   datastore: Union[FederatedDatastore, LocalDatastore],
   *,
+  attach_to: Optional[str] = None,
   metrics: Optional[str] = None,
   metrics_project: Optional[str] = None,
   keep: bool = False,
+  cancel_on_exit: bool = True,
+  device: str = "auto",
+  progress: ProgressMode = "auto",
 ) -> Union["Session", LocalSession]:
   """Open ``plan`` over ``datastore`` with no iteration count: ``step()`` runs one iteration.
 
-  Each step returns the server state that iteration produced, and the next step continues from
-  it — or from a state passed as ``step(state)``. A remote session is a client-driven task
+  Each step returns a ``concurrent.futures.Future`` holding its result or failure. Only one
+  step can run at a time. The next step continues from the last successful state, or from
+  a state passed as ``step(state)``. ``step().result(timeout=...)`` limits the wait without
+  cancelling the iteration. A remote session is a client-driven task
   (``iterationCount = 0``) and runs until ``close()`` ends it.
+
+  ``cancel_on_exit=False`` leaves remote work running after close; local close waits for work.
+
+  ``attach_to`` reopens an existing task using the local plan to decode its state.
+  Creation settings apply only to new tasks; attachment uses the datastore's server.
+
+  ``device`` selects local execution: auto (default), cpu, mps, or cuda.
+  ``progress`` is "auto" (notebook/terminal display), True (also plain stderr in scripts), or False.
   """
   _check_plan(plan, "session")
-  _check_datasets(plan, datastore, "session")
+  _check_attach_to(attach_to, datastore)
+  if attach_to is None:
+    _check_datasets(plan, datastore, "session")
+  if not isinstance(cancel_on_exit, bool):
+    raise TypeError(f"cancel_on_exit must be True or False; got {cancel_on_exit!r}.")
   if isinstance(datastore, LocalDatastore):
     _reject_driver_settings(metrics, metrics_project)
-    return LocalSession(plan=plan, datastore=datastore, keep=keep)
+    return LocalSession(plan=plan, datastore=datastore, keep=keep, device=device, progress=progress)
   if isinstance(datastore, FederatedDatastore):
+    if attach_to is None and device != "auto":
+      raise ValueError("device= selects local execution only; use FederatedDatastore(gpu=...) for remote runs.")
     from ifed.remote import _client
 
     return _client.submit_to_driver(
       plan,
       datastore,
       iterations=0,
+      attach_to=attach_to,
       metrics=metrics,
       metrics_project=metrics_project,
       keep=keep,
+      cancel_on_exit=cancel_on_exit,
+      progress=progress,
     )
   raise TypeError(
     f"session() takes a FederatedDatastore or a LocalDatastore, got {type(datastore).__name__}."
   )
 
 
-def _check_datasets(plan: Plan, datastore, caller: str) -> None:
-  """The datastore's datasets against the ones the plan's ``source()`` reads, before any compile.
-
-  Only a ``build_train`` plan knows its own dataset classes; a plan written by hand keeps them
-  in its source, so there is nothing here to compare it with.
-  """
-  spec = getattr(plan.model, "_ifed_local", None)
-  if spec is None or not spec.datasets:
+def _check_attach_to(task_id: Optional[str], datastore) -> None:
+  if task_id is None:
     return
-  declared = [dataset.__name__ for dataset in spec.datasets]
+  if not isinstance(task_id, str) or not task_id.strip():
+    raise ValueError("attach_to must be a nonempty task ID")
+  if not isinstance(datastore, FederatedDatastore):
+    raise ValueError("attach_to requires a FederatedDatastore")
+
+
+def _check_datasets(plan: Plan, datastore, caller: str) -> None:
+  """Validate the datastore against a builder plan's declared datasets before compilation."""
+  datasets = getattr(plan.model, "_ifed_datasets", ())
+  if not datasets:
+    return
+  declared = [dataset.__name__ for dataset in datasets]
   if isinstance(datastore, LocalDatastore):
     held = {dataset.name for dataset in datastore.datasets}
     if held != set(declared):

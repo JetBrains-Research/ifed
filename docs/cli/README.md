@@ -20,6 +20,7 @@ To install from a different channel (e.g. `beta`) or pin a specific version, see
 
 | Command   | Description                                                                                                  |
 |-----------|--------------------------------------------------------------------------------------------------------------|
+| [login](login.md)     | Sign in with Google for CLI and Python SDK access.                                             |
 | [server](server.md)   | Start a local IFED server (driver + assigner + embedded Temporal).                              |
 | [agent](agent.md)     | Start an agent against a server. Includes log-sharing flags and GPU-agent options.              |
 | [task](task.md)       | Create, run, test, and monitor federated tasks. Subcommands: `kotlin`, `pytorch`, `run`, `play`, `status`, `logs`. |

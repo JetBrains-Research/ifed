@@ -1,5 +1,5 @@
 # ifed bash completion
-# Commands: task data browse server agent upgrade
+# Commands: task data browse server agent upgrade login
 
 _ifed_words() {
   local word
@@ -40,7 +40,7 @@ _ifed_task_dir() {
 _ifed() {
   local cur="${COMP_WORDS[COMP_CWORD]}"
   local prev="${COMP_WORDS[COMP_CWORD-1]}"
-  local commands="task data browse server agent upgrade"
+  local commands="task data browse server agent upgrade login"
   local task_commands="kotlin pytorch run wait status play view logs"
   local data_commands="new store list info read"
 
@@ -127,6 +127,9 @@ _ifed() {
           _ifed_words "$data_commands"
           ;;
       esac
+      ;;
+    login)
+      _ifed_words "--help"
       ;;
     browse)
       case "$prev" in

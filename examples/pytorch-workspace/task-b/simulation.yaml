@@ -1,7 +1,0 @@
-# Classification over the shared Iris dataset: predict species from all features.
-- datasets:
-    - path: './iris.parquet'
-      name: Iris
-  split: true
-  instances: 2
-  population: /hive

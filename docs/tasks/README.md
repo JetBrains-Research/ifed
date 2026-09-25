@@ -1,41 +1,25 @@
-# Task writers
+# Write a task
 
 [IFED](../../README.md) / [Docs](../README.md) / Task writers
 
-This track is for data scientists and ML engineers writing federated plans. Assumes you know your modeling framework (PyTorch or Kotlin); covers what is specific to writing a *federated* version.
+Start with a local example, then adapt it to your model or computation.
 
-## Reading order
+## Choose your framework
 
-1. [Concepts](../concepts.md) — the lifecycle. Required reading for everything below.
-2. [Quickstart](quickstart.md) — scaffold a hello-world plan, run it locally, inspect the result.
-3. Pick your engine (next section).
+- **[PyTorch](pytorch/README.md)** — train an ordinary PyTorch network, evaluate a model, or collect statistics. Build and run your task from Python. [Start locally →](pytorch/quickstart.md)
+- **[Kotlin](kotlin/README.md)** — compute over typed records using Kotlin functions. [Start in simulation →](quickstart.md#kotlin-quickstart)
 
-## Engine
+## Run and inspect
 
-- **[PyTorch](pytorch/README.md)** — `plan.py` with one `FederatedModel` subclass. A `source()` method turns raw datasets into training tensors; `forward()`/`loss()` consume them. Includes server-side callbacks, metrics, GPU, RL recipes.
-- **[Kotlin](kotlin/README.md)** — `Plan.kt` with top-level functions and `data class`es. No compilation step. Integrates with JVM agent infrastructure.
+| | PyTorch | Kotlin |
+|---|---|---|
+| Configure | Python builder and datastore arguments | [task.yaml](task-yaml.md) |
+| Run locally | [Python quickstart](pytorch/quickstart.md) | [Simulation](quickstart.md#run-in-simulation) with [simulation.yaml](simulation-yaml.md) |
+| Read results | [Task results](viewing-results.md#pytorch-save-results-in-your-script) | [Export and resume](viewing-results.md) |
 
-The two engines share the lifecycle but differ in API surface.
+## Find more
 
-## Configuration and data
-
-Every task has two YAML files. References:
-
-- [task.yaml](task-yaml.md) — population, iterations, datasets, version, hardware. Used by the real task.
-- [simulation.yaml](simulation-yaml.md) — what data the simulated agents have, how it splits. Used only by `--server simulation`.
-- [Data sources](data-sources.md) — choose between inline values, parquet, safetensors, IFED native datastore.
-
-## Development loop
-
-Test, run, inspect, adjust, repeat.
-
-- [Running tasks](running.md) — `ifed task play` (single iteration), `ifed task run --server simulation` (full task, local stack), `ifed task run` (real cluster; `--server` defaults to `prod`).
-- [Viewing results](viewing-results.md) — `export`/`--output`, `--resume`, `status`.
-- [Troubleshooting](troubleshooting.md) — every error category with the most likely fix.
-
-## Reference
-
-- [CLI reference](../cli/README.md) — every `ifed` command and flag.
-- [Feature index](../../README.md#features) — capability-by-capability list, in the root README.
-- [Examples](../examples/README.md) — runnable plans, one feature per example.
-- [Glossary](../glossary.md) — short definitions.
+- [Examples](../examples/README.md) — training, evaluation, collection and interactive tasks.
+- [Troubleshooting](troubleshooting.md) — help when a task fails.
+- [CLI reference](../cli/README.md) — commands and flags.
+- [Concepts](../concepts.md) and [glossary](../glossary.md) — optional background.

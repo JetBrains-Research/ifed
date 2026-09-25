@@ -49,6 +49,9 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
 
   private val iterationErrorStats = mutableMapOf<Long, IterationErrorStats>()
 
+  private lateinit var submittedTask: WorkflowTask
+  private var currentState: ArtifactReference? = null
+  private var acceptedChecksum = ""
   private var clientDriven = false
   private var requestedIteration = 0L
   private var completedIteration = 0L
@@ -110,6 +113,7 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
     if (requestedIteration > completedIteration) return // an iteration is queued or in flight
     requestedIteration = completedIteration + 1
     pending = spec
+    acceptedChecksum = spec.sourceState.checksum
   }
 
   override fun cancelIteration(iterationNumber: Long) {
@@ -129,12 +133,24 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
     iterationScope?.cancel("cancelled by client")
   }
 
+  override fun getAttachment(): TaskAttachmentSnapshot {
+    val latest = records.lastOrNull()
+    val accepted = if (requestedIteration > (latest?.iterationNumber ?: 0L)) {
+      IterationRecord(requestedIteration, acceptedChecksum, null, null)
+    } else latest
+    return TaskAttachmentSnapshot(
+      submittedTask.engine, submittedTask.iterationCount,
+      currentState, requestedIteration, completedIteration, accepted,
+    )
+  }
+
   override fun getIterationCursor() = IterationCursor(requestedIteration, completedIteration, records.lastOrNull())
 
   override fun getIterationHistory(from: Long, limit: Int): List<IterationRecord> =
     records.filter { it.iterationNumber >= from }.take(limit.coerceAtLeast(0))
 
   override fun execute(task: WorkflowTask): FederatedTaskResult {
+    submittedTask = task
     requireNotNull(task.storage) { "Storage must be configured by the server" }
     val taskId = Workflow.getInfo().workflowId
     val taskDir = Path.of(task.workDir, taskId)
@@ -148,8 +164,7 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
       submissionsReceived = 0,
       submissionsExpected = task.population.cardinality,
     )
-    var currentState: ArtifactReference? =
-      if (clientDriven) null else getInitState(task, taskId, tmpDir)
+    currentState = if (clientDriven) task.sourceState else getInitState(task, taskId, tmpDir)
     log.info("Task execution: task=$taskId")
     try {
       while (true) {
