@@ -352,11 +352,17 @@ jobs:
           enable-cache: true
           cache-dependency-glob: engine/pytorch/python/uv.lock
 
+      - name: Install native test toolchain
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends cmake unzip
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # stable @ 2026-09-03
+
       - name: Install prepared native bridge
         run: ./gradlew :engine:pytorch:agent:copyLibtorchDeps --no-configuration-cache
 
       - name: Test
-        run: make -C engine/pytorch/python sync test
+        run: make -C engine/pytorch/python sync test-tokenizers test
 
       - name: Upload test reports
         if: always()

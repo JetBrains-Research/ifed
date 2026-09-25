@@ -20,11 +20,10 @@ COPY --from=ghcr.io/astral-sh/uv:0.11.31 /uv /uvx /bin/
 WORKDIR /workspace
 RUN pip install --no-cache-dir --break-system-packages --extra-index-url https://download.pytorch.org/whl/cpu torch==2.14.0
 
-# Build the play bridge first, from ONLY the C++ sources, so this expensive layer
-# is cached and reused unless the bridge C++ actually changes (version bumps and
-# python-source edits don't invalidate it — they land in the later layer).
+# Native sources are cached separately from Python packaging.
 COPY engine/pytorch/agent/CMakeLists.txt engine/pytorch/agent/CMakeLists.txt
 COPY engine/pytorch/agent/src/main/cpp engine/pytorch/agent/src/main/cpp
+COPY engine/pytorch/agent/src/main/rust engine/pytorch/agent/src/main/rust
 # No -j on the build: under buildkit the make jobserver's fds aren't valid pipes, corrupting recipes (exit 127); cargo parallelizes internally regardless.
 RUN cmake -B /tmp/bridge -S engine/pytorch/agent \
       -DCMAKE_PREFIX_PATH="$(python3 -c 'import torch; print(torch.utils.cmake_prefix_path)')" \

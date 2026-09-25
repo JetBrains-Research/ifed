@@ -516,6 +516,8 @@ assert_native_handoff() {
             | $name + ": prepared native option missing"),
           (select($job.env.IFED_NATIVE_FINGERPRINT != "${{ needs.native.outputs.fingerprint }}")
             | $name + ": expected fingerprint missing")),
+      (select(($jobs["test-sdk"].steps | map(select(.name == "Test")) | first | .run | contains("test-tokenizers")) | not)
+        | "SDK job omits Rust wrapper tests"),
       (select(($jobs["test-sdk"].needs | index("build")) != null) | "SDK tests depend on the JVM build"),
       (select(($jobs["test-sdk"]["if"] | contains("sdk_needed")) | not) | "SDK gate missing"),
       (select(($jobs["test-sdk"].steps | map(.name) | index("Install prepared native bridge")) == null)

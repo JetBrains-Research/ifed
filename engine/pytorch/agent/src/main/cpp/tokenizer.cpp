@@ -1,30 +1,53 @@
 #include "tokenizer.h"
 #include <algorithm>
-#include <nlohmann/json.hpp>
+#include <stdexcept>
 
-Tokenizer::Tokenizer(std::string blob, int64_t max_len)
-    : blob_(std::move(blob)), max_len_(max_len), h_(nullptr) {
-  TORCH_CHECK(max_len_ > 0, "Tokenizer max_len must be positive");
-  TORCH_CHECK(max_len_ <= 65536, "Tokenizer max_len too large");
-  // Validate JSON up front — the Rust FFI aborts (non-unwinding panic) on malformed input.
-  TORCH_CHECK(nlohmann::json::accept(blob_), "invalid tokenizer.json (not valid JSON)");
-  h_ = tokenizers_new_from_str(blob_.data(), blob_.size());
-  TORCH_CHECK(h_ != nullptr, "failed to parse tokenizer.json");
+namespace {
+
+void check_status(IfedTokenizerStatus status) {
+  switch (status) {
+    case IFED_TOKENIZER_OK: return;
+    case IFED_TOKENIZER_INVALID_ARGUMENT:
+      throw std::runtime_error("TOKENIZER_INVALID_ARGUMENT: Invalid tokenizer call.");
+    case IFED_TOKENIZER_INVALID_UTF8:
+      throw std::runtime_error("TOKENIZER_INVALID_UTF8: Tokenizer input is not valid UTF-8.");
+    case IFED_TOKENIZER_INVALID_CONFIG:
+      throw std::runtime_error("TOKENIZER_CONFIG_INVALID: Tokenizer configuration is invalid.");
+    case IFED_TOKENIZER_ENCODE_FAILED:
+      throw std::runtime_error("TOKENIZER_ENCODE_FAILED: Tokenizer could not encode the input.");
+    default:
+      throw std::runtime_error("TOKENIZER_INTERNAL_ERROR: Tokenizer encountered an internal error.");
+  }
 }
 
-Tokenizer::~Tokenizer() {
-  if (h_) tokenizers_free(h_);
+struct Encoding {
+  IfedTokenizerEncoding value{};
+  ~Encoding() { ifed_tokenizer_encoding_free(&value); }
+  Encoding() = default;
+  Encoding(const Encoding&) = delete;
+  Encoding& operator=(const Encoding&) = delete;
+};
+
+}  // namespace
+
+Tokenizer::Tokenizer(std::string blob, int64_t max_len)
+    : blob_(std::move(blob)), max_len_(max_len) {
+  TORCH_CHECK(max_len_ > 0, "Tokenizer max_len must be positive");
+  TORCH_CHECK(max_len_ <= 65536, "Tokenizer max_len too large");
+  IfedTokenizer* handle = nullptr;
+  check_status(ifed_tokenizer_create(blob_.data(), blob_.size(), &handle));
+  h_.reset(handle);
 }
 
 int64_t Tokenizer::vocab_size() const {
   size_t s = 0;
-  tokenizers_get_vocab_size(h_, &s);
+  check_status(ifed_tokenizer_vocab_size(h_.get(), &s));
   return static_cast<int64_t>(s);
 }
 
 int64_t Tokenizer::token_to_id(std::string token) const {
-  int32_t id = -1;
-  tokenizers_token_to_id(h_, token.data(), token.size(), &id);
+  int64_t id = -1;
+  check_status(ifed_tokenizer_token_to_id(h_.get(), token.data(), token.size(), &id));
   return id;
 }
 
@@ -40,16 +63,15 @@ std::tuple<torch::Tensor, torch::Tensor> Tokenizer::tokenize(
   auto ids_a = ids.accessor<int64_t, 2>();
   auto mask_a = mask.accessor<int64_t, 2>();
   for (int64_t i = 0; i < n; ++i) {
-    TokenizerEncodeResult r;
-    tokenizers_encode(h_, texts[i].data(), texts[i].size(),
-                      add_special_tokens ? 1 : 0, &r);
-    const int64_t len = std::min<int64_t>(static_cast<int64_t>(r.len), max_len_);
+    Encoding encoded;
+    check_status(ifed_tokenizer_encode(h_.get(), texts[i].data(), texts[i].size(),
+                                      add_special_tokens, &encoded.value));
+    const auto& r = encoded.value;
+    const int64_t len = static_cast<int64_t>(std::min(r.len, static_cast<size_t>(max_len_)));
     for (int64_t j = 0; j < len; ++j) {
-      TORCH_CHECK(r.token_ids[j] >= 0, "token id out of range");
-      ids_a[i][j] = r.token_ids[j];
+      ids_a[i][j] = r.ids[j];
       mask_a[i][j] = 1;
     }
-    tokenizers_free_encode_results(&r, 1);
   }
   return std::make_tuple(ids, mask);
 }

@@ -68,6 +68,7 @@ override.tf.json
 !**/.private/.gitkeep
 
 # Examples
+/examples/pytorch-ifed-store/
 /examples/pytorch-evaluate/roc.json
 *.safetensors
 *.parquet

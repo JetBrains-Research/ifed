@@ -6,6 +6,9 @@ plugins {
 }
 
 val cppSrc = layout.projectDirectory.dir("src/main/cpp")
+val tokenizerRustSources = fileTree("src/main/rust") {
+  include("Cargo.toml", "Cargo.lock", "src/**/*.rs")
+}
 val nativeOutDir = layout.buildDirectory.dir("native-libs")
 val preparedNativeDir = providers.gradleProperty("ifed.prebuiltNativeDir")
   .orElse(providers.environmentVariable("IFED_PREBUILT_NATIVE_DIR")).orNull?.takeIf { it.isNotBlank() }
@@ -193,6 +196,8 @@ val downloadLibtorch = if (libtorchUrl != null && preparedNativeDir == null) {
 val cmakeBuild = if (downloadLibtorch != null) {
   tasks.register<CmakeBuildTask>("cmakeBuild") {
     dependsOn(downloadLibtorch)
+    inputs.files(tokenizerRustSources).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(layout.projectDirectory.file("CMakeLists.txt"))
     sourceDir = cppSrc
     cmakeListsDir = layout.projectDirectory.asFile.absolutePath
     prefixPath = File(libtorchDir.get().asFile, "libtorch").absolutePath
@@ -233,12 +238,15 @@ val copyLibtorchDeps = if (preparedNativeDir != null) {
   tasks.register("copyLibtorchDeps")
 }
 
-// Hash inputs: every C++ source file (sorted by relative path), CMakeLists.txt,
-// the full set of libtorch download URLs (sorted). 8-char hex prefix of SHA-256.
+// Native sources, dependency locks, CMake, and libtorch URLs determine the bridge version.
 abstract class ComputeBridgeVersionTask : DefaultTask() {
   @get:InputDirectory
   @get:PathSensitive(PathSensitivity.RELATIVE)
   abstract val sourceDir: DirectoryProperty
+
+  @get:InputFiles
+  @get:PathSensitive(PathSensitivity.RELATIVE)
+  abstract val rustSources: ConfigurableFileCollection
 
   @get:InputFile
   @get:PathSensitive(PathSensitivity.RELATIVE)
@@ -258,6 +266,7 @@ abstract class ComputeBridgeVersionTask : DefaultTask() {
       .filter { it.isFile }
       .sortedBy { it.relativeTo(srcDir).path }
       .forEach { digest.update(it.readBytes()) }
+    rustSources.files.sortedBy { it.invariantSeparatorsPath }.forEach { digest.update(it.readBytes()) }
     digest.update(cmakeListsFile.get().asFile.readBytes())
     libtorchUrls.get().sorted().forEach { digest.update(it.toByteArray()) }
     val full = digest.digest().joinToString("") { b -> "%02x".format(b) }
@@ -268,11 +277,10 @@ abstract class ComputeBridgeVersionTask : DefaultTask() {
   }
 }
 
-// Auto-generated bridge-version.txt — emitted to <build>/generated-resources/
-// and consumed via the bridgeVersionElements configuration. Fast (just hashes
-// C++ source); deploy.sh invokes this to derive the deployment version.
+// Deployment and dependency resolution share this native source fingerprint.
 val computeBridgeVersion = tasks.register<ComputeBridgeVersionTask>("computeBridgeVersion") {
   sourceDir = cppSrc
+  rustSources.from(tokenizerRustSources)
   cmakeListsFile = layout.projectDirectory.file("CMakeLists.txt")
   libtorchUrls = allLibtorchUrls
   outputFile = layout.buildDirectory.file("generated-resources/bridge-version.txt")

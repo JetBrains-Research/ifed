@@ -40,6 +40,10 @@ Model parameters and registered buffers move to the execution device before sour
 
 The local Python player uses the same native agent ABI. It is not an eager Python approximation of the training loop. Its orchestration and server phases run locally, without remote service assignment or artifact transport.
 
+Tokenization uses an [IFED-owned Rust FFI wrapper](../../engine/pytorch/agent/src/main/rust/src/lib.rs) around Hugging Face's `tokenizers` crate, pinned by Cargo. Invalid configuration, invalid UTF-8 and encoding failures return fixed status codes that C++ converts into exceptions without dependency error text or input values. Rust unwind panics are caught at the FFI boundary; allocator aborts and segmentation faults still require process isolation. Rust's standard panic hook remains active, so caught unexpected panics can still write diagnostic text to local stderr.
+
+Run the wrapper tests with `make -C engine/pytorch/python test-tokenizers`. The SDK tokenizer tests also exercise malformed inputs in subprocesses and verify that subsequent tokenization succeeds.
+
 ## GPU detection
 
 Libtorch device detection selects CUDA, MPS or CPU. The agent diagnostic uses an actual forward/backward computation to check execution capability. Requirements select the permitted execution mode; see the [task device guide](../tasks/pytorch/gpu.md).

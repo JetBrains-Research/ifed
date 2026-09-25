@@ -1,5 +1,8 @@
 import os
+import subprocess
+import sys
 import tempfile
+import textwrap
 
 import pytest
 import torch
@@ -68,6 +71,75 @@ def test_tokenizer_token_to_id_absent_token_returns_minus_one():
 def test_tokenizer_construct_fails_on_invalid_json():
   with pytest.raises(RuntimeError):
     Tokenizer("not valid json at all", 16)
+
+
+@pytest.mark.parametrize("failure, reason", [
+  ("syntax", "TOKENIZER_CONFIG_INVALID"),
+  ("schema", "TOKENIZER_CONFIG_INVALID"),
+  ("unknown_model", "TOKENIZER_CONFIG_INVALID"),
+  ("utf8", "TOKENIZER_INVALID_UTF8"),
+  ("encoding", "TOKENIZER_ENCODE_FAILED"),
+])
+def test_tokenizer_errors_preserve_process_and_hide_input(failure, reason):
+  script = textwrap.dedent("""
+    import json
+    import resource
+    import sys
+    import torch
+    from ifed_agent_abi import get_library
+
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    get_library()
+    Tokenizer = torch.classes.ifed.Tokenizer
+    StringColumn = torch.classes.ifed.StringColumn
+    failure, reason, config_path = sys.argv[1:]
+    private = "PRIVATE_TOKENIZER_SENTINEL"
+    with open(config_path) as f:
+      config = f.read()
+    healthy = Tokenizer(config, 16)
+
+    def column(raw):
+      return StringColumn.from_raw(
+        torch.tensor([0, len(raw)]),
+        torch.tensor(list(raw), dtype=torch.uint8),
+      )
+
+    try:
+      if failure == "syntax":
+        Tokenizer(private, 16)
+      elif failure == "schema":
+        Tokenizer("{}", 16)
+      elif failure == "unknown_model":
+        Tokenizer(json.dumps({"model": {"type": private}}), 16)
+      elif failure == "utf8":
+        column(b"\\xff" + private.encode()).tokenize(healthy, False)
+      elif failure == "encoding":
+        config = json.dumps({"model": {
+          "type": "WordLevel", "vocab": {"[PAD]": 0, "hello": 1}, "unk_token": private,
+        }})
+        broken = Tokenizer(config, 16)
+        column(private.encode()).tokenize(broken, False)
+    except RuntimeError as error:
+      assert reason in str(error), str(error)
+      assert private not in str(error), str(error)
+    else:
+      raise AssertionError("Expected a tokenizer error")
+
+    if failure == "encoding":
+      ids, mask = column(b"hello").tokenize(broken, False)
+      assert ids[0, 0].item() == 1 and mask.sum().item() == 1
+    ids, mask = column(b"great").tokenize(healthy, False)
+    assert ids[0, 0].item() == healthy.token_to_id("great")
+    assert mask.sum().item() == 1
+    print("recovered")
+  """)
+  result = subprocess.run(
+    [sys.executable, "-c", script, failure, reason, _TOK_JSON],
+    capture_output=True, text=True, timeout=30,
+  )
+  assert result.returncode == 0, result.stderr
+  assert result.stdout.strip() == "recovered"
+  assert "PRIVATE_TOKENIZER_SENTINEL" not in result.stderr
 
 
 def test_tokenizer_construct_fails_on_zero_max_len():

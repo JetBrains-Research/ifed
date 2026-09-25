@@ -257,6 +257,7 @@ val deployables = listOf(
     kind = "native-dep",
     extraPaths = listOf(
       "engine/pytorch/agent/src/main/cpp",
+      "engine/pytorch/agent/src/main/rust",
       "engine/pytorch/agent/CMakeLists.txt",
       "engine/pytorch/agent/build.gradle.kts",
       "engine/pytorch/agent/bridge-abi.lock",

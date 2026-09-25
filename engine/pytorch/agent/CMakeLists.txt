@@ -64,18 +64,6 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(json)
 
-# tokenizers-cpp — we only fetch the SOURCE; its CMakeLists hard-requires
-# msgpack+sentencepiece, so we bind directly to the Rust C FFI staticlib instead.
-FetchContent_Declare(
-    tokenizers_cpp
-    GIT_REPOSITORY https://github.com/mlc-ai/tokenizers-cpp
-    GIT_TAG c586c52f93f7b060753bd2388eb96a105cb7374d
-)
-FetchContent_GetProperties(tokenizers_cpp)
-if(NOT tokenizers_cpp_POPULATED)
-    FetchContent_Populate(tokenizers_cpp)
-endif()
-
 if(APPLE)
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
         set(TOKENIZERS_CARGO_TARGET aarch64-apple-darwin)
@@ -88,19 +76,21 @@ else()
     set(TOKENIZERS_CARGO_TARGET x86_64-unknown-linux-gnu)
 endif()
 
-set(TOKENIZERS_RUST_SRC ${tokenizers_cpp_SOURCE_DIR}/rust)
+set(TOKENIZERS_RUST_SRC ${CMAKE_CURRENT_SOURCE_DIR}/src/main/rust)
 set(TOKENIZERS_CARGO_TARGET_DIR ${CMAKE_CURRENT_BINARY_DIR}/tokenizers_cargo)
 set(TOKENIZERS_RUST_LIB
-    ${TOKENIZERS_CARGO_TARGET_DIR}/${TOKENIZERS_CARGO_TARGET}/release/libtokenizers_c.a)
+    ${TOKENIZERS_CARGO_TARGET_DIR}/${TOKENIZERS_CARGO_TARGET}/release/libifed_tokenizers.a)
 
-find_program(CARGO_EXECUTABLE cargo HINTS "$ENV{HOME}/.cargo" PATH_SUFFIXES bin)
+find_program(CARGO_EXECUTABLE cargo HINTS "$ENV{HOME}/.cargo" PATH_SUFFIXES bin REQUIRED)
+file(GLOB_RECURSE TOKENIZERS_RUST_SOURCES CONFIGURE_DEPENDS ${TOKENIZERS_RUST_SRC}/src/*.rs)
 
 add_custom_command(
     OUTPUT ${TOKENIZERS_RUST_LIB}
     COMMAND ${CMAKE_COMMAND} -E env
         CARGO_TARGET_DIR=${TOKENIZERS_CARGO_TARGET_DIR}
         MACOSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}
-        ${CARGO_EXECUTABLE} build --release --target ${TOKENIZERS_CARGO_TARGET}
+        ${CARGO_EXECUTABLE} build --locked --release --target ${TOKENIZERS_CARGO_TARGET}
+    DEPENDS ${TOKENIZERS_RUST_SOURCES} ${TOKENIZERS_RUST_SRC}/Cargo.toml ${TOKENIZERS_RUST_SRC}/Cargo.lock
     WORKING_DIRECTORY ${TOKENIZERS_RUST_SRC}
     COMMENT "Building tokenizers Rust staticlib (${TOKENIZERS_CARGO_TARGET})"
     VERBATIM
@@ -134,7 +124,7 @@ set(CORE_SOURCES
 # JNI bridge library — for JVM System.load()
 add_library(pytorch_agent_bridge SHARED src/main/cpp/jni_bridge.cpp ${CORE_SOURCES})
 add_dependencies(pytorch_agent_bridge tokenizers_c_build)
-target_include_directories(pytorch_agent_bridge PRIVATE ${JNI_INCLUDE_DIRS} src/main/cpp ${tokenizers_cpp_SOURCE_DIR}/include)
+target_include_directories(pytorch_agent_bridge PRIVATE ${JNI_INCLUDE_DIRS} src/main/cpp)
 target_link_libraries(pytorch_agent_bridge PRIVATE ${TORCH_LIBRARIES} ${JNI_LIBRARIES} nlohmann_json::nlohmann_json ${TOKENIZERS_LINK_LIBS})
 target_link_options(pytorch_agent_bridge PRIVATE ${TOKENIZERS_LINK_OPTIONS})
 target_compile_options(pytorch_agent_bridge PRIVATE -fvisibility=hidden)
@@ -142,7 +132,7 @@ target_compile_options(pytorch_agent_bridge PRIVATE -fvisibility=hidden)
 # Standalone shared library — for Python ctypes (no JNI dependency)
 add_library(pytorch_agent_bridge_play SHARED ${CORE_SOURCES})
 add_dependencies(pytorch_agent_bridge_play tokenizers_c_build)
-target_include_directories(pytorch_agent_bridge_play PRIVATE src/main/cpp ${tokenizers_cpp_SOURCE_DIR}/include)
+target_include_directories(pytorch_agent_bridge_play PRIVATE src/main/cpp)
 target_link_libraries(pytorch_agent_bridge_play PRIVATE ${TORCH_LIBRARIES} nlohmann_json::nlohmann_json ${TOKENIZERS_LINK_LIBS})
 target_link_options(pytorch_agent_bridge_play PRIVATE ${TOKENIZERS_LINK_OPTIONS})
 

@@ -96,7 +96,7 @@ cat > "$FIXTURE" << 'JSON'
     "pytorch-agent-bridge": {
       "kind": "native-dep",
       "modules": [],
-      "extraPaths": ["engine/pytorch/agent/src/main/cpp"],
+      "extraPaths": ["engine/pytorch/agent/src/main/cpp", "engine/pytorch/agent/src/main/rust"],
       "stgn": null,
       "prod": null,
       "versionFile": null,
@@ -241,6 +241,8 @@ for path in engine/pytorch/python/sdk/src/ifed/task.py \
             engine/pytorch/python/sdk/tests/test_builder.py \
             engine/pytorch/python/uv.lock \
             engine/pytorch/agent/src/main/cpp/training_loop.cpp \
+            engine/pytorch/agent/src/main/rust/src/lib.rs \
+            engine/pytorch/agent/src/main/rust/Cargo.lock \
             engine/pytorch/agent/CMakeLists.txt \
             engine/pytorch/agent/build.gradle.kts \
             examples/pytorch-text-session/tokenizer.json \
@@ -248,6 +250,8 @@ for path in engine/pytorch/python/sdk/src/ifed/task.py \
             .github/workflows/ci.yaml script/ci/affected.jq; do
   check "SDK runs for $path" "$path" '.sdk_needed' 'true'
 done
+check "Rust wrapper changes deploy the bridge" 'engine/pytorch/agent/src/main/rust/src/lib.rs' \
+  '[.bridge, .sdk_needed, .unowned]' '[true,true,[]]'
 for path in docs/tasks/pytorch/README.md driver/core/src/main/kotlin/DriverCore.kt \
             engine/pytorch/agent/src/main/kotlin/PytorchAgentEngine.kt \
             docker-compose.yaml .github/CODEOWNERS; do
