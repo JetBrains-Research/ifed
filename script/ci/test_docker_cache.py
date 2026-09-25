@@ -47,13 +47,19 @@ class DockerCacheTest(unittest.TestCase):
         def run(*args):
             return json.loads(subprocess.check_output(args, cwd=ROOT, text=True))
 
-        compose = run("docker", "compose", "config", "--format", "json")
-        baseline = run("docker", "buildx", "bake", "-f", "docker-compose.yaml", "--print")
-        with tempfile.NamedTemporaryFile(suffix=".json", mode="w") as overrides:
-            json.dump(docker_cache.cache_overrides(compose), overrides)
-            overrides.flush()
-            plan = run("docker", "buildx", "bake", "-f", "docker-compose.yaml",
-                       "-f", overrides.name, "--load", "--print")
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            netrc = directory / "netrc"
+            netrc.touch()
+            secrets = directory / "secrets.yaml"
+            secrets.write_text(json.dumps({"secrets": {"netrc": {"file": str(netrc)}}}))
+            files = ("-f", "docker-compose.yaml", "-f", str(secrets))
+            compose = run("docker", "compose", *files, "config", "--format", "json")
+            baseline = run("docker", "buildx", "bake", *files, "--print")
+            overrides = directory / "cache.json"
+            overrides.write_text(json.dumps(docker_cache.cache_overrides(compose)))
+            plan = run("docker", "buildx", "bake", *files,
+                       "-f", str(overrides), "--load", "--print")
         self.assertEqual(plan["group"], baseline["group"])
         self.assertEqual(set(plan["target"]), set(baseline["target"]))
         for name, target in plan["target"].items():
