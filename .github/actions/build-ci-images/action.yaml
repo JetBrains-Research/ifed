@@ -1,0 +1,39 @@
+name: Build CI images
+description: Build and load the Compose images with shared per-service layer caches
+runs:
+  using: composite
+  steps:
+    - name: Set up Buildx
+      uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f  # v3.12.0
+      with:
+        driver: docker-container
+        buildkitd-config-inline: |
+          [worker.oci]
+            max-parallelism = 1
+
+    - name: Configure image caches
+      shell: bash
+      run: |
+        docker compose config --format json |
+          python3 script/ci/docker-cache.py > "$RUNNER_TEMP/ifed-docker-cache.json"
+
+    - name: Build and load images
+      id: build
+      continue-on-error: true
+      uses: docker/bake-action@5be5f02ff8819ecd3092ea6b2e6261c31774f2b4  # v6.10.0
+      with:
+        source: .
+        files: |
+          docker-compose.yaml
+          ${{ runner.temp }}/ifed-docker-cache.json
+        load: true
+
+    - name: Retry image build
+      if: steps.build.outcome == 'failure'
+      uses: docker/bake-action@5be5f02ff8819ecd3092ea6b2e6261c31774f2b4  # v6.10.0
+      with:
+        source: .
+        files: |
+          docker-compose.yaml
+          ${{ runner.temp }}/ifed-docker-cache.json
+        load: true

@@ -15,6 +15,7 @@ production. Both decide what to touch from the same affected-set resolver. A sep
 | Merge queue | `ci.yaml` | the same, plus the huge tier |
 | Push to `main` | `cd.yaml` | publish libs and CLI, deploy stgn, verify, promote prod, verify |
 | Push to `main` | `native-cache.yaml` | restore or build the shared host native bridge cache |
+| Push to `main` | `docker-cache.yaml` | seed per-service Docker layer caches for the huge tier |
 
 ### CI jobs
 
@@ -102,6 +103,27 @@ export IFED_NATIVE_FINGERPRINT=$(python3 script/ci/native-bridge.py fingerprint)
 
 This reuse covers the host agent bridge and its libtorch dependencies. Docker image builds,
 the server bridge, and seccomp shims retain their own build paths and caches.
+
+### Docker image caches
+
+The huge tier builds and loads its Compose images through
+[`build-ci-images`](../../.github/actions/build-ci-images/action.yaml) before running tests.
+Buildx Bake reads the existing Compose build definitions, including the `bridge-seed` dependency
+and index secrets. Each service has its own GitHub Actions cache scope for `linux/amd64`;
+`mode=max` retains intermediate build layers. A single BuildKit worker slot bounds concurrent
+build steps. Failed builds retry once and then fail the job; cache-export failures do not hide
+build failures or prevent tests from running.
+
+[`docker-cache.yaml`](../../.github/workflows/docker-cache.yaml) seeds the same caches on every
+push to `main`, making them readable from subsequent merge-queue refs. A cold cache or an input
+change still builds the affected layers. BuildKit cache mounts (such as Gradle's dependency
+cache) are not exported by the layer cache, and broad `COPY . .` layers still invalidate when
+repository inputs change. Cache hits and build durations appear in the separate image-build
+step; cache warming does not deploy images or start services.
+
+CI sets `IFED_COMPOSE_PREBUILT=true` only after the image build succeeds. The examples then use
+`docker compose up --no-build --pull never`; missing images fail instead of building or pulling.
+Local example runs keep their usual `up --build` behavior.
 
 ### Gradle cache
 
