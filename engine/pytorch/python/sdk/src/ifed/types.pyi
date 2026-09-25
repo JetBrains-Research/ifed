@@ -95,7 +95,7 @@ class StringColumn:
     """
     ...
   def hash(self) -> "IntegerColumn":
-    """FNV-1a hash of each string as int64. Use for join keys.
+    """FNV-1a hash of each string as int64; collisions are possible. Join on the original strings.
 
     Example::
 
@@ -715,7 +715,7 @@ class Dataset:
     """
     ...
   def join(self: _D, other: "Dataset", on: str, how: str) -> _D:
-    """Join two datasets on a shared key column. how: inner/left/right/outer.
+    """Many-to-one join on a shared key; right non-null keys must be unique and nulls never match.
 
     Example::
 
@@ -723,7 +723,7 @@ class Dataset:
     """
     ...
   def join_on(self: _D, other: "Dataset", left_on: str, right_on: str, how: str) -> _D:
-    """Join on differently-named key columns.
+    """Many-to-one join retaining both differently-named keys; nulls never match.
 
     Example::
 

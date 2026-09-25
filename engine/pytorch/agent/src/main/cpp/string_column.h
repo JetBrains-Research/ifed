@@ -25,6 +25,9 @@ public:
   c10::intrusive_ptr<StringColumn> filter(torch::Tensor mask) const;
   // Row gather shares the byte buffer; only -1 denotes an unmatched join row.
   c10::intrusive_ptr<StringColumn> gather(const std::vector<int64_t>& idx) const;
+  c10::intrusive_ptr<StringColumn> gather_with_fallback(
+      const std::vector<int64_t>& idx, const StringColumn& fallback,
+      const std::vector<int64_t>& fallback_idx) const;
   std::string __str__() const;
   void show() const;
 

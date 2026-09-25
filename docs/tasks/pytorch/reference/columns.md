@@ -174,7 +174,7 @@ corp = raw.get_string("email").match(r"@company\.com$")
 vocab = raw.get_string("lang").unique(10)
 ```
 
-**`hash(self) -> IntegerColumn`** — FNV-1a int64 hash; use for join keys.
+**`hash(self) -> IntegerColumn`** — FNV-1a int64 hash. Collisions are possible; join on the original string column to preserve equality.
 
 ```python
 key = raw.get_string("request_id").hash()

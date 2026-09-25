@@ -3,6 +3,7 @@
 #include "typed_columns.h"
 #include "tokenizer.h"
 #include <cstring>
+#include <limits>
 #include <regex>
 #include <sstream>
 #include <stdexcept>
@@ -264,6 +265,50 @@ c10::intrusive_ptr<StringColumn> StringColumn::gather(const std::vector<int64_t>
     }
   }
   return make_view(std::move(starts), std::move(lengths), data_);
+}
+
+c10::intrusive_ptr<StringColumn> StringColumn::gather_with_fallback(
+    const std::vector<int64_t>& idx, const StringColumn& fallback,
+    const std::vector<int64_t>& fallback_idx) const {
+  TORCH_CHECK(idx.size() == fallback_idx.size(),
+              "DATASET_INDEX_INVALID: Gather index lengths must match.");
+  const auto n = len();
+  const auto fallback_n = fallback.len();
+  bool has_left = false, has_right = false;
+  for (size_t i = 0; i < idx.size(); ++i) {
+    ifed_data::check_index(idx[i], n);
+    ifed_data::check_index(fallback_idx[i], fallback_n);
+    has_left = has_left || idx[i] >= 0;
+    has_right = has_right || (idx[i] < 0 && fallback_idx[i] >= 0);
+  }
+  if (!has_right) return gather(idx);
+  if (!has_left) return fallback.gather(fallback_idx);
+
+  const int64_t count = static_cast<int64_t>(idx.size());
+  auto starts = torch::empty({count}, torch::kInt64);
+  auto lengths = torch::empty({count}, torch::kInt64);
+  auto* st = starts.data_ptr<int64_t>();
+  auto* ln = lengths.data_ptr<int64_t>();
+  int64_t bytes = 0;
+  for (int64_t i = 0; i < count; ++i) {
+    const auto& source = idx[i] >= 0 ? *this : fallback;
+    const auto row = idx[i] >= 0 ? idx[i] : fallback_idx[i];
+    st[i] = bytes;
+    ln[i] = row < 0 ? 0 : source.lengths_.data_ptr<int64_t>()[row];
+    TORCH_CHECK(ln[i] <= std::numeric_limits<int64_t>::max() - bytes,
+                "DATASET_JOIN_SIZE_INVALID: Joined string data exceeds the supported size.");
+    bytes += ln[i];
+  }
+  auto data = torch::empty({bytes}, torch::kUInt8);
+  auto* out = data.data_ptr<uint8_t>();
+  for (int64_t i = 0; i < count; ++i) {
+    if (ln[i] == 0) continue;
+    const auto& source = idx[i] >= 0 ? *this : fallback;
+    const auto row = idx[i] >= 0 ? idx[i] : fallback_idx[i];
+    const auto offset = source.starts_.data_ptr<int64_t>()[row];
+    std::memcpy(out + st[i], source.data_.data_ptr<uint8_t>() + offset, ln[i]);
+  }
+  return make_view(std::move(starts), std::move(lengths), std::move(data));
 }
 
 c10::intrusive_ptr<StringColumn> StringColumn::filter(torch::Tensor mask) const {

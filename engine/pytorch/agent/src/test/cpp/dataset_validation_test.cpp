@@ -32,10 +32,46 @@ c10::intrusive_ptr<DatasetClass> dataset(torch::Tensor key, torch::Tensor mask =
   return DatasetClass::create(tensors, text, masks);
 }
 
+void test_joins() {
+  auto left = dataset(torch::tensor({0, 0, 2}, torch::kLong), torch::tensor({true, false, false}));
+  auto right = dataset(torch::tensor({0, 3, 0}, torch::kLong), torch::tensor({false, false, true}));
+  auto joined = left->join(right, "key", "outer");
+  require(torch::equal(joined->values().at("key"), torch::tensor({0, 0, 2, 3, 0}, torch::kLong)));
+  require(torch::equal(joined->storage()->null_masks.at("key"), torch::tensor({true, false, false, false, true})));
+  auto duplicate = dataset(torch::tensor({3, 3}, torch::kLong));
+  rejects([&] { left->join(duplicate, "key", "inner"); }, "DATASET_JOIN_DUPLICATE_KEY");
+
+  c10::Dict<std::string, torch::Tensor> tensors, masks;
+  c10::Dict<std::string, c10::intrusive_ptr<StringColumn>> text;
+  text.insert("key", strings());
+  text.insert("text", strings());
+  masks.insert("key", torch::tensor({false, true}));
+  masks.insert("text", torch::tensor({true, false}));
+  auto text_left = DatasetClass::create(tensors, text, masks);
+  auto text_right = DatasetClass::create(tensors, text);
+  auto result = text_left->join(text_right, "key", "outer");
+  require(result->len() == 3);
+  require(result->string_col("key")->get(0) == "a");
+  require(result->string_col("key")->get(1) == "b");
+  require(result->string_col("key")->get(2) == "b");
+  require(torch::equal(result->storage()->null_masks.at("key"), torch::tensor({false, true, false})));
+  require(torch::equal(result->storage()->null_masks.at("text"), torch::tensor({true, false, true})));
+  require(torch::equal(result->storage()->null_masks.at("text_right"), torch::tensor({false, true, false})));
+
+  auto col = strings();
+  auto merged = col->gather_with_fallback({1, -1, -1}, *col, {0, 0, -1});
+  require(merged->get(0) == "b" && merged->get(1) == "a" && merged->get(2).empty());
+  require(col->gather_with_fallback({-1}, *col, {1})->get(0) == "b");
+  require(col->gather_with_fallback({0}, *col, {-1})->get(0) == "a");
+  rejects([&] { col->gather_with_fallback({0}, *col, {}); }, "DATASET_INDEX_INVALID");
+  rejects([&] { col->gather_with_fallback({-1}, *col, {2}); }, "DATASET_INDEX_INVALID");
+}
+
 }  // namespace
 
 int main() {
   try {
+    test_joins();
     auto col = strings();
     for (const int64_t index : {-2, 2, 1000000}) {
       rejects([&] { col->gather({index}); }, "DATASET_INDEX_INVALID");
