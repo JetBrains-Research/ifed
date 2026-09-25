@@ -4,11 +4,11 @@
 
 ## Columns
 
-The snippets below are expressions inside a source function. Column objects are what you manipulate inside `source()`. Singular types wrap one column (1-D); plural types wrap several stacked as `[N, K]`. In every signature below, `self` is the column object you got from a getter like `raw.get_float("score")` or `raw.floats()`.
+The snippets below are expressions inside a source function. Column objects are what you manipulate inside `source()`. Singular types wrap one field with shape `[N, ...]`; plural types retain several named fields and materialize them as `[N, K]` on request. In every signature below, `self` is the column object you got from a getter like `raw.get_float("score")` or `raw.floats()`.
 
 ### Common single-column methods
 
-`FloatColumn`, `IntegerColumn`, `BooleanColumn`, and `CategoricalColumn` each expose the four methods below with identical behavior. `value` differs by type and is documented per type. (`StringColumn` is different — see its section.)
+`FloatColumn`, `IntegerColumn`, `BooleanColumn`, and `CategoricalColumn` each expose the four methods below with identical behavior. `tensor` differs by type and is documented per type. (`StringColumn` is different — see its section.)
 
 **`len(self) -> int`** — number of rows.
 
@@ -16,7 +16,7 @@ The snippets below are expressions inside a source function. Column objects are 
 n = raw.get_float("score").len()
 ```
 
-**`is_null(self) -> Tensor`** — bool mask, true where the value is null/missing.
+**`is_null(self) -> Tensor`** — `[N]` bool row mask, true where the field is null/missing, including vector and matrix fields.
 
 ```python
 valid = raw.filter(~raw.get_float("score").is_null())
@@ -36,7 +36,9 @@ raw.get_float("score").show()
 
 ### `FloatColumn`
 
-**`value(self) -> Tensor`** — the values as a 1-D float tensor.
+Reductions (`min`, `max`, `percentile`, `iqr`) consider all finite components of the field. A null row excludes every component in that row.
+
+**`tensor(self) -> Tensor`** — the float field tensor with its original `[N, ...]` shape.
 
 ```python
 x = raw.get_float("score").tensor()   # [N]
@@ -81,7 +83,7 @@ scaled = col.robust_scale(col.percentile(50.0), 1.0 / col.iqr(), 3.0)
 
 ### `IntegerColumn`
 
-**`value(self) -> Tensor`** — the values as a 1-D int64 tensor.
+**`tensor(self) -> Tensor`** — the integer field tensor with its original `[N, ...]` shape.
 
 ```python
 ages = raw.get_integer("age").tensor()
@@ -95,7 +97,7 @@ raw.get_integer("age").to_float().robust_scale(m, f, 3.0)
 
 ### `BooleanColumn`
 
-**`value(self) -> Tensor`** — the values as a 1-D bool tensor.
+**`tensor(self) -> Tensor`** — the boolean field tensor with its original `[N, ...]` shape.
 
 ```python
 active = raw.get_boolean("active").tensor()
@@ -109,7 +111,7 @@ feat = raw.get_boolean("active").to_signed().tensor().float()
 
 ### `CategoricalColumn`
 
-**`value(self) -> Tensor`** — the indices as a 1-D int64 tensor; `0`=UNK, `1`=NULL, `2+`=known categories.
+**`tensor(self) -> Tensor`** — the indices with their original `[N, ...]` shape; `0`=UNK, `1`=NULL, `2+`=known categories.
 
 ```python
 idx = raw.get_categorical("group").tensor()
@@ -215,15 +217,19 @@ raw.get_string("lang").show()
 
 ### Plural column types
 
-`FloatColumns`, `IntegerColumns`, `BooleanColumns`, `CategoricalColumns` — multiple same-type columns stacked as `[N, K]`. Shared methods (`self` is the plural column object):
+`FloatColumns`, `IntegerColumns`, `BooleanColumns`, `CategoricalColumns` hold ordered fields of the same type. Each field retains its shape `[N, ...]` and its `[N]` row null mask. Selection, filtering, concatenation, and type conversions preserve field boundaries.
 
-**`values(self) -> Tensor`** — `[N, K]` stacked tensor (the common way to build a feature matrix).
+Shared methods (`self` is the plural column object):
+
+**`tensors(self) -> Tensor`** — materialize a new `[N, K]` feature matrix by flattening each field's dimensions after the row dimension and concatenating in field order. `K` is the total number of components, not the number of named fields. For example, a `[N, 2, 3]` field contributes six components and a scalar `[N]` field contributes one. Empty collections return `[N, 0]`; zero-row fields retain their component widths.
+
+Each call allocates a matrix. Mutating it does not change the fields. `get()` accesses the retained tensor without building that matrix; tensors can share storage with the source dataset when no dtype conversion was needed.
 
 ```python
 features = raw.floats().tensors()   # [N, K]
 ```
 
-**`names(self) -> List[str]`** — the column names (alphabetical).
+**`names(self) -> List[str]`** — field names in collection order. Dataset accessors start in alphabetical order; selection uses the requested order and concatenation appends right-hand fields.
 
 ```python
 cols = raw.floats().names()
@@ -235,7 +241,7 @@ cols = raw.floats().names()
 n = raw.floats().len()
 ```
 
-**`is_null(self) -> Tensor`** — `[N, K]` bool mask, true where each value is null/missing.
+**`is_null(self) -> Tensor`** — `[N, K]` bool mask matching `tensors()`, with each field’s row null mask repeated across its components.
 
 ```python
 missing = raw.floats().is_null()
@@ -247,7 +253,7 @@ missing = raw.floats().is_null()
 raw.floats().show()
 ```
 
-**`get(self, name: str) -> <single column>`** — extract one column by name.
+**`get(self, name: str) -> <single column>`** — extract the complete field by name. Its `tensor()` retains the original `[N, ...]` shape and `is_null()` returns `[N]`.
 
 - `name` — the column name to extract.
 
@@ -257,7 +263,7 @@ score = raw.floats().get("score")
 
 **`select(self, names: List[str]) -> <same plural type>`** — subset to the named columns, **in the given order**.
 
-- `names` — the column names to keep, in the desired output order.
+- `names` — unique field names to keep, in the desired output order. Duplicate names are rejected. An empty selection preserves the row count.
 
 ```python
 raw.floats().select(["latency", "speed"]).tensors()   # [N, 2]
@@ -275,7 +281,7 @@ Type-specific:
 
 **`concat(self, other: FloatColumns) -> FloatColumns`** (`FloatColumns` only) — append another `FloatColumns`.
 
-- `other` — another `FloatColumns` with the same row count.
+- `other` — another `FloatColumns` with the same row count. Right-hand names that also occur on the left receive `_right`. If the resulting names still collide, concatenation fails.
 
 ```python
 allf = raw.floats().concat(raw.integers().to_floats())
@@ -307,7 +313,7 @@ lang = raw.strings().get("lang")
 
 **`select(self, names: List[str]) -> StringColumns`** — subset to the named columns, in the given order.
 
-- `names` — the column names to keep, in the desired output order.
+- `names` — unique field names to keep, in the desired output order. Duplicate names are rejected. An empty selection preserves the row count.
 
 ```python
 subset = raw.strings().select(["lang", "editor"])

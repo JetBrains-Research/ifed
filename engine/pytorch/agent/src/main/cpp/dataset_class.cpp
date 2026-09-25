@@ -368,12 +368,6 @@ int64_t DatasetClass::len() const {
 
 namespace {
 
-struct StackedColumn {
-  std::vector<std::string> names;
-  torch::Tensor data;
-  torch::Tensor null_mask;
-};
-
 std::vector<std::string> select_columns(
     const DatasetStorage& storage,
     std::function<bool(const std::string&, const torch::Tensor&)> predicate) {
@@ -385,70 +379,57 @@ std::vector<std::string> select_columns(
   return names;
 }
 
-StackedColumn stack_column(
-    const DatasetStorage& storage,
-    const std::vector<std::string>& names, int64_t n,
+std::vector<ifed_cols::ColumnField> collect_fields(
+    const DatasetStorage& storage, const std::vector<std::string>& names,
     torch::ScalarType target_dtype) {
-  if (names.empty()) {
-    return {names, torch::empty({n, 0}, target_dtype), {}};
-  }
-  std::vector<torch::Tensor> data_cols, mask_cols;
-  data_cols.reserve(names.size());
-  bool has_any_null = false;
+  std::vector<ifed_cols::ColumnField> fields;
   for (const auto& name : names) {
-    data_cols.push_back(storage.tensors.at(name).to(target_dtype).reshape({n, -1}));
     auto it = storage.null_masks.find(name);
-    if (it != storage.null_masks.end()) {
-      mask_cols.push_back(it->second.reshape({n, -1}).expand_as(data_cols.back()));
-      has_any_null = true;
-    } else {
-      mask_cols.push_back(torch::zeros_like(data_cols.back(), torch::kBool));
-    }
+    fields.push_back({name, storage.tensors.at(name).to(target_dtype),
+                      it != storage.null_masks.end() ? it->second : torch::Tensor()});
   }
-  auto data = torch::cat(data_cols, 1);
-  torch::Tensor null_mask;
-  if (has_any_null) null_mask = torch::cat(mask_cols, 1);
-  return {names, data, null_mask};
+  return fields;
 }
 
 }  // namespace
 
 c10::intrusive_ptr<FloatColumns> DatasetClass::floats_fn() const {
+  validate();
   auto names = select_columns(*storage_, [](const std::string&, const torch::Tensor& t) {
     auto st = t.scalar_type();
     return st == torch::kFloat32 || st == torch::kFloat64;
   });
-  auto sc = stack_column(*storage_, names, len(), torch::kFloat);
-  return FloatColumns::create(std::move(sc.names), std::move(sc.data), std::move(sc.null_mask));
+  return FloatColumns::create(collect_fields(*storage_, names, torch::kFloat), len(), torch::kFloat);
 }
 
 c10::intrusive_ptr<IntegerColumns> DatasetClass::integers_fn() const {
+  validate();
   auto names = select_columns(*storage_, [this](const std::string& name, const torch::Tensor& t) {
     auto st = t.scalar_type();
     return (st == torch::kInt64 || st == torch::kInt32)
         && storage_->categoricals.find(name) == storage_->categoricals.end();
   });
-  auto sc = stack_column(*storage_, names, len(), torch::kLong);
-  return IntegerColumns::create(std::move(sc.names), std::move(sc.data), std::move(sc.null_mask));
+  return IntegerColumns::create(collect_fields(*storage_, names, torch::kLong), len(), torch::kLong);
 }
 
 c10::intrusive_ptr<CategoricalColumns> DatasetClass::categoricals_fn() const {
+  validate();
   auto names = select_columns(*storage_, [this](const std::string& name, const torch::Tensor&) {
     return storage_->categoricals.find(name) != storage_->categoricals.end();
   });
-  auto sc = stack_column(*storage_, names, len(), torch::kLong);
-  return CategoricalColumns::create(std::move(sc.names), std::move(sc.data), std::move(sc.null_mask));
+  return CategoricalColumns::create(collect_fields(*storage_, names, torch::kLong), len(), torch::kLong);
 }
 
 c10::intrusive_ptr<BooleanColumns> DatasetClass::booleans_fn() const {
+  validate();
   auto names = select_columns(*storage_, [](const std::string&, const torch::Tensor& t) {
     return t.scalar_type() == torch::kBool;
   });
-  auto sc = stack_column(*storage_, names, len(), torch::kBool);
-  return BooleanColumns::create(std::move(sc.names), std::move(sc.data), std::move(sc.null_mask));
+  return BooleanColumns::create(collect_fields(*storage_, names, torch::kBool), len(), torch::kBool);
 }
 
 std::string DatasetClass::__str__() const {
+  validate();
   const int64_t n = len();
   const int64_t ncols = static_cast<int64_t>(storage_->tensors.size() + storage_->strings.size());
   if (n == 0 || ncols == 0) return "Empty Dataset";
@@ -460,7 +441,7 @@ std::string DatasetClass::__str__() const {
   return format_table(col_names, n, ncols, [&](int64_t row, int64_t col) -> std::string {
     const auto& name = col_names[col];
     auto ti = storage_->tensors.find(name);
-    if (ti != storage_->tensors.end()) return fmt_scalar(ti->second[row]);
+    if (ti != storage_->tensors.end()) return fmt_field(ti->second[row]);
     auto si = storage_->strings.find(name);
     if (si != storage_->strings.end()) return si->second->get(row);
     return "";

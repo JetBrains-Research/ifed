@@ -32,6 +32,29 @@ c10::intrusive_ptr<DatasetClass> dataset(torch::Tensor key, torch::Tensor mask =
   return DatasetClass::create(tensors, text, masks);
 }
 
+void test_column_fields() {
+  auto data = torch::tensor({1.f, 2.f, 3.f, 4.f}).reshape({2, 2});
+  auto mask = torch::tensor({false, true});
+  auto columns = FloatColumns::create({{"a", data, mask},
+                                       {"b", torch::tensor({10.f, 20.f}), {}}}, 2, torch::kFloat);
+  require(torch::equal(columns->get("a")->value(), data));
+  require(torch::equal(columns->get("b")->value(), torch::tensor({10.f, 20.f})));
+  require(torch::equal(columns->is_null(), torch::tensor({false, false, false, true, true, false}).reshape({2, 3})));
+  require(columns->get("a")->max() == 2.);
+  auto empty = columns->select(c10::List<std::string>())->filter(torch::tensor({true, false}));
+  require(empty->len() == 1 && empty->value().size(1) == 0);
+  rejects([&] { columns->select({"a", "a"}); }, "DATASET_COLUMN_DUPLICATE");
+  auto zero_rows = FloatColumns::create({{"a", torch::empty({0, 2, 3}), {}}}, 0, torch::kFloat);
+  require(zero_rows->value().size(1) == 6);
+  mask.resize_({1});
+  rejects([&] { columns->is_null(); }, "DATASET_MASK_INVALID");
+  mask.resize_({2});
+  mask.zero_();
+  data.storage().set_nbytes(0);
+  rejects([&] { columns->value(); }, "DATASET_STORAGE_INVALID");
+  rejects([&] { columns->get("a"); }, "DATASET_STORAGE_INVALID");
+}
+
 void test_joins() {
   auto left = dataset(torch::tensor({0, 0, 2}, torch::kLong), torch::tensor({true, false, false}));
   auto right = dataset(torch::tensor({0, 3, 0}, torch::kLong), torch::tensor({false, false, true}));
@@ -72,6 +95,7 @@ void test_joins() {
 int main() {
   try {
     test_joins();
+    test_column_fields();
     auto col = strings();
     for (const int64_t index : {-2, 2, 1000000}) {
       rejects([&] { col->gather({index}); }, "DATASET_INDEX_INVALID");

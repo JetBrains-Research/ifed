@@ -7,6 +7,7 @@
 #include <iostream>
 #include <string>
 #include <vector>
+#include <unordered_set>
 
 class FloatColumn;
 class FloatColumns;
@@ -17,18 +18,15 @@ class CategoricalColumns;
 
 // Single number formatter (bool/int verbatim, float trimmed to 6 sig decimals).
 std::string fmt_scalar(const torch::Tensor& s);
+std::string fmt_field(const torch::Tensor& field);
 
 // Pandas-style table renderer. The cell callback supplies each rendered value;
 // the renderer owns head/tail truncation, column widths, padding, and footer.
 std::string format_table(const std::vector<std::string>& col_names, int64_t n,
                          int64_t ncols,
                          const std::function<std::string(int64_t row, int64_t col)>& cell);
-// Convenience for tensor-backed columns: renders each cell via fmt_scalar.
-std::string format_table(const std::vector<std::string>& col_names,
-                         const torch::Tensor& data, int64_t n);
-
-torch::Tensor col_value(const torch::Tensor& data);
 torch::Tensor col_is_null(const torch::Tensor& data, const torch::Tensor& null_mask);
+torch::Tensor broadcast_null_mask(const torch::Tensor& data, const torch::Tensor& null_mask);
 
 namespace ifed_cols {
 
@@ -45,117 +43,145 @@ inline int64_t find_col_index(const std::vector<std::string>& names, const std::
   TORCH_CHECK(false, "Column not found: ", name);
 }
 
-struct ExtractedColumn { torch::Tensor data; torch::Tensor null_mask; };
+struct ColumnField {
+  std::string name;
+  torch::Tensor data;
+  torch::Tensor null_mask;
+};
 
-inline ExtractedColumn extract_column(
-    const torch::Tensor& data, const torch::Tensor& null_mask, int64_t col_idx) {
-  auto col_data = data.select(1, col_idx).contiguous();
-  torch::Tensor col_mask;
-  if (null_mask.defined()) {
-    col_mask = null_mask.select(1, col_idx).contiguous();
-    if (!col_mask.any().item<bool>()) col_mask = torch::Tensor();
-  }
-  return {col_data, col_mask};
-}
-
-struct SelectedColumns { std::vector<std::string> names; torch::Tensor data; torch::Tensor null_mask; };
-
-inline SelectedColumns select_from_stacked(
-    const std::vector<std::string>& all_names,
-    const torch::Tensor& data, const torch::Tensor& null_mask,
-    const c10::List<std::string>& columns) {
-  std::vector<int64_t> indices;
-  std::vector<std::string> out_names;
-  for (const auto& name : columns) {
-    indices.push_back(find_col_index(all_names, name));
-    out_names.push_back(name);
-  }
-  auto idx_tensor = torch::tensor(indices, torch::kLong);
-  auto new_data = data.index_select(1, idx_tensor);
-  torch::Tensor new_mask;
-  if (null_mask.defined()) new_mask = null_mask.index_select(1, idx_tensor);
-  return {std::move(out_names), new_data, new_mask};
-}
-
-struct FilteredColumn { torch::Tensor data; torch::Tensor null_mask; };
-
-inline FilteredColumn filter_stacked(
-    const torch::Tensor& data, const torch::Tensor& null_mask, torch::Tensor mask) {
+inline void check_field(const torch::Tensor& data, const torch::Tensor& null_mask) {
   ifed_data::check_tensor(data);
   TORCH_CHECK(data.dim() >= 1, "DATASET_TENSOR_INVALID: Column has no row dimension.");
-  ifed_data::check_mask(mask, data.size(0));
-  mask = mask.contiguous();
-  auto new_data = data.index({mask});
-  torch::Tensor new_mask;
-  if (null_mask.defined()) new_mask = null_mask.index({mask});
-  return {new_data, new_mask};
+  if (null_mask.defined()) ifed_data::check_mask(null_mask, data.size(0));
+}
+
+inline torch::Tensor flatten_field(const torch::Tensor& data) {
+  return data.dim() == 1 ? data.unsqueeze(1) : data.flatten(1);
 }
 
 }  // namespace ifed_cols
 
-// --- CRTP base: single column (1D data) ---
+// --- CRTP base: single named field ---
 
 template <class Derived>
 class SingularColumnBase : public torch::CustomClassHolder {
 public:
   static c10::intrusive_ptr<Derived> create(
       std::string name, torch::Tensor data, torch::Tensor null_mask = {}) {
+    ifed_cols::check_field(data, null_mask);
     auto col = c10::make_intrusive<Derived>();
     col->name_ = std::move(name);
     col->data_ = std::move(data);
     col->null_mask_ = std::move(null_mask);
     return col;
   }
-  torch::Tensor value() const { return col_value(data_); }
-  int64_t len() const { return data_.size(0); }
-  torch::Tensor is_null() const { return col_is_null(data_, null_mask_); }
+  torch::Tensor value() const { validate(); return data_; }
+  int64_t len() const { validate(); return data_.size(0); }
+  torch::Tensor is_null() const { validate(); return col_is_null(data_, null_mask_); }
   std::string name() const { return name_; }
   void show() const { std::cout << __str__() << std::endl; }
-  std::string __str__() const { return format_table({name_}, data_, data_.size(0)); }
+  std::string __str__() const {
+    validate();
+    return format_table({name_}, data_.size(0), 1,
+                        [&](int64_t row, int64_t) { return fmt_field(data_[row]); });
+  }
 
 protected:
+  void validate() const { ifed_cols::check_field(data_, null_mask_); }
   std::string name_;
   torch::Tensor data_;
   torch::Tensor null_mask_;
 };
 
-// --- CRTP base: multiple columns (2D data) ---
+// --- CRTP base: ordered named fields ---
 
 template <class Derived, class SingularT>
 class PluralColumnBase : public torch::CustomClassHolder {
 public:
   static c10::intrusive_ptr<Derived> create(
-      std::vector<std::string> names, torch::Tensor data, torch::Tensor null_mask = {}) {
+      std::vector<ifed_cols::ColumnField> fields, int64_t rows, torch::ScalarType dtype) {
+    std::unordered_set<std::string> names;
+    for (const auto& field : fields) {
+      TORCH_CHECK(names.insert(field.name).second,
+                  "DATASET_COLUMN_DUPLICATE: Column names must be unique.");
+    }
     auto col = c10::make_intrusive<Derived>();
-    col->names_ = std::move(names);
-    col->data_ = std::move(data);
-    col->null_mask_ = std::move(null_mask);
+    col->fields_ = std::move(fields);
+    col->rows_ = rows;
+    col->dtype_ = dtype;
+    col->validate();
     return col;
   }
-  torch::Tensor value() const { return col_value(data_); }
-  int64_t len() const { return data_.size(0); }
-  torch::Tensor is_null() const { return col_is_null(data_, null_mask_); }
-  c10::List<std::string> names() const { return ifed_cols::to_list(names_); }
+  torch::Tensor value() const {
+    validate();
+    if (fields_.empty()) return torch::empty({rows_, 0}, dtype_);
+    std::vector<torch::Tensor> parts;
+    for (const auto& field : fields_) parts.push_back(ifed_cols::flatten_field(field.data));
+    return torch::cat(parts, 1);
+  }
+  int64_t len() const { validate(); return rows_; }
+  torch::Tensor is_null() const {
+    validate();
+    if (fields_.empty()) return torch::empty({rows_, 0}, torch::kBool);
+    std::vector<torch::Tensor> parts;
+    for (const auto& field : fields_) {
+      auto mask = broadcast_null_mask(field.data, col_is_null(field.data, field.null_mask));
+      parts.push_back(ifed_cols::flatten_field(mask));
+    }
+    return torch::cat(parts, 1);
+  }
+  c10::List<std::string> names() const {
+    c10::List<std::string> result;
+    for (const auto& field : fields_) result.push_back(field.name);
+    return result;
+  }
   c10::intrusive_ptr<SingularT> get(const std::string& name) const {
-    auto idx = ifed_cols::find_col_index(names_, name);
-    auto ec = ifed_cols::extract_column(data_, null_mask_, idx);
-    return SingularT::create(name, ec.data, ec.null_mask);
+    validate();
+    const auto& field = find_field(name);
+    return SingularT::create(field.name, field.data, field.null_mask);
   }
   c10::intrusive_ptr<Derived> select(c10::List<std::string> columns) const {
-    auto sc = ifed_cols::select_from_stacked(names_, data_, null_mask_, columns);
-    return Derived::create(std::move(sc.names), std::move(sc.data), std::move(sc.null_mask));
+    validate();
+    std::vector<ifed_cols::ColumnField> fields;
+    for (const auto& name : columns) fields.push_back(find_field(name));
+    return Derived::create(std::move(fields), rows_, dtype_);
   }
   c10::intrusive_ptr<Derived> filter(torch::Tensor mask) const {
-    auto fc = ifed_cols::filter_stacked(data_, null_mask_, mask);
-    return Derived::create(std::vector<std::string>(names_), fc.data, fc.null_mask);
+    validate();
+    ifed_data::check_mask(mask, rows_);
+    auto indices = torch::nonzero(mask).squeeze(1);
+    std::vector<ifed_cols::ColumnField> fields;
+    for (const auto& field : fields_) {
+      fields.push_back({field.name, field.data.index_select(0, indices),
+                       field.null_mask.defined() ? field.null_mask.index_select(0, indices) : torch::Tensor()});
+    }
+    return Derived::create(std::move(fields), indices.size(0), dtype_);
   }
   void show() const { std::cout << __str__() << std::endl; }
-  std::string __str__() const { return format_table(names_, data_, data_.size(0)); }
+  std::string __str__() const {
+    validate();
+    std::vector<std::string> names;
+    for (const auto& field : fields_) names.push_back(field.name);
+    return format_table(names, rows_, fields_.size(),
+                        [&](int64_t row, int64_t col) { return fmt_field(fields_[col].data[row]); });
+  }
 
 protected:
-  std::vector<std::string> names_;
-  torch::Tensor data_;
-  torch::Tensor null_mask_;
+  void validate() const {
+    TORCH_CHECK(rows_ >= 0, "DATASET_ROW_COUNT_MISMATCH: Negative row count.");
+    for (const auto& field : fields_) {
+      ifed_cols::check_field(field.data, field.null_mask);
+      TORCH_CHECK(field.data.size(0) == rows_, "DATASET_ROW_COUNT_MISMATCH: Column row count changed.");
+      TORCH_CHECK(field.data.scalar_type() == dtype_, "DATASET_TENSOR_INVALID: Column type mismatch.");
+    }
+  }
+  const ifed_cols::ColumnField& find_field(const std::string& name) const {
+    for (const auto& field : fields_) if (field.name == name) return field;
+    TORCH_CHECK(false, "Column not found: ", name);
+  }
+  std::vector<ifed_cols::ColumnField> fields_;
+  int64_t rows_ = 0;
+  torch::ScalarType dtype_ = torch::kFloat;
 };
 
 // --- Singular columns ---

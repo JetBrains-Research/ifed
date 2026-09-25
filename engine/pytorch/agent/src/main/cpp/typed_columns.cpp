@@ -21,16 +21,36 @@ std::string fmt_scalar(const torch::Tensor& s) {
   return str;
 }
 
-torch::Tensor col_value(const torch::Tensor& data) { return data; }
+namespace {
+
+std::string format_field(const torch::Tensor& field, int64_t& budget) {
+  if (budget-- <= 0) return "...";
+  if (field.dim() == 0) return fmt_scalar(field);
+  std::string result = "[";
+  int64_t shown = 0;
+  for (; shown < field.size(0) && shown < 6 && budget > 0; ++shown) {
+    if (shown) result += ", ";
+    result += format_field(field[shown], budget);
+  }
+  if (shown < field.size(0)) result += shown ? ", ..." : "...";
+  return result + "]";
+}
+
+}  // namespace
+
+std::string fmt_field(const torch::Tensor& field) {
+  int64_t budget = 32;
+  return format_field(field, budget);
+}
 
 torch::Tensor col_is_null(const torch::Tensor& data, const torch::Tensor& null_mask) {
-  if (!null_mask.defined()) {
-    auto shape = data.dim() >= 2
-      ? std::vector<int64_t>{data.size(0), data.size(1)}
-      : std::vector<int64_t>{data.size(0)};
-    return torch::zeros(shape, torch::kBool);
-  }
-  return null_mask;
+  return null_mask.defined() ? null_mask : torch::zeros({data.size(0)}, torch::kBool);
+}
+
+torch::Tensor broadcast_null_mask(const torch::Tensor& data, const torch::Tensor& null_mask) {
+  std::vector<int64_t> shape(data.dim(), 1);
+  shape[0] = data.size(0);
+  return null_mask.reshape(shape).expand_as(data);
 }
 
 std::string format_table(const std::vector<std::string>& col_names, int64_t n, int64_t ncols,
@@ -94,22 +114,10 @@ std::string format_table(const std::vector<std::string>& col_names, int64_t n, i
   return os.str();
 }
 
-std::string format_table(const std::vector<std::string>& col_names,
-                         const torch::Tensor& data, int64_t n) {
-  const int64_t ncols = data.dim() >= 2 ? data.size(1) : 1;
-  const auto flat = data.dim() >= 2 ? data : data.unsqueeze(1);
-  return format_table(col_names, n, ncols,
-                      [&](int64_t row, int64_t col) { return fmt_scalar(flat[row][col]); });
-}
-
-// =====================================================================
-// Type-specific column methods (common boilerplate lives in the CRTP
-// bases SingularColumnBase / PluralColumnBase in typed_columns.h)
-// =====================================================================
-
 double FloatColumn::iqr() const {
+  validate();
   auto valid = ~(torch::isnan(data_) | torch::isinf(data_));
-  if (null_mask_.defined()) valid = valid & ~null_mask_;
+  if (null_mask_.defined()) valid = valid & ~broadcast_null_mask(data_, null_mask_);
   auto col_valid = data_.index({valid});
   if (col_valid.numel() == 0) return 0.0;
   auto sorted_vals = std::get<0>(col_valid.sort());
@@ -120,25 +128,28 @@ double FloatColumn::iqr() const {
 }
 
 double FloatColumn::min() const {
+  validate();
   auto valid = ~(torch::isnan(data_) | torch::isinf(data_));
-  if (null_mask_.defined()) valid = valid & ~null_mask_;
+  if (null_mask_.defined()) valid = valid & ~broadcast_null_mask(data_, null_mask_);
   auto col_valid = data_.index({valid});
   if (col_valid.numel() == 0) return 0.0;
   return col_valid.min().item<double>();
 }
 
 double FloatColumn::max() const {
+  validate();
   auto valid = ~(torch::isnan(data_) | torch::isinf(data_));
-  if (null_mask_.defined()) valid = valid & ~null_mask_;
+  if (null_mask_.defined()) valid = valid & ~broadcast_null_mask(data_, null_mask_);
   auto col_valid = data_.index({valid});
   if (col_valid.numel() == 0) return 0.0;
   return col_valid.max().item<double>();
 }
 
 double FloatColumn::percentile(double q) const {
+  validate();
   TORCH_CHECK(q >= 0.0 && q <= 100.0, "percentile q must be in [0, 100], got ", q);
   auto valid = ~(torch::isnan(data_) | torch::isinf(data_));
-  if (null_mask_.defined()) valid = valid & ~null_mask_;
+  if (null_mask_.defined()) valid = valid & ~broadcast_null_mask(data_, null_mask_);
   auto col_valid = data_.index({valid});
   if (col_valid.numel() == 0) return 0.0;
   auto sorted_vals = std::get<0>(col_valid.sort());
@@ -150,6 +161,7 @@ double FloatColumn::percentile(double q) const {
 
 c10::intrusive_ptr<FloatColumn> FloatColumn::robust_scale(
     double median, double factor, double clip_radius) const {
+  validate();
   TORCH_CHECK(data_.scalar_type() == torch::kFloat32 || data_.scalar_type() == torch::kFloat64,
     "robust_scale() requires float32 or float64 data, got ", data_.dtype().name());
   TORCH_CHECK(clip_radius > 0, "clip_radius must be positive, got ", clip_radius);
@@ -157,7 +169,7 @@ c10::intrusive_ptr<FloatColumn> FloatColumn::robust_scale(
   auto result = data_.clone();
   auto invalid = torch::isnan(data_) | torch::isinf(data_);
   if (null_mask_.defined()) {
-    invalid = invalid | null_mask_;
+    invalid = invalid | broadcast_null_mask(data_, null_mask_);
   }
   auto scaled = factor * (result - median);
   auto clipped = scaled / torch::sqrt(1.0 + (scaled / clip_radius).square());
@@ -166,55 +178,52 @@ c10::intrusive_ptr<FloatColumn> FloatColumn::robust_scale(
 }
 
 c10::intrusive_ptr<FloatColumn> IntegerColumn::to_float() const {
+  validate();
   return FloatColumn::create(name_, data_.to(torch::kFloat), null_mask_);
 }
 
 c10::intrusive_ptr<IntegerColumn> BooleanColumn::to_signed() const {
+  validate();
   TORCH_CHECK(data_.scalar_type() == torch::kBool,
     "to_signed() requires a boolean column, got ", data_.dtype().name());
   auto result = data_.to(torch::kInt64) * 2 - 1;
   if (null_mask_.defined()) {
-    result = torch::where(null_mask_, torch::zeros_like(result), result);
+    result = torch::where(broadcast_null_mask(data_, null_mask_), torch::zeros_like(result), result);
   }
   return IntegerColumn::create(name_, result, null_mask_);
 }
 
 c10::intrusive_ptr<FloatColumns> FloatColumns::concat(c10::intrusive_ptr<FloatColumns> other) const {
-  TORCH_CHECK(data_.size(0) == other->value().size(0),
-    "concat: row count mismatch (", data_.size(0), " vs ", other->value().size(0), ")");
-  std::unordered_set<std::string> left_set(names_.begin(), names_.end());
-  std::vector<std::string> new_names(names_);
-  auto other_names = other->names();
-  for (const auto& n : other_names) {
-    std::string name = n;
-    new_names.push_back(left_set.count(name) > 0 ? name + "_right" : name);
+  validate();
+  other->validate();
+  TORCH_CHECK(rows_ == other->rows_, "concat: row count mismatch (", rows_, " vs ", other->rows_, ")");
+  std::unordered_set<std::string> left_names;
+  for (const auto& field : fields_) left_names.insert(field.name);
+  auto fields = fields_;
+  for (auto field : other->fields_) {
+    if (left_names.count(field.name)) field.name += "_right";
+    fields.push_back(std::move(field));
   }
-  auto new_data = torch::cat({data_, other->value()}, 1);
-  torch::Tensor new_mask;
-  if (null_mask_.defined() && other->is_null().any().item<bool>()) {
-    new_mask = torch::cat({null_mask_, other->is_null()}, 1);
-  } else if (null_mask_.defined()) {
-    auto zeros = torch::zeros({data_.size(0), other->value().size(1)}, torch::kBool);
-    new_mask = torch::cat({null_mask_, zeros}, 1);
-  } else if (other->is_null().any().item<bool>()) {
-    auto zeros = torch::zeros({data_.size(0), data_.size(1)}, torch::kBool);
-    new_mask = torch::cat({zeros, other->is_null()}, 1);
-  }
-  return FloatColumns::create(std::move(new_names), new_data, new_mask);
+  return FloatColumns::create(std::move(fields), rows_, dtype_);
 }
 
 c10::intrusive_ptr<FloatColumns> IntegerColumns::to_floats() const {
-  return FloatColumns::create(std::vector<std::string>(names_), data_.to(torch::kFloat), null_mask_);
+  validate();
+  std::vector<ifed_cols::ColumnField> fields;
+  for (const auto& field : fields_) {
+    fields.push_back({field.name, field.data.to(torch::kFloat), field.null_mask});
+  }
+  return FloatColumns::create(std::move(fields), rows_, torch::kFloat);
 }
 
 c10::intrusive_ptr<IntegerColumns> BooleanColumns::to_signed() const {
-  TORCH_CHECK(data_.scalar_type() == torch::kBool,
-    "to_signed() requires a boolean column, got ", data_.dtype().name());
-  auto result = data_.to(torch::kInt64) * 2 - 1;
-  if (null_mask_.defined()) {
-    result = torch::where(null_mask_, torch::zeros_like(result), result);
+  validate();
+  std::vector<ifed_cols::ColumnField> fields;
+  for (const auto& field : fields_) {
+    auto result = BooleanColumn::create(field.name, field.data, field.null_mask)->to_signed();
+    fields.push_back({field.name, result->value(), field.null_mask});
   }
-  return IntegerColumns::create(names_, result, null_mask_);
+  return IntegerColumns::create(std::move(fields), rows_, torch::kLong);
 }
 
 // =====================================================================
