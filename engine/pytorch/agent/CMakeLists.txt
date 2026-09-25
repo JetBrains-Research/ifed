@@ -167,3 +167,23 @@ elseif(UNIX)
         BUILD_WITH_INSTALL_RPATH TRUE
     )
 endif()
+
+option(IFED_DATASET_SANITIZERS "Build dataset boundary tests with ASan and UBSan" OFF)
+if(IFED_DATASET_SANITIZERS)
+    enable_testing()
+    add_executable(dataset_validation_test
+        src/test/cpp/dataset_validation_test.cpp
+        src/main/cpp/dataset_class.cpp
+        src/main/cpp/string_column.cpp
+        src/main/cpp/typed_columns.cpp
+        src/main/cpp/torch_library.cpp
+        src/main/cpp/tokenizer.cpp)
+    add_dependencies(dataset_validation_test tokenizers_c_build)
+    target_include_directories(dataset_validation_test PRIVATE src/main/cpp)
+    target_link_libraries(dataset_validation_test PRIVATE ${TORCH_LIBRARIES} ${TOKENIZERS_LINK_LIBS})
+    target_compile_options(dataset_validation_test PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(dataset_validation_test PRIVATE ${TOKENIZERS_LINK_OPTIONS} -fsanitize=address,undefined)
+    add_test(NAME dataset_validation COMMAND dataset_validation_test)
+    set_tests_properties(dataset_validation PROPERTIES
+        ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0;UBSAN_OPTIONS=halt_on_error=1")
+endif()

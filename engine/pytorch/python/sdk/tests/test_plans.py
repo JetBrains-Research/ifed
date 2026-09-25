@@ -347,13 +347,13 @@ def test_individual_get_float():
 
 
 def test_individual_get_integer():
-  ds = _ds({"x": torch.tensor([1.0]), "i": torch.tensor([3, 4], dtype=torch.int64)})
+  ds = _ds({"x": torch.tensor([1.0, 2.0]), "i": torch.tensor([3, 4], dtype=torch.int64)})
   col = ds.get_integer("i")
   assert torch.equal(col.tensor(), torch.tensor([3, 4], dtype=torch.int64))
 
 
 def test_individual_get_boolean():
-  ds = _ds({"x": torch.tensor([1.0]), "flag": torch.tensor([True, False])})
+  ds = _ds({"x": torch.tensor([1.0, 2.0]), "flag": torch.tensor([True, False])})
   col = ds.get_boolean("flag")
   assert torch.equal(col.tensor(), torch.tensor([True, False]))
 

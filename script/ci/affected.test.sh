@@ -243,6 +243,7 @@ for path in engine/pytorch/python/sdk/src/ifed/task.py \
             engine/pytorch/agent/src/main/cpp/training_loop.cpp \
             engine/pytorch/agent/src/main/rust/src/lib.rs \
             engine/pytorch/agent/src/main/rust/Cargo.lock \
+            engine/pytorch/agent/src/test/cpp/dataset_validation_test.cpp \
             engine/pytorch/agent/CMakeLists.txt \
             engine/pytorch/agent/build.gradle.kts \
             examples/pytorch-text-session/tokenizer.json \

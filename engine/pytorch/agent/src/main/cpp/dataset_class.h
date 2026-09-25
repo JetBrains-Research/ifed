@@ -57,5 +57,6 @@ public:
   const std::shared_ptr<DatasetStorage>& storage() const { return storage_; }
 
 private:
+  void validate() const;
   std::shared_ptr<DatasetStorage> storage_;
 };

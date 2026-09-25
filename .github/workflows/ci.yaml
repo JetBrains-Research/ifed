@@ -362,7 +362,7 @@ jobs:
         run: ./gradlew :engine:pytorch:agent:copyLibtorchDeps --no-configuration-cache
 
       - name: Test
-        run: make -C engine/pytorch/python sync test-tokenizers test
+        run: make -C engine/pytorch/python sync test-tokenizers test-dataset-sanitizers test
 
       - name: Upload test reports
         if: always()

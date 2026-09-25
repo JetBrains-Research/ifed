@@ -257,8 +257,8 @@ c10::intrusive_ptr<StringColumns> StringColumns::select(c10::List<std::string> c
 }
 
 c10::intrusive_ptr<StringColumns> StringColumns::filter(torch::Tensor mask) const {
-  mask = mask.contiguous().cpu();
-  TORCH_CHECK(mask.dtype() == torch::kBool, "filter mask must be bool");
+  ifed_data::check_mask(mask, columns_.empty() ? 0 : columns_.front()->len());
+  mask = mask.contiguous();
   std::vector<c10::intrusive_ptr<StringColumn>> out_cols;
   for (const auto& col : columns_) {
     out_cols.push_back(col->filter(mask));

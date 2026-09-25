@@ -36,6 +36,12 @@ test: $(IRIS_PARQUET)
 test-tokenizers:
 	CARGO_TARGET_DIR=$(REPO_ROOT)/engine/pytorch/agent/build/tokenizers-test cargo test --locked --manifest-path $(REPO_ROOT)/engine/pytorch/agent/src/main/rust/Cargo.toml
 
+.PHONY: test-dataset-sanitizers
+test-dataset-sanitizers:
+	cmake -S $(REPO_ROOT)/engine/pytorch/agent -B $(REPO_ROOT)/engine/pytorch/agent/build/dataset-sanitizers -DIFED_DATASET_SANITIZERS=ON -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH="$$(uv run python -c 'import torch; print(torch.utils.cmake_prefix_path)')"
+	cmake --build $(REPO_ROOT)/engine/pytorch/agent/build/dataset-sanitizers --target dataset_validation_test -j $${IFED_CMAKE_JOBS:-2}
+	ctest --test-dir $(REPO_ROOT)/engine/pytorch/agent/build/dataset-sanitizers --output-on-failure
+
 test-wheels:
 	bash test-wheels.sh "$(DIST)"
 

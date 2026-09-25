@@ -23,8 +23,7 @@ public:
   std::tuple<torch::Tensor, torch::Tensor> tokenize(
       const c10::intrusive_ptr<Tokenizer>& tok, bool add_special_tokens) const;
   c10::intrusive_ptr<StringColumn> filter(torch::Tensor mask) const;
-  // Row gather; idx < 0 yields an empty string (used for unmatched join rows).
-  // Shares the byte buffer with the source column — no payload copy.
+  // Row gather shares the byte buffer; only -1 denotes an unmatched join row.
   c10::intrusive_ptr<StringColumn> gather(const std::vector<int64_t>& idx) const;
   std::string __str__() const;
   void show() const;
@@ -37,4 +36,5 @@ private:
   torch::Tensor starts_;   // int64 [n]
   torch::Tensor lengths_;  // int64 [n]
   torch::Tensor data_;     // uint8, shared across views
+  int64_t data_extent_ = 0;
 };

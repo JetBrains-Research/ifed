@@ -1,4 +1,5 @@
 #include "dataset_class.h"
+#include "dataset_validation.h"
 #include <functional>
 #include <iomanip>
 #include <sstream>
@@ -14,18 +15,57 @@ c10::intrusive_ptr<DatasetClass> DatasetClass::create(
   auto ds = c10::make_intrusive<DatasetClass>();
   ds->storage_ = std::make_shared<DatasetStorage>();
   for (const auto& entry : tensors) {
-    ds->storage_->tensors[entry.key()] = entry.value();
+    ifed_data::check_tensor(entry.value());
+    ds->storage_->tensors[entry.key()] = entry.value().contiguous();
   }
   for (const auto& entry : strings) {
     ds->storage_->strings[entry.key()] = entry.value();
   }
   for (const auto& entry : null_masks) {
-    ds->storage_->null_masks[entry.key()] = entry.value();
+    ifed_data::check_tensor(entry.value());
+    ds->storage_->null_masks[entry.key()] = entry.value().contiguous();
   }
   for (const auto& name : categorical_columns) {
     ds->storage_->categoricals.insert(name);
   }
+  ds->validate();
   return ds;
+}
+
+void DatasetClass::validate() const {
+  int64_t rows = -1;
+  auto check_rows = [&](int64_t count) {
+    if (rows < 0) rows = count;
+    TORCH_CHECK(rows == count, "DATASET_ROW_COUNT_MISMATCH: Dataset columns have inconsistent row counts.");
+  };
+  for (const auto& [name, tensor] : storage_->tensors) {
+    ifed_data::check_tensor(tensor);
+    TORCH_CHECK(tensor.dim() >= 1 && tensor.is_contiguous(),
+                "DATASET_TENSOR_INVALID: Dataset columns must be contiguous tensors with a row dimension.");
+    const auto type = tensor.scalar_type();
+    TORCH_CHECK(type == torch::kFloat16 || type == torch::kBFloat16 || type == torch::kFloat32 ||
+                type == torch::kFloat64 || type == torch::kInt8 || type == torch::kInt16 ||
+                type == torch::kInt32 || type == torch::kInt64 || type == torch::kUInt8 || type == torch::kBool,
+                "DATASET_DTYPE_INVALID: Unsupported dataset column dtype.");
+    TORCH_CHECK(storage_->strings.count(name) == 0,
+                "DATASET_METADATA_INVALID: Column names must be unique across column types.");
+    check_rows(tensor.size(0));
+  }
+  for (const auto& [name, column] : storage_->strings) {
+    TORCH_CHECK(column, "DATASET_TENSOR_INVALID: String column is missing.");
+    check_rows(column->len());
+  }
+  for (const auto& [name, mask] : storage_->null_masks) {
+    TORCH_CHECK(storage_->tensors.count(name) || storage_->strings.count(name),
+                "DATASET_METADATA_INVALID: Null mask has no corresponding column.");
+    ifed_data::check_mask(mask, rows);
+    TORCH_CHECK(mask.is_contiguous(), "DATASET_MASK_INVALID: Stored null masks must be contiguous.");
+  }
+  for (const auto& name : storage_->categoricals) {
+    const auto it = storage_->tensors.find(name);
+    TORCH_CHECK(it != storage_->tensors.end() && it->second.scalar_type() == torch::kInt64,
+                "DATASET_METADATA_INVALID: Categorical metadata requires an int64 column.");
+  }
 }
 
 c10::intrusive_ptr<FloatColumn> DatasetClass::float_col_fn(const std::string& key) const {
@@ -77,8 +117,9 @@ DictTensor DatasetClass::values() const {
 
 c10::intrusive_ptr<DatasetClass> DatasetClass::filter(
     torch::Tensor mask) const {
-  mask = mask.contiguous().cpu();
-  TORCH_CHECK(mask.dtype() == torch::kBool, "filter mask must be bool");
+  validate();
+  ifed_data::check_mask(mask, len());
+  mask = mask.contiguous();
   c10::Dict<std::string, torch::Tensor> new_tensors;
   for (const auto& [name, tensor] : storage_->tensors) {
     new_tensors.insert(name, tensor.index({mask}));
@@ -126,6 +167,9 @@ c10::intrusive_ptr<DatasetClass> DatasetClass::join_on(
     const std::string& left_on,
     const std::string& right_on,
     const std::string& how) const {
+  TORCH_CHECK(other, "DATASET_INVALID: Join requires two datasets.");
+  validate();
+  other->validate();
   TORCH_CHECK(how == "inner" || how == "left" || how == "right" || how == "outer",
               "join 'how' must be inner, left, right, or outer; got '", how, "'");
 
@@ -141,15 +185,15 @@ c10::intrusive_ptr<DatasetClass> DatasetClass::join_on(
   torch::Tensor left_keys, right_keys;
   if (left_tensor) {
     left_keys = storage_->tensors.at(left_on).contiguous();
-    TORCH_CHECK(left_keys.dtype() == torch::kInt64,
-                "Join key '", left_on, "' must be int64 in left dataset");
+    TORCH_CHECK(left_keys.dtype() == torch::kInt64 && left_keys.dim() == 1,
+                "DATASET_JOIN_KEY_INVALID: Integer join keys must be one-dimensional int64 tensors.");
   } else {
     left_keys = storage_->strings.at(left_on)->hash()->value();
   }
   if (right_tensor) {
     right_keys = other->storage_->tensors.at(right_on).contiguous();
-    TORCH_CHECK(right_keys.dtype() == torch::kInt64,
-                "Join key '", right_on, "' must be int64 in right dataset");
+    TORCH_CHECK(right_keys.dtype() == torch::kInt64 && right_keys.dim() == 1,
+                "DATASET_JOIN_KEY_INVALID: Integer join keys must be one-dimensional int64 tensors.");
   } else {
     right_keys = other->storage_->strings.at(right_on)->hash()->value();
   }
@@ -205,6 +249,7 @@ c10::intrusive_ptr<DatasetClass> DatasetClass::join_on(
     auto out = torch::zeros({result_n, src.dim() > 1 ? src.size(1) : 1}, src.options());
     if (src.dim() == 1) out = out.squeeze(1);
     for (int64_t i = 0; i < result_n; ++i) {
+      ifed_data::check_index(idx[i], src.size(0));
       if (idx[i] >= 0) out[i] = src[idx[i]];
     }
     return out;
@@ -219,6 +264,7 @@ c10::intrusive_ptr<DatasetClass> DatasetClass::join_on(
     if (it != masks.end()) {
       const auto* src = it->second.data_ptr<bool>();
       for (int64_t i = 0; i < result_n; ++i) {
+        ifed_data::check_index(idx[i], it->second.size(0));
         o[i] = (idx[i] < 0) ? true : src[idx[i]];
       }
     } else {

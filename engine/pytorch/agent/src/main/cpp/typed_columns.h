@@ -2,6 +2,7 @@
 
 #include <torch/torch.h>
 #include <torch/custom_class.h>
+#include "dataset_validation.h"
 #include <functional>
 #include <iostream>
 #include <string>
@@ -80,8 +81,10 @@ struct FilteredColumn { torch::Tensor data; torch::Tensor null_mask; };
 
 inline FilteredColumn filter_stacked(
     const torch::Tensor& data, const torch::Tensor& null_mask, torch::Tensor mask) {
-  mask = mask.contiguous().cpu();
-  TORCH_CHECK(mask.dtype() == torch::kBool, "filter mask must be bool");
+  ifed_data::check_tensor(data);
+  TORCH_CHECK(data.dim() >= 1, "DATASET_TENSOR_INVALID: Column has no row dimension.");
+  ifed_data::check_mask(mask, data.size(0));
+  mask = mask.contiguous();
   auto new_data = data.index({mask});
   torch::Tensor new_mask;
   if (null_mask.defined()) new_mask = null_mask.index({mask});

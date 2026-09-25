@@ -44,6 +44,10 @@ Tokenization uses an [IFED-owned Rust FFI wrapper](../../engine/pytorch/agent/sr
 
 Run the wrapper tests with `make -C engine/pytorch/python test-tokenizers`. The SDK tokenizer tests also exercise malformed inputs in subprocesses and verify that subsequent tokenization succeeds.
 
+Native datasets require dense CPU tensors with a row dimension and equal row counts across numeric and string columns. Numeric dtypes match the safetensors reader; categorical metadata requires `int64` columns, including vector-valued columns. Column names cannot overlap between numeric and string storage. Null masks and filter masks must be one-dimensional CPU boolean tensors matching the row count. Construction makes non-contiguous inputs contiguous; integer join keys must be one-dimensional `int64` tensors.
+
+Join and filter boundaries recheck shared tensor metadata and storage bounds. String reads also verify that the shared byte buffer still covers its original extent. Concurrent mutation during an operation remains unsupported. These checks produce fixed validation messages without field names or data values. Run `make -C engine/pytorch/python test-dataset-sanitizers` for the native boundary harness under ASan/UBSan; prebuilt libtorch and Rust dependencies are not instrumented by this target.
+
 ## GPU detection
 
 Libtorch device detection selects CUDA, MPS or CPU. The agent diagnostic uses an actual forward/backward computation to check execution capability. Requirements select the permitted execution mode; see the [task device guide](../tasks/pytorch/gpu.md).
