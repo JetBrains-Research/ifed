@@ -518,18 +518,64 @@ assert_sdk_cache() {
 
 assert_wheel_tests() {
   jq -r '
-    ["wheels-macos", "wheels-linux"][] as $name
-    | .jobs[$name] as $job
-    | ($job.steps | map(.run // "") | index("make -C engine/pytorch/python test-wheels")) as $test
-    | ($job.steps | map(.name) | index("Upload wheels")) as $upload
-    | if $test == null or $upload == null or $test >= $upload then
-        $name + ": installed wheels must be tested before upload"
-      elif $job.steps[$test]["continue-on-error"] != null
-           or $job.steps[$test]["if"] != null then
-        $name + ": wheel check must run and propagate failure"
-      elif (.jobs["publish-libs"].needs | index($name)) == null then
-        "publish-libs does not depend on " + $name
-      else empty end
+    def norm: (. // "") | gsub("[ \t\r\n]"; "") | gsub("\""; "\u0027");
+    .jobs["test-wheels"] as $job
+    | ($job.steps | map(select(.run == "make -C engine/pytorch/python test-wheels"))) as $tests
+    | (select(($tests | length) != 1) | "installed wheel test is missing"),
+      (select($tests[0]["continue-on-error"] != null or $tests[0]["if"] != null)
+        | "wheel check must run and propagate failure"),
+      (select(($job.strategy.matrix.include | map(.platform) | sort) != ["Linux", "macOS"])
+        | "installed wheels must be tested on macOS and Linux"),
+      (select(($job["if"] | contains("!cancelled()")) | not)
+        | "skipped native builds must not skip pure wheel tests"),
+      (select(($tests[0].env.IFED_TEST_PUBLISHED_AGENT // "" | contains("native_wheels")) | not)
+        | "pure wheel tests must select the published ABI"),
+      (["wheels-pure", "wheels-macos", "wheels-linux"][] as $name
+        | select(($job.needs | index($name)) == null)
+        | "test-wheels does not depend on " + $name),
+      (select((.jobs["publish-libs"].needs | index("test-wheels")) == null)
+        | "publish-libs does not depend on test-wheels"),
+      (select((.jobs["publish-libs"]["if"] | norm
+        | contains("needs.test-wheels.result==\u0027success\u0027")) | not)
+        | "publishing wheels requires successful installed wheel tests")
+  ' "$1"
+}
+
+assert_native_wheel_gates() {
+  jq -r '
+    .jobs as $jobs
+    | (["wheels-macos", "wheels-linux"][] as $name
+        | select($jobs[$name]["if"] != "needs.affected.outputs.native_wheels == \u0027true\u0027")
+        | $name + ": native build must use the native wheel gate"),
+      (select(([ $jobs[].steps[]? | .run // empty
+        | select(contains("make -C engine/pytorch/python") and contains("wheels-pure")) ] | length) != 1)
+        | "pure wheels must be built only once"),
+      (select($jobs["wheels-pure"]["if"] != "needs.affected.outputs.wheels == \u0027true\u0027")
+        | "pure wheel build must run for every wheel release")
+  ' "$1"
+}
+
+assert_publish_artifacts() {
+  jq -r '
+    .jobs["publish-libs"] as $publish
+    | .jobs["build-agent-sdk"] as $build
+    | ($publish.steps | map(.name)) as $steps
+    | ($publish.steps | map(select(.name == "Publish the agent SDK")) | first) as $upload
+    | (select(($publish.needs | index("build-agent-sdk")) == null)
+        | "publication must depend on the SDK build"),
+      (select(($publish["if"] | contains("needs.build-agent-sdk.result ==")) | not)
+        | "publication must require a successful SDK build"),
+      (select($upload.run != "./script/ci/publish-agent-sdk.sh")
+        | "SDK publication must use the artifact-only publisher"),
+      (select(($steps | index("Download agent SDK artifacts")) == null
+        or ($steps | index("Download agent SDK artifacts")) >= ($steps | index("Publish the agent SDK")))
+        | "SDK artifacts must be downloaded before publication"),
+      (select(([ $build.steps[]? | .with.name // empty ] | index("agent-sdk")) == null)
+        | "SDK build must upload the agent-sdk artifact"),
+      (select(([ $publish.steps[]? | select(.name == "Download agent SDK artifacts") | .with.name ] | first) != "agent-sdk")
+        | "SDK publication must download the matching artifact"),
+      (select(([ $publish.steps[]? | .run // empty | select(test("gradlew|agent/deploy.sh")) ] | length) != 0)
+        | "publication must not invoke a build directly")
   ' "$1"
 }
 
@@ -588,6 +634,8 @@ check "ci: the huge tier runs only in the merge queue" assert_huge_runs_only_in_
 check "ci: the huge tier builds images serially" assert_huge_builds_serially "$CI_JSON"
 check "ci: SDK tests reuse only a matching native bridge" assert_sdk_cache "$CI_JSON"
 check "cd: installed wheel checks gate publication" assert_wheel_tests "$CD_JSON"
+check "cd: SDK releases do not build native wheels" assert_native_wheel_gates "$CD_JSON"
+check "cd: publishing consumes prebuilt SDK artifacts" assert_publish_artifacts "$CD_JSON"
 
 check "every deploy script exists and is executable" assert_deploy_scripts_runnable
 check "both deploy stages fan out over the resolved deploy set" \
@@ -800,9 +848,19 @@ check_detects "regression: SDK accepts a stale bridge" assert_sdk_cache "$SDK_ST
 SDK_KEY=$(mutate sdk-key '(.jobs["test-sdk"].steps[] | select(.id == "bridge-cache")).with.key = "sdk-bridge-fixed"' "$CI" "$CI_JSON")
 check_detects "regression: SDK cache ignores native source changes" assert_sdk_cache "$SDK_KEY"
 
-NO_WHEEL_TEST=$(mutate no-wheel-test '.jobs["wheels-macos"].steps |= map(select(.name != "Test installed wheels on the host platform"))')
-check_detects "regression: macOS wheels upload without testing" assert_wheel_tests "$NO_WHEEL_TEST"
-IGNORED_WHEEL_TEST=$(mutate ignored-wheel-test '(.jobs["wheels-linux"].steps[] | select(.name == "Test installed wheels on the host platform"))["continue-on-error"] = true')
-check_detects "regression: Linux wheel test failure is ignored" assert_wheel_tests "$IGNORED_WHEEL_TEST"
+NO_WHEEL_TEST=$(mutate no-wheel-test '.jobs["test-wheels"].steps |= map(select(.name != "Test installed wheels on the host platform"))')
+check_detects "regression: wheels publish without testing" assert_wheel_tests "$NO_WHEEL_TEST"
+IGNORED_WHEEL_TEST=$(mutate ignored-wheel-test '(.jobs["test-wheels"].steps[] | select(.name == "Test installed wheels on the host platform"))["continue-on-error"] = true')
+check_detects "regression: wheel test failure is ignored" assert_wheel_tests "$IGNORED_WHEEL_TEST"
+SKIPPED_WHEEL_TEST=$(mutate skipped-wheel-test '.jobs["test-wheels"]["if"] = "needs.affected.outputs.wheels == true"')
+check_detects "regression: skipped native builds skip compatibility tests" assert_wheel_tests "$SKIPPED_WHEEL_TEST"
+NO_WHEEL_GATE=$(mutate no-wheel-gate '.jobs["publish-libs"]["if"] = "!cancelled()"')
+check_detects "regression: skipped wheel tests allow publication" assert_wheel_tests "$NO_WHEEL_GATE"
+ALL_NATIVE_WHEELS=$(mutate all-native-wheels '.jobs["wheels-macos"]["if"] = .jobs["wheels-pure"]["if"]')
+check_detects "regression: SDK changes rebuild native wheels" assert_native_wheel_gates "$ALL_NATIVE_WHEELS"
+REBUILD_SDK=$(mutate rebuild-sdk '(.jobs["publish-libs"].steps[] | select(.name == "Publish the agent SDK")).run = "./agent/deploy.sh"')
+check_detects "regression: publishing rebuilds the SDK" assert_publish_artifacts "$REBUILD_SDK"
+NO_SDK_ARTIFACT=$(mutate no-sdk-artifact '.jobs["publish-libs"].steps |= map(select(.name != "Download agent SDK artifacts"))')
+check_detects "regression: publishing does not download SDK artifacts" assert_publish_artifacts "$NO_SDK_ARTIFACT"
 
 echo "all workflow gate tests passed"

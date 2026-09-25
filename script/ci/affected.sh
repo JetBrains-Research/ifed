@@ -14,7 +14,7 @@ Usage: affected.sh <base-sha>
 
 Resolves the manifest from `./gradlew dumpDeployables` against the paths in
 `git diff --name-only --no-renames <base-sha>...HEAD`. Writes deploy, libs, bridge,
-wheels, any, build_needed, tests_needed, huge_needed and sdk_needed to $GITHUB_OUTPUT when set,
+wheels, native_wheels, any, build_needed, tests_needed, huge_needed and sdk_needed to $GITHUB_OUTPUT when set,
 and the whole resolution to stdout.
 A changed path that no deployable ships and no list ignores is fatal.
 
@@ -143,6 +143,7 @@ if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
     echo "libs=$(jq -c '.libs' <<< "$result")"
     echo "bridge=$(jq -r '.bridge' <<< "$result")"
     echo "wheels=$(jq -r '.wheels' <<< "$result")"
+    echo "native_wheels=$(jq -r '.native_wheels' <<< "$result")"
     echo "any=$(jq -r '.any' <<< "$result")"
     echo "build_needed=$(jq -r '.build_needed' <<< "$result")"
     echo "tests_needed=$(jq -r '.tests_needed' <<< "$result")"

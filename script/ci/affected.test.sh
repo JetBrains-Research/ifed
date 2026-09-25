@@ -234,7 +234,7 @@ check "docs-only marks nothing" \
 check "output shape is stable" \
   $'engine/pytorch/python/sdk/ifed/__init__.py\nengine/pytorch/agent/src/main/cpp/training_loop.cpp' \
   '[(keys_unsorted | sort), .deploy, .libs, .tool, .bridge, .wheels, .bumps]' \
-  '[["affected","any","bridge","build_needed","bumps","changed","deploy","huge_needed","libs","sdk_needed","shadowed","tests_needed","tool","unowned","wheels"],["tool"],["ifed-sdk"],true,true,true,[{"name":"ifed-sdk","file":"engine/pytorch/python/VERSION","format":"plain"}]]'
+  '[["affected","any","bridge","build_needed","bumps","changed","deploy","huge_needed","libs","native_wheels","sdk_needed","shadowed","tests_needed","tool","unowned","wheels"],["tool"],["ifed-sdk"],true,true,true,[{"name":"ifed-sdk","file":"engine/pytorch/python/VERSION","format":"plain"}]]'
 
 # SDK gating is independent of the JVM/deployment closure.
 for path in engine/pytorch/python/sdk/src/ifed/task.py \
@@ -543,5 +543,24 @@ for path in abi/agent/hatch_build.py Dockerfile.native-wheel; do
     '[["ifed-agent-abi"],["ifed-agent-abi"],[],true]' \
     "$ROOT/build/ci/deployables.json"
 done
+
+for path in sdk/src/ifed/task.py abi/server/src/ifed_server_abi/__init__.py; do
+  check "pure Python changes reuse published native wheels: $path" \
+    "engine/pytorch/python/$path" '[.wheels, .native_wheels]' '[true,false]' \
+    "$ROOT/build/ci/deployables.json"
+done
+
+for path in engine/pytorch/python/abi/agent/pyproject.toml \
+            engine/pytorch/python/abi/agent/hatch_build.py \
+            engine/pytorch/python/Dockerfile.native-wheel \
+            engine/pytorch/agent/src/main/cpp/training_loop.cpp \
+            engine/pytorch/agent/CMakeLists.txt; do
+  check "native wheel changes build both platforms: $path" \
+    "$path" '[.wheels, .native_wheels]' '[true,true]' \
+    "$ROOT/build/ci/deployables.json"
+done
+
+check "service-only changes build no wheels" \
+  'driver/server/src/main/kotlin/Main.kt' '[.wheels, .native_wheels]' '[false,false]'
 
 echo "all affected.sh tests passed"

@@ -63,8 +63,16 @@ make -C engine/pytorch/python clean-dist wheels-pure wheel-native-host
 make -C engine/pytorch/python test-wheels
 ```
 
-The wheel check installs the three freshly built IFED wheels into a temporary environment and
-runs two local training iterations. It uses the bundled native bridge, clears development
+To test Python-only changes against the SDK's pinned, published agent ABI wheel:
+
+```bash
+make -C engine/pytorch/python clean-dist wheels-pure
+IFED_TEST_PUBLISHED_AGENT=1 make -C engine/pytorch/python test-wheels
+```
+
+The wheel check installs the IFED wheels into a temporary environment and runs two local
+training iterations. By default all three wheels must be built locally; published-agent mode
+fetches only the pinned agent ABI from the index. It uses the bundled native bridge, clears development
 overrides, and checks the resulting model parameters. Only the host platform is tested.
 
 `--huge` ends with the example suite, run as `examples/test.sh test simulation docker --smoke`:

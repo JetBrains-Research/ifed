@@ -100,6 +100,12 @@ jobs:
       - name: Example gate self-test
         run: ./script/ci/check-examples.test.sh
 
+      - name: Wheel installer self-test
+        run: ./script/ci/test-wheels.test.sh
+
+      - name: Artifact publisher self-test
+        run: ./script/ci/publish-artifacts.test.sh
+
       - name: Gate wiring self-test
         # The suite hard-fails when yq is absent, so a base-image change cannot silently skip it.
         run: ./script/ci/workflow-gates.test.sh
