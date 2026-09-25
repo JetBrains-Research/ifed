@@ -103,4 +103,4 @@ ifndef UV_PUBLISH_PASSWORD
 	$(error UV_PUBLISH_PASSWORD is not set)
 endif
 	@TWINE_USERNAME="$(UV_PUBLISH_USERNAME)" TWINE_PASSWORD="$(UV_PUBLISH_PASSWORD)" \
-	  uv run twine upload --skip-existing $(DIST)/* --repository-url $(PYPI_URL)
+	  uv tool run --from 'twine>=5.0,<6' twine upload --skip-existing $(DIST)/* --repository-url $(PYPI_URL)

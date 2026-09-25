@@ -94,7 +94,7 @@ expires, so never guess one.
 
 `:engine:sandbox:isolation:linux` compiles its seccomp shims for both x86_64 and aarch64 inside
 `alpine:3` containers, so every Linux job that builds the project (`build`, `test`, `test-huge`,
-`publish-libs`, `deploy-stgn`) sets up QEMU first. Without it the arm64 container exits with
+`build-agent-sdk`, `deploy-stgn`) sets up QEMU first. Without it the arm64 container exits with
 `exec format error`. `:engine:pytorch:agent` and `tool/deploy.sh stable` do not reach those tasks
 and need no emulation.
 
@@ -142,7 +142,10 @@ or build the agent bridge, and neither reaches the venv.
 ### CD stages
 
 ```
-affected -> versions -> bridge-macos / bridge-linux / wheels-macos / wheels-linux
+affected -> versions -> bridge-macos / bridge-linux ----------------------+
+                    -> build-agent-sdk ---------------------------------+
+                    -> wheels-pure / wheels-macos / wheels-linux         |
+                          -> test-wheels (macOS / Linux) -----------------+
                           -> publish-libs
                                -> deploy-stgn   one matrix entry per affected deployable
                                     -> verify-stgn   ./examples/test.sh stgn   <- the gate (services + CLI)
@@ -157,12 +160,26 @@ whether or not stgn later passes. Staging them separately needs a second index p
 which this pipeline does not set up.
 
 One image tag per run: `main-<short-sha>`, computed in `affected` and passed explicitly to every
-`upgrade.sh`, so prod promotes exactly the tag staging graded. macOS runners have no Docker daemon,
-so the macOS jobs build the macOS bridge, the macOS `ifed-agent-abi` wheel and pure Python wheels.
-Both wheel jobs run `test-wheels` directly on the host before uploading artifacts: a clean install
-must compile and run a local training task using the bundled bridge. A failure blocks wheel
-publication. This checks macOS arm64 and Linux x86_64; the Linux arm64 wheel is built but not
-executed. Pure Python wheels are uploaded only by the Linux job.
+`upgrade.sh`, so prod promotes exactly the tag staging graded. `wheels-pure` builds the SDK and
+server ABI wheels once on Linux. Native wheel builds run only when `ifed-agent-abi` or
+`pytorch-agent-bridge` is affected; SDK-only releases skip both native build jobs.
+
+The `test-wheels` matrix downloads the built wheels and runs a clean install and a local training
+task on macOS arm64 and Linux x86_64. For pure Python changes, it resolves the SDK's pinned agent
+ABI from the package index with `IFED_TEST_PUBLISHED_AGENT=1`; only binary wheels are accepted.
+For native changes, it requires the freshly built host-platform wheel. Missing native artifacts
+never silently fall back to published packages. Linux arm64 wheels are built but not executed.
+Wheel publication requires successful tests on both hosts, including when native builds skip.
+
+`build-agent-sdk` builds the Maven SDK's fat JAR and sources JAR, including its diagnostic plans
+and the fat-JAR package checks. `publish-libs` downloads those exact artifacts and invokes
+`script/ci/publish-agent-sdk.sh`, which fails if either JAR is missing and excludes both JAR
+producer tasks from Gradle publication. Only publication metadata is generated there; the SDK,
+diagnostic plans and native bridge are not rebuilt. Native compilation needed by the SDK's
+diagnostic plan can still run in `build-agent-sdk`.
+
+Wheel uploads use Twine through `uv tool run`, so publishing does not synchronize or build the
+Python workspace.
 
 Each stage is **one matrix job** over `affected.outputs.deploy` — the affected deployables that
 declare an `upgrade.sh` pair, the CLI among them. Nothing in a `helm upgrade` orders one against
@@ -181,8 +198,9 @@ artifact: the `tool` entry of `deploy-stgn` uploads `tool/build/dist/version.txt
 where `tool/prod/upgrade.sh` reads it. That keeps the rule that prod promotes the exact version
 stgn verified, never whatever the stgn channel points at by then.
 
-The bridge and wheel jobs gate themselves: `bridge-*` on `.bridge`, `wheels-*` on `.wheels` (a
-py-lib a named path reached). Neither can drop an artifact the index would have taken:
+The build jobs gate themselves: `bridge-*` on `.bridge`, `wheels-pure` on `.wheels`, and
+`wheels-macos` / `wheels-linux` on `.native_wheels`. `.wheels` covers Python package releases and
+native bridge changes; `.native_wheels` covers the agent ABI package and native bridge inputs.
 `engine/pytorch/agent/deploy.sh` re-publishes only when the bridge hash moved, and `publish-dist`
 uploads with `--skip-existing`, so an unbumped version publishes nothing either way. `publish-libs`
 therefore carries `!cancelled()` — without it, one self-gated build job skipping would skip the
@@ -358,9 +376,9 @@ either the script or the manifest shape.
   commit;
 - `:engine:pytorch:agent:checkBridgeAbiLock` is stale (bridge sources changed under an unchanged
   `ifed-agent-abi` version). It asks for a bump but does not force one: `updateBridgeAbiLock`
-  rewrites the lock with the new hash and the old version, and `bridge-abi.lock` belongs to
-  `pytorch-agent-bridge`, not to the wheel — so the wheel jobs skip and the index keeps the old
-  bundled bridge under the same version. Bump `abi/agent/pyproject.toml` unless the change really
+  rewrites the lock with the new hash and the old version. Native wheels rebuild, but publication
+  skips existing artifacts, so the index keeps the old bundled bridge under the same version.
+  Bump `abi/agent/pyproject.toml` unless the change really
   is contract-invisible;
 - `make -C engine/pytorch/python stamp-version` changes tracked files (unstamped `==` pins);
 - a committed `uv.lock` no longer resolves.

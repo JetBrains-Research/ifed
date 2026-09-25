@@ -69,7 +69,8 @@ split("\n") | map(select(length > 0)) as $changed
   libs: kinds($affected; ["maven-lib", "py-lib"]),
   tool: (kinds($affected; ["cli"]) | length > 0),
   bridge: (kinds($affected; ["native-dep"]) | length > 0),
-  wheels: (kinds($affected; ["py-lib"]) | length > 0),
+  wheels: ((kinds($affected; ["py-lib"]) | length > 0) or ($affected | index("pytorch-agent-bridge") != null)),
+  native_wheels: ($affected | any(. == "ifed-agent-abi" or . == "pytorch-agent-bridge")),
   # An empty change set means the diff base is wrong, not that nothing needs testing. Separate flags,
   # one per job, so no gate is excused by a flag that does not govern it.
   build_needed: (($changed | length) == 0 or any($changed[]; owesNothing(.) | not)),
