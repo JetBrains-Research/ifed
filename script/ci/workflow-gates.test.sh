@@ -380,6 +380,13 @@ assert_runner_labels() { q "$1" "$TMP_DIR/runners.jq"; }
 assert_needs_refs_resolve() { q "$1" "$TMP_DIR/needs-refs.jq"; }
 assert_self_gated_skips_alone() { q "$1" "$TMP_DIR/self-gated.jq"; }
 assert_huge_runs_only_in_queue() { jq -r -f "$TMP_DIR/huge-queue.jq" "$1"; }
+assert_huge_builds_serially() {
+  jq -r '.jobs["test-huge"] as $job
+    | $job.steps[] | select(.name == "Test")
+    | ($job.env + (.env // {})) as $env
+    | (select($env.COMPOSE_PARALLEL_LIMIT != "1") | "huge image builds must run one at a time"),
+      (select($env.COMPOSE_BAKE != "false") | "huge image builds must disable Bake to honor the Compose parallel limit")' "$1"
+}
 
 # An unexported output reads as the empty string, so a job gated on one just skips - no error,
 # no red check. This is how `bridge` never deployed.
@@ -578,6 +585,7 @@ check "ci: every needs reference in a condition is declared" assert_needs_refs_r
 check "cd: a self-gated job never skips its dependents" assert_self_gated_skips_alone "$CD_JSON"
 check "ci: a self-gated job never skips its dependents" assert_self_gated_skips_alone "$CI_JSON"
 check "ci: the huge tier runs only in the merge queue" assert_huge_runs_only_in_queue "$CI_JSON"
+check "ci: the huge tier builds images serially" assert_huge_builds_serially "$CI_JSON"
 check "ci: SDK tests reuse only a matching native bridge" assert_sdk_cache "$CI_JSON"
 check "cd: installed wheel checks gate publication" assert_wheel_tests "$CD_JSON"
 
@@ -765,6 +773,16 @@ check_detects "regression: the huge tier running on every PR push" \
 NO_QUEUE=$(mutate no-queue 'del(.on.merge_group)' "$CI" "$CI_JSON")
 check_detects "regression: the merge queue trigger dropped, so the huge tier never runs" \
   assert_huge_runs_only_in_queue "$NO_QUEUE"
+
+UNLIMITED_BUILDS=$(mutate unlimited-builds 'del(.jobs["test-huge"].env.COMPOSE_PARALLEL_LIMIT)' "$CI" "$CI_JSON")
+check_detects "regression: huge image builds have no concurrency limit" \
+  assert_huge_builds_serially "$UNLIMITED_BUILDS"
+BAKE_BUILDS=$(mutate bake-builds '.jobs["test-huge"].env.COMPOSE_BAKE = "true"' "$CI" "$CI_JSON")
+check_detects "regression: Bake bypasses the Compose concurrency limit" \
+  assert_huge_builds_serially "$BAKE_BUILDS"
+OVERRIDDEN_BUILDS=$(mutate overridden-builds '(.jobs["test-huge"].steps[] | select(.name == "Test")).env.COMPOSE_PARALLEL_LIMIT = "-1"' "$CI" "$CI_JSON")
+check_detects "regression: the test step overrides the image build limit" \
+  assert_huge_builds_serially "$OVERRIDDEN_BUILDS"
 
 export BARE_TIER="needs.affected.outputs.tests_needed == 'true'"
 BARE_TEST=$(mutate bare-test '.jobs["test"]["if"] = strenv(BARE_TIER)' "$CI" "$CI_JSON")

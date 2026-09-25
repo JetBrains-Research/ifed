@@ -129,6 +129,10 @@ example per engine, both carrying their data inline, which is what a deployment 
 and `verify-prod` run two examples instead of 18. A `--filter` names the examples itself and wins
 over the smoke set, and a plain local `./examples/test.sh` still runs the full matrix.
 
+The huge CI job builds Compose images one at a time (`COMPOSE_PARALLEL_LIMIT=1`, with Bake
+disabled) to limit concurrent Gradle JVMs. During image builds, the harness logs available host
+memory and disk space once a minute so diagnostics survive a runner shutdown.
+
 `:engine:sandbox:agent:service:processResources` compiles a diagnostic plan with the test venv, so
 `:setupPytorchVenv` — a `uv sync` of `engine/pytorch/python/uv.lock` — is reachable from both
 `./gradlew build` and `:tool:shadowJar`. Every job that runs either installs uv. The four jobs that

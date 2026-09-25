@@ -498,9 +498,14 @@ HEALTHY_MIN=6
 # than going silent for a quarter of an hour. Returns 2 when the build ran out of time.
 compose_build() {
   docker compose --progress plain up --build -d >/tmp/ifed_compose_up.log 2>&1 &
-  local build_pid=$! build_start=$SECONDS step="" last="" done_layers=0 el=0 last_print=-60
+  local build_pid=$! build_start=$SECONDS step="" last="" done_layers=0 el=0 last_print=-60 last_resources=-60
   while kill -0 "$build_pid" 2>/dev/null; do
     el=$((SECONDS - build_start))
+    if [[ "${CI:-}" == "true" && -r /proc/meminfo && $((el - last_resources)) -ge 60 ]]; then
+      awk '/^MemAvailable:/ {printf "    Host memory available: %.1f GiB\n", $2 / 1048576}' /proc/meminfo
+      df -Pk "$REPO_ROOT" | awk 'NR == 2 {printf "    Host disk available: %.1f GiB\n", $4 / 1048576}'
+      last_resources=$el
+    fi
     if [[ "$el" -gt "$DOCKER_BUILD_TIMEOUT" ]]; then
       kill "$build_pid" 2>/dev/null
       printf "  ${RED}image build exceeded ${DOCKER_BUILD_TIMEOUT}s${NC}\n"
