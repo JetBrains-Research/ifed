@@ -68,6 +68,7 @@ while [[ $# -gt 0 ]]; do
       echo "                      Default: build for test/simulation/docker, use the published"
       echo "                      CLI and index wheels for stgn/prod."
       echo "  DOCKER_BUILD_TIMEOUT  Seconds allowed for the image build (default 2700)."
+      echo "  IFED_COMPOSE_PREBUILT  true: use images already built by CI; missing images fail."
       exit 0 ;;
     *) echo "Unknown arg: $1"; exit 1 ;;
   esac
@@ -497,7 +498,9 @@ HEALTHY_MIN=6
 # A cold buildkit cache rebuilds 13 images (Gradle runs inside each), so report progress rather
 # than going silent for a quarter of an hour. Returns 2 when the build ran out of time.
 compose_build() {
-  docker compose --progress plain up --build -d >/tmp/ifed_compose_up.log 2>&1 &
+  local build_args=(--build)
+  [[ "${IFED_COMPOSE_PREBUILT:-false}" == "true" ]] && build_args=(--no-build --pull never)
+  docker compose --progress plain up "${build_args[@]}" -d >/tmp/ifed_compose_up.log 2>&1 &
   local build_pid=$! build_start=$SECONDS step="" last="" done_layers=0 el=0 last_print=-60 last_resources=-60
   while kill -0 "$build_pid" 2>/dev/null; do
     el=$((SECONDS - build_start))
@@ -548,14 +551,18 @@ docker_start() {
   fi
   # Fail fast on a build failure — never fall through to the warmup loop, which would silently
   # start the last-built (stale) images and let a broken rebuild masquerade as a pass.
-  printf "  Building images (cold cache: ~15 min, warm: ~1 min)\n"
+  if [[ "${IFED_COMPOSE_PREBUILT:-false}" == "true" ]]; then
+    printf "  Starting prebuilt images\n"
+  else
+    printf "  Building images (cold cache: ~15 min, warm: ~1 min)\n"
+  fi
   local attempt rc
   for attempt in 1 2; do
     compose_build && break
     rc=$?
     # A timeout is the build being slow, not flaky; a second 45-minute wait proves nothing.
     if [[ "$rc" -eq 2 || "$attempt" -eq 2 ]]; then
-      printf "  ${RED}docker compose up --build failed (not falling back to stale images):${NC}\n"
+      printf "  ${RED}docker compose startup failed:${NC}\n"
       tail -20 /tmp/ifed_compose_up.log | sed 's/^/    /'
       return 1
     fi

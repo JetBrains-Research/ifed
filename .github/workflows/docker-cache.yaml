@@ -1,0 +1,41 @@
+name: Docker cache
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-cache-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  images:
+    name: Seed CI image caches
+    runs-on: ubuntu-latest-8-cores-x64
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130  # v3.7.0
+
+      - name: Write index credentials
+        env:
+          NETRC_USER: ${{ secrets.UV_PUBLISH_USERNAME }}
+          NETRC_PASS: ${{ secrets.UV_PUBLISH_PASSWORD }}
+        run: |
+          umask 077
+          printf 'machine packages.jetbrains.team\nlogin %s\npassword %s\n' \
+            "$NETRC_USER" "$NETRC_PASS" > "$HOME/.netrc"
+
+      - name: Build CI images
+        uses: ./.github/actions/build-ci-images
+
+      - name: Remove index credentials
+        if: always()
+        run: rm -f "$HOME/.netrc"
