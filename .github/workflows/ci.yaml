@@ -45,6 +45,7 @@ jobs:
       tests_needed: ${{ steps.resolve.outputs.tests_needed }}
       huge_needed: ${{ steps.resolve.outputs.huge_needed }}
       sdk_needed: ${{ steps.resolve.outputs.sdk_needed }}
+      native_needed: ${{ steps.resolve.outputs.native_needed }}
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
@@ -106,6 +107,9 @@ jobs:
       - name: Artifact publisher self-test
         run: ./script/ci/publish-artifacts.test.sh
 
+      - name: Native artifact self-test
+        run: python3 -m unittest discover -s script/ci -p 'test_native_bridge.py'
+
       - name: Gate wiring self-test
         # The suite hard-fails when yq is absent, so a base-image change cannot silently skip it.
         run: ./script/ci/workflow-gates.test.sh
@@ -158,15 +162,51 @@ jobs:
           IFED_SKIP_INDEX_CHECKS: ${{ needs.affected.outputs.fork == 'true' && '1' || '0' }}
         run: ./script/ci/check-versions.sh "${{ needs.affected.outputs.base }}"
 
+  native:
+    name: Prepare native bridge
+    needs: affected
+    if: needs.affected.outputs.native_needed == 'true'
+    runs-on: ubuntu-latest-8-cores-x64
+    timeout-minutes: 30
+    outputs:
+      fingerprint: ${{ steps.prepare.outputs.fingerprint }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Prepare native bridge
+        id: prepare
+        uses: ./.github/actions/prepare-native
+
+      - name: Upload native bridge
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-bridge
+          path: engine/pytorch/agent/build/native-libs
+          if-no-files-found: error
+          retention-days: 2
+
   build:
     name: Build
-    needs: affected
-    if: needs.affected.outputs.build_needed == 'true'
+    needs: [affected, native]
+    if: >-
+      !cancelled()
+      && needs.native.result == 'success'
+      && needs.affected.outputs.build_needed == 'true'
     runs-on: ubuntu-latest-8-cores-x64
     timeout-minutes: 45
+    env:
+      IFED_PREBUILT_NATIVE_DIR: ${{ github.workspace }}/.ci/native
+      IFED_NATIVE_FINGERPRINT: ${{ needs.native.outputs.fingerprint }}
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Download native bridge
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: native-bridge
+          path: .ci/native
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130  # v3.7.0
@@ -191,11 +231,12 @@ jobs:
 
   test:
     name: Test (${{ matrix.tier }})
-    needs: [affected, build]
+    needs: [affected, build, native]
     # build skips with the tier, so name every upstream: a bare gate would skip on its own.
     if: >-
       !cancelled()
       && needs.build.result == 'success'
+      && needs.native.result == 'success'
       && needs.affected.outputs.tests_needed == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
@@ -215,9 +256,19 @@ jobs:
           - tier: big
             runner: ubuntu-latest-8-cores-x64
             native: true
+    env:
+      IFED_PREBUILT_NATIVE_DIR: ${{ matrix.native && format('{0}/.ci/native', github.workspace) || '' }}
+      IFED_NATIVE_FINGERPRINT: ${{ needs.native.outputs.fingerprint }}
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Download native bridge
+        if: matrix.native
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: native-bridge
+          path: .ci/native
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130  # v3.7.0
@@ -238,38 +289,6 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: '**/uv.lock'
-
-      - name: Install native toolchain
-        if: matrix.native
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends cmake unzip
-
-      - name: Set up Rust
-        if: matrix.native
-        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # stable @ 2026-09-03
-
-      - name: Resolve libtorch version
-        if: matrix.native
-        id: libtorch
-        run: |
-          version=$(sed -n -E 's/^val libtorchVersion = "([^"]+)".*/\1/p' engine/pytorch/agent/build.gradle.kts)
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-      - name: Cache libtorch
-        if: matrix.native
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
-        with:
-          path: ~/.gradle/ifed-libtorch
-          key: libtorch-${{ runner.os }}-${{ runner.arch }}-${{ steps.libtorch.outputs.version }}
-
-      - name: Cache cargo
-        if: matrix.native
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: cargo-${{ runner.os }}-${{ hashFiles('engine/pytorch/agent/CMakeLists.txt') }}
-          restore-keys: cargo-${{ runner.os }}-
 
       - name: Allow unprivileged user namespaces
         # Ubuntu 24.04 confines them, which breaks the sandbox's `unshare --user` fallback.
@@ -291,16 +310,27 @@ jobs:
 
   test-sdk:
     name: Test (Python SDK)
-    needs: affected
-    if: needs.affected.outputs.sdk_needed == 'true'
+    needs: [affected, native]
+    if: >-
+      !cancelled()
+      && needs.native.result == 'success'
+      && needs.affected.outputs.sdk_needed == 'true'
     runs-on: ubuntu-latest-8-cores-x64
     timeout-minutes: 45
     env:
+      IFED_PREBUILT_NATIVE_DIR: ${{ github.workspace }}/.ci/native
+      IFED_NATIVE_FINGERPRINT: ${{ needs.native.outputs.fingerprint }}
       LIBTORCH_VARIANT: cpu
       PYTEST_ADDOPTS: --junitxml=test-results/sdk.xml
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Download native bridge
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: native-bridge
+          path: .ci/native
 
       - name: Set up JDK
         uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3  # v4.9.1
@@ -319,35 +349,8 @@ jobs:
           enable-cache: true
           cache-dependency-glob: engine/pytorch/python/uv.lock
 
-      - name: Install native toolchain
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends cmake unzip
-
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # stable @ 2026-09-03
-
-      - name: Fingerprint native toolchain
-        id: toolchain
-        run: |
-          fingerprint=$({ cat /etc/os-release; c++ --version; cmake --version; rustc --version; java -version 2>&1; } | sha256sum | cut -d ' ' -f 1)
-          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
-
-      - name: Restore native bridge
-        id: bridge-cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
-        with:
-          path: engine/pytorch/agent/build/native-libs
-          key: sdk-bridge-v1-${{ runner.os }}-${{ runner.arch }}-cpu-${{ steps.toolchain.outputs.fingerprint }}-${{ hashFiles('engine/pytorch/agent/src/main/cpp/**', 'engine/pytorch/agent/CMakeLists.txt', 'engine/pytorch/agent/build.gradle.kts', 'buildSrc/src/**', 'buildSrc/build.gradle.kts', 'buildSrc/settings.gradle.kts', 'build.gradle.kts', 'settings.gradle.kts', 'gradle.properties', 'gradle/**', 'gradlew', 'engine/pytorch/python/Makefile', '.github/workflows/ci.yaml') }}
-
-      - name: Build native bridge
-        if: steps.bridge-cache.outputs.cache-hit != 'true'
-        run: make -C engine/pytorch/python build-native
-
-      - name: Save native bridge
-        if: steps.bridge-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
-        with:
-          path: engine/pytorch/agent/build/native-libs
-          key: ${{ steps.bridge-cache.outputs.cache-primary-key }}
+      - name: Install prepared native bridge
+        run: ./gradlew :engine:pytorch:agent:copyLibtorchDeps --no-configuration-cache
 
       - name: Test
         run: make -C engine/pytorch/python sync test
@@ -363,22 +366,31 @@ jobs:
 
   test-huge:
     name: Test (huge)
-    needs: [affected, build]
+    needs: [affected, build, native]
     # The tier costs over an hour, so it runs once per change, in the queue. That also keeps it
     # off fork PRs, which cannot authenticate to the index the Docker image builds pull from.
     if: >-
       !cancelled()
       && github.event_name == 'merge_group'
       && needs.build.result == 'success'
+      && needs.native.result == 'success'
       && needs.affected.outputs.huge_needed == 'true'
     runs-on: ubuntu-latest-8-cores-x64
     timeout-minutes: 150
     env:
+      IFED_PREBUILT_NATIVE_DIR: ${{ github.workspace }}/.ci/native
+      IFED_NATIVE_FINGERPRINT: ${{ needs.native.outputs.fingerprint }}
       COMPOSE_PARALLEL_LIMIT: '1'
       COMPOSE_BAKE: 'false'
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Download native bridge
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: native-bridge
+          path: .ci/native
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130  # v3.7.0
@@ -399,24 +411,6 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: '**/uv.lock'
-
-      - name: Install native toolchain
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends cmake unzip
-
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # stable @ 2026-09-03
-
-      - name: Resolve libtorch version
-        id: libtorch
-        run: |
-          version=$(sed -n -E 's/^val libtorchVersion = "([^"]+)".*/\1/p' engine/pytorch/agent/build.gradle.kts)
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-      - name: Cache libtorch
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
-        with:
-          path: ~/.gradle/ifed-libtorch
-          key: libtorch-${{ runner.os }}-${{ runner.arch }}-${{ steps.libtorch.outputs.version }}
 
       - name: Write index credentials
         env:
@@ -459,7 +453,7 @@ jobs:
 
   ci-ok:
     name: CI OK
-    needs: [affected, versions, build, test, test-sdk, test-huge]
+    needs: [affected, versions, native, build, test, test-sdk, test-huge]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

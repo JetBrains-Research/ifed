@@ -234,7 +234,7 @@ check "docs-only marks nothing" \
 check "output shape is stable" \
   $'engine/pytorch/python/sdk/ifed/__init__.py\nengine/pytorch/agent/src/main/cpp/training_loop.cpp' \
   '[(keys_unsorted | sort), .deploy, .libs, .tool, .bridge, .wheels, .bumps]' \
-  '[["affected","any","bridge","build_needed","bumps","changed","deploy","huge_needed","libs","native_wheels","sdk_needed","shadowed","tests_needed","tool","unowned","wheels"],["tool"],["ifed-sdk"],true,true,true,[{"name":"ifed-sdk","file":"engine/pytorch/python/VERSION","format":"plain"}]]'
+  '[["affected","any","bridge","build_needed","bumps","changed","deploy","huge_needed","libs","native_needed","native_wheels","sdk_needed","shadowed","tests_needed","tool","unowned","wheels"],["tool"],["ifed-sdk"],true,true,true,[{"name":"ifed-sdk","file":"engine/pytorch/python/VERSION","format":"plain"}]]'
 
 # SDK gating is independent of the JVM/deployment closure.
 for path in engine/pytorch/python/sdk/src/ifed/task.py \
@@ -562,5 +562,11 @@ done
 
 check "service-only changes build no wheels" \
   'driver/server/src/main/kotlin/Main.kt' '[.wheels, .native_wheels]' '[false,false]'
+
+
+check "native skips prose" 'docs/tasks/README.md' '.native_needed' 'false'
+check "native runs for SDK-only inputs" 'script/ci/native-bridge.py' '[.build_needed,.sdk_needed,.native_needed]' '[false,true,true]'
+check "native runs for build-only inputs" 'tool/build.gradle.kts' '[.build_needed,.tests_needed,.native_needed]' '[true,false,true]'
+check "native runs for preparation action" '.github/actions/prepare-native/action.yaml' '.native_needed' 'true'
 
 echo "all affected.sh tests passed"

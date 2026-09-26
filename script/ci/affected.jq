@@ -90,4 +90,4 @@ split("\n") | map(select(length > 0)) as $changed
                ) ],
   changed: $changed
 }
-| . + { any: ((.affected | length) > 0) }
+| . + { any: ((.affected | length) > 0), native_needed: (.build_needed or .sdk_needed) }

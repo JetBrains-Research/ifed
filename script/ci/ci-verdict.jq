@@ -5,7 +5,8 @@
 # job the change set cannot change the outcome of (affected.sh). Each job is pardoned by its own
 # flag, never by one that governs a different job.
 (.affected.outputs // {}) as $o
-| { build: ($o.build_needed == "false"),
+| { native: ($o.native_needed == "false"),
+    build: ($o.build_needed == "false"),
     test: ($o.tests_needed == "false"),
     "test-sdk": ($o.sdk_needed == "false"),
     "test-huge": ($o.huge_needed == "false") } as $pardon
