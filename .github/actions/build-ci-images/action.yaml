@@ -3,6 +3,14 @@ description: Build and load the Compose images with shared per-service layer cac
 runs:
   using: composite
   steps:
+    - name: Pull runtime images
+      shell: bash
+      run: |
+        if ! docker compose pull --ignore-buildable --policy missing; then
+          sleep 10
+          docker compose pull --ignore-buildable --policy missing
+        fi
+
     - name: Set up Buildx
       uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f  # v3.12.0
       with:

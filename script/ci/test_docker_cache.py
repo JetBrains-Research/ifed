@@ -126,6 +126,35 @@ compose_build() {
         self.assertIn("./.github/actions/build-ci-images",
                       [step.get("uses") for step in seed["jobs"]["images"]["steps"]])
 
+    def test_runtime_images_are_pulled_and_failures_propagate(self):
+        action = json.loads(subprocess.check_output([
+            "yq", "-o=json", ".", str(ROOT / ".github/actions/build-ci-images/action.yaml"),
+        ], text=True))
+        step = action["runs"]["steps"][0]
+        self.assertEqual(step["name"], "Pull runtime images")
+        self.assertNotIn("if", step)
+        self.assertFalse(step.get("continue-on-error", False))
+        harness = """
+set -euo pipefail
+calls=0
+docker() {
+  calls=$((calls + 1))
+  printf '%s\\n' "$*" >> "$CALL_LOG"
+  if (( calls <= FAIL_CALLS )); then return 17; fi
+}
+sleep() { :; }
+""" + step["run"]
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "calls"
+            for failures, status, attempts in [(0, 0, 1), (1, 0, 2), (2, 17, 2)]:
+                log.write_text("")
+                result = subprocess.run(["bash", "-c", harness], env={
+                    **os.environ, "CALL_LOG": str(log), "FAIL_CALLS": str(failures),
+                }, capture_output=True, text=True)
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual(log.read_text().splitlines(),
+                                 ["compose pull --ignore-buildable --policy missing"] * attempts)
+
 
 if __name__ == "__main__":
     unittest.main()

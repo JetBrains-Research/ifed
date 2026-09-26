@@ -114,6 +114,9 @@ and index secrets. Each service has its own GitHub Actions cache scope for `linu
 build steps. Failed builds retry once and then fail the job; cache-export failures do not hide
 build failures or prevent tests from running.
 
+Image-only services (including Prometheus, Grafana, and Temporal UI) are pulled before the build,
+so they are also available when examples start with pulling disabled.
+
 [`docker-cache.yaml`](../../.github/workflows/docker-cache.yaml) seeds the same caches on every
 push to `main`, making them readable from subsequent merge-queue refs. A cold cache or an input
 change still builds the affected layers. BuildKit cache mounts (such as Gradle's dependency
