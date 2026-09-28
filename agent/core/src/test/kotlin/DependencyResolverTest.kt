@@ -3,298 +3,385 @@ package org.jetbrains.ifed.agent.core
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
-import org.jetbrains.ifed.common.std.TarGz
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.factory.HttpStorageException
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.AssignerAgentApi
-import org.jetbrains.ifed.assigner.api.http.DependencyResolveRequest
 import org.jetbrains.ifed.assigner.api.http.DependencyResolveResponse
+import org.jetbrains.ifed.common.std.TarGz
 import org.jetbrains.ifed.common.types.SystemCapabilities
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Duration
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.readText
+import kotlin.io.path.writeText
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DependencyResolverTest {
+  @TempDir lateinit var temp: Path
+  private val system = SystemCapabilities(os = "linux", arch = "x86_64")
+  private val noResources = object : ClassLoader(null) {}
+  private val assigner = mockk<AssignerAgentApi>()
+  private val storage get() = ArtifactStorageSpec.Fs(temp.resolve("storage").createDirectories())
+  private val cache get() = temp.resolve("cache")
 
-  private fun createTarGz(dest: Path, entryName: String, content: String) {
-    TarGz.create(dest, mapOf(entryName to content.toByteArray()))
+  private fun resolver(
+    resources: ClassLoader = noResources,
+    local: Path? = null,
+    factory: (ArtifactStorageSpec) -> ArtifactStorage = ::createArtifactStorage,
+  ) = DependencyResolver(cache, assigner, system, resourceClassLoader = resources, localBridgeDir = local, storageFactory = factory)
+
+  private fun manifest(vararg artifacts: Pair<String, ArtifactReference>) {
+    coEvery { assigner.resolveDependencies(any()) } returns DependencyResolveResponse(storage, mapOf(*artifacts))
   }
 
-  private suspend fun uploadTarball(localTarball: Path, spec: ArtifactStorageSpec, path: String): ArtifactReference {
-    return createArtifactStorage(spec).use { storage ->
-      Files.newInputStream(localTarball).use { input -> storage.write(path, input) }
+  private suspend fun archive(name: String = "a", entries: Map<String, ByteArray> = mapOf("lib.so" to name.toByteArray())): ArtifactReference {
+    val tar = temp.resolve("$name.tar.gz")
+    TarGz.create(tar, entries)
+    return createArtifactStorage(storage).use { it.upload(tar, "$name.tar.gz") }
+  }
+
+  private fun resources(version: String = "requested-version") = object : ClassLoader(null) {
+    override fun getResourceAsStream(name: String) = if (name == "bridge-version.txt") version.byteInputStream() else null
+  }
+
+  private fun assertNoStages() {
+    Files.walk(cache).use { paths -> assertTrue(paths.noneMatch { it.fileName.toString().startsWith(".staging-") }) }
+  }
+
+  @Test
+  fun `verified installation is reused and its view is removed on close`() = runTest {
+    val ref = archive()
+    manifest("mylib" to ref)
+    val first = resolver()
+    val installation = first.resolveAll()
+    val packagePath = installation.dependencyDir.resolve("mylib").toRealPath()
+    assertEquals(ref.checksum, packagePath.fileName.toString())
+    assertEquals("a", installation.libraryDir.resolve("lib.so").readText())
+    assertEquals(ref.checksum, packagePath.resolve(".checksum").readText())
+    assertEquals(installation, first.resolveAll())
+    Files.delete(storage.rootDir.resolve(ref.path))
+    resolver().use { second ->
+      val another = second.resolveAll()
+      assertEquals(packagePath, another.dependencyDir.resolve("mylib").toRealPath())
+      assertTrue(another.libraryDir != installation.libraryDir)
+      first.close()
+      assertEquals("a", another.libraryDir.resolve("lib.so").readText())
+    }
+    assertFalse(installation.dependencyDir.exists())
+    assertTrue(packagePath.exists())
+    coVerify(exactly = 2) { assigner.resolveDependencies(any()) }
+    assertNoStages()
+  }
+
+  @Test
+  fun `download outage retries with a fresh manifest and never accepts stale cache`() = runTest {
+    cache.resolve("deps/mylib").createDirectories().resolve(".checksum").writeText("old")
+    val good = archive()
+    val missing = good.copy(path = "temporarily-missing.tar.gz")
+    coEvery { assigner.resolveDependencies(any()) } returnsMany listOf(
+      DependencyResolveResponse(storage, mapOf("mylib" to missing)),
+      DependencyResolveResponse(storage, mapOf("mylib" to good)),
+    )
+    resolver().use { resolver ->
+      val failure = assertFailsWith<DependencyResolutionException> { resolver.resolveAll() }
+      assertEquals(DependencyFailureReason.DOWNLOAD_FAILED, failure.reason)
+      assertTrue(failure.transient)
+      assertFalse(resolver.dependencyDir.exists())
+      assertNoStages()
+      assertEquals("a", resolver.resolveAll().libraryDir.resolve("lib.so").readText())
+    }
+    coVerify(exactly = 2) { assigner.resolveDependencies(any()) }
+    assertTrue(cache.resolve("deps/mylib/.checksum").exists())
+  }
+
+  @Test
+  fun `missing requested dependency stays pending and request includes the bundled version`() = runTest {
+    manifest()
+    resolver(resources()).use { resolver ->
+      val failure = assertFailsWith<DependencyResolutionException> { resolver.resolveAll() }
+      assertEquals(DependencyFailureReason.MISSING_ARTIFACT, failure.reason)
+      assertTrue(failure.transient)
+      assertFalse(resolver.dependencyDir.exists())
+    }
+    coVerify { assigner.resolveDependencies(match { it.requestedVersions == mapOf("pytorch-agent-bridge" to "requested-version") && it.os == "linux" && it.arch == "x86_64" }) }
+  }
+
+  @Test
+  fun `failed replacement preserves the previous installation and running view`() = runTest {
+    val good = archive()
+    manifest("mylib" to good)
+    resolver().use { first ->
+      val old = first.resolveAll()
+      val bad = createArtifactStorage(storage).use { it.write("corrupt.tar.gz", "not an archive".byteInputStream()) }
+      manifest("mylib" to bad)
+      resolver().use { second ->
+        val error = assertFailsWith<DependencyResolutionException> { second.resolveAll() }
+        assertEquals(DependencyFailureReason.INVALID_PACKAGE, error.reason)
+        assertFalse(error.transient)
+        assertFalse(second.dependencyDir.exists())
+        assertEquals("a", old.libraryDir.resolve("lib.so").readText())
+      }
+      val replacement = archive("new")
+      manifest("mylib" to replacement)
+      resolver().use { second ->
+        assertEquals("new", second.resolveAll().libraryDir.resolve("lib.so").readText())
+        assertEquals("a", old.libraryDir.resolve("lib.so").readText())
+      }
+    }
+    assertNoStages()
+  }
+
+  @Test
+  fun `interrupted installer staging is removed without touching complete packages`() = runTest {
+    manifest("mylib" to archive())
+    resolver().use { resolver ->
+      resolver.packageDir.resolve("mylib/.staging-abandoned").createDirectories().resolve("archive.tar.gz").writeText("partial")
+      cache.resolve("dependencies-v2/views/.staging-abandoned").createDirectories().resolve("partial").writeText("partial")
+      assertEquals("a", resolver.resolveAll().libraryDir.resolve("lib.so").readText())
+      assertNoStages()
     }
   }
 
   @Test
-  fun `resolve downloads and extracts artifact on first call`(@TempDir tmpDir: Path) = runTest {
-    val storageRoot = tmpDir.resolve("storage").also { Files.createDirectories(it) }
-    val storageSpec = ArtifactStorageSpec.Fs(rootDir = storageRoot)
-    val localTar = tmpDir.resolve("mylib.tar.gz")
-    createTarGz(localTar, "mylib.so", "native library content")
-    val ref = uploadTarball(localTar, storageSpec, "deps/mylib.tar.gz")
-
-    val assigner = mockk<AssignerAgentApi>(relaxed = true)
-    coEvery { assigner.resolveDependencies(any()) } returns DependencyResolveResponse(
-      storage = storageSpec, artifacts = mapOf("mylib" to ref),
-    )
-
-    val resolver = DependencyResolver(tmpDir.resolve("cache"), assigner, SystemCapabilities(os = "linux", arch = "x86_64"))
-    val path = resolver.resolve("mylib")
-
-    assertNotNull(path)
-    assertTrue(path.resolve("mylib.so").exists())
-    assertEquals("native library content", path.resolve("mylib.so").readText())
+  fun `nested files survive extraction and traversal is rejected`() = runTest {
+    manifest("mylib" to archive(entries = mapOf("nested/lib.so" to "native".toByteArray(), "include/header.h" to "header".toByteArray())))
+    resolver().use { resolver ->
+      val installation = resolver.resolveAll()
+      assertEquals("native", installation.libraryDir.resolve("lib.so").readText())
+      assertEquals("header", installation.dependencyDir.resolve("mylib/include/header.h").readText())
+    }
+    manifest("mylib" to archive("unsafe", mapOf("../escape" to byteArrayOf(1))))
+    resolver().use { resolver ->
+      val error = assertFailsWith<DependencyResolutionException> { resolver.resolveAll() }
+      assertEquals(DependencyFailureReason.INVALID_PACKAGE, error.reason)
+    }
+    assertNoStages()
   }
 
   @Test
-  fun `resolve writes checksum after download`(@TempDir tmpDir: Path) = runTest {
-    val storageRoot = tmpDir.resolve("storage").also { Files.createDirectories(it) }
-    val storageSpec = ArtifactStorageSpec.Fs(rootDir = storageRoot)
-    val localTar = tmpDir.resolve("mylib.tar.gz")
-    createTarGz(localTar, "lib.so", "content")
-    val ref = uploadTarball(localTar, storageSpec, "deps/mylib.tar.gz")
-
-    val assigner = mockk<AssignerAgentApi>(relaxed = true)
-    coEvery { assigner.resolveDependencies(any()) } returns DependencyResolveResponse(
-      storage = storageSpec, artifacts = mapOf("mylib" to ref),
-    )
-
-    val cacheDir = tmpDir.resolve("cache")
-    val resolver = DependencyResolver(cacheDir, assigner, SystemCapabilities(os = "linux", arch = "x86_64"))
-    resolver.resolve("mylib")
-
-    val checksumFile = cacheDir.resolve("deps/mylib/.checksum")
-    assertTrue(checksumFile.exists())
-    assertEquals(ref.checksum, checksumFile.readText().trim())
+  fun `checksum mismatch cannot publish a package`() = runTest {
+    val ref = archive().copy(checksum = "0".repeat(64))
+    manifest("mylib" to ref)
+    resolver().use { resolver ->
+      val error = assertFailsWith<DependencyResolutionException> { resolver.resolveAll() }
+      assertEquals(DependencyFailureReason.CHECKSUM_FAILED, error.reason)
+      assertFalse(error.transient)
+      assertFalse(resolver.packageDir.resolve("mylib").resolve(ref.checksum).exists())
+      assertFalse(resolver.libraryDir.exists())
+    }
+    assertNoStages()
   }
 
   @Test
-  fun `resolve returns cached path when checksum matches`(@TempDir tmpDir: Path) = runTest {
-    val storageRoot = tmpDir.resolve("storage").also { Files.createDirectories(it) }
-    val storageSpec = ArtifactStorageSpec.Fs(rootDir = storageRoot)
-    val cacheDir = tmpDir.resolve("cache")
-    val depDir = cacheDir.resolve("deps/mylib").also { Files.createDirectories(it) }
-    depDir.resolve(".checksum").toFile().writeText("matching-checksum")
-    depDir.resolve("lib.so").toFile().writeText("cached")
-
-    val assigner = mockk<AssignerAgentApi>(relaxed = true)
-    coEvery { assigner.resolveDependencies(any()) } returns DependencyResolveResponse(
-      storage = storageSpec, artifacts = emptyMap(),
-    )
-
-    val resolver = DependencyResolver(cacheDir, assigner, SystemCapabilities(os = "linux", arch = "x86_64"))
-    val path = resolver.resolve("mylib")
-
-    // Returns cached path, artifact not in response but cached locally
-    assertNotNull(path)
-    assertEquals(depDir, path)
+  fun `invalid names and checksums are rejected before any installation`() = runTest {
+    for ((name, checksum) in listOf(".." to "0".repeat(64), "../escape" to "0".repeat(64), "lib" to "", "lib" to "../escape")) {
+      manifest(name to ArtifactReference("missing", checksum))
+      resolver().use { resolver ->
+        val error = assertFailsWith<DependencyResolutionException> { resolver.resolveAll() }
+        assertEquals(DependencyFailureReason.INVALID_MANIFEST, error.reason)
+        assertFalse(error.transient)
+      }
+    }
   }
 
   @Test
-  fun `resolve returns null for unknown artifact`(@TempDir tmpDir: Path) = runTest {
-    val storageSpec = ArtifactStorageSpec.Fs(rootDir = tmpDir.resolve("storage").also { Files.createDirectories(it) })
-    val assigner = mockk<AssignerAgentApi>(relaxed = true)
-    coEvery { assigner.resolveDependencies(any()) } returns DependencyResolveResponse(
-      storage = storageSpec, artifacts = emptyMap(),
-    )
-
-    val resolver = DependencyResolver(tmpDir.resolve("cache"), assigner, SystemCapabilities(os = "linux", arch = "x86_64"))
-    val path = resolver.resolve("nonexistent")
-
-    assertNull(path)
+  fun `bridge package must include the platform bridge and libtorch dependencies`() = runTest {
+    val libraries = listOf("libpytorch_agent_bridge-linux-x86_64.so", "libtorch.so", "libtorch_cpu.so", "libc10.so")
+    for (missing in libraries + "none") {
+      val ref = archive(missing.replace('.', '-'), libraries.filter { it != missing }.associateWith { byteArrayOf(1) })
+      manifest("pytorch-agent-bridge" to ref)
+      resolver(resources()).use { resolver ->
+        if (missing == "none") {
+          assertTrue(resolver.resolveAll().dependencyDir.resolve("pytorch-agent-bridge/libtorch.so").exists())
+        } else {
+          val error = assertFailsWith<DependencyResolutionException> { resolver.resolveAll() }
+          assertEquals(DependencyFailureReason.INVALID_PACKAGE, error.reason)
+        }
+      }
+    }
+    assertNoStages()
   }
 
   @Test
-  fun `resolve queries assigner only once for multiple calls`(@TempDir tmpDir: Path) = runTest {
-    val storageRoot = tmpDir.resolve("storage").also { Files.createDirectories(it) }
-    val storageSpec = ArtifactStorageSpec.Fs(rootDir = storageRoot)
-
-    val tarA = tmpDir.resolve("libA.tar.gz")
-    val tarB = tmpDir.resolve("libB.tar.gz")
-    createTarGz(tarA, "a.so", "A")
-    createTarGz(tarB, "b.so", "B")
-    val refA = uploadTarball(tarA, storageSpec, "deps/libA.tar.gz")
-    val refB = uploadTarball(tarB, storageSpec, "deps/libB.tar.gz")
-
-    val assigner = mockk<AssignerAgentApi>(relaxed = true)
-    coEvery { assigner.resolveDependencies(any()) } returns DependencyResolveResponse(
-      storage = storageSpec, artifacts = mapOf("libA" to refA, "libB" to refB),
-    )
-
-    val resolver = DependencyResolver(tmpDir.resolve("cache"), assigner, SystemCapabilities(os = "linux", arch = "x86_64"))
-
-    // First call triggers the assigner query
-    val pathA = resolver.resolve("libA")
-    // Second call reuses cached manifest, downloads only libB
-    val pathB = resolver.resolve("libB")
-
-    assertNotNull(pathA)
-    assertNotNull(pathB)
-    assertTrue(pathA.resolve("a.so").exists())
-    assertTrue(pathB.resolve("b.so").exists())
-
-    // Assigner was called exactly once
-    coVerify(exactly = 1) { assigner.resolveDependencies(any()) }
+  fun `library collisions fail instead of choosing a dependency arbitrarily`() = runTest {
+    manifest("one" to archive("one"), "two" to archive("two"))
+    resolver().use { resolver ->
+      val error = assertFailsWith<DependencyResolutionException> { resolver.resolveAll() }
+      assertEquals(DependencyFailureReason.INSTALL_FAILED, error.reason)
+      assertFalse(resolver.dependencyDir.exists())
+    }
+    assertNoStages()
   }
 
   @Test
-  fun `resolve sends capabilities and requestedVersions`(@TempDir tmpDir: Path) = runTest {
-    val storageSpec = ArtifactStorageSpec.Fs(rootDir = tmpDir.resolve("storage").also { Files.createDirectories(it) })
-    val cacheDir = tmpDir.resolve("cache")
+  fun `cancellation during download cleans staging and allows retry`() = runTest {
+    val ref = archive()
+    manifest("mylib" to ref)
+    val downloading = CompletableDeferred<Unit>()
+    val release = CompletableDeferred<Unit>()
+    val transport = mockk<ArtifactStorage>(relaxed = true)
+    coEvery { transport.download(any(), any(), any()) } coAnswers {
+      Files.writeString(secondArg<Path>(), "partial")
+      downloading.complete(Unit)
+      release.await()
+      secondArg<Path>()
+    }
+    var block = true
+    resolver(factory = { if (block) transport else createArtifactStorage(it) }).use { resolver ->
+      val job = launch { resolver.resolveAll() }
+      downloading.await()
+      job.cancelAndJoin()
+      assertFalse(resolver.dependencyDir.exists())
+      assertNoStages()
+      block = false
+      assertEquals("a", resolver.resolveAll().libraryDir.resolve("lib.so").readText())
+    }
+  }
 
-    val assigner = mockk<AssignerAgentApi>(relaxed = true)
-    var captured: DependencyResolveRequest? = null
+  @Test
+  fun `expired download access retries resolution rather than reusing the URL`() = runTest {
+    manifest("mylib" to archive())
+    val transport = mockk<ArtifactStorage>(relaxed = true)
+    coEvery { transport.download(any(), any(), any()) } throws HttpStorageException(403, "expired-secret-url")
+    var expired = true
+    resolver(factory = { if (expired) transport else createArtifactStorage(it) }).use { resolver ->
+      val error = assertFailsWith<DependencyResolutionException> { resolver.resolveAll() }
+      assertTrue(error.transient)
+      assertFalse(error.message!!.contains("secret"))
+      expired = false
+      resolver.resolveAll()
+    }
+    coVerify(exactly = 2) { assigner.resolveDependencies(any()) }
+  }
+
+  @Test
+  fun `concurrent resolvers share one package without mutating either view`() = runTest {
+    manifest("mylib" to archive())
+    val downloads = AtomicInteger()
+    val factory: (ArtifactStorageSpec) -> ArtifactStorage = { spec ->
+      val actual = createArtifactStorage(spec)
+      object : ArtifactStorage by actual {
+        override suspend fun download(source: ArtifactReference, target: Path, maxBytes: Long?): Path {
+          downloads.incrementAndGet()
+          return actual.download(source, target, maxBytes)
+        }
+      }
+    }
+    resolver(factory = factory).use { first ->
+      resolver(factory = factory).use { second ->
+        val a = async(Dispatchers.Default) { first.resolveAll() }
+        val b = async(Dispatchers.Default) { second.resolveAll() }
+        val one = a.await()
+        val two = b.await()
+        assertEquals(one.dependencyDir.resolve("mylib").toRealPath(), two.dependencyDir.resolve("mylib").toRealPath())
+        assertEquals(1, downloads.get())
+      }
+    }
+    assertNoStages()
+  }
+
+  @Test
+  @Tag("sandbox")
+  fun `another process holding the installation lock blocks publication and waiting is cancellable`() = runTest {
+    val ref = archive()
+    val requested = CompletableDeferred<Unit>()
     coEvery { assigner.resolveDependencies(any()) } coAnswers {
-      captured = firstArg()
-      DependencyResolveResponse(storage = storageSpec, artifacts = emptyMap())
+      requested.complete(Unit)
+      DependencyResolveResponse(storage, mapOf("mylib" to ref))
     }
-
-    val resolver = DependencyResolver(cacheDir, assigner, SystemCapabilities(os = "linux", arch = "x86_64"))
-    resolver.resolve("anything")
-
-    assertNotNull(captured)
-    assertNotNull(captured!!.os)
-    assertNotNull(captured!!.arch)
-    assertNotNull(captured!!.requestedVersions)
-  }
-
-  @Test
-  fun `resolve throws when assigner fails`(@TempDir tmpDir: Path) = runTest {
-    val assigner = mockk<AssignerAgentApi>(relaxed = true)
-    coEvery { assigner.resolveDependencies(any()) } throws RuntimeException("unreachable")
-
-    val resolver = DependencyResolver(tmpDir.resolve("cache"), assigner, SystemCapabilities(os = "linux", arch = "x86_64"))
-    assertFailsWith<RuntimeException> { resolver.resolve("mylib") }
-  }
-
-  @Test
-  fun `resolve cleans up tarball after extraction`(@TempDir tmpDir: Path) = runTest {
-    val storageRoot = tmpDir.resolve("storage").also { Files.createDirectories(it) }
-    val storageSpec = ArtifactStorageSpec.Fs(rootDir = storageRoot)
-    val localTar = tmpDir.resolve("mylib.tar.gz")
-    createTarGz(localTar, "lib.so", "content")
-    val ref = uploadTarball(localTar, storageSpec, "deps/mylib.tar.gz")
-
-    val assigner = mockk<AssignerAgentApi>(relaxed = true)
-    coEvery { assigner.resolveDependencies(any()) } returns DependencyResolveResponse(
-      storage = storageSpec, artifacts = mapOf("mylib" to ref),
-    )
-
-    val cacheDir = tmpDir.resolve("cache")
-    val resolver = DependencyResolver(cacheDir, assigner, SystemCapabilities(os = "linux", arch = "x86_64"))
-    resolver.resolve("mylib")
-
-    assertFalse(cacheDir.resolve("deps/mylib/download.tar.gz").exists())
-  }
-
-  @Test
-  fun `resolve extracts nested directory structure`(@TempDir tmpDir: Path) = runTest {
-    val storageRoot = tmpDir.resolve("storage").also { Files.createDirectories(it) }
-    val storageSpec = ArtifactStorageSpec.Fs(rootDir = storageRoot)
-    val localTar = tmpDir.resolve("mylib.tar.gz")
-    TarGz.create(localTar, mapOf("include/mylib.h" to "header".toByteArray()))
-    val ref = uploadTarball(localTar, storageSpec, "deps/mylib.tar.gz")
-
-    val assigner = mockk<AssignerAgentApi>(relaxed = true)
-    coEvery { assigner.resolveDependencies(any()) } returns DependencyResolveResponse(
-      storage = storageSpec, artifacts = mapOf("mylib" to ref),
-    )
-
-    val cacheDir = tmpDir.resolve("cache")
-    val resolver = DependencyResolver(cacheDir, assigner, SystemCapabilities(os = "linux", arch = "x86_64"))
-    resolver.resolve("mylib")
-
-    assertTrue(cacheDir.resolve("deps/mylib/include/mylib.h").exists())
-    assertEquals("header", cacheDir.resolve("deps/mylib/include/mylib.h").readText())
-  }
-
-  private fun bridgeDir(root: Path, vararg names: String): Path =
-    root.resolve("native-libs").also { dir ->
-      Files.createDirectories(dir)
-      for (name in names) Files.writeString(dir.resolve(name), "native")
+    resolver().use { resolver ->
+      val ready = temp.resolve("locked")
+      val unlock = temp.resolve("unlock")
+      val process = ProcessBuilder(
+        Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp", System.getProperty("java.class.path"),
+        DependencyLockProcess::class.java.name, cache.resolve("dependencies-v2/install.lock").toString(), ready.toString(), unlock.toString(),
+      ).redirectErrorStream(true).redirectOutput(temp.resolve("child.log").toFile()).start()
+      try {
+        withContext(Dispatchers.IO) {
+          val deadline = System.nanoTime() + Duration.ofSeconds(15).toNanos()
+          while (!ready.exists()) {
+            check(process.isAlive && System.nanoTime() < deadline) { temp.resolve("child.log").readText() }
+            Thread.sleep(10)
+          }
+        }
+        val job = launch(Dispatchers.Default) { resolver.resolveAll() }
+        requested.await()
+        withContext(Dispatchers.IO) { kotlinx.coroutines.delay(100) }
+        assertFalse(job.isCompleted)
+        assertFalse(resolver.dependencyDir.exists())
+        job.cancelAndJoin()
+        unlock.writeText("release")
+        withContext(Dispatchers.IO) { assertTrue(process.waitFor(10, TimeUnit.SECONDS)) }
+        assertEquals(0, process.exitValue())
+        resolver.resolveAll()
+      } finally {
+        process.destroyForcibly()
+      }
     }
+    assertNoStages()
+  }
 
   @Test
-  fun `resolveAll links a local bridge dir and its libraries`(@TempDir tmpDir: Path) = runTest {
-    val bridge = bridgeDir(tmpDir, "libpytorch_agent_bridge-osx-aarch64.dylib", "libtorch.dylib", "notes.txt")
-    val assigner = mockk<AssignerAgentApi>()
-    val resolver = DependencyResolver(
-      tmpDir.resolve("cache"), assigner, SystemCapabilities(os = "linux", arch = "x86_64"),
-      localBridgeDir = bridge,
-    )
-
-    resolver.resolveAll()
-
-    val link = resolver.dependencyDir.resolve("pytorch-agent-bridge")
-    assertTrue(Files.isSymbolicLink(link))
-    assertEquals(bridge.toAbsolutePath(), Files.readSymbolicLink(link))
-    assertTrue(resolver.libraryDir.resolve("libpytorch_agent_bridge-osx-aarch64.dylib").exists())
-    assertTrue(resolver.libraryDir.resolve("libtorch.dylib").exists())
-    assertFalse(resolver.libraryDir.resolve("notes.txt").exists())
-    // The local branch must never reach the assigner.
+  fun `local bridge uses a private view and never modifies the source`() = runTest {
+    val local = temp.resolve("local").createDirectories()
+    local.resolve("libpytorch_agent_bridge-test.so").writeText("bridge")
+    local.resolve("libtorch.so").writeText("torch")
+    local.resolve("notes.txt").writeText("notes")
+    resolver(local = local).use { resolver ->
+      val result = resolver.resolveAll()
+      assertEquals(local.toRealPath(), result.dependencyDir.resolve("pytorch-agent-bridge").toRealPath())
+      assertEquals("torch", result.libraryDir.resolve("libtorch.so").readText())
+      assertFalse(result.libraryDir.resolve("notes.txt").exists())
+    }
+    assertEquals("bridge", local.resolve("libpytorch_agent_bridge-test.so").readText())
     coVerify(exactly = 0) { assigner.resolveDependencies(any()) }
   }
 
   @Test
-  fun `resolveAll rejects a local bridge dir without the bridge library`(@TempDir tmpDir: Path) = runTest {
-    val bridge = bridgeDir(tmpDir, "libtorch.dylib")
-    val resolver = DependencyResolver(
-      tmpDir.resolve("cache"), mockk<AssignerAgentApi>(), SystemCapabilities(os = "linux", arch = "x86_64"),
-      localBridgeDir = bridge,
-    )
-
-    val error = assertFailsWith<IllegalArgumentException> { resolver.resolveAll() }
-
-    assertTrue(error.message!!.contains("libpytorch_agent_bridge"), error.message)
-    assertFalse(resolver.dependencyDir.resolve("pytorch-agent-bridge").exists())
-    assertFalse(resolver.libraryDir.resolve("libtorch.dylib").exists())
+  fun `local bridge rejects empty directories play-only libraries and missing paths`() = runTest {
+    val local = temp.resolve("local").createDirectories()
+    for (path in listOf(local, temp.resolve("missing"))) {
+      resolver(local = path).use { assertFailsWith<IllegalArgumentException> { it.resolveAll() } }
+    }
+    local.resolve("libpytorch_agent_bridge_play-linux-x86_64.so").writeText("play")
+    resolver(local = local).use { assertFailsWith<IllegalArgumentException> { it.resolveAll() } }
   }
 
   @Test
-  fun `resolveAll rejects a local bridge dir holding only the ctypes play lib`(@TempDir tmpDir: Path) = runTest {
-    val bridge = bridgeDir(tmpDir, "libpytorch_agent_bridge_play-osx-aarch64.dylib", "libtorch.dylib")
-    val resolver = DependencyResolver(
-      tmpDir.resolve("cache"), mockk<AssignerAgentApi>(), SystemCapabilities(os = "linux", arch = "x86_64"),
-      localBridgeDir = bridge,
-    )
-
-    assertFailsWith<IllegalArgumentException> { resolver.resolveAll() }
-
-    assertFalse(resolver.dependencyDir.resolve("pytorch-agent-bridge").exists())
+  fun `manifest cancellation is not converted into a resolution failure`() = runTest {
+    coEvery { assigner.resolveDependencies(any()) } throws CancellationException("cancelled")
+    resolver().use { assertFailsWith<CancellationException> { it.resolveAll() } }
   }
+}
 
-  @Test
-  fun `resolveAll rejects an empty local bridge dir`(@TempDir tmpDir: Path) = runTest {
-    val resolver = DependencyResolver(
-      tmpDir.resolve("cache"), mockk<AssignerAgentApi>(), SystemCapabilities(os = "linux", arch = "x86_64"),
-      localBridgeDir = bridgeDir(tmpDir),
-    )
-
-    assertFailsWith<IllegalArgumentException> { resolver.resolveAll() }
-  }
-
-  @Test
-  fun `resolveAll rejects a local bridge path that is not a directory`(@TempDir tmpDir: Path) = runTest {
-    val file = tmpDir.resolve("bridge-file").also { Files.writeString(it, "not a dir") }
-    val resolver = DependencyResolver(
-      tmpDir.resolve("cache"), mockk<AssignerAgentApi>(), SystemCapabilities(os = "linux", arch = "x86_64"),
-      localBridgeDir = file,
-    )
-
-    val error = assertFailsWith<IllegalArgumentException> { resolver.resolveAll() }
-
-    assertTrue(error.message!!.contains("not a directory"), error.message)
+object DependencyLockProcess {
+  @JvmStatic fun main(args: Array<String>) {
+    java.nio.channels.FileChannel.open(Path.of(args[0]), java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE).use { channel ->
+      channel.lock().use {
+        Path.of(args[1]).writeText("locked")
+        while (!Path.of(args[2]).exists()) Thread.sleep(10)
+      }
+    }
   }
 }

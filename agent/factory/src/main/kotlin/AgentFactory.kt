@@ -12,6 +12,7 @@ import org.jetbrains.ifed.common.types.HardwareCapabilities
 import org.jetbrains.ifed.dataset.api.DatasetStorage
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.dataset.common.TypedDatasetWriterImpl
+import org.jetbrains.ifed.engine.api.agent.AgentEngineFactory
 import org.jetbrains.ifed.engine.api.agent.DiagnosticRecord
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.AssignerAgentApi
@@ -153,7 +154,7 @@ object AgentFactory {
     ).also { opened += it }
 
     // Resolve dependencies using system capabilities
-    val resolver = DependencyResolver(config.cacheDir, assigner, system, allowGpu = config.allowPytorchCuda, resourceClassLoader = config.resourceClassLoader, localBridgeDir = config.localBridgeDir)
+    val resolver = DependencyResolver(config.cacheDir, assigner, system, allowGpu = config.allowPytorchCuda, resourceClassLoader = config.resourceClassLoader, localBridgeDir = config.localBridgeDir).also { opened += it }
 
     val pidCollector = WorkloadPidCollector()
     // Persistent (survives worker recycling) + sandbox-writable dir for durable worker logs.
@@ -171,7 +172,7 @@ object AgentFactory {
           memoryLimitMb = config.memoryLimitMb,
           cpuLimit = config.cpuLimit,
           pidsLimit = config.pidsLimit,
-          readablePaths = listOfNotNull(datastoreDir, resolver.dependencyDir, resolver.libraryDir, config.localBridgeDir),
+          readablePaths = listOfNotNull(datastoreDir, resolver.dependencyDir, resolver.libraryDir, resolver.packageDir, config.localBridgeDir),
           writablePaths = listOf(workerLogDir),
         ),
         gpuEnabled = config.allowPytorchCuda,
@@ -180,8 +181,7 @@ object AgentFactory {
       pidObserver = pidCollector
     ).also { opened += it }
 
-    // Stage 3: dependencies and engine capabilities. Retried in the background because the manifest comes
-    // from the assigner, and collection must not wait on a server it never needs.
+    // Dependencies must be installed before diagnostics can prove engine capabilities.
     val gpuDevice = AtomicReference<String?>()
     val bootstrap: suspend () -> Capabilities = {
       resolver.resolveAll()
@@ -199,10 +199,13 @@ object AgentFactory {
       Capabilities(system, updatedHardware, engineWithBridge).also { log.info("Final capabilities: {}", it) }
     }
 
-    // A retried outage arrives typed and without a useful stack, so it is reported as a plain warning.
-    // Anything else (an unreadable cache dir, a sandbox that cannot spawn) is a real defect and still fails.
+    // Collection remains available while dependency bootstrap retries.
     val capabilities = try {
       bootstrap()
+    } catch (e: DependencyResolutionException) {
+      if (!e.transient) throw e
+      log.warn("Dependency bootstrap pending [{}]; datasets keep collecting and bootstrap will retry.", e.reason)
+      null
     } catch (e: AssignerUnavailableException) {
       log.warn(
         "The assigner is unreachable, so no dependency or engine is resolved yet: {}. Datasets keep " +
@@ -211,7 +214,12 @@ object AgentFactory {
       null
     }
 
-    val executor = TaskExecutor(config.cacheDir.resolve("executor"), engines, config.storageOverride) { gpuDevice.get() }
+    val ownedEngines = object : AgentEngineFactory by engines {
+      override fun close() {
+        try { engines.close() } finally { resolver.close() }
+      }
+    }
+    val executor = TaskExecutor(config.cacheDir.resolve("executor"), ownedEngines, config.storageOverride) { gpuDevice.get() }
     val historyRetention = RetentionPolicy(
       maxSizeBytes = config.historyMaxSizeBytes,
       maxAge = config.historyMaxAgeDays.days,

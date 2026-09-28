@@ -15,6 +15,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
+import org.jetbrains.ifed.assigner.api.http.DependencyResolveResponse
+import org.jetbrains.ifed.common.std.TarGz
 import org.jetbrains.ifed.assigner.api.http.AgentAssignment
 import org.jetbrains.ifed.assigner.api.http.AssignerAgentApi
 import org.jetbrains.ifed.assigner.client.AssignerUnavailableException
@@ -29,6 +33,11 @@ import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.population.Version
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
+import java.nio.file.Files
+import kotlin.io.path.readText
+import kotlin.test.assertFailsWith
 import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.time.Duration
@@ -115,6 +124,44 @@ class AgentRuntimeBootstrapRetryTest {
 
     // the loop never polls on unproven capabilities, so no task can be assigned or filtered
     coVerify(exactly = 0) { assigner.assign(any()) }
+  }
+
+  @Test
+  fun `artifact recovery installs dependencies before capabilities are advertised`(@TempDir temp: Path) = runTest(timeout = 30.seconds) {
+    val spec = ArtifactStorageSpec.Fs(Files.createDirectories(temp.resolve("storage")))
+    val tar = temp.resolve("bridge.tar.gz")
+    TarGz.create(tar, mapOf("lib.so" to "verified".toByteArray()))
+    val ref = createArtifactStorage(spec).use { it.upload(tar, "bridge.tar.gz") }
+    val assigner = mockk<AssignerAgentApi>(relaxed = true)
+    coEvery { assigner.assign(any()) } returns AgentAssignment("agent-1", emptyList())
+    coEvery { assigner.resolveDependencies(any()) } returnsMany listOf(
+      DependencyResolveResponse(spec, mapOf("mylib" to ref.copy(path = "missing"))),
+      DependencyResolveResponse(spec, mapOf("mylib" to ref)),
+    )
+    val resolver = DependencyResolver(temp.resolve("cache"), assigner, SystemCapabilities(os = "linux", arch = "x86_64"),
+      resourceClassLoader = object : ClassLoader(null) {})
+    resolver.use {
+      assertFailsWith<DependencyResolutionException> { resolver.resolveAll() }
+      val diagnoses = AtomicInteger()
+      val runtime = runtime(assigner, storage()) {
+        val installation = resolver.resolveAll()
+        assertEquals("verified", installation.libraryDir.resolve("lib.so").readText())
+        diagnoses.incrementAndGet()
+        capabilities(EngineCapabilities(kotlin = true, pytorch = true))
+      }
+      try {
+        assertEquals(emptySet(), runtime.status().engines)
+        runtime.start()
+        withContext(Dispatchers.IO) {
+          withTimeout(20.seconds) { while (runtime.status().engines.isEmpty()) delay(10) }
+        }
+        assertEquals(setOf(ExecutionEngineType.KOTLIN, ExecutionEngineType.PYTORCH), runtime.status().engines)
+        assertEquals(1, diagnoses.get())
+        coVerify(exactly = 2) { assigner.resolveDependencies(any()) }
+      } finally {
+        runtime.stop()
+      }
+    }
   }
 
   private fun capabilities(engine: EngineCapabilities) = Capabilities(

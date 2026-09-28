@@ -54,6 +54,37 @@ Libtorch device detection selects CUDA, MPS or CPU. The agent diagnostic uses an
 
 Apple Silicon's standard native distribution supports MPS. Linux CUDA requires an appropriate CUDA libtorch build and the agent's `IFED_ALLOW_PYTORCH_CUDA=true` configuration. Sandbox GPU access also needs device/library permissions; see [sandbox](sandbox.md) and [agent CLI](../cli/agent.md).
 
+## Agent dependency bootstrap
+
+The agent requests the native dependency version bundled in `bridge-version.txt`.
+A missing requested artifact or transient download failure leaves bootstrap pending;
+local dataset collection continues and the runtime retries with backoff. Each attempt
+fetches a fresh manifest so expired download access can be renewed. Invalid manifests,
+checksum mismatches, and invalid packages fail initial creation with a typed dependency
+reason. Cancellation propagates without marking the engine ready. Engine diagnostics
+run only after dependency installation succeeds.
+
+`DependencyResolver.resolveAll()` returns a `DependencyInstallation` with the worker's
+dependency and library directories. Under `<cacheDir>/dependencies-v2`, packages live
+at `packages/<name>/<sha256>`. Downloads and extraction use unique staging directories;
+the storage layer verifies the archive checksum, and the resolver checks required
+platform bridge/libtorch files before atomically publishing the package. Installers
+coordinate through an OS file lock and a JVM mutex. A subsequent installer removes
+abandoned staging directories while holding that lock.
+
+Each agent gets a separate `views/<id>/{deps,lib}` tree of links to its selected packages.
+The complete view is published atomically and stays fixed for that agent's lifetime;
+workers also have read-only access to the package directory. New installations never
+replace files beneath existing workers. Closing the agent removes its view after
+closing the worker pool. Completed packages remain cached; views left by a killed agent
+are not automatically reclaimed. Do not remove cached packages while agents are using them.
+The old `<cacheDir>/deps` and `<cacheDir>/lib` layout is left untouched and is not used as
+a fallback for the requested build.
+
+`IFED_BRIDGE_PATH` uses a private view pointing at the developer's existing build directory
+and skips remote resolution. That source directory remains developer-managed rather than
+immutable; stop agents before rebuilding or removing its libraries.
+
 ## Build variants
 
 Native builds use `LIBTORCH_VARIANT` (Gradle property or environment), with CPU as the default and CUDA available on supported Linux targets. [Local SDK setup](pytorch-local-sdk.md) builds host wheels. See [build prerequisites](build.md) and the [agent build](../../engine/pytorch/agent/build.gradle.kts) for native resolution and packaging.
