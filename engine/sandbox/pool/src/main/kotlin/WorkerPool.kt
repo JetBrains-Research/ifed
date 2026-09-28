@@ -9,6 +9,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.time.delay
 import org.jetbrains.ifed.common.std.SandboxError
+import org.jetbrains.ifed.engine.api.common.*
+import org.jetbrains.ifed.sandbox.CommandType
 import org.jetbrains.ifed.engine.api.server.NoopTaskEnvironment
 import org.jetbrains.ifed.engine.api.server.TaskEnvironment
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntimeFactory
@@ -304,25 +306,32 @@ class WorkerPool(
         onWorkerStopped()
       }
       throw e
-    } catch (e: StatusException) {
-      val memoryFailure = worker.memoryFailure()
-      val stoppedMemoryFailure = recycleWorker(worker)
-      onWorkerStopped()
-      (memoryFailure ?: stoppedMemoryFailure)?.let { throw it }
-      if (e.status.code == Status.Code.DEADLINE_EXCEEDED) {
-        log.warn("Worker ${worker.workerId} timed out after ${config.executionTimeout}")
-        throw RuntimeException("Worker execution timed out after ${config.executionTimeout}", e)
-      }
-      log.warn("Worker ${worker.workerId} failed to execute", e)
-      throw e
     } catch (e: Exception) {
       log.warn("Worker ${worker.workerId} failed to execute", e)
       val memoryFailure = worker.memoryFailure()
+      val wasAlive = worker.alive()
       val stoppedMemoryFailure = recycleWorker(worker)
       onWorkerStopped()
-      throw memoryFailure ?: stoppedMemoryFailure ?: e
+      if (request.commandType == CommandType.CT_FEDERATE) {
+        val reason = when {
+          memoryFailure != null || stoppedMemoryFailure != null -> FailureReason.WORKER_OOM_KILLED
+          Status.fromThrowable(e).code == Status.Code.DEADLINE_EXCEEDED -> FailureReason.EXECUTION_DEADLINE_EXCEEDED
+          wasAlive -> FailureReason.WORKER_CONNECTION_LOST
+          else -> FailureReason.WORKER_EXIT_UNKNOWN
+        }
+        throw ExecutionFailure(reason, worker.lastStage, e)
+      }
+      (memoryFailure ?: stoppedMemoryFailure)?.let { throw it }
+      if (e is StatusException && e.status.code == Status.Code.DEADLINE_EXCEEDED) {
+        throw RuntimeException("Worker execution timed out after ${config.executionTimeout}", e)
+      }
+      throw e
     }
 
+    if (response.hasFailure() && response.failure.reason == FailureReason.ALLOCATION_FAILED.name) {
+      recycleWorker(worker)
+      onWorkerStopped()
+    }
     val payload = checkResponse(response)
     command.done()
     log.debug("Worker ${worker.workerId} executed command")
@@ -330,6 +339,11 @@ class WorkerPool(
   }
 
   private fun checkResponse(response: ExecuteResponse): ByteArray {
+    if (response.hasFailure()) {
+      val reason = FailureReason.entries.find { it.name == response.failure.reason } ?: FailureReason.UNKNOWN
+      val stage = ExecutionStage.entries.find { it.name == response.failure.stage } ?: ExecutionStage.UNKNOWN
+      throw ExecutionFailure(reason, stage)
+    }
     if (response.error.isNotEmpty()) {
       throw RuntimeException("${SandboxError.WORKER_EXEC_PREFIX}${response.error}")
     }

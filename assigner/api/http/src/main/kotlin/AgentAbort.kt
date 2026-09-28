@@ -1,6 +1,8 @@
 package org.jetbrains.ifed.assigner.api.http
 
 import org.jetbrains.ifed.common.std.NoArg
+import org.jetbrains.ifed.engine.api.common.FailureReason
+import org.jetbrains.ifed.engine.api.common.ExecutionStage
 
 /**
  * Phase tag attached to every agent error report so server-side aggregations
@@ -16,14 +18,7 @@ enum class ErrorPhase {
   SUBMIT,
 }
 
-/**
- * Closed taxonomy of agent failure kinds. Populated by the agent's `ErrorClassifier`
- * which inspects the thrown `Throwable` and returns the single best-matching category.
- *
- * The agent only ever transmits [ErrorCategory] (plus [ErrorPhase] + identifiers);
- * free-form exception messages are NEVER serialized or shipped to the server to avoid
- * leaking paths, hostnames, credentials or other PII.
- */
+// Remote diagnostics use only closed codes and fixed catalog text.
 enum class ErrorCategory {
   DATASET_UNAVAILABLE,
   ENGINE_CRASH,
@@ -36,13 +31,6 @@ enum class ErrorCategory {
   UNKNOWN,
 }
 
-/**
- * A single failure reported by an agent.
- *
- * Only a closed [category] enum is transmitted — no free-form message, no stack trace.
- * [iterationId] is always present — round-level failures without an iteration context
- * are dropped locally by the agent.
- */
 @NoArg
 data class AgentAbort(
   val agentId: String,
@@ -53,6 +41,8 @@ data class AgentAbort(
   val phase: ErrorPhase,
   val category: ErrorCategory,
   val timestamp: Long,
+  val reason: FailureReason?,
+  val stage: ExecutionStage?,
 ) {
   companion object {
     /** Maximum length of the [agentId] field — enforced by the server. */
@@ -95,6 +85,7 @@ data class IterationErrorStats(
   val countsByPhase: Map<ErrorPhase, Int>,
   val countsByCategory: Map<ErrorCategory, Int>,
   val distinctAgentIds: List<String>,
+  val diagnostics: List<FailureCount>?,
 )
 
 /**
@@ -107,4 +98,27 @@ data class TaskErrorStats(
   val countsByPhase: Map<ErrorPhase, Int>,
   val countsByCategory: Map<ErrorCategory, Int>,
   val perIteration: List<IterationErrorStats>,
+  val diagnostics: List<FailureCount>?,
 )
+
+@NoArg
+data class FailureCount(
+  val reason: FailureReason,
+  val stage: ExecutionStage,
+  val count: Int,
+)
+
+fun mergeFailureCounts(counts: List<FailureCount>): List<FailureCount> =
+  counts.groupBy { it.reason to it.stage }.map { (key, values) ->
+    FailureCount(key.first, key.second, values.sumOf { it.count })
+  }.sortedWith(compareByDescending<FailureCount> { it.count }.thenBy { it.reason.name }.thenBy { it.stage.name })
+
+fun FailureReason.category(): ErrorCategory? = when (this) {
+  FailureReason.UNKNOWN -> null
+  FailureReason.ALLOCATION_FAILED, FailureReason.WORKER_OOM_KILLED -> ErrorCategory.OUT_OF_MEMORY
+  FailureReason.EXECUTION_DEADLINE_EXCEEDED -> ErrorCategory.TIMEOUT
+  FailureReason.WORKER_EXIT_UNKNOWN -> ErrorCategory.ENGINE_CRASH
+  FailureReason.WORKER_CONNECTION_LOST -> ErrorCategory.SANDBOX_FAILURE
+  FailureReason.TOKENIZER_INTERNAL_ERROR -> ErrorCategory.UNKNOWN
+  else -> ErrorCategory.INVALID_CONFIG
+}

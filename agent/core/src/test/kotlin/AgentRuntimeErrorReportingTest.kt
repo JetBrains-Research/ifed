@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.agent.core
 
 import io.mockk.*
+import org.jetbrains.ifed.common.serialize.jsonMapper
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
@@ -27,6 +28,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.time.Duration
+import org.jetbrains.ifed.engine.api.common.*
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -345,7 +347,8 @@ class AgentRuntimeErrorReportingTest {
       }
       val capturedReports = captureReports(assigner)
       coEvery { executor.start() } just Runs
-      coEvery { executor.execute(task, any()) } throws RuntimeException(rawMessage)
+      coEvery { executor.execute(task, any()) } throws ExecutionFailure(
+        FailureReason.SOURCE_ROW_COUNT_MISMATCH, ExecutionStage.SOURCE_PREPARATION, RuntimeException(rawMessage))
       coEvery { history.append(match { it.type == TaskEventType.FAILURE }) } coAnswers {
         done.complete(Unit)
       }
@@ -358,8 +361,10 @@ class AgentRuntimeErrorReportingTest {
 
       assertTrue(capturedReports.isNotEmpty())
       val report = capturedReports.first()
-      // Unclassified RuntimeException stays UNKNOWN regardless of phase.
-      assertEquals(ErrorCategory.UNKNOWN, report.category)
+      assertEquals(ErrorCategory.INVALID_CONFIG, report.category)
+      assertEquals(FailureReason.SOURCE_ROW_COUNT_MISMATCH, report.reason)
+      assertEquals(ExecutionStage.SOURCE_PREPARATION, report.stage)
+      assertTrue(!jsonMapper().writeValueAsString(AgentAbortBatch(listOf(report))).contains(rawMessage))
       // The data class has no `message` field — compile-time guarantee via signature below.
       val fieldNames = AgentAbort::class.java.declaredFields.map { it.name }.toSet()
       assertTrue("message" !in fieldNames, "AgentAbort must not contain a `message` field")

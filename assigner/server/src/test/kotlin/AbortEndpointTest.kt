@@ -1,5 +1,7 @@
 package org.jetbrains.ifed.assigner.service
 
+import org.jetbrains.ifed.engine.api.common.ExecutionStage
+import org.jetbrains.ifed.engine.api.common.FailureReason
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import io.ktor.client.*
@@ -95,6 +97,8 @@ class AbortEndpointTest {
         phase = phase,
         category = category,
         timestamp = timestamp,
+        reason = FailureReason.UNKNOWN,
+        stage = ExecutionStage.UNKNOWN,
     )
 
     private suspend fun postGzipBatch(batch: AgentAbortBatch): HttpResponse {
@@ -112,6 +116,28 @@ class AbortEndpointTest {
         return client.post("${baseUrl()}/assigner/v2/task:abort") {
             contentType(ContentType.Application.Json)
             setBody(json)
+        }
+    }
+
+    @Test
+    fun `rejects malformed diagnostics without echoing private values`() = runTest {
+        val base = mapper.valueToTree<com.fasterxml.jackson.databind.node.ObjectNode>(makeReport())
+        val variants = listOf(
+            base.deepCopy().put("reason", "PRIVATE_SENTINEL"),
+            base.deepCopy().put("stage", "PRIVATE_SENTINEL"),
+            base.deepCopy().put("reason", 1),
+            base.deepCopy().putNull("stage"),
+            base.deepCopy().also { it.remove("reason") },
+            base.deepCopy().put("description", "PRIVATE_SENTINEL"),
+            base.deepCopy().put("reason", "SOURCE_ROW_COUNT_MISMATCH"),
+        )
+        for (variant in variants) {
+            val response = client.post("${baseUrl()}/assigner/v2/task:abort") {
+                contentType(ContentType.Application.Json)
+                setBody("{\"entries\":[$variant]}")
+            }
+            assertEquals(HttpStatusCode.BadRequest, response.status)
+            assertTrue(!response.bodyAsText().contains("PRIVATE_SENTINEL"))
         }
     }
 

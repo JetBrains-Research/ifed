@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.tool
 
 import org.jetbrains.ifed.assigner.api.http.ErrorCategory
+import org.jetbrains.ifed.assigner.api.http.FailureCount
 import org.jetbrains.ifed.assigner.api.http.TaskErrorStats
 
 /**
@@ -32,4 +33,10 @@ fun renderPlainErrorSummary(
     .forEach { (cat, count) ->
       out("  ${cat.name.padEnd(20)} $count")
     }
+  diagnosticLines(errors.diagnostics.orEmpty()).forEach(out)
+}
+
+internal fun diagnosticLines(diagnostics: List<FailureCount>): List<String> = diagnostics.flatMap {
+  listOf("  ${it.reason.name}: ${it.count} — ${it.reason.description}",
+    "    Last confirmed stage: ${it.stage.description}. ${it.reason.hint}")
 }

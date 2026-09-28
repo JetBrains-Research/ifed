@@ -1,6 +1,8 @@
 package org.jetbrains.ifed.agent.core
 
 import org.jetbrains.ifed.assigner.api.http.ErrorCategory
+import org.jetbrains.ifed.assigner.api.http.category
+import org.jetbrains.ifed.engine.api.common.diagnosedFailure
 import org.jetbrains.ifed.common.std.SandboxError
 import org.jetbrains.ifed.engine.sandbox.api.WorkerMemoryLimitException
 import java.io.IOException
@@ -33,6 +35,7 @@ object ErrorClassifier {
   }
 
   fun classify(e: Throwable): ErrorCategory {
+    e.diagnosedFailure()?.let { return it.reason.category() ?: ErrorCategory.UNKNOWN }
     val cause = unwrap(e)
 
     // 0. Sandbox-wrapped errors: parse the inner type+message before applying rules.

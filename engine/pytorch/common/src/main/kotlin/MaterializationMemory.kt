@@ -1,12 +1,20 @@
 package org.jetbrains.ifed.engine.pytorch.common
 
+import org.jetbrains.ifed.engine.api.common.*
+
 class MaterializationLimitException : IllegalArgumentException(
   "DATASET_MEMORY_LIMIT: Dataset preparation exceeds its configured memory budget."
-)
+), DiagnosedFailure {
+  override val reason = FailureReason.DATASET_MEMORY_LIMIT
+  override val stage = ExecutionStage.DATASET_MATERIALIZATION
+}
 
 class DatasetSizeLimitException : IllegalArgumentException(
   "DATASET_SIZE_LIMIT: Dataset dimensions exceed supported array sizes."
-)
+), DiagnosedFailure {
+  override val reason = FailureReason.DATASET_SIZE_LIMIT
+  override val stage = ExecutionStage.DATASET_MATERIALIZATION
+}
 
 internal fun checkedSizeAdd(a: Long, b: Long): Long = try {
   Math.addExact(a, b)

@@ -1,3 +1,4 @@
+#include "failure_detail.h"
 #include "training_loop.h"
 #include "safetensors.h"
 #include "config.h"
@@ -148,6 +149,9 @@ namespace {
       source_args.emplace_back(dataset_obj);
     }
 
+    if (!model.find_method("source_entry").has_value()) {
+      ifed_failure::fail("MODEL_CONTRACT_INVALID", "Model is missing a required execution method.");
+    }
     auto result = model.get_method("source_entry")(source_args);
     if (!result.isGenericDict()) {
       throw std::runtime_error("source() must return a Dict[str, Tensor]");
@@ -163,6 +167,7 @@ namespace {
       int64_t start, int64_t end, int64_t batch_size,
       torch::Device dev, int64_t stage, int64_t epoch = -1
   ) {
+    ifed_failure::report_stage("EVALUATION");
     torch::NoGradGuard no_grad;
     const bool was_training = model.is_training();
     model.eval();
@@ -235,6 +240,7 @@ namespace {
       auto last_heartbeat = epoch_start;
       int64_t batches = 0;
 
+      ifed_failure::report_stage("TRAINING");
       for (int64_t batch_start = 0; batch_start < train_records;
            batch_start += config.batch_size) {
         const int64_t batch_end = std::min(
@@ -298,25 +304,15 @@ namespace {
       if (entry.value().size(0) != num_records) { consistent = false; break; }
     }
     if (consistent) return;
-    std::ostringstream oss;
-    oss << "source() returned tensors with inconsistent row counts: ";
-    bool first = true;
-    for (const auto& entry : source_output) {
-      if (!first) oss << ", ";
-      first = false;
-      oss << entry.key() << "=" << entry.value().size(0);
-    }
-    oss << ". Every tensor in the source() dict must have the same number of "
-           "rows (size in dim 0).";
-    throw std::runtime_error(oss.str());
+    ifed_failure::fail("SOURCE_ROW_COUNT_MISMATCH", "Source outputs have inconsistent row counts.");
   }
 
   void validate_model_methods(const torch::jit::Module& model) {
     if (!model.find_method("forward").has_value()) {
-      throw std::runtime_error("Model must define a forward() method");
+      ifed_failure::fail("MODEL_CONTRACT_INVALID", "Model must define forward() and loss() methods.");
     }
     if (!model.find_method("loss").has_value()) {
-      throw std::runtime_error("Model must define a loss() method");
+      ifed_failure::fail("MODEL_CONTRACT_INVALID", "Model must define forward() and loss() methods.");
     }
   }
 }
@@ -329,6 +325,9 @@ extern "C" int pytorch_train(
   const char* output_state_path,
   const char* device_str
 ) {
+  last_error.clear();
+  ifed_failure::reason = "UNKNOWN";
+  ifed_failure::report_stage("MODEL_LOADING");
   try {
     // Flush subnormal floats to zero: once weights drift into the subnormal range, CPU FP math
     // runs ~10-100x slower, which can push a single iteration's training past the worker deadline.
@@ -349,6 +348,7 @@ extern "C" int pytorch_train(
         config.flow_kind == FlowKind::TRAIN && !config.optimizer_present;
     ifed::CurrentModel published(model, dump_grads);
 
+    ifed_failure::report_stage("STATE_LOADING");
     load_agent_state(model, input_state_path);
 
     if (std::string(dataset_dir).empty()) {
@@ -356,7 +356,9 @@ extern "C" int pytorch_train(
     }
     // Empty dataset_names is valid: a generator source() takes no Dataset
     // arguments and synthesizes the training dict itself.
+    ifed_failure::report_stage("DATASET_LOADING");
     auto datasets = load_datasets(dataset_dir, config.dataset_names);
+    ifed_failure::report_stage("SOURCE_PREPARATION");
     auto source_output = run_source(model, datasets, config.dataset_names);
     // source() returns tensors only; free the (possibly large) string buffers
     // before the training loop, which never touches strings.
@@ -389,12 +391,14 @@ extern "C" int pytorch_train(
             throw std::runtime_error(
                 "Flow.Evaluate requires the model to define an evaluate() method");
           }
+          ifed_failure::report_stage("EVALUATION");
           eval_pass(model, source_output,
                     0, num_records, config.batch_size, dev,
                     EVAL_STAGE_NO_STAGE);
           break;
         }
         case FlowKind::TRAIN: {
+          ifed_failure::report_stage("TRAINING");
           run_train(model, source_output, num_records, config,
                     params, optimizer.get(), evaluate_present, dev);
           break;
@@ -406,9 +410,18 @@ extern "C" int pytorch_train(
       }
     }
 
+    ifed_failure::report_stage("OUTPUT_SERIALIZATION");
     const auto dumped = model.run_method("dump");
     write_state_for_server(dumped, output_state_path);
     return 0;
+  } catch (const c10::OutOfMemoryError&) {
+    ifed_failure::reason = "ALLOCATION_FAILED";
+    last_error.clear();
+    return -1;
+  } catch (const std::bad_alloc&) {
+    ifed_failure::reason = "ALLOCATION_FAILED";
+    last_error.clear();
+    return -1;
   } catch (const std::exception& e) {
     last_error = e.what();
     return -1;
@@ -416,7 +429,7 @@ extern "C" int pytorch_train(
 }
 
 extern "C" const char* get_last_training_error() {
-  return last_error.c_str();
+  return last_error.empty() ? "Native execution failed." : last_error.c_str();
 }
 
 extern "C" const char* pytorch_gpu_device() {
@@ -458,4 +471,11 @@ extern "C" const char* pytorch_gpu_device_name() {
 #endif
   gpu_device_name_cache.clear();
   return gpu_device_name_cache.c_str();
+}
+
+extern "C" const char* get_last_training_reason() { return ifed_failure::reason; }
+extern "C" const char* get_last_training_stage() { return ifed_failure::stage; }
+extern "C" void pytorch_set_stage_observer(void (*observer)(const char*, void*), void* context) {
+  ifed_failure::observer = observer;
+  ifed_failure::observer_context = context;
 }

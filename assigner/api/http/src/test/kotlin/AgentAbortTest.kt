@@ -1,5 +1,7 @@
 package org.jetbrains.ifed.assigner.api.http
 
+import org.jetbrains.ifed.engine.api.common.ExecutionStage
+import org.jetbrains.ifed.engine.api.common.FailureReason
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
 import org.junit.jupiter.api.Test
@@ -15,6 +17,16 @@ class AgentAbortTest {
 
   private val mapper = jacksonObjectMapper()
 
+  @Test
+  fun `historical reports without diagnostics remain readable`() {
+    val report: AgentAbort = mapper.readValue("""{
+      "agentId":"a", "taskId":"t", "iterationId":"i", "iterationNumber":1,
+      "population":"p", "phase":"FEDERATE", "category":"UNKNOWN", "timestamp":0
+    }""")
+    assertEquals(null, report.reason)
+    assertEquals(null, report.stage)
+  }
+
   // ---- AgentAbort round-trip -------------------------------------
 
   @Test
@@ -28,6 +40,8 @@ class AgentAbortTest {
       phase = ErrorPhase.FEDERATE,
       category = ErrorCategory.NETWORK,
       timestamp = 1_700_000_000_000L,
+      reason = FailureReason.UNKNOWN,
+      stage = ExecutionStage.UNKNOWN,
     )
 
     val json = mapper.writeValueAsString(original)
@@ -47,6 +61,8 @@ class AgentAbortTest {
       phase = ErrorPhase.PROPOSE,
       category = ErrorCategory.ENGINE_CRASH,
       timestamp = 12345L,
+      reason = FailureReason.UNKNOWN,
+      stage = ExecutionStage.UNKNOWN,
     )
 
     val json = mapper.writeValueAsString(report)
@@ -67,6 +83,8 @@ class AgentAbortTest {
     val report = AgentAbort(
       agentId = "a", taskId = "t", iterationId = "i", iterationNumber = 1L,
       population = "pop", phase = ErrorPhase.UPLOAD, category = ErrorCategory.UNKNOWN, timestamp = 0L,
+      reason = FailureReason.UNKNOWN,
+      stage = ExecutionStage.UNKNOWN,
     )
     val json = mapper.writeValueAsString(report)
     assert(json.contains("\"UPLOAD\"")) { "Expected enum name UPLOAD in json, got: $json" }
@@ -78,6 +96,8 @@ class AgentAbortTest {
       val report = AgentAbort(
         agentId = "a", taskId = "t", iterationId = "i", iterationNumber = 1L,
         population = "pop", phase = phase, category = ErrorCategory.UNKNOWN, timestamp = 0L,
+        reason = FailureReason.UNKNOWN,
+        stage = ExecutionStage.UNKNOWN,
       )
       val json = mapper.writeValueAsString(report)
       val roundTripped: AgentAbort = mapper.readValue(json)
@@ -91,6 +111,8 @@ class AgentAbortTest {
       val report = AgentAbort(
         agentId = "a", taskId = "t", iterationId = "i", iterationNumber = 1L,
         population = "pop", phase = ErrorPhase.FEDERATE, category = cat, timestamp = 0L,
+        reason = FailureReason.UNKNOWN,
+        stage = ExecutionStage.UNKNOWN,
       )
       val json = mapper.writeValueAsString(report)
       val roundTripped: AgentAbort = mapper.readValue(json)
@@ -112,6 +134,8 @@ class AgentAbortTest {
         phase = ErrorPhase.FEDERATE,
         category = ErrorCategory.NETWORK,
         timestamp = n * 1000L,
+        reason = FailureReason.UNKNOWN,
+        stage = ExecutionStage.UNKNOWN,
       )
     }
     val batch = AgentAbortBatch(entries)
@@ -148,6 +172,7 @@ class AgentAbortTest {
       countsByPhase = mapOf(ErrorPhase.FEDERATE to 10, ErrorPhase.PROPOSE to 5),
       countsByCategory = mapOf(ErrorCategory.NETWORK to 8, ErrorCategory.ENGINE_CRASH to 7),
       perIteration = emptyList(),
+      diagnostics = emptyList(),
     )
     val json = mapper.writeValueAsString(stats)
     val roundTripped: TaskErrorStats = mapper.readValue(json)

@@ -1,6 +1,10 @@
 package org.jetbrains.ifed.engine.sandbox.pool
 
 import io.grpc.ManagedChannel
+import kotlinx.coroutines.flow.collect
+import org.jetbrains.ifed.engine.api.common.ExecutionStage
+import org.jetbrains.ifed.sandbox.CommandType
+import org.jetbrains.ifed.sandbox.ExecutionEvent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.engine.api.server.TaskEnvironment
@@ -29,6 +33,9 @@ class RunningWorker(
   val descriptor: String = env.descriptor
   private var lastAccessTime = Instant.now()
 
+  var lastStage: ExecutionStage = ExecutionStage.UNKNOWN
+    private set
+
   fun alive() = runtime.alive()
   fun memoryFailure() = runtime.memoryFailure()
   suspend fun execute(request: ExecuteRequest, timeout: Duration? = null): ExecuteResponse {
@@ -37,7 +44,22 @@ class RunningWorker(
     } else {
       stub
     }
-    return effectiveStub.execute(request).also {
+    lastStage = ExecutionStage.STARTING
+    val response = if (request.commandType == CommandType.CT_FEDERATE) {
+      var result: ExecuteResponse? = null
+      effectiveStub.executeTracked(request).collect { event ->
+        check(result == null) { "Worker sent an event after completion" }
+        when (event.eventCase) {
+          ExecutionEvent.EventCase.STAGE -> {
+            lastStage = ExecutionStage.entries.find { it.name == event.stage } ?: ExecutionStage.UNKNOWN
+          }
+          ExecutionEvent.EventCase.RESULT -> result = event.result
+          else -> error("Invalid worker event")
+        }
+      }
+      checkNotNull(result) { "Worker response missing" }
+    } else effectiveStub.execute(request)
+    return response.also {
       lastAccessTime = Instant.now()
     }
   }

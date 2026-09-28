@@ -1,5 +1,7 @@
 package org.jetbrains.ifed.tool
 
+import org.jetbrains.ifed.assigner.api.http.FailureCount
+import org.jetbrains.ifed.engine.api.common.*
 import org.jetbrains.ifed.assigner.api.http.ErrorCategory
 import org.jetbrains.ifed.assigner.api.http.ErrorPhase
 import org.jetbrains.ifed.assigner.api.http.TaskErrorStats
@@ -13,6 +15,7 @@ import java.io.ByteArrayOutputStream
 import java.io.PrintStream
 import java.lang.reflect.Method
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /**
  * Integration tests for the CLI's error-summary display path.
@@ -56,6 +59,7 @@ class TaskStatusErrorDisplayTest {
         countsByPhase = phases,
         countsByCategory = categories,
         perIteration = emptyList(),
+        diagnostics = emptyList(),
     )
 
     /**
@@ -76,6 +80,18 @@ class TaskStatusErrorDisplayTest {
     }
 
     // ---- Test 1: printErrorSummary with populated errors ------------------
+
+    @Test
+    fun `diagnostics render fixed descriptions stage and recovery hint`() {
+        val details = listOf(FailureCount(FailureReason.SOURCE_ROW_COUNT_MISMATCH, ExecutionStage.SOURCE_PREPARATION, 2))
+        val lines = mutableListOf<String>()
+        renderPlainErrorSummary(makeErrors().copy(diagnostics = details), lines::add)
+        val output = lines.joinToString("\n")
+        assertTrue(output.contains("Source outputs have inconsistent row counts."))
+        assertTrue(output.contains("Last confirmed stage: Source preparation"))
+        assertTrue(output.contains("Ensure all source outputs describe the same records."))
+        assertTrue(output.contains("NETWORK"))
+    }
 
     @Test
     fun `printErrorSummary shows no output when errors null`() {

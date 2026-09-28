@@ -1,5 +1,7 @@
 package org.jetbrains.ifed.engine.kotlin.agent
 
+import org.jetbrains.ifed.engine.api.common.ExecutionProgress
+import org.jetbrains.ifed.engine.api.common.ExecutionStage
 import kotlinx.serialization.ExperimentalSerializationApi
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetRecord
@@ -22,15 +24,18 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
 
   @OptIn(ExperimentalSerializationApi::class)
   override suspend fun federate(ctx: FederateContext) {
+    ExecutionProgress.report(ExecutionStage.PLAN_LOADING)
     val planPath = Path.of(ctx.plan)
     val planLoader = ParsedPlan(planPath)
     val federateFn = planLoader.getFunction("federate")
     val stateArg = federateFn.parameters.first()
     val stateSerializer = createSerializer<Any>(stateArg.type)
+    ExecutionProgress.report(ExecutionStage.STATE_LOADING)
     val state = proto.decodeFromByteArray(stateSerializer, Path.of(ctx.input).toFile().readBytes())
     val builders = planLoader.getBuilders(planPath)
     val datasetReaders = mutableListOf<CompositeDatasetReader>()
     try {
+      ExecutionProgress.report(ExecutionStage.SOURCE_PREPARATION)
       val datasetArgs = mutableListOf<Sequence<Any>>()
       for (datasetArg in federateFn.parameters.drop(1)) {
         val datasetParamName = datasetArg.name ?: throw IllegalArgumentException("Dataset arg has no name")
@@ -91,8 +96,10 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
       }
 
       // todo: make dataset traversal lazy
+      ExecutionProgress.report(ExecutionStage.FEDERATION)
       val result = planLoader.federate(state, *datasetArgs.toTypedArray())
         ?: throw IllegalStateException("federate() returned null")
+      ExecutionProgress.report(ExecutionStage.OUTPUT_SERIALIZATION)
       Path.of(ctx.output).toFile().writeBytes(proto.encodeToByteArray(stateSerializer, result))
     } finally {
       datasetReaders.forEach { it.close() }

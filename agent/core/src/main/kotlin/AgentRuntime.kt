@@ -4,6 +4,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.slf4j.MDCContext
+import org.jetbrains.ifed.engine.api.common.*
 import org.jetbrains.ifed.agent.api.AgentApi
 import org.jetbrains.ifed.agent.api.AgentStatus
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
@@ -279,7 +280,7 @@ class AgentRuntime(
               } catch (e: Exception) {
                 val category = ErrorClassifier.classify(e)
                 log.warn("Failed to execute task ${task.taskId} [category=$category]: ", e)
-                recordFailure(task, assignment.agentId, ErrorPhase.FEDERATE, category)
+                recordFailure(task, assignment.agentId, ErrorPhase.FEDERATE, category, e)
                 return@withTaskMdc
               }
 
@@ -291,7 +292,7 @@ class AgentRuntime(
               } catch (e: Exception) {
                 val category = ErrorClassifier.classify(e)
                 log.warn("Failed to propose task ${executed.task.taskId} [category=$category]: ", e)
-                recordFailure(executed.task, assignment.agentId, ErrorPhase.PROPOSE, category)
+                recordFailure(executed.task, assignment.agentId, ErrorPhase.PROPOSE, category, e)
                 executed.path.deleteIfExists()
                 return@withTaskMdc
               }
@@ -304,12 +305,12 @@ class AgentRuntime(
                 } catch (e: UploadFailedException) {
                   val category = ErrorClassifier.classify(e.cause ?: e)
                   log.warn("Failed to upload task ${reviewed.task.taskId} [category=$category]: ", e)
-                  recordFailure(reviewed.task, assignment.agentId, ErrorPhase.UPLOAD, category)
+                  recordFailure(reviewed.task, assignment.agentId, ErrorPhase.UPLOAD, category, e)
                   return@withTaskMdc
                 } catch (e: Exception) {
                   val category = ErrorClassifier.classify(e)
                   log.warn("Failed to submit task ${reviewed.task.taskId} [category=$category]: ", e)
-                  recordFailure(reviewed.task, assignment.agentId, ErrorPhase.SUBMIT, category)
+                  recordFailure(reviewed.task, assignment.agentId, ErrorPhase.SUBMIT, category, e)
                   return@withTaskMdc
                 }
                 submitted?.let { updateHistory(submitted) }
@@ -582,7 +583,8 @@ class AgentRuntime(
     )
   }
 
-  private suspend fun recordFailure(task: AgentTask, agentId: String, phase: ErrorPhase, category: ErrorCategory) {
+  private suspend fun recordFailure(task: AgentTask, agentId: String, phase: ErrorPhase, category: ErrorCategory, failure: Throwable) {
+    val diagnostic = failure.diagnosedFailure()
     history.append(
       TaskEvent(
         taskId = task.taskId,
@@ -600,6 +602,8 @@ class AgentRuntime(
       phase = phase,
       category = category,
       timestamp = System.currentTimeMillis(),
+      reason = diagnostic?.reason ?: FailureReason.UNKNOWN,
+      stage = diagnostic?.stage ?: ExecutionStage.UNKNOWN,
     )
     try {
       assigner.abort(AgentAbortBatch(listOf(report)))

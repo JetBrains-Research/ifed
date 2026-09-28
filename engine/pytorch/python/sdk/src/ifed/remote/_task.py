@@ -153,6 +153,7 @@ class Task:
       percentage=progress.get("percentage") if (progress.get("totalIterations") or 0) > 0 else None,
       finished=is_finished(status),
       warnings=errors.get("countsByCategory") or {},
+      diagnostics=errors.get("diagnostics") or [],
     )
 
   @show_progress

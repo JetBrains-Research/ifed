@@ -4,6 +4,10 @@ import io.temporal.common.SearchAttributeUpdate
 import io.temporal.workflow.Async
 import io.temporal.workflow.Promise
 import io.temporal.workflow.Workflow
+import org.jetbrains.ifed.engine.api.common.ExecutionStage
+import org.jetbrains.ifed.engine.api.common.FailureReason
+import org.jetbrains.ifed.assigner.api.http.FailureCount
+import org.jetbrains.ifed.assigner.api.http.mergeFailureCounts
 import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactPaths
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
@@ -213,6 +217,9 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
       countsByPhase = countsByPhase,
       countsByCategory = countsByCategory,
       distinctAgentIds = distinctAgentIds,
+      diagnostics = mergeFailureCounts(errorReports.map {
+        FailureCount(it.reason ?: FailureReason.UNKNOWN, it.stage ?: ExecutionStage.UNKNOWN, 1)
+      }),
     )
   }
 

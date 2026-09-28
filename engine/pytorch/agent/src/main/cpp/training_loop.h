@@ -16,6 +16,9 @@ int pytorch_train(
 );
 
 const char* get_last_training_error();
+const char* get_last_training_reason();
+const char* get_last_training_stage();
+void pytorch_set_stage_observer(void (*observer)(const char*, void*), void* context);
 
 const char* pytorch_gpu_device();
 

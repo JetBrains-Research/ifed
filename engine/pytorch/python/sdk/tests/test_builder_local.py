@@ -180,8 +180,11 @@ def test_a_source_whose_columns_disagree_on_row_count_is_rejected():
 
   plan = ifed.build_train(net=MyNet(), source=ragged, target="species",
                           loss=Loss.cross_entropy, evaluate=accuracy, metrics=_avg("acc"))
-  with pytest.raises(Exception, match="inconsistent row counts"):
+  with pytest.raises(ifed.AgentExecutionError, match="inconsistent row counts") as caught:
     _run(plan, iterations=1)
+  assert caught.value.reason == "SOURCE_ROW_COUNT_MISMATCH"
+  assert caught.value.stage == "SOURCE_PREPARATION"
+  assert "species" not in str(caught.value)
 
 
 def test_a_bare_callable_evaluate_reports_its_metric_after_training():

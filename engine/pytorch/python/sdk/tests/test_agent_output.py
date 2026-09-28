@@ -15,7 +15,8 @@ def test_training_suppresses_stdout_but_preserves_errors_and_restores_output(mon
       raise KeyboardInterrupt()
     return 1 if failure else 0
 
-  library = SimpleNamespace(pytorch_train=train, get_last_training_error=lambda: b"training failed")
+  library = SimpleNamespace(pytorch_train=train, get_last_training_reason=lambda: b"UNKNOWN",
+                            get_last_training_stage=lambda: b"TRAINING")
   monkeypatch.setattr(agent, "get_library", lambda: library)
   print("before training", end="")
   if failure:

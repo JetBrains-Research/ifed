@@ -1,5 +1,7 @@
 package org.jetbrains.ifed.engine.pytorch.agent
 
+import org.jetbrains.ifed.engine.api.common.*
+import java.util.function.Consumer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.common.std.Platform
@@ -48,7 +50,8 @@ class LibtorchBridge private constructor() {
       datasetDir: String,
       outputStatePath: String,
       device: String,
-    ): Int
+      observer: Consumer<String>,
+    ): String?
 
     @JvmStatic
     private external fun nativeGpuDevice(): String
@@ -72,6 +75,13 @@ class LibtorchBridge private constructor() {
     outputStatePath: String,
     device: String = "cpu",
   ) {
-    nativeTrain(modelPath, configPath, inputStatePath, datasetDir, outputStatePath, device)
+    var stage = ExecutionStage.UNKNOWN
+    val reason = nativeTrain(modelPath, configPath, inputStatePath, datasetDir, outputStatePath, device, Consumer {
+      stage = ExecutionStage.entries.find { stage -> stage.name == it } ?: ExecutionStage.UNKNOWN
+      ExecutionProgress.report(stage)
+    })
+    if (reason != null) {
+      throw ExecutionFailure(FailureReason.entries.find { it.name == reason } ?: FailureReason.UNKNOWN, stage)
+    }
   }
 }

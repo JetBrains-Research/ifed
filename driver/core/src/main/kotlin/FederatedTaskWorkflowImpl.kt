@@ -9,6 +9,7 @@ import io.temporal.workflow.CancellationScope
 import io.temporal.workflow.ChildWorkflowOptions
 import io.temporal.workflow.Promise
 import io.temporal.workflow.Workflow
+import org.jetbrains.ifed.assigner.api.http.mergeFailureCounts
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.assigner.api.http.ErrorCategory
 import org.jetbrains.ifed.assigner.api.http.ErrorPhase
@@ -101,6 +102,7 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
       countsByPhase = countsByPhase,
       countsByCategory = countsByCategory,
       perIteration = perIteration,
+      diagnostics = mergeFailureCounts(perIteration.flatMap { it.diagnostics.orEmpty() }),
     )
   }
 

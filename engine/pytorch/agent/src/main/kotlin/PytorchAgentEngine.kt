@@ -1,6 +1,8 @@
 package org.jetbrains.ifed.engine.pytorch.agent
 
 import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
+import org.jetbrains.ifed.engine.api.common.ExecutionProgress
+import org.jetbrains.ifed.engine.api.common.ExecutionStage
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetReader
 import org.jetbrains.ifed.dataset.api.DatasetRecord
@@ -48,6 +50,7 @@ class PytorchAgentEngine(
       }
     }
     try {
+      ExecutionProgress.report(ExecutionStage.PLAN_LOADING)
       PytorchAgentPlanBundle.load(Path.of(ctx.plan)).use { plan ->
         val datasetSchemas = plan.config.datasetSchemas()
         // No datasets is valid: a generator source() synthesizes its own training data.
@@ -56,6 +59,7 @@ class PytorchAgentEngine(
         Files.createDirectories(datasetsDir)
         try {
           // Timed INFO brackets so a stalled federate is diagnosable from the forwarded worker logs.
+          ExecutionProgress.report(ExecutionStage.DATASET_MATERIALIZATION)
           var materializedBytes = 0L
           for ((datasetName, schema) in datasetSchemas) {
             val datasetOutputPath = datasetsDir.resolve("$datasetName.safetensors")

@@ -4,6 +4,8 @@ import io.temporal.client.WorkflowClient
 import io.temporal.testing.TestWorkflowEnvironment
 import io.temporal.testing.TestWorkflowExtension
 import kotlinx.coroutines.test.runTest
+import org.jetbrains.ifed.engine.api.common.*
+import org.jetbrains.ifed.assigner.api.http.FailureCount
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.AgentProposal
@@ -85,6 +87,7 @@ class FederatedTaskWorkflowErrorReportingTest {
         countsByPhase = countsByPhase,
         countsByCategory = countsByCategory,
         distinctAgentIds = distinctAgentIds,
+        diagnostics = listOf(FailureCount(FailureReason.WORKER_EXIT_UNKNOWN, ExecutionStage.TRAINING, totalReports)),
     )
 
     /**
@@ -190,6 +193,7 @@ class FederatedTaskWorkflowErrorReportingTest {
         workflow.execute(makeTask(iterationCount = 2L))
 
         val stats = workflow.getErrorStats()
+        assertEquals(listOf(FailureCount(FailureReason.WORKER_EXIT_UNKNOWN, ExecutionStage.TRAINING, 4)), stats.diagnostics)
         assertEquals(4, stats.totalReports)
         assertEquals(3, stats.totalFailedAgents) {
             "Expected union of distinct agent ids (3) but got ${stats.totalFailedAgents}"

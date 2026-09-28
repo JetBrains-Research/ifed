@@ -1,5 +1,7 @@
 """Progress presentation shared by local and remote handles."""
 
+from ._failures import diagnostic_counts
+
 import html
 import logging
 import os
@@ -79,6 +81,7 @@ class _Snapshot:
   task_id: Optional[str] = None
   percentage: Optional[int] = None
   warnings: Tuple[Tuple[str, int], ...] = ()
+  diagnostics: Tuple[Tuple[str, int], ...] = ()
 
   def text(self):
     parts = [self.title, self.message]
@@ -90,7 +93,7 @@ class _Snapshot:
       parts.append(f"contributions {self.received or 0}/{self.expected}")
     if self.percentage is not None:
       parts.append(f"{self.percentage}%")
-    parts.extend(f"{category}: {count}" for category, count in self.warnings)
+    parts.extend(f"{category}: {count}" for category, count in self.warnings + self.diagnostics)
     return " · ".join(parts)
 
   def html(self, elapsed, finished, *, display_id=None):
@@ -142,13 +145,13 @@ class _Snapshot:
         links.append(f'<a href="{html.escape(link, quote=True)}" target="_blank" rel="noopener">{label}</a>')
     if links:
       body += '<div class="ifed-progress-links">' + "".join(links) + "</div>"
-    if self.warnings:
-      counts = "".join(f'<div>{html.escape(category)}: {count}</div>' for category, count in self.warnings)
+    if self.warnings or self.diagnostics:
+      counts = "".join(f'<div>{html.escape(category)}: {count}</div>' for category, count in self.warnings + self.diagnostics)
       body += (f'<details class="ifed-progress-warnings"><summary>Warnings ({sum(count for _, count in self.warnings)})</summary>'
                f'<div class="ifed-progress-warning-counts">{counts}</div></details>')
     identity = f' id="{display_id}"' if display_id else ""
     rendered = _NOTEBOOK_STYLE + f'<div class="ifed-progress" role="status"{identity}>' + body + '</div>'
-    if self.warnings and display_id:
+    if (self.warnings or self.diagnostics) and display_id:
       # Keep disclosure state across replacement of notebook output HTML.
       rendered += """<script>(() => {
         const key = "%s";
@@ -227,7 +230,7 @@ class Progress:
       self._disable(error)
 
   def update(self, message, *, iteration=None, total=None, received=None, expected=None,
-             percentage=None, finished=False, warnings=None):
+             percentage=None, finished=False, warnings=None, diagnostics=None):
     with self._lock:
       if self._renderer is None:
         return
@@ -244,14 +247,16 @@ class Progress:
         else:
           counts = tuple(sorted((key, count) for key, count in warnings.items()
                                 if isinstance(key, str) and type(count) is int and count > 0))
+        details = (self._last.diagnostics if self._last is not None and iteration == self._last.iteration else ()) if diagnostics is None else diagnostic_counts(diagnostics)
         snapshot = _Snapshot(self._title, message, iteration, total, received, expected,
                              self._url, self._metrics_url, self._task_id,
-                             max(0, min(percentage, 100)) if percentage is not None else None, counts)
+                             max(0, min(percentage, 100)) if percentage is not None else None, counts, details)
         now = time.monotonic()
         if snapshot == self._last and finished and self._last_finished:
           return
         if (not finished and self._last is not None and snapshot.message == self._last.message
             and snapshot.warnings == self._last.warnings
+            and snapshot.diagnostics == self._last.diagnostics
             and snapshot.iteration == self._last.iteration and now - self._last_draw < 0.1):
           self._last, self._last_finished = snapshot, False
           return
@@ -594,7 +599,7 @@ def _terminal_view(snapshot, elapsed, finished):
       links.append(label, style=f"link {url}")
   if links:
     rows.append(links)
-  rows.extend(Text(f"{category}: {count}", style="yellow") for category, count in snapshot.warnings)
+  rows.extend(Text(f"{category}: {count}", style="yellow") for category, count in snapshot.warnings + snapshot.diagnostics)
   return Constrain(Group(*rows), width=100)
 
 

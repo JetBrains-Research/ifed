@@ -88,6 +88,7 @@ class TaskRunningScreenTest {
     countsByPhase = phases,
     countsByCategory = categories,
     perIteration = emptyList(),
+    diagnostics = emptyList(),
   )
 
   // ---- render() in plain mode: basic content ----------------------------

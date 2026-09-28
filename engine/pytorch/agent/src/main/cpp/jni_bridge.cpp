@@ -13,12 +13,12 @@ static std::string jstring_to_string(JNIEnv* env, jstring str) {
 
 extern "C" {
 
-JNIEXPORT jint JNICALL
+JNIEXPORT jstring JNICALL
 Java_org_jetbrains_ifed_engine_pytorch_agent_LibtorchBridge_nativeTrain(
     JNIEnv* env, jclass cls,
     jstring modelPath, jstring configPath,
     jstring inputStatePath, jstring datasetDir,
-    jstring outputStatePath, jstring device
+    jstring outputStatePath, jstring device, jobject observer
 ) {
     const auto model = jstring_to_string(env, modelPath);
     const auto config = jstring_to_string(env, configPath);
@@ -27,18 +27,29 @@ Java_org_jetbrains_ifed_engine_pytorch_agent_LibtorchBridge_nativeTrain(
     const auto output = jstring_to_string(env, outputStatePath);
     const auto dev = jstring_to_string(env, device);
 
+    struct StageObserver { JNIEnv* env; jobject callback; jmethodID accept; };
+    auto callback_class = env->GetObjectClass(observer);
+    if (!callback_class) return nullptr;
+    auto accept = env->GetMethodID(callback_class, "accept", "(Ljava/lang/Object;)V");
+    env->DeleteLocalRef(callback_class);
+    if (!accept || env->ExceptionCheck()) return nullptr;
+    StageObserver callback{env, observer, accept};
+    pytorch_set_stage_observer([](const char* stage, void* context) {
+        auto* callback = static_cast<StageObserver*>(context);
+        if (callback->env->ExceptionCheck()) return;
+        auto value = callback->env->NewStringUTF(stage);
+        if (!value) return;
+        callback->env->CallVoidMethod(callback->callback, callback->accept, value);
+        callback->env->DeleteLocalRef(value);
+    }, &callback);
     const int result = pytorch_train(
         model.c_str(), config.c_str(), input.c_str(),
         ds_dir.c_str(), output.c_str(), dev.c_str()
     );
 
-    if (result != 0) {
-        env->ThrowNew(
-            env->FindClass("java/lang/RuntimeException"),
-            get_last_training_error()
-        );
-    }
-    return result;
+    pytorch_set_stage_observer(nullptr, nullptr);
+    if (env->ExceptionCheck()) return nullptr;
+    return result == 0 ? nullptr : env->NewStringUTF(get_last_training_reason());
 }
 
 JNIEXPORT jstring JNICALL

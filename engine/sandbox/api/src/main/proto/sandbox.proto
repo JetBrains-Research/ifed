@@ -26,8 +26,22 @@ message ExecuteRequest {
 message ExecuteResponse {
   string error = 1;
   bytes payload = 2;
+  FailureDetail failure = 3;
+}
+
+message FailureDetail {
+  string reason = 1;
+  string stage = 2;
+}
+
+message ExecutionEvent {
+  oneof event {
+    string stage = 1;
+    ExecuteResponse result = 2;
+  }
 }
 
 service SandboxEngine {
+  rpc ExecuteTracked(ExecuteRequest) returns (stream ExecutionEvent);
   rpc Execute(ExecuteRequest) returns (ExecuteResponse);
 }

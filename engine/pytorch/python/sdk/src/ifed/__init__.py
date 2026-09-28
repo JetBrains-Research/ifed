@@ -9,6 +9,7 @@ from ifed.types import (
   Integer, Float, Boolean, String, Categorical,
 )
 from ifed.errors import DriverError, TaskFailed
+from ifed._failures import AgentExecutionError
 from ifed.agent_schema import AgentSchema
 from ifed.tokenizer import Tokenizer
 from ifed.config import (
@@ -38,6 +39,7 @@ from ifed import cli
 
 
 __all__ = [
+  "AgentExecutionError",
   "cli",
   "Dataset", "_DatasetMeta",
   "Integer", "Float", "Boolean", "String", "Categorical",

@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from threading import Lock
 
 from ifed_agent_abi import get_library
+from ._failures import AgentExecutionError
 
 _STDOUT_LOCK = Lock()
 
@@ -42,7 +43,8 @@ def train(model_path: str, config_path: str, input_state_path: str,
       _b(dataset_dir), _b(output_state_path), _b(device), _b(cache_dir),
     )
   if rc != 0:
-    raise RuntimeError(lib.get_last_training_error().decode("utf-8"))
+    raise AgentExecutionError(lib.get_last_training_reason().decode("utf-8", errors="replace"),
+                              lib.get_last_training_stage().decode("utf-8", errors="replace"))
 
 
 def detect_device() -> str:

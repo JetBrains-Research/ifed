@@ -36,6 +36,7 @@ dependencies {
   implementation(project(":artifactStorage:factory"))
 
   testImplementation(project(":dataset:chronicleQueue"))
+  testImplementation(project(":common:serialize"))
   testImplementation(libs.bundles.logging)
   testImplementation(platform(libs.junitBom))
   testImplementation(libs.junitJupiter)

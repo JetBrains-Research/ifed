@@ -11,6 +11,7 @@ import org.jetbrains.ifed.engine.pytorch.common.*
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.jetbrains.ifed.engine.api.common.*
 import org.junit.jupiter.api.io.TempDir
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -360,7 +361,8 @@ def init() -> AgentState:
       )
     }.exceptionOrNull()
     assertTrue(
-      ex is RuntimeException && ex.message?.contains("inconsistent row counts") == true,
+      ex is ExecutionFailure && ex.reason == FailureReason.SOURCE_ROW_COUNT_MISMATCH &&
+        ex.stage == ExecutionStage.SOURCE_PREPARATION,
       "Expected a row-count mismatch error, got: $ex",
     )
   }
@@ -651,8 +653,7 @@ torch.jit.save(scripted, sys.argv[1])
       PytorchAgentEngine(storage, bridge).federate(ctx)
     }
     assertTrue(
-      ex.message?.contains("loss", ignoreCase = true) == true ||
-        ex.message?.contains("source", ignoreCase = true) == true,
+      ex is ExecutionFailure && ex.reason == FailureReason.MODEL_CONTRACT_INVALID,
       "Exception message should mention 'loss' or 'source', but was: ${ex.message}"
     )
   }

@@ -1,3 +1,4 @@
+#include "failure_detail.h"
 #include "tokenizer.h"
 #include <algorithm>
 #include <stdexcept>
@@ -8,15 +9,15 @@ void check_status(IfedTokenizerStatus status) {
   switch (status) {
     case IFED_TOKENIZER_OK: return;
     case IFED_TOKENIZER_INVALID_ARGUMENT:
-      throw std::runtime_error("TOKENIZER_INVALID_ARGUMENT: Invalid tokenizer call.");
+      ifed_failure::fail("TOKENIZER_INPUT_INVALID", "TOKENIZER_INVALID_ARGUMENT: Invalid tokenizer call.");
     case IFED_TOKENIZER_INVALID_UTF8:
       throw std::runtime_error("TOKENIZER_INVALID_UTF8: Tokenizer input is not valid UTF-8.");
     case IFED_TOKENIZER_INVALID_CONFIG:
-      throw std::runtime_error("TOKENIZER_CONFIG_INVALID: Tokenizer configuration is invalid.");
+      ifed_failure::fail("TOKENIZER_CONFIG_INVALID", "TOKENIZER_CONFIG_INVALID: Tokenizer configuration is invalid.");
     case IFED_TOKENIZER_ENCODE_FAILED:
-      throw std::runtime_error("TOKENIZER_ENCODE_FAILED: Tokenizer could not encode the input.");
+      ifed_failure::fail("TOKENIZER_ENCODING_FAILED", "TOKENIZER_ENCODE_FAILED: Tokenizer could not encode the input.");
     default:
-      throw std::runtime_error("TOKENIZER_INTERNAL_ERROR: Tokenizer encountered an internal error.");
+      ifed_failure::fail("TOKENIZER_INTERNAL_ERROR", "TOKENIZER_INTERNAL_ERROR: Tokenizer encountered an internal error.");
   }
 }
 
@@ -32,8 +33,8 @@ struct Encoding {
 
 Tokenizer::Tokenizer(std::string blob, int64_t max_len)
     : blob_(std::move(blob)), max_len_(max_len) {
-  TORCH_CHECK(max_len_ > 0, "Tokenizer max_len must be positive");
-  TORCH_CHECK(max_len_ <= 65536, "Tokenizer max_len too large");
+  IFED_CHECK(max_len_ > 0, "TOKENIZER_CONFIG_INVALID", "Tokenizer max_len must be positive");
+  IFED_CHECK(max_len_ <= 65536, "TOKENIZER_CONFIG_INVALID", "Tokenizer max_len too large");
   IfedTokenizer* handle = nullptr;
   check_status(ifed_tokenizer_create(blob_.data(), blob_.size(), &handle));
   h_.reset(handle);
@@ -57,7 +58,7 @@ std::tuple<torch::Tensor, torch::Tensor> Tokenizer::tokenize(
     std::vector<std::string> texts, bool add_special_tokens) const {
   const int64_t n = static_cast<int64_t>(texts.size());
   const int64_t pad = pad_id();
-  TORCH_CHECK(pad >= 0, "tokenizer.json has no [PAD] token");
+  IFED_CHECK(pad >= 0, "TOKENIZER_CONFIG_INVALID", "tokenizer.json has no [PAD] token");
   auto ids = torch::full({n, max_len_}, pad, torch::kLong);
   auto mask = torch::zeros({n, max_len_}, torch::kLong);
   auto ids_a = ids.accessor<int64_t, 2>();
