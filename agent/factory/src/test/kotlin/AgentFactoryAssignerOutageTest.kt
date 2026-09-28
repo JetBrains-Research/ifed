@@ -30,6 +30,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.io.IOException
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import kotlin.io.path.createDirectories
 import kotlin.io.path.writeText
@@ -139,11 +140,16 @@ class AgentFactoryAssignerOutageTest {
     val cache = temp.resolve("cache")
     val storage = ArtifactStorageSpec.Fs(Files.createDirectories(temp.resolve("storage")))
     val checksum = "0".repeat(64)
+    val lastRequest = AtomicReference<AgentTaskRequest>()
     val assigner = object : AssignerAgentApi by OfflineAssigner() {
+      override suspend fun assign(request: AgentTaskRequest): Nothing {
+        lastRequest.set(request)
+        throw IOException("offline")
+      }
       override suspend fun resolveDependencies(request: DependencyResolveRequest) =
         DependencyResolveResponse(storage, mapOf("pytorch-agent-bridge" to ArtifactReference("unavailable", checksum)))
     }
-    val agent = AgentFactory.create(config(cache, assigner).copy(memoryLimitMb = 2048))
+    val agent = AgentFactory.create(config(cache, assigner))
     val packageDir = cache.resolve("dependencies-v2/packages/pytorch-agent-bridge/$checksum")
     lateinit var view: Path
     try {
@@ -164,6 +170,15 @@ class AgentFactoryAssignerOutageTest {
         while (agent.status().engines.isEmpty()) delay(50)
       }
       assertEquals(setOf(ExecutionEngineType.KOTLIN, ExecutionEngineType.PYTORCH), agent.status().engines)
+      withTimeout(30.seconds) {
+        while (lastRequest.get()?.capabilities?.hardware?.sandboxMemoryLimitMb == null) delay(50)
+      }
+      val hardware = lastRequest.get().capabilities.hardware
+      assertEquals(1024, hardware.sandboxMemoryLimitMb)
+      assertEquals(64, hardware.sandboxDirectMemoryMb)
+      assertEquals(128, hardware.sandboxMaterializationMb)
+      assertTrue(hardware.sandboxHeapMb!! in 1..256)
+      if (System.getProperty("os.name").startsWith("Mac")) assertEquals(false, hardware.sandboxMemoryLimitEnforced)
       val views = cache.resolve("dependencies-v2/views")
       view = Files.list(views).use { it.toList().single() }
       assertEquals(packageDir.toRealPath(), view.resolve("deps/pytorch-agent-bridge").toRealPath())

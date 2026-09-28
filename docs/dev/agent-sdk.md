@@ -96,7 +96,7 @@ agent.close()                  // on application shutdown
 | `cacheDir`                     | —                    | Writable directory for plan downloads, native bridges, and per-iteration task work dirs. **Required.** |
 | `retryDelay`                   | `1s`                 | Backoff between failed server polls. |
 | `datastoreDir`                 | `cacheDir/datastore` | Where the local typed-record store (Chronicle Queue) is rooted. Override to put dataset records on a different disk than the cache. |
-| `memoryLimitMb`                | `512`                | Max heap + native memory for one worker subprocess. Raise this for large models or wide batches. |
+| `memoryLimitMb`                | `1024`               | Total budget for one worker, in MiB. Enforced by delegated Linux cgroups; advisory on macOS and Linux without delegation. |
 | `cpuLimit`                     | `1`                  | Max CPU cores the worker may use. |
 | `pidsLimit`                    | `128`                | Max OS processes/threads the worker may spawn. Mostly relevant under tight container limits. |
 | `workerCount`                  | `1`                  | Number of long-lived worker subprocesses kept warm. Increase only if you expect overlapping iterations. |
@@ -111,6 +111,34 @@ agent.close()                  // on application shutdown
 | `shareLogLevel`                | `"INFO"`             | Minimum logback level forwarded when `shareLog=true`. |
 | `shareLogToken`                | `null`               | Bearer token presented to the server for log uploads. Required only when the server enforces auth. |
 | `resourceClassLoader`          | SDK classloader      | Override when running under an isolated classloader (e.g., an IntelliJ plugin) so the SDK can resolve bundled native-bridge resources from the right artifact. |
+
+`memoryLimitMb` is the only memory configuration setting. All budgets are per
+worker and derive automatically from it: one quarter for JVM heap, one sixteenth
+for direct buffers, and half of the heap for materialization. The default total
+of 1024 MiB gives 256 MiB heap, 64 MiB direct buffers, and a 128 MiB materialization
+budget. The remaining capacity leaves room for native tensors, libraries,
+metaspace, and stacks. The materializer checks array
+sizes and estimated live memory before allocation, including growth copies, row
+masks, retained strings, and UTF-8 encoding scratch. It also caps the combined
+serialized input datasets before native training. This estimate does not bound
+reader-owned objects, model activations, generated datasets, or GPU memory.
+
+The defaults leave 704 MiB outside the heap and direct-buffer caps. As a baseline,
+a real macOS arm64 diagnostic worker running tiny Kotlin and PyTorch tasks peaked
+at about 394 MiB RSS before this budget split and 387 MiB with the new defaults.
+These are sampled smoke-test peaks, not a workload capacity guarantee. Larger
+tasks need measurements of their own. Increasing `workerCount` multiplies the possible worker memory use;
+the host application needs memory separately.
+
+Diagnostics report `sandboxMemoryLimitMb`, `sandboxHeapMb`,
+`sandboxDirectMemoryMb`, `sandboxMaterializationMb`, and
+`sandboxMemoryLimitEnforced`. The final field is true only with a configured
+Linux worker cgroup. JVM limits alone do not cap libtorch allocations.
+
+Hive exposes the total through `IFED_SANDBOX_MEMORY_LIMIT_MB`.
+Its existing total-budget default is half the detected system memory (minimum
+512 MiB, fallback 1024 MiB); the other budgets derive from that total. Configure
+explicit per-worker limits when multiple agents share a host.
 
 ## `@Dataset` annotation
 

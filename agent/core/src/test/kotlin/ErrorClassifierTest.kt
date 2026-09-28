@@ -3,11 +3,20 @@ package org.jetbrains.ifed.agent.core
 import org.jetbrains.ifed.artifactStorage.factory.ChecksumMismatchException
 import org.jetbrains.ifed.artifactStorage.factory.HttpStorageException
 import org.jetbrains.ifed.assigner.api.http.ErrorCategory
+import org.jetbrains.ifed.engine.sandbox.api.WorkerMemoryLimitException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import java.io.IOException
 
 class ErrorClassifierTest {
+
+  @Test
+  fun `confirmed worker OOM is classified independently of budget rejection`() {
+    assertEquals(ErrorCategory.OUT_OF_MEMORY, ErrorClassifier.classify(WorkerMemoryLimitException()))
+    for (type in listOf("MaterializationLimitException", "DatasetSizeLimitException")) {
+      assertEquals(ErrorCategory.INVALID_CONFIG, ErrorClassifier.classify(RuntimeException("Worker execution failed: $type: fixed description")))
+    }
+  }
 
   // ---- HttpStorageException → NETWORK -----------------------------------
 

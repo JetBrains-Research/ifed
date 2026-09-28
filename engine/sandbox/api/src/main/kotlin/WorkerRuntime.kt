@@ -13,6 +13,7 @@ interface WorkerRuntime : AutoCloseable {
   suspend fun stop()
   suspend fun wait()
   fun alive(): Boolean
+  fun memoryFailure(): WorkerMemoryLimitException? = null
 
   override fun close() = runBlocking { stop() }
 }
@@ -20,3 +21,5 @@ interface WorkerRuntime : AutoCloseable {
 interface WorkerRuntimeFactory {
   fun create(): WorkerRuntime
 }
+
+class WorkerMemoryLimitException : RuntimeException("WORKER_MEMORY_LIMIT: The worker cgroup recorded an OOM kill.")

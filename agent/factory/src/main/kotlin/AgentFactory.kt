@@ -42,7 +42,7 @@ data class AgentConfig(
   val version: Version,
   val cacheDir: Path,
   val retryDelay: Duration = Duration.ofSeconds(1),
-  val memoryLimitMb: Int = 512,
+  val memoryLimitMb: Int = 1024,
   val cpuLimit: Int = 1,
   val pidsLimit: Int = 128,
   val workerCount: Int = 1,
@@ -278,9 +278,19 @@ object AgentFactory {
     }
 
     log.info("Sandbox diagnostics: engines={}, sandboxHeapMb={}, gpu={}, gpuName={}", response.engines, response.sandboxHeapMb, response.gpuAvailable, response.gpuName)
+    log.info(
+      "Sandbox memory: totalMb={}, heapMb={}, directMb={}, materializationMb={}, totalLimitEnforced={}",
+      response.sandboxMemoryLimitMb, response.sandboxHeapMb, response.sandboxDirectMemoryMb,
+      response.sandboxMaterializationMb, response.sandboxMemoryLimitEnforced,
+    )
 
-    var updatedHardware = hardware
-    response.sandboxHeapMb?.let { updatedHardware = updatedHardware.copy(sandboxHeapMb = it) }
+    var updatedHardware = hardware.copy(
+      sandboxHeapMb = response.sandboxHeapMb,
+      sandboxMemoryLimitMb = response.sandboxMemoryLimitMb,
+      sandboxDirectMemoryMb = response.sandboxDirectMemoryMb,
+      sandboxMaterializationMb = response.sandboxMaterializationMb,
+      sandboxMemoryLimitEnforced = response.sandboxMemoryLimitEnforced,
+    )
     // Override oshi-based GPU detection with real GPU availability from sandbox diagnostics
     response.gpuAvailable?.let { gpuAvail ->
       updatedHardware = updatedHardware.copy(

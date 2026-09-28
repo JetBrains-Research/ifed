@@ -29,6 +29,20 @@ The macOS profile allows: filesystem reads under the work dir; outbound network 
 
 User namespaces + bind mounts confine the worker. When `IFED_ALLOW_PYTORCH_CUDA=true`, `IsolationConfig.gpuEnabled` causes the sandbox to mount `/dev/nvidia*` devices and NVIDIA driver library paths into the worker. Without this, the worker sees no GPU even if the host has one.
 
+## Memory budgets
+
+`IsolationConfig.memoryLimitMb` is the only memory configuration setting. The
+worker derives its JVM heap as one quarter of that total, direct memory as one
+sixteenth, and materialization as half of the heap. This split applies to both
+agent and server workers and leaves headroom for native allocations within the
+total. Existing callers therefore receive a smaller JVM heap than before.
+
+Linux enforces the total through a delegated cgroup's `memory.max`; macOS and
+Linux without delegation enforce only the JVM heap/direct limits. Agent
+diagnostics expose that distinction through `sandboxMemoryLimitEnforced`.
+See [agent configuration](agent-sdk.md#configuration) for the total-budget default,
+and the scope of dataset memory estimates.
+
 ## GPU access
 
 - **CUDA (Linux)** — gated by `IFED_ALLOW_PYTORCH_CUDA=true`. Mounts NVIDIA devices into the worker.
@@ -40,7 +54,7 @@ User namespaces + bind mounts confine the worker. When `IFED_ALLOW_PYTORCH_CUDA=
 
 ## Failure modes
 
-When the worker process crashes or its gRPC channel breaks, the proxy throws a `StatusException` / `StatusRuntimeException`. The agent's [`ErrorClassifier`](error-reporting.md) categorizes these as `SANDBOX_FAILURE` (or `TIMEOUT` if the failure is `DEADLINE_EXCEEDED`).
+When the worker process crashes or its gRPC channel breaks, the proxy throws a `StatusException` / `StatusRuntimeException`. The agent's [`ErrorClassifier`](error-reporting.md) categorizes these as `SANDBOX_FAILURE` (or `TIMEOUT` if the failure is `DEADLINE_EXCEEDED`). If the worker's cgroup records an OOM kill, the pool instead raises `WorkerMemoryLimitException`, which classifies as `OUT_OF_MEMORY`. Workers exit on JVM heap exhaustion and are recycled after transport failure.
 
 ## See also
 

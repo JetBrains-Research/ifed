@@ -26,4 +26,8 @@ data class DiagnoseResponse(
   val gpuAvailable: Boolean? = null,
   val gpuName: String? = null,
   val gpuDevice: String? = null,
+  val sandboxMemoryLimitMb: Int? = null,
+  val sandboxDirectMemoryMb: Int? = null,
+  val sandboxMaterializationMb: Int? = null,
+  val sandboxMemoryLimitEnforced: Boolean? = null,
 )

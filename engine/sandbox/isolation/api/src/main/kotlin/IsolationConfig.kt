@@ -11,15 +11,24 @@ data class IsolationConfig(
   val pidsLimit: Int = 128,
   val gpuEnabled: Boolean = false,
 ) {
+  private val heapLimitMb = memoryLimitMb / 4
+  private val directMemoryLimitMb = memoryLimitMb / 16
+  private val materializationLimitMb = heapLimitMb / 2
+
   init {
-    require(memoryLimitMb > 0) { "memoryLimitMb must be positive: $memoryLimitMb" }
+    require(memoryLimitMb >= 16) { "memoryLimitMb must be at least 16 to allocate positive internal budgets" }
     require(cpuLimit > 0) { "cpuLimit must be positive: $cpuLimit" }
     require(pidsLimit >= 0) { "pidsLimit must be non-negative: $pidsLimit" }
   }
 
-  fun jvmResourceFlags(tmpDir: Path) = listOf(
-    "-Xmx${memoryLimitMb}m",
-    "-XX:MaxDirectMemorySize=${memoryLimitMb / 2}m",
+  fun jvmResourceFlags(tmpDir: Path, memoryLimitEnforced: Boolean = false) = listOf(
+    "-Xmx${heapLimitMb}m",
+    "-XX:MaxDirectMemorySize=${directMemoryLimitMb}m",
+    "-XX:+ExitOnOutOfMemoryError",
+    "-Difed.worker.memoryLimitMb=$memoryLimitMb",
+    "-Difed.worker.directMemoryLimitMb=$directMemoryLimitMb",
+    "-Difed.worker.materializationLimitBytes=${materializationLimitMb.toLong() * 1024 * 1024}",
+    "-Difed.worker.memoryLimitEnforced=$memoryLimitEnforced",
     "-XX:ActiveProcessorCount=$cpuLimit",
     "-Djava.io.tmpdir=$tmpDir",
     "-Djava.awt.headless=true",

@@ -8,6 +8,7 @@ import org.jetbrains.ifed.dataset.api.DatasetStorageView
 import org.jetbrains.ifed.dataset.common.CompositeDatasetReader
 import org.jetbrains.ifed.engine.api.agent.AgentEngine
 import org.jetbrains.ifed.engine.api.agent.FederateContext
+import org.jetbrains.ifed.engine.pytorch.common.MaterializationLimitException
 import org.jetbrains.ifed.engine.pytorch.common.DatasetMaterializer
 import org.jetbrains.ifed.engine.pytorch.common.PytorchAgentPlanBundle
 import kotlinx.coroutines.coroutineScope
@@ -24,6 +25,7 @@ import kotlin.math.min
 class PytorchAgentEngine(
   private val datasets: DatasetStorageView,
   private val bridge: LibtorchBridge,
+  private val materializationLimitBytes: Long = DatasetMaterializer.defaultLimitBytes(),
 ) : AgentEngine {
   companion object {
     private val log = LoggerFactory.getLogger(PytorchAgentEngine::class.java)
@@ -54,6 +56,7 @@ class PytorchAgentEngine(
         Files.createDirectories(datasetsDir)
         try {
           // Timed INFO brackets so a stalled federate is diagnosable from the forwarded worker logs.
+          var materializedBytes = 0L
           for ((datasetName, schema) in datasetSchemas) {
             val datasetOutputPath = datasetsDir.resolve("$datasetName.safetensors")
             val slice = ctx.datasetSlice[datasetName]
@@ -64,8 +67,11 @@ class PytorchAgentEngine(
             log.info("Materializing dataset {} ({} versions, slice={})", datasetName, versions.size, slice)
             val startNanos = System.nanoTime()
             val records = sliceWrap(CompositeDatasetReader(readers), slice).use {
-              DatasetMaterializer.materialize(it, schema, datasetOutputPath)
+              DatasetMaterializer.materialize(it, schema, datasetOutputPath, materializationLimitBytes)
             }
+            val bytes = Files.size(datasetOutputPath)
+            if (bytes > materializationLimitBytes - materializedBytes) throw MaterializationLimitException()
+            materializedBytes += bytes
             log.info("Materialized dataset {}: {} records in {} ms", datasetName, records, (System.nanoTime() - startNanos) / 1_000_000)
           }
 

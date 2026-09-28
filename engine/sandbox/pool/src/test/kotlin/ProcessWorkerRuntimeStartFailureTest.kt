@@ -2,6 +2,7 @@ package org.jetbrains.ifed.engine.sandbox.pool
 
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.engine.api.server.LaunchConfig
+import org.jetbrains.ifed.engine.sandbox.api.WorkerMemoryLimitException
 import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
 import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolation
 import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolationFactory
@@ -15,6 +16,8 @@ import kotlin.io.path.exists
 import kotlin.io.path.readText
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.test.assertNull
+import kotlin.test.assertNotNull
 
 /**
  * A worker that never writes its ready file and spawns a grandchild, mimicking the sandbox
@@ -42,6 +45,36 @@ private class StallingIsolationFactory(private val pidFile: Path) : ProcessIsola
 }
 
 class ProcessWorkerRuntimeStartFailureTest {
+
+  @Test
+  fun `OOM evidence survives cleanup and is reset for a new process`(@TempDir tempDir: Path) = runBlocking {
+    var kills: Long? = null
+    var injectOom = true
+    val isolation = object : ProcessIsolation {
+      override fun setup() { kills = 7 }
+      override fun oomKillCount() = kills
+      override fun java(args: List<String>): List<String> {
+        if (injectOom) kills = 8
+        return listOf("/bin/sh", "-c", "exit 137")
+      }
+      override fun close() { kills = null }
+    }
+    val runtime = ProcessWorkerRuntime(
+      ProcessWorkerRuntimeConfig(), Files.createFile(tempDir.resolve("worker.jar")),
+      object : ProcessIsolationFactory {
+        override fun create(workerId: String) = isolation
+      },
+    )
+    runtime.use {
+      assertThrows<WorkerMemoryLimitException> { runtime.start() }
+      assertNull(kills)
+      assertNotNull(runtime.memoryFailure())
+      injectOom = false
+      val error = assertThrows<IllegalStateException> { runtime.start() }
+      assertTrue(error.message.orEmpty().contains("exited with code 137"))
+      assertNull(runtime.memoryFailure())
+    }
+  }
 
   private fun aliveWithin(pid: Long, timeout: Duration): Boolean {
     val deadline = System.nanoTime() + timeout.toNanos()

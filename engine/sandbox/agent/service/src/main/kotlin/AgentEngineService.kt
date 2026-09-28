@@ -77,6 +77,10 @@ class AgentEngineService(
     return DiagnoseResponse(
       engines = results,
       sandboxHeapMb = sandboxHeapMb,
+      sandboxMemoryLimitMb = System.getProperty("ifed.worker.memoryLimitMb")?.toIntOrNull(),
+      sandboxDirectMemoryMb = System.getProperty("ifed.worker.directMemoryLimitMb")?.toIntOrNull(),
+      sandboxMaterializationMb = System.getProperty("ifed.worker.materializationLimitBytes")?.toLongOrNull()?.div(1024 * 1024)?.toInt(),
+      sandboxMemoryLimitEnforced = System.getProperty("ifed.worker.memoryLimitEnforced")?.toBooleanStrictOrNull(),
       gpuAvailable = gpuResult.available,
       gpuName = gpuResult.name,
       gpuDevice = gpuResult.device,

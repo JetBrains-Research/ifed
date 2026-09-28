@@ -2,6 +2,7 @@ package org.jetbrains.ifed.agent.core
 
 import org.jetbrains.ifed.assigner.api.http.ErrorCategory
 import org.jetbrains.ifed.common.std.SandboxError
+import org.jetbrains.ifed.engine.sandbox.api.WorkerMemoryLimitException
 import java.io.IOException
 import java.util.concurrent.TimeoutException
 
@@ -38,7 +39,7 @@ object ErrorClassifier {
     SandboxError.parse(cause)?.let { return classifyByName(it.typeName, it.message) }
 
     // 1. OOM — unambiguous.
-    if (cause is OutOfMemoryError) return ErrorCategory.OUT_OF_MEMORY
+    if (cause is OutOfMemoryError || cause is WorkerMemoryLimitException) return ErrorCategory.OUT_OF_MEMORY
 
     // 2. Explicit timeouts. gRPC DEADLINE_EXCEEDED is identified by substring match
     //    against the message since StatusException/StatusRuntimeException carry the
@@ -87,6 +88,7 @@ object ErrorClassifier {
       // require()/check() inside engine code typically guard configuration invariants.
       return ErrorCategory.INVALID_CONFIG
     }
+    if (typeName == "MaterializationLimitException" || typeName == "DatasetSizeLimitException") return ErrorCategory.INVALID_CONFIG
     if (typeName == "IllegalArgumentException") return ErrorCategory.INVALID_CONFIG
     if (typeName == "IOException" || typeName == "SecurityException" || typeName == "AssignerClientException") {
       return ErrorCategory.NETWORK

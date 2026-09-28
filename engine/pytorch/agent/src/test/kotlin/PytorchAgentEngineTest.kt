@@ -22,6 +22,27 @@ import kotlin.test.assertTrue
 
 @Tag("pytorch")
 class PytorchAgentEngineTest {
+  @Test
+  fun `cumulative native inputs are rejected before loading the model`() = runTest {
+    val model = Files.createFile(tmpDir.resolve("invalid-model.pt"))
+    val dataset = DatasetJson(listOf(FieldJson("x", "int64")))
+    val schemas = listOf("First", "Second", "Third").associateWith { dataset }
+    val plan = tmpDir.resolve("budget.ptplan")
+    PytorchAgentPlanBundle(model, FederateConfigJson(datasets = schemas)).save(plan)
+    val record = DatasetRecord(mapOf("x" to 1L))
+    val records = List(100_000) { record }
+    val storage = ListDatasetStorageView(schemas.keys.associate { "$it:v1" to records })
+    val output = tmpDir.resolve("output")
+    val ctx = FederateContext(
+      plan = plan.toString(), input = tmpDir.resolve("missing-input").toString(), output = output.toString(),
+      datasets = schemas.keys.associateWith { listOf("v1") }, taskId = "", device = "cpu",
+    )
+    assertThrows<MaterializationLimitException> {
+      PytorchAgentEngine(storage, bridge, materializationLimitBytes = 2L * 1024 * 1024).federate(ctx)
+    }
+    assertFalse(Files.exists(output))
+  }
+
   companion object {
     val venvDir: Path = Path.of(requireNotNull(System.getProperty("pytorch.test.venv")))
 

@@ -30,6 +30,7 @@ class RunningWorker(
   private var lastAccessTime = Instant.now()
 
   fun alive() = runtime.alive()
+  fun memoryFailure() = runtime.memoryFailure()
   suspend fun execute(request: ExecuteRequest, timeout: Duration? = null): ExecuteResponse {
     val effectiveStub = if (timeout != null) {
       stub.withDeadlineAfter(timeout.toMillis(), TimeUnit.MILLISECONDS)

@@ -21,7 +21,7 @@ Categories are mutually exclusive. `UNKNOWN` is the fallback when no rule fires.
 
 [`agent/core/.../ErrorClassifier.kt`](../../agent/core/src/main/kotlin/ErrorClassifier.kt) maps any `Throwable` to a category. The decision order:
 
-1. `OutOfMemoryError` → `OUT_OF_MEMORY`.
+1. `OutOfMemoryError` or `WorkerMemoryLimitException` backed by an increased worker cgroup `oom_kill` counter → `OUT_OF_MEMORY`.
 2. Timeouts (`TimeoutException`, `kotlinx.coroutines.TimeoutCancellationException`, gRPC `DEADLINE_EXCEEDED` by message substring) → `TIMEOUT`.
 3. `ChecksumMismatchException` (matched by simple class name to avoid module dependency on `artifactStorage:factory`) → `CHECKSUM_FAILED`.
 4. Sandbox / worker failures (gRPC `StatusException` / `StatusRuntimeException` not deadline-exceeded; `IllegalStateException` with `"All workers are dead"`, `"Worker not started"`, etc.) → `SANDBOX_FAILURE`.
@@ -31,6 +31,19 @@ Categories are mutually exclusive. `UNKNOWN` is the fallback when no rule fires.
 8. Otherwise → `UNKNOWN`.
 
 The classifier unwraps one level of known marker wrappers (e.g., `AgentRuntime.UploadFailedException`) before deciding, so the report reflects the real cause.
+
+Dataset preflight rejections (`MaterializationLimitException` and
+`DatasetSizeLimitException`) classify as `INVALID_CONFIG`, including across the
+sandbox boundary. Their fixed descriptions contain no field names, values, or
+paths. They are controlled rejections, not evidence of memory exhaustion.
+
+Workers exit on JVM heap exhaustion. Linux worker cgroups use `memory.oom.group=1`
+so an OOM kill terminates the worker group. The pool captures the OOM counter
+before cleanup and recycles the worker after an RPC failure. Exit code 137 alone
+does not establish OOM; without cgroup evidence, a lost worker connection remains
+a sandbox failure. This also means JVM OOM exits and native/GPU allocation
+failures without that evidence are not automatically classified as cgroup OOM.
+The abort wire format still carries the category, phase, and identifiers only.
 
 ## Phases
 

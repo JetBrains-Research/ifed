@@ -260,12 +260,13 @@ class WorkerPool(
     freedSlot.trySend(Unit)
   }
 
-  private suspend fun recycleWorker(worker: RunningWorker) {
-    mutex.withLock {
-      busy.remove(worker)
-      stopped.addLast(worker.stop())
-    }
+  private suspend fun recycleWorker(worker: RunningWorker) = mutex.withLock {
+    busy.remove(worker)
+    val stoppedWorker = worker.stop()
+    val memoryFailure = worker.memoryFailure()
+    stopped.addLast(stoppedWorker)
     freedSlot.trySend(Unit)
+    memoryFailure
   }
 
   private suspend fun ensureAlive(worker: RunningWorker, attempt: Int) = if (!worker.alive()) {
@@ -301,8 +302,10 @@ class WorkerPool(
       }
       throw e
     } catch (e: StatusException) {
-      recycleWorker(worker)
+      val memoryFailure = worker.memoryFailure()
+      val stoppedMemoryFailure = recycleWorker(worker)
       onWorkerStopped()
+      (memoryFailure ?: stoppedMemoryFailure)?.let { throw it }
       if (e.status.code == Status.Code.DEADLINE_EXCEEDED) {
         log.warn("Worker ${worker.workerId} timed out after ${config.executionTimeout}")
         throw RuntimeException("Worker execution timed out after ${config.executionTimeout}", e)
@@ -311,9 +314,10 @@ class WorkerPool(
       throw e
     } catch (e: Exception) {
       log.warn("Worker ${worker.workerId} failed to execute", e)
-      recycleWorker(worker)
+      val memoryFailure = worker.memoryFailure()
+      val stoppedMemoryFailure = recycleWorker(worker)
       onWorkerStopped()
-      throw e
+      throw memoryFailure ?: stoppedMemoryFailure ?: e
     }
 
     val payload = checkResponse(response)

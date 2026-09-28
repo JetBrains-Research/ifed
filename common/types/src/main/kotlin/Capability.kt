@@ -21,6 +21,10 @@ data class HardwareCapabilities(
   val gpuDevice: String? = null,
   val gpuMemoryMb: Long? = null,
   val sandboxHeapMb: Int? = null,
+  val sandboxMemoryLimitMb: Int? = null,
+  val sandboxDirectMemoryMb: Int? = null,
+  val sandboxMaterializationMb: Int? = null,
+  val sandboxMemoryLimitEnforced: Boolean? = null,
 )
 
 @NoArg

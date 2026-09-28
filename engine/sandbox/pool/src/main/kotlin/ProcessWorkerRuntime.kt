@@ -6,6 +6,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import net.logstash.logback.marker.Markers
 import org.jetbrains.ifed.engine.api.server.LaunchConfig
+import org.jetbrains.ifed.engine.sandbox.api.WorkerMemoryLimitException
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntime
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntimeFactory
 import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
@@ -138,6 +139,8 @@ class ProcessWorkerRuntime(
 
   @Volatile
   private var pid: Long? = null
+  private var initialOomKills: Long? = null
+  private var memoryFailure: WorkerMemoryLimitException? = null
 
   // Heartbeat for progress-based readiness: bumped whenever the worker emits any output.
   @Volatile
@@ -156,6 +159,8 @@ class ProcessWorkerRuntime(
     paths.create()
     val workerJarPath = linkJar()
     isolation.setup()
+    initialOomKills = isolation.oomKillCount()
+    memoryFailure = null
     val mergedArgs = config.args + launch.args
     val args = config.jvmArgs + listOf(
       "-DSIMULATION_MODE=$simulationMode",
@@ -216,6 +221,7 @@ class ProcessWorkerRuntime(
     }
 
     scope.cancel()
+    memoryFailure()
     isolation.close()
     paths.delete()
     log.info("Worker $workerId stopped")
@@ -224,6 +230,15 @@ class ProcessWorkerRuntime(
 
   override suspend fun wait(): Unit = withContext(Dispatchers.IO) {
     process?.waitFor() ?: throw IllegalStateException("Worker $workerId not started")
+  }
+
+  override fun memoryFailure(): WorkerMemoryLimitException? {
+    val baseline = initialOomKills
+    val current = isolation.oomKillCount()
+    if (baseline != null && current != null && current > baseline) {
+      if (memoryFailure == null) memoryFailure = WorkerMemoryLimitException()
+    }
+    return memoryFailure
   }
 
   override fun alive(): Boolean {
@@ -290,6 +305,7 @@ class ProcessWorkerRuntime(
     val monitor = StartupProgressMonitor(config.readyStallTimeout, config.readyMaxWait, System.nanoTime())
     while (!Files.exists(paths.readyPath)) {
       if (!process.isAlive) {
+        memoryFailure()?.let { throw it }
         val tail = recentOutput.joinToString("\n")
         throw IllegalStateException(
           "Worker $workerId exited with code ${process.exitValue()} before becoming ready" +
