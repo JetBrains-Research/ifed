@@ -319,7 +319,7 @@ def test_local_loss_reports_missing_fields_before_running_network(
 def test_native_execution_reports_missing_source_fields(source, field, reason, first, second, flow):
   plan = build(flow, EmbeddingNet(), source)
   data = Tokens.from_columns(input_ids=[[99, 99, 99]], label=[0])
-  with pytest.raises(RuntimeError, match=re.escape(f"source() is missing '{field}', {reason}")):
+  with pytest.raises(ifed.AgentExecutionError, match="Last confirmed stage: Source preparation"):
     with ifed.submit(plan, ifed.LocalDatastore(datasets=[data])) as task:
       task.wait()
       task.result()

@@ -71,7 +71,7 @@ class PytorchAgentEngine(
             log.info("Materializing dataset {} ({} versions, slice={})", datasetName, versions.size, slice)
             val startNanos = System.nanoTime()
             val records = sliceWrap(CompositeDatasetReader(readers), slice).use {
-              DatasetMaterializer.materialize(it, schema, datasetOutputPath, materializationLimitBytes)
+              DatasetMaterializer.materialize(it, schema, datasetOutputPath, materializationLimitBytes, datasetName)
             }
             val bytes = Files.size(datasetOutputPath)
             if (bytes > materializationLimitBytes - materializedBytes) throw MaterializationLimitException()

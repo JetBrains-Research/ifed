@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.engine.kotlin.agent
 
+import org.jetbrains.ifed.engine.api.common.*
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.ExperimentalSerializationApi
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
@@ -54,6 +55,35 @@ class AgentEngineTest {
       datasets = datasetVersions,
       taskId = "",
     )
+  }
+
+  @Test
+  fun `reflection preserves cancellation and allocation failures`() = runBlocking {
+    for (type in listOf("java.util.concurrent.CancellationException", "java.lang.OutOfMemoryError")) {
+      val code = """
+        data class ModelState(val weights: List<Double>, val bias: Double)
+        fun federate(state: ModelState): ModelState { throw $type("PRIVATE_SENTINEL") }
+      """.trimIndent()
+      val context = createFederateContext(code, AgentState(weights = listOf(1.0), bias = 0.0))
+      val error = assertFailsWith<Throwable> { createEngine(emptyMap()).federate(context) }
+      assertEquals(type, error.javaClass.name)
+    }
+  }
+
+  @Test
+  fun `user failure reports original Kotlin line without private exception text`() = runBlocking {
+    val code = """
+      data class ModelState(val weights: List<Double>, val bias: Double)
+      fun federate(state: ModelState): ModelState {
+        error("PRIVATE_SENTINEL")
+      }
+    """.trimIndent()
+    val context = createFederateContext(code, AgentState(weights = listOf(1.0), bias = 0.0))
+    val error = assertFailsWith<ExecutionFailure> { createEngine(emptyMap()).federate(context) }
+    assertEquals(ExecutionStage.FEDERATION, error.stage)
+    assertEquals("federate", error.context!!.location!!.function)
+    assertEquals(3, error.context!!.location!!.line)
+    kotlin.test.assertFalse(error.message.orEmpty().contains("PRIVATE_SENTINEL"))
   }
 
   @OptIn(ExperimentalSerializationApi::class)
@@ -155,7 +185,10 @@ class AgentEngineTest {
     val context = createFederateContext(code, init, mapOf("TrainingData" to listOf("v1")))
 
     val exception = assertFailsWith<Exception> { engine.federate(context) }
-    assertEquals("TrainingData.label1 is not in dataset. Maybe: 'label'?", exception.cause!!.message)
+    val detail = exception.diagnosedFailure()!!
+    assertEquals(FailureReason.DATASET_FIELD_INVALID, detail.reason)
+    assertEquals("label1", detail.context!!.fields.single().field.name)
+    assertEquals("TrainingData", detail.context!!.fields.single().field.dataset)
   }
 
   @OptIn(ExperimentalSerializationApi::class)
@@ -179,7 +212,10 @@ class AgentEngineTest {
     val context = createFederateContext(code, init, mapOf("TrainingData" to listOf("v1")))
 
     val exception = assertFailsWith<Exception> { engine.federate(context) }
-    assertEquals("TrainingData.label is Double, not String!", exception.cause!!.message)
+    val field = exception.diagnosedFailure()!!.context!!.fields.single()
+    assertEquals("label", field.field.name)
+    assertEquals(TensorDescription(DiagnosticType.STRING, emptyList()), field.expected)
+    assertEquals(TensorDescription(DiagnosticType.FLOAT64, emptyList()), field.actual)
   }
 
   @OptIn(ExperimentalSerializationApi::class)

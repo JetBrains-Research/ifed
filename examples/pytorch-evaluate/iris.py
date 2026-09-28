@@ -69,7 +69,10 @@ def datastore(options):
 def main(argv: list) -> int:
   parser = argparse.ArgumentParser()
   parser.set_defaults(population="/hive", iterations=5)
-  args = ifed.cli.parse_args(parser, argv[1:])
+  return ifed.cli.run(execute, parser=parser, argv=argv[1:])
+
+
+def execute(args):
   store = datastore(args.ifed.datastore)
   state = measure(train(store, args.ifed.submit), store, args.ifed.submit)
   scalars = state.metrics.scalars

@@ -304,6 +304,10 @@ namespace {
       if (entry.value().size(0) != num_records) { consistent = false; break; }
     }
     if (consistent) return;
+    std::vector<std::string> names;
+    for (const auto& entry : source_output) names.push_back(entry.key());
+    std::sort(names.begin(), names.end());
+    for (const auto& name : names) ifed_failure::source_tensor(name, source_output.at(name));
     ifed_failure::fail("SOURCE_ROW_COUNT_MISMATCH", "Source outputs have inconsistent row counts.");
   }
 
@@ -329,6 +333,7 @@ extern "C" int pytorch_train(
   ifed_failure::reason = "UNKNOWN";
   ifed_failure::report_stage("MODEL_LOADING");
   try {
+    ifed_failure::reset_context(config_path);
     // Flush subnormal floats to zero: once weights drift into the subnormal range, CPU FP math
     // runs ~10-100x slower, which can push a single iteration's training past the worker deadline.
     // (No-op on non-x86; returns false there.)
@@ -479,3 +484,5 @@ extern "C" void pytorch_set_stage_observer(void (*observer)(const char*, void*),
   ifed_failure::observer = observer;
   ifed_failure::observer_context = context;
 }
+
+extern "C" const char* get_last_training_context() { return ifed_failure::context_json(); }

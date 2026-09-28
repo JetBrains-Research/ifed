@@ -1488,7 +1488,9 @@ def test_evaluate_reserved_name_collision_fails_at_runtime():
     assert r.returncode != 0, f"Expected agent training to fail, stdout:\n{r.stdout}"
     assert os.path.isfile(os.path.join(tmp_dir, "work", "agent_state.pt"))
     assert r.stdout == ""
-    assert "'tp'" in r.stderr, r.stderr
+    assert "AgentExecutionError:" in r.stderr, r.stderr
+    assert "Last confirmed stage: Evaluation" in r.stderr, r.stderr
+    assert "'tp'" not in r.stderr.strip().splitlines()[-1]
   finally:
     import shutil
     shutil.rmtree(tmp_dir, ignore_errors=True)

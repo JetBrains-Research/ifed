@@ -54,6 +54,9 @@ class LibtorchBridge private constructor() {
     ): String?
 
     @JvmStatic
+    private external fun nativeFailureContext(): String
+
+    @JvmStatic
     private external fun nativeGpuDevice(): String
 
     @JvmStatic
@@ -81,7 +84,8 @@ class LibtorchBridge private constructor() {
       ExecutionProgress.report(stage)
     })
     if (reason != null) {
-      throw ExecutionFailure(FailureReason.entries.find { it.name == reason } ?: FailureReason.UNKNOWN, stage)
+      throw ExecutionFailure(FailureReason.entries.find { it.name == reason } ?: FailureReason.UNKNOWN, stage,
+        context = decodeFailureContext(nativeFailureContext()))
     }
   }
 }

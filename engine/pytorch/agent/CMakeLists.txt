@@ -109,6 +109,7 @@ endif()
 # --- Library target ---
 
 set(CORE_SOURCES
+    src/main/cpp/failure_detail.cpp
     src/main/cpp/training_loop.cpp
     src/main/cpp/config.cpp
     src/main/cpp/dataset_reader.cpp

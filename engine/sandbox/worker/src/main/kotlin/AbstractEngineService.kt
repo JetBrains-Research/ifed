@@ -39,7 +39,7 @@ abstract class AbstractEngineService : SandboxEngineGrpcKt.SandboxEngineCoroutin
         else -> FailureReason.UNKNOWN
       }
       ExecuteResponse.newBuilder().setFailure(FailureDetail.newBuilder()
-        .setReason(reason.name).setStage((detail?.stage?.takeUnless { it == ExecutionStage.UNKNOWN } ?: stage).name)).build()
+        .setReason(reason.name).setContextJson(encodeFailureContext(detail?.context)).setStage((detail?.stage?.takeUnless { it == ExecutionStage.UNKNOWN } ?: stage).name)).build()
     }
     send(ExecutionEvent.newBuilder().setResult(result).build())
   }.buffer(Channel.BUFFERED)

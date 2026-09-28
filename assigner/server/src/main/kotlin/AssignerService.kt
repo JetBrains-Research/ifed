@@ -200,7 +200,7 @@ fun Routing.assignerRoutes(assigner: AssignerApi) {
         call.respond(HttpStatusCode.BadRequest, "Invalid failure report")
         return@post
       }
-      if (batch.entries.any { it.reason == null || it.stage == null ||
+      if (batch.entries.any { it.reason == null || it.stage == null || it.context?.valid() == false ||
           it.reason?.category()?.let { category -> category != it.category } == true }) {
         call.respond(HttpStatusCode.BadRequest, "Inconsistent failure category and reason")
         return@post

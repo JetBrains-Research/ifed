@@ -85,3 +85,96 @@ def test_native_torchscript_failure_is_typed_and_private(source, reason):
   assert error.stage == "SOURCE_PREPARATION"
   assert "PRIVATE_SENTINEL" not in str(error)
   assert "DiagnosticRecords" not in str(error)
+  if source is invalid_tokenizer_source:
+    import inspect
+    lines, start = inspect.getsourcelines(source)
+    line = start + next(i for i, text in enumerate(lines) if 'torch.classes.ifed.Tokenizer' in text)
+    assert error.context['location']['function'] == source.__name__
+    assert error.context['location']['line'] == line
+
+
+def mismatched_source(data: DiagnosticRecords) -> Dict[str, torch.Tensor]:
+  x = data.value.tensor()
+  return {"x": x, "y": x[:1]}
+
+
+def dynamic_key_source(data: DiagnosticRecords) -> Dict[str, torch.Tensor]:
+  key = "secret_" + str(int(data.value.tensor()[0].item()))
+  return {key: data.value.tensor(), "x": data.value.tensor(), "y": data.value.tensor()[:1]}
+
+
+def _run_failure(source):
+  plan = ifed.build_train(net=DiagnosticNet(), source=source, target="y", loss=ifed.Loss.mse)
+  store = ifed.LocalDatastore(datasets=[ifed.BuiltInDataset("DiagnosticRecords", [{"value": 7.0}, {"value": 9.0}])])
+  with pytest.raises(AgentExecutionError) as caught:
+    with ifed.submit(plan, store, iterations=1) as task:
+      task.wait()
+      task.result()
+  return caught.value
+
+
+def test_original_raise_line_and_context_reset():
+  import inspect
+  lines, start = inspect.getsourcelines(spoofed_error_source)
+  line = start + next(i for i, text in enumerate(lines) if 'raise RuntimeError' in text)
+  error = _run_failure(spoofed_error_source)
+  assert error.context['location'] == {
+    'file': Path(__file__).resolve().relative_to(Path.cwd()).as_posix(),
+    'function': 'spoofed_error_source', 'line': line,
+  }
+  assert 'PRIVATE_SENTINEL' not in str(error)
+  following = _run_failure(mismatched_source)
+  assert following.context['location'] is None
+  assert following.reason == 'SOURCE_ROW_COUNT_MISMATCH'
+  assert following.context['fields'] == [
+    {'field': {'kind': 'SOURCE_OUTPUT', 'dataset': None, 'name': name}, 'expected': None,
+     'actual': {'dtype': 'FLOAT32', 'shape': [rows]}}
+    for name, rows in [('x', 2), ('y', 1)]
+  ]
+
+
+def test_data_derived_output_names_are_excluded():
+  error = _run_failure(dynamic_key_source)
+  assert error.reason == 'SOURCE_ROW_COUNT_MISMATCH'
+  assert [item['field']['name'] for item in error.context['fields']] == ['x', 'y']
+  assert 'secret_7' not in str(error)
+
+
+def test_compiler_location_markers_are_idempotent_and_serializable():
+  import io
+  from ifed.compiler.diagnostics import prepare, _nodes
+  class RaiseModule(torch.nn.Module):
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+      if x.numel() > 0:
+        raise RuntimeError('PRIVATE_SENTINEL')
+      return x
+  scripted = torch.jit.script(RaiseModule())
+  first = prepare(scripted)
+  second = prepare(scripted)
+  assert first == second
+  assert sum(n.kind() == 'ifed::failure_location' for n in _nodes(scripted.forward.graph)) == 1
+  buffer = io.BytesIO()
+  torch.jit.save(scripted, buffer)
+  buffer.seek(0)
+  restored = torch.jit.load(buffer)
+  with pytest.raises(torch.jit.Error):
+    restored(torch.ones(1))
+
+
+def test_public_context_rendering_and_invalid_metadata():
+  from ifed._failures import safe_context, decode_context
+  field = {'kind': 'SOURCE_OUTPUT', 'dataset': None, 'name': 'x'}
+  observation = {'field': field, 'expected': None, 'actual': {'dtype': 'FLOAT32', 'shape': [123, 4]}}
+  context = {'location': {'file': 'plan.py', 'function': 'source', 'line': 12}, 'fields': [observation]}
+  error = AgentExecutionError('SOURCE_ROW_COUNT_MISMATCH', 'SOURCE_PREPARATION', context)
+  assert 'plan.py:12' in str(error)
+  assert 'float32[123, 4]' in str(error)
+  report = {'reason': error.reason, 'stage': error.stage, 'count': 100, 'location': context['location'],
+            'fields': [field], 'examples': [{'fields': [observation], 'count': 20}], 'otherCount': 80}
+  counts = diagnostic_counts([report])
+  assert len(counts) == 1 and counts[0][1] == 100
+  assert 'Other variations: 80' in counts[0][0]
+  assert 'Example (20 reports)' in counts[0][0]
+  assert safe_context(dict(context, location={'file': '/private/plan.py', 'function': 'source', 'line': 1})) is None
+  assert safe_context(dict(context, fields=[observation] * 9)) is None
+  assert decode_context('{"fields":[{"field":[]}]}') is None

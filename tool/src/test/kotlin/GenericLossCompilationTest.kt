@@ -218,7 +218,7 @@ if __name__ == "__main__":
     val configJson = zip.getInputStream(configEntry).bufferedReader().readText()
     zip.close()
 
-    assertFalse(configJson.contains("\"loss\""),
+    assertFalse(org.jetbrains.ifed.common.serialize.jsonMapper().readTree(configJson).has("loss"),
       "Config JSON must not contain a 'loss' key, but got: $configJson")
     assertTrue(configJson.contains("\"Iris\""),
       "Config JSON must reference 'Iris' dataset, but got: $configJson")

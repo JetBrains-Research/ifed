@@ -1,5 +1,5 @@
 import argparse
-from typing import Any, type_check_only
+from typing import Any, Callable, type_check_only
 
 from ifed.task import FederatedDataset
 
@@ -49,6 +49,7 @@ class _SubmitOptions(_SessionOptions):
 
 @type_check_only
 class _IfedNamespace(argparse.Namespace):
+  debug: bool
   datastore: _DatastoreOptions
   submit: _SubmitOptions
   session: _SessionOptions
@@ -60,3 +61,9 @@ class _ParsedArgs(argparse.Namespace):
 
 
 def parse_args(parser: argparse.ArgumentParser | None = None, argv: list[str] | None = None) -> _ParsedArgs: ...
+
+
+def run(main: Callable[[_ParsedArgs], int | None], *, parser: argparse.ArgumentParser | None = None,
+        argv: list[str] | None = None) -> int: ...
+
+def print_error(error: str | BaseException, *, server: str | None = None, debug: bool = False) -> None: ...

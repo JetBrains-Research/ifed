@@ -53,14 +53,20 @@ def test_remote_arguments_reach_submission(scaffold, monkeypatch):
                                  attach_to=None, keep=False, cancel_on_exit=True, device="auto", progress="auto")
 
 
-def test_omitted_options_preserve_sdk_defaults(scaffold):
-  args = scaffold.parse_args(["--server", "prod"])
+def test_omitted_options_preserve_sdk_defaults(scaffold, monkeypatch):
+  received = []
+  monkeypatch.setattr(scaffold, "execute", received.append)
+  assert scaffold.main(["--server", "prod"]) == 0
+  args = received[0]
   assert scaffold.datastore(args) == ifed.FederatedDatastore(server="prod")
   assert args.ifed.submit["metrics"] is None and args.ifed.submit["metrics_project"] is None
 
 
-def test_local_cardinality_controls_agent_count(scaffold):
-  store = scaffold.datastore(scaffold.parse_args(["--cardinality", "3"]))
+def test_local_cardinality_controls_agent_count(scaffold, monkeypatch):
+  received = []
+  monkeypatch.setattr(scaffold, "execute", received.append)
+  assert scaffold.main(["--cardinality", "3"]) == 0
+  store = scaffold.datastore(received[0])
   assert isinstance(store, ifed.LocalDatastore)
   assert len(store.agents()) == 3
 
@@ -71,7 +77,7 @@ def test_local_cardinality_controls_agent_count(scaffold):
 ])
 def test_remote_settings_are_not_silently_ignored_locally(scaffold, options):
   with pytest.raises(SystemExit) as error:
-    scaffold.datastore(scaffold.parse_args(options))
+    scaffold.main(options)
   assert error.value.code == 2
 
 
@@ -82,5 +88,5 @@ def test_remote_settings_are_not_silently_ignored_locally(scaffold, options):
 ])
 def test_malformed_options_fail_at_argument_parsing(scaffold, options):
   with pytest.raises(SystemExit) as error:
-    scaffold.parse_args(options)
+    scaffold.main(options)
   assert error.value.code == 2

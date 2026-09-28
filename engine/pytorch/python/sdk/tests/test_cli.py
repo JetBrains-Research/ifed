@@ -36,7 +36,7 @@ def test_groups_forward_directly_to_the_existing_signatures():
 
 def test_attributes_and_mapping_entries_stay_in_sync():
   args = cli.parse_args(argv=[])
-  for group in vars(args.ifed).values():
+  for group in (args.ifed.datastore, args.ifed.submit, args.ifed.session):
     for key, value in group.items():
       assert getattr(group, key) == value
     assert not hasattr(group, "missing")

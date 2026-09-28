@@ -1,7 +1,7 @@
 package org.jetbrains.ifed.assigner.api.http
 
 import org.jetbrains.ifed.common.std.NoArg
-import org.jetbrains.ifed.engine.api.common.FailureReason
+import org.jetbrains.ifed.engine.api.common.*
 import org.jetbrains.ifed.engine.api.common.ExecutionStage
 
 /**
@@ -43,6 +43,7 @@ data class AgentAbort(
   val timestamp: Long,
   val reason: FailureReason?,
   val stage: ExecutionStage?,
+  val context: FailureContext?,
 ) {
   companion object {
     /** Maximum length of the [agentId] field — enforced by the server. */
@@ -102,16 +103,64 @@ data class TaskErrorStats(
 )
 
 @NoArg
+data class FailureExample(val fields: List<FieldObservation>, val count: Int)
+
+@NoArg
 data class FailureCount(
   val reason: FailureReason,
   val stage: ExecutionStage,
   val count: Int,
-)
+  val location: SourceLocation?,
+  val fields: List<DiagnosticField>?,
+  val examples: List<FailureExample>?,
+  val otherCount: Int?,
+  val overflow: Boolean?,
+) {
+  constructor(reason: FailureReason, stage: ExecutionStage, count: Int) :
+    this(reason, stage, count, null, emptyList(), emptyList(), count, false)
 
-fun mergeFailureCounts(counts: List<FailureCount>): List<FailureCount> =
-  counts.groupBy { it.reason to it.stage }.map { (key, values) ->
-    FailureCount(key.first, key.second, values.sumOf { it.count })
+  companion object {
+    const val MAX_GROUPS = 64
+    const val MAX_EXAMPLES = 3
+
+    fun report(reason: FailureReason, stage: ExecutionStage, context: FailureContext?): FailureCount {
+      val safe = context?.takeIf { it.valid() }?.canonical()
+      val observations = safe?.fields.orEmpty()
+      return FailureCount(reason, stage, 1, safe?.location, observations.map { it.field },
+        if (observations.isEmpty()) emptyList() else listOf(FailureExample(observations, 1)),
+        if (observations.isEmpty()) 1 else 0, false)
+    }
+  }
+}
+
+private data class FailureGroupKey(
+  val reason: FailureReason,
+  val stage: ExecutionStage,
+  val location: SourceLocation?,
+  val fields: List<DiagnosticField>,
+) {
+  fun order(): String = listOf(reason.name, stage.name, location?.file.orEmpty(), location?.function.orEmpty(),
+    location?.line?.toString().orEmpty(), fields.joinToString("|") { it.key() }).joinToString(";")
+}
+
+fun mergeFailureCounts(counts: List<FailureCount>): List<FailureCount> {
+  var overflow = counts.filter { it.overflow == true }.sumOf { it.count }
+  val groups = counts.filter { it.overflow != true }.groupBy {
+    FailureGroupKey(it.reason, it.stage, it.location, it.fields.orEmpty().sortedBy { field -> field.key() })
+  }.entries.sortedBy { it.key.order() }
+  overflow += groups.drop(FailureCount.MAX_GROUPS).sumOf { entry -> entry.value.sumOf { it.count } }
+  val retained = groups.take(FailureCount.MAX_GROUPS).map { (key, values) ->
+    val total = values.sumOf { it.count }
+    // Keeping the smallest keys makes merging pruned summaries associative and their retained counts exact.
+    val examples = values.flatMap { it.examples.orEmpty() }.groupBy { it.fields.sortedBy { field -> field.field.key() } }
+      .entries.sortedBy { encodeFailureContext(FailureContext(null, it.key)) }.take(FailureCount.MAX_EXAMPLES)
+      .map { FailureExample(it.key, it.value.sumOf { example -> example.count }) }
+    FailureCount(key.reason, key.stage, total, key.location, key.fields, examples,
+      total - examples.sumOf { it.count }, false)
   }.sortedWith(compareByDescending<FailureCount> { it.count }.thenBy { it.reason.name }.thenBy { it.stage.name })
+  return if (overflow == 0) retained else retained +
+    FailureCount(FailureReason.UNKNOWN, ExecutionStage.UNKNOWN, overflow, null, emptyList(), emptyList(), overflow, true)
+}
 
 fun FailureReason.category(): ErrorCategory? = when (this) {
   FailureReason.UNKNOWN -> null

@@ -338,6 +338,8 @@ class AgentRuntimeErrorReportingTest {
       val task = createTestTask(taskId = "task-sanit")
       // Use a sensitive message to prove it is never embedded in the report.
       val rawMessage = "cannot read file /home/alice/secret.txt"
+      val context = FailureContext(SourceLocation("plan.py", "source", 12), listOf(FieldObservation(
+        DiagnosticField(DiagnosticSubject.SOURCE_OUTPUT, null, "x"), null, TensorDescription(DiagnosticType.FLOAT32, listOf(123, 4)))))
 
       var assignCallCount = 0
       coEvery { assigner.assign(any()) } coAnswers {
@@ -348,7 +350,7 @@ class AgentRuntimeErrorReportingTest {
       val capturedReports = captureReports(assigner)
       coEvery { executor.start() } just Runs
       coEvery { executor.execute(task, any()) } throws ExecutionFailure(
-        FailureReason.SOURCE_ROW_COUNT_MISMATCH, ExecutionStage.SOURCE_PREPARATION, RuntimeException(rawMessage))
+        FailureReason.SOURCE_ROW_COUNT_MISMATCH, ExecutionStage.SOURCE_PREPARATION, RuntimeException(rawMessage), context)
       coEvery { history.append(match { it.type == TaskEventType.FAILURE }) } coAnswers {
         done.complete(Unit)
       }
@@ -364,6 +366,7 @@ class AgentRuntimeErrorReportingTest {
       assertEquals(ErrorCategory.INVALID_CONFIG, report.category)
       assertEquals(FailureReason.SOURCE_ROW_COUNT_MISMATCH, report.reason)
       assertEquals(ExecutionStage.SOURCE_PREPARATION, report.stage)
+      assertEquals(context, report.context)
       assertTrue(!jsonMapper().writeValueAsString(AgentAbortBatch(listOf(report))).contains(rawMessage))
       // The data class has no `message` field — compile-time guarantee via signature below.
       val fieldNames = AgentAbort::class.java.declaredFields.map { it.name }.toSet()

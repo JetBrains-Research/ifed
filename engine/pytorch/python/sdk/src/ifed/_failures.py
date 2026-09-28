@@ -1,5 +1,8 @@
 """Closed, privacy-safe agent failure catalog; checked against the JVM catalog in tests."""
 
+import json
+import re
+
 REASONS = {
   'UNKNOWN': ('The failure cause is unknown.', 'Inspect local agent diagnostics.'),
   'MODEL_CONTRACT_INVALID': ('The model is missing a required execution method.', 'Recompile the plan with a compatible SDK.'),
@@ -9,6 +12,7 @@ REASONS = {
   'TOKENIZER_INPUT_INVALID': ('Tokenizer input is invalid.', 'Check tokenizer input types and UTF-8 encoding.'),
   'TOKENIZER_ENCODING_FAILED': ('The tokenizer could not encode its input.', 'Check tokenizer compatibility and input preparation.'),
   'TOKENIZER_INTERNAL_ERROR': ('The tokenizer failed internally.', 'Check local diagnostics and the installed agent build.'),
+  'DATASET_FIELD_INVALID': ('A dataset field does not match the task schema.', 'Check the declared field type and shape.'),
   'DATASET_TENSOR_INVALID': ('A dataset tensor is unsupported.', 'Use dense CPU tensors with resolved views.'),
   'DATASET_STORAGE_INVALID': ('Dataset tensor storage is invalid.', 'Check dataset tensor construction.'),
   'DATASET_MASK_INVALID': ('A dataset mask is invalid.', 'Use a boolean mask matching the dataset rows.'),
@@ -38,28 +42,135 @@ STAGES = {
 }
 
 
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]{0,127}\Z")
+_TYPES = {"FLOAT16", "BFLOAT16", "FLOAT32", "FLOAT64", "INT8", "INT16", "INT32", "INT64", "UINT8", "BOOL", "STRING", "UNKNOWN"}
+
+
+def _tensor(value):
+  if value is None:
+    return None
+  if not isinstance(value, dict) or value.get("dtype") not in _TYPES:
+    raise ValueError()
+  shape = value.get("shape")
+  if shape is not None and (not isinstance(shape, list) or len(shape) > 16
+                            or any(type(n) is not int or n < 0 or n > 2**63 - 1 for n in shape)):
+    raise ValueError()
+  return {"dtype": value["dtype"], "shape": shape}
+
+
+def safe_context(value):
+  if not isinstance(value, dict):
+    return None
+  try:
+    location = value.get("location")
+    if location is not None:
+      file, function, line = location["file"], location["function"], location["line"]
+      if (not isinstance(file, str) or len(file) > 256 or
+          any(p in (".", "..") or not re.fullmatch(r"[A-Za-z0-9_.-]+", p) for p in file.split("/")) or
+          not isinstance(function, str) or not _NAME.fullmatch(function) or type(line) is not int or not 1 <= line <= 10_000_000):
+        return None
+      location = {"file": file, "function": function, "line": line}
+    fields = value.get("fields", [])
+    if not isinstance(fields, list) or len(fields) > 8:
+      return None
+    cleaned = []
+    for item in fields:
+      field = item["field"]
+      kind, dataset, name = field["kind"], field.get("dataset"), field["name"]
+      if kind not in ("DATASET_FIELD", "SOURCE_OUTPUT") or not isinstance(name, str) or not _NAME.fullmatch(name):
+        return None
+      if dataset is not None and (not isinstance(dataset, str) or not _NAME.fullmatch(dataset) or kind == "SOURCE_OUTPUT"):
+        return None
+      cleaned.append({"field": {"kind": kind, "dataset": dataset, "name": name},
+                      "expected": _tensor(item.get("expected")), "actual": _tensor(item.get("actual"))})
+    cleaned.sort(key=lambda item: _field_key(item["field"]))
+    if len({_field_key(item["field"]) for item in cleaned}) != len(cleaned):
+      return None
+    return {"location": location, "fields": cleaned}
+  except (KeyError, TypeError, ValueError):
+    return None
+
+
+def decode_context(value):
+  try:
+    return safe_context(json.loads(value)) if len(value) <= 32768 else None
+  except (TypeError, ValueError):
+    return None
+
+
+def _field_key(field):
+  return field["kind"], field.get("dataset") or "", field["name"]
+
+
+def _field_label(field):
+  return (f'source["{field["name"]}"]' if field["kind"] == "SOURCE_OUTPUT"
+          else ".".join(filter(None, (field.get("dataset"), field["name"]))))
+
+
+def _tensor_text(tensor):
+  if tensor is None:
+    return "unavailable"
+  shape = "?" if tensor["shape"] is None else ", ".join(map(str, tensor["shape"]))
+  return f'{tensor["dtype"].lower()}[{shape}]'
+
+
+def _observation_text(item):
+  expected = f'expected {_tensor_text(item["expected"])}, ' if item["expected"] is not None else ""
+  return f'{_field_label(item["field"])}: {expected}{_tensor_text(item["actual"])}'
+
+
+def _location_text(location):
+  return f'Location: {location["file"]}:{location["line"]} — {location["function"]}()'
+
+
 class AgentExecutionError(RuntimeError):
-  def __init__(self, reason: str, stage: str):
+  def __init__(self, reason: str, stage: str, context=None):
     self.reason = reason if reason in REASONS else "UNKNOWN"
     self.stage = stage if stage in STAGES else "UNKNOWN"
+    self.context = safe_context(context)
     self.description, self.hint = REASONS[self.reason]
-    super().__init__(f"{self.description} Last confirmed stage: {STAGES[self.stage]}. {self.hint}")
+    details = []
+    if self.context:
+      if self.context["location"]:
+        details.append(_location_text(self.context["location"]))
+      details.extend(_observation_text(item) for item in self.context["fields"])
+    super().__init__(f"{self.description} Last confirmed stage: {STAGES[self.stage]}. {self.hint}" +
+                     ("\n" + "\n".join(details) if details else ""))
 
 
 def diagnostic_counts(reports):
   counts = {}
   if not isinstance(reports, list):
     return ()
-  for report in reports:
+  for report in reports[:65]:
     if not isinstance(report, dict):
       continue
     count = report.get("count")
     if type(count) is not int or count <= 0:
       continue
+    if report.get("overflow") is True:
+      counts["Other diagnostic groups"] = counts.get("Other diagnostic groups", 0) + count
+      continue
     reason, stage = report.get("reason"), report.get("stage")
     reason = reason if isinstance(reason, str) and reason in REASONS else "UNKNOWN"
     stage = stage if isinstance(stage, str) and stage in STAGES else "UNKNOWN"
-    key = (reason, stage)
-    counts[key] = counts.get(key, 0) + count
-  return tuple((f"{reason}: {REASONS[reason][0]} Last confirmed stage: {STAGES[stage]}. {REASONS[reason][1]}", count)
-               for (reason, stage), count in sorted(counts.items()))
+    label = f"{reason}: {REASONS[reason][0]} Last confirmed stage: {STAGES[stage]}. {REASONS[reason][1]}"
+    refs = report.get("fields") or []
+    context = safe_context({"location": report.get("location"), "fields": [{"field": f} for f in refs]}) if isinstance(refs, list) else None
+    if context:
+      if context["location"]:
+        label += "\n" + _location_text(context["location"])
+      if context["fields"]:
+        label += "\nFields: " + ", ".join(_field_label(item["field"]) for item in context["fields"])
+      examples = report.get("examples") or []
+      for example in examples[:3] if isinstance(examples, list) else []:
+        if not isinstance(example, dict) or type(example.get("count")) is not int or example["count"] <= 0:
+          continue
+        detail = safe_context({"fields": example.get("fields")})
+        if detail and [item["field"] for item in detail["fields"]] == [item["field"] for item in context["fields"]]:
+          label += f'\nExample ({example["count"]} reports): ' + "; ".join(_observation_text(item) for item in detail["fields"])
+      other = report.get("otherCount")
+      if examples and type(other) is int and other > 0:
+        label += f"\nOther variations: {other} reports"
+    counts[label] = counts.get(label, 0) + count
+  return tuple(sorted(counts.items()))

@@ -2,6 +2,7 @@ package org.jetbrains.ifed.tool
 
 import org.jetbrains.ifed.assigner.api.http.ErrorCategory
 import org.jetbrains.ifed.assigner.api.http.FailureCount
+import org.jetbrains.ifed.engine.api.common.FieldObservation
 import org.jetbrains.ifed.assigner.api.http.TaskErrorStats
 
 /**
@@ -36,7 +37,24 @@ fun renderPlainErrorSummary(
   diagnosticLines(errors.diagnostics.orEmpty()).forEach(out)
 }
 
-internal fun diagnosticLines(diagnostics: List<FailureCount>): List<String> = diagnostics.flatMap {
-  listOf("  ${it.reason.name}: ${it.count} — ${it.reason.description}",
-    "    Last confirmed stage: ${it.stage.description}. ${it.reason.hint}")
+internal fun diagnosticLines(diagnostics: List<FailureCount>): List<String> = diagnostics.flatMap { group ->
+  if (group.overflow == true) listOf("  Other diagnostic groups: ${group.count}")
+  else buildList {
+    add("  ${group.reason.name}: ${group.count} — ${group.reason.description}")
+    add("    Last confirmed stage: ${group.stage.description}. ${group.reason.hint}")
+    group.location?.let { add("    Location: ${it.file}:${it.line} — ${it.function}()") }
+    if (!group.fields.isNullOrEmpty()) add("    Fields: ${group.fields.orEmpty().joinToString { it.label() }}")
+    group.examples.orEmpty().forEach { example ->
+      add("    Example (${example.count} reports): ${example.fields.joinToString("; ") { observationText(it) }}")
+    }
+    if (group.examples.orEmpty().isNotEmpty() && (group.otherCount ?: 0) > 0) {
+      add("    Other variations: ${group.otherCount} reports")
+    }
+  }
+}
+
+private fun observationText(value: FieldObservation): String = buildString {
+  append(value.field.label()).append(": ")
+  value.expected?.let { append("expected ").append(it.display()).append(", ") }
+  append(value.actual?.display() ?: "unavailable")
 }

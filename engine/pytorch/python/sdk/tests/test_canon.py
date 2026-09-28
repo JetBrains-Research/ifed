@@ -23,6 +23,9 @@ def test_config_json_matches(compiled):
     actual = json.load(f)
   with open(os.path.join(FIXTURES, "canon_config.json")) as f:
     expected = json.load(f)
+  diagnostics = actual.pop("diagnostics")
+  assert diagnostics["locations"]
+  assert {location["file"] for location in diagnostics["locations"].values()} == {"canon_plan.py"}
   assert actual == expected
 
 

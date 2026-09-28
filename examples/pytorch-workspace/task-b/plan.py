@@ -8,7 +8,10 @@ from iris_shared import Iris, datastore
 def main(argv=None):
   parser = argparse.ArgumentParser()
   parser.set_defaults(population="/hive", iterations=2)
-  args = ifed.cli.parse_args(parser, argv)
+  return ifed.cli.run(execute, parser=parser, argv=argv)
+
+
+def execute(args):
   torch.manual_seed(42)
   net = nn.Sequential(nn.Linear(4, 16), nn.ReLU(), nn.Linear(16, 3))
   plan = ifed.build_train(net=net, source=Iris, target="species", loss=ifed.Loss.cross_entropy,
@@ -20,4 +23,4 @@ def main(argv=None):
   print("task-b loss:", state.metrics.overall("loss"))
 
 if __name__ == "__main__":
-  main(sys.argv[1:])
+  raise SystemExit(main(sys.argv[1:]))

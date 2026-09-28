@@ -218,7 +218,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
       countsByCategory = countsByCategory,
       distinctAgentIds = distinctAgentIds,
       diagnostics = mergeFailureCounts(errorReports.map {
-        FailureCount(it.reason ?: FailureReason.UNKNOWN, it.stage ?: ExecutionStage.UNKNOWN, 1)
+        FailureCount.report(it.reason ?: FailureReason.UNKNOWN, it.stage ?: ExecutionStage.UNKNOWN, it.context)
       }),
     )
   }

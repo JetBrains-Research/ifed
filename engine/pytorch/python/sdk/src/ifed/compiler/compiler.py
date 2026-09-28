@@ -88,6 +88,8 @@ class Compiler:
 
       analysis = analyze(model)
       scripted = jit_script(transpile(model, analysis=analysis))
+      from ifed.compiler.diagnostics import prepare as prepare_diagnostics
+      analysis.config_json["diagnostics"] = prepare_diagnostics(scripted, self.input_dir)
       buf = io.BytesIO()
       jit_save(scripted, buf)
       model_pt = os.path.join(agent_dir, "model.pt")

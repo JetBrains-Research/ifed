@@ -47,11 +47,13 @@ object TrackedCrashWorker {
 class TrackedExecutionTest {
   @Test
   fun `typed failure survives dispatch and never includes private exception data`(@TempDir dir: Path) = runBlocking {
+    val context = FailureContext(SourceLocation("plan.py", "source", 42), listOf(FieldObservation(
+      DiagnosticField(DiagnosticSubject.SOURCE_OUTPUT, null, "x"), null, TensorDescription(DiagnosticType.FLOAT32, listOf(123, 4)))))
     val service = object : AbstractEngineService() {
       override suspend fun handle(request: ExecuteRequest): ByteArray = withContext(Dispatchers.IO) {
         ExecutionProgress.report(ExecutionStage.SOURCE_PREPARATION)
         throw ExecutionFailure(FailureReason.SOURCE_ROW_COUNT_MISMATCH, ExecutionStage.SOURCE_PREPARATION,
-          IllegalArgumentException("PRIVATE_SENTINEL /private/dataset?token=secret"))
+          IllegalArgumentException("PRIVATE_SENTINEL /private/dataset?token=secret"), context)
       }
     }
     val events = service.executeTracked(ExecuteRequest.getDefaultInstance()).toList()
@@ -63,6 +65,7 @@ class TrackedExecutionTest {
       assertEquals(FailureReason.SOURCE_ROW_COUNT_MISMATCH, error.reason)
       assertEquals(ExecutionStage.SOURCE_PREPARATION, error.stage)
       assertNull(error.cause)
+      assertEquals(context, error.context)
     }
   }
 

@@ -108,9 +108,12 @@ def datastore(options):
 def main(argv: list) -> int:
   parser = argparse.ArgumentParser(description="Text training with resumable sessions")
   parser.set_defaults(population="/hive", iterations=ITERATIONS)
-  args = ifed.cli.parse_args(parser, argv[1:])
+  return ifed.cli.run(execute, parser=parser, argv=argv[1:])
+
+
+def execute(args):
   if args.ifed.datastore.gpu is True:
-    parser.error("this example traces remote models on CPU; use --no-gpu")
+    raise ValueError("this example traces remote models on CPU; use --no-gpu")
   store = datastore(args.ifed.datastore)
   device = args.ifed.session.device
   if device == "auto":

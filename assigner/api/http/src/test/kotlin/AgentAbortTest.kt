@@ -42,6 +42,7 @@ class AgentAbortTest {
       timestamp = 1_700_000_000_000L,
       reason = FailureReason.UNKNOWN,
       stage = ExecutionStage.UNKNOWN,
+      context = null,
     )
 
     val json = mapper.writeValueAsString(original)
@@ -63,6 +64,7 @@ class AgentAbortTest {
       timestamp = 12345L,
       reason = FailureReason.UNKNOWN,
       stage = ExecutionStage.UNKNOWN,
+      context = null,
     )
 
     val json = mapper.writeValueAsString(report)
@@ -85,6 +87,7 @@ class AgentAbortTest {
       population = "pop", phase = ErrorPhase.UPLOAD, category = ErrorCategory.UNKNOWN, timestamp = 0L,
       reason = FailureReason.UNKNOWN,
       stage = ExecutionStage.UNKNOWN,
+      context = null,
     )
     val json = mapper.writeValueAsString(report)
     assert(json.contains("\"UPLOAD\"")) { "Expected enum name UPLOAD in json, got: $json" }
@@ -98,6 +101,7 @@ class AgentAbortTest {
         population = "pop", phase = phase, category = ErrorCategory.UNKNOWN, timestamp = 0L,
         reason = FailureReason.UNKNOWN,
         stage = ExecutionStage.UNKNOWN,
+        context = null,
       )
       val json = mapper.writeValueAsString(report)
       val roundTripped: AgentAbort = mapper.readValue(json)
@@ -113,6 +117,7 @@ class AgentAbortTest {
         population = "pop", phase = ErrorPhase.FEDERATE, category = cat, timestamp = 0L,
         reason = FailureReason.UNKNOWN,
         stage = ExecutionStage.UNKNOWN,
+        context = null,
       )
       val json = mapper.writeValueAsString(report)
       val roundTripped: AgentAbort = mapper.readValue(json)
@@ -136,6 +141,7 @@ class AgentAbortTest {
         timestamp = n * 1000L,
         reason = FailureReason.UNKNOWN,
         stage = ExecutionStage.UNKNOWN,
+        context = null,
       )
     }
     val batch = AgentAbortBatch(entries)

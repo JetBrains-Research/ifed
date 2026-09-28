@@ -101,6 +101,7 @@ class FederatedIterationWorkflowErrorReportingTest {
         timestamp = System.currentTimeMillis(),
         reason = FailureReason.UNKNOWN,
         stage = ExecutionStage.UNKNOWN,
+      context = null,
     )
 
     // ---- Test 1: single report accumulated in child workflow --------------
@@ -126,10 +127,14 @@ class FederatedIterationWorkflowErrorReportingTest {
         testEnv.sleep(Duration.ofSeconds(2))
 
         val childStub = findIterationWorkflow(testEnv)
-        childStub.abort(makeReport(agentId = "agent-a"))
+        val context = FailureContext(SourceLocation("plan.py", "source", 12), listOf(FieldObservation(
+            DiagnosticField(DiagnosticSubject.SOURCE_OUTPUT, null, "x"), null, TensorDescription(DiagnosticType.FLOAT32, listOf(123, 4)))))
+        childStub.abort(makeReport(agentId = "agent-a").copy(context = context))
         testEnv.sleep(Duration.ofSeconds(1))
 
         val iterStats = childStub.getAbortStats()
+        assertEquals(context.location, iterStats.diagnostics!!.single().location)
+        assertEquals(context.fields, iterStats.diagnostics!!.single().examples!!.single().fields)
         assertEquals(1, iterStats.totalReports)
         assertEquals(1, iterStats.distinctFailedAgents)
         assertTrue(iterStats.countsByPhase.containsKey(ErrorPhase.FEDERATE))

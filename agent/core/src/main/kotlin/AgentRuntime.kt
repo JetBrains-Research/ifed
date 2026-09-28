@@ -604,6 +604,7 @@ class AgentRuntime(
       timestamp = System.currentTimeMillis(),
       reason = diagnostic?.reason ?: FailureReason.UNKNOWN,
       stage = diagnostic?.stage ?: ExecutionStage.UNKNOWN,
+      context = diagnostic?.context?.takeIf { it.valid() }?.canonical(),
     )
     try {
       assigner.abort(AgentAbortBatch(listOf(report)))

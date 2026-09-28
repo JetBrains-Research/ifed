@@ -1,6 +1,6 @@
 package org.jetbrains.ifed.assigner.service
 
-import org.jetbrains.ifed.engine.api.common.ExecutionStage
+import org.jetbrains.ifed.engine.api.common.*
 import org.jetbrains.ifed.engine.api.common.FailureReason
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
@@ -99,6 +99,7 @@ class AbortEndpointTest {
         timestamp = timestamp,
         reason = FailureReason.UNKNOWN,
         stage = ExecutionStage.UNKNOWN,
+      context = null,
     )
 
     private suspend fun postGzipBatch(batch: AgentAbortBatch): HttpResponse {
@@ -116,6 +117,29 @@ class AbortEndpointTest {
         return client.post("${baseUrl()}/assigner/v2/task:abort") {
             contentType(ContentType.Application.Json)
             setBody(json)
+        }
+    }
+
+    @Test
+    fun `accepts public context and rejects unsafe or unknown context fields`() = runTest {
+        val context = FailureContext(SourceLocation("plan.py", "source", 12), listOf(FieldObservation(
+            DiagnosticField(DiagnosticSubject.DATASET_FIELD, "Iris", "features"),
+            TensorDescription(DiagnosticType.FLOAT32, listOf(4)), TensorDescription(DiagnosticType.INT64, listOf(3)))))
+        assertEquals(HttpStatusCode.NoContent, postRawJsonBatch(AgentAbortBatch(listOf(makeReport().copy(context = context)))).status)
+        val base = mapper.valueToTree<com.fasterxml.jackson.databind.node.ObjectNode>(makeReport().copy(context = context))
+        val variants = listOf(
+            base.deepCopy().also { (it.path("context").path("location") as com.fasterxml.jackson.databind.node.ObjectNode).put("file", "/private/SECRET") },
+            base.deepCopy().also { (it.path("context") as com.fasterxml.jackson.databind.node.ObjectNode).put("message", "SECRET") },
+            base.deepCopy().also { (it.path("context").path("fields")[0].path("actual") as com.fasterxml.jackson.databind.node.ObjectNode).putArray("shape").add(-1) },
+            base.deepCopy().also { (it.path("context").path("fields")[0].path("actual") as com.fasterxml.jackson.databind.node.ObjectNode).put("dtype", 1) },
+        )
+        for (variant in variants) {
+            val response = client.post("${baseUrl()}/assigner/v2/task:abort") {
+                contentType(ContentType.Application.Json)
+                setBody("{\"entries\":[$variant]}")
+            }
+            assertEquals(HttpStatusCode.BadRequest, response.status)
+            assertTrue(!response.bodyAsText().contains("SECRET"))
         }
     }
 

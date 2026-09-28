@@ -26,6 +26,7 @@ enum class FailureReason(val description: String, val hint: String) {
   TOKENIZER_INPUT_INVALID("Tokenizer input is invalid.", "Check tokenizer input types and UTF-8 encoding."),
   TOKENIZER_ENCODING_FAILED("The tokenizer could not encode its input.", "Check tokenizer compatibility and input preparation."),
   TOKENIZER_INTERNAL_ERROR("The tokenizer failed internally.", "Check local diagnostics and the installed agent build."),
+  DATASET_FIELD_INVALID("A dataset field does not match the task schema.", "Check the declared field type and shape."),
   DATASET_TENSOR_INVALID("A dataset tensor is unsupported.", "Use dense CPU tensors with resolved views."),
   DATASET_STORAGE_INVALID("Dataset tensor storage is invalid.", "Check dataset tensor construction."),
   DATASET_MASK_INVALID("A dataset mask is invalid.", "Use a boolean mask matching the dataset rows."),
@@ -42,12 +43,14 @@ enum class FailureReason(val description: String, val hint: String) {
 interface DiagnosedFailure {
   val reason: FailureReason
   val stage: ExecutionStage
+  val context: FailureContext? get() = null
 }
 
 class ExecutionFailure(
   override val reason: FailureReason,
   override val stage: ExecutionStage,
   cause: Throwable? = null,
+  override val context: FailureContext? = null,
 ) : RuntimeException(reason.description, cause), DiagnosedFailure
 
 fun Throwable.diagnosedFailure(): DiagnosedFailure? =

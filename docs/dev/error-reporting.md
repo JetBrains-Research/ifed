@@ -2,7 +2,7 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Dev](README.md) / Error reporting
 
-Agents report failures using closed category, phase, reason, and execution-stage codes plus task/agent identifiers. Reports contain no exception text or stack traces. The server aggregates category counts and `(reason, stage)` counts per iteration and task; CLI and Python SDK render descriptions and recovery hints from a fixed catalog.
+Agents report failures using closed category, phase, reason, and execution-stage codes plus task/agent identifiers. Reports contain no exception text or stack traces. Optional context contains task-declared field/output names, types, shapes, and original source locations. The server aggregates category counts and diagnostic groups per iteration and task; CLI and Python SDK render descriptions and recovery hints from a fixed catalog.
 
 ## Categories
 
@@ -61,7 +61,7 @@ Native validation records a reason code before throwing, so TorchScript exceptio
 wrapping cannot replace it with arbitrary plan text. Each training call resets
 its reason. JNI returns only the reason; native stage callbacks update the worker.
 The Python ABI exposes the last reason and stage, and the SDK raises
-`ifed.AgentExecutionError` with fixed `description` and `hint` properties.
+`ifed.AgentExecutionError` with fixed `description` and `hint` properties and validated `.context`.
 
 Agent federation uses `ExecuteTracked`, a gRPC stream carrying stage events and
 one final response. The parent retains the last received stage if the connection
@@ -74,8 +74,43 @@ existing unary RPC.
 Stages cover plan/model/state loading, dataset preparation/loading, source
 preparation, federation, training, evaluation, and output serialization. Unknown
 exceptions retain an unknown reason. Neither exception messages nor stdout are
-parsed to assign a detailed cause. Remote reports omit private dataset/field names,
-values, row counts, tensor shapes, paths, URLs, and machine measurements.
+parsed to assign a detailed cause. Remote reports omit values, undeclared private names,
+absolute paths, URLs, and machine measurements.
+
+## Public failure context
+
+`DATASET_FIELD_INVALID` identifies task-declared fields rejected during materialization
+or Kotlin record binding, with expected type/shape and the actual type/shape when known.
+Native source row-count failures identify statically declared output names and full
+runtime shapes, including row counts. Data-derived output names are excluded. Names
+are not inferred from arbitrary exception text or from transformed tensor lineage.
+
+Original Python file/function/line is recovered for explicit user raises and native
+validation failures with an available TorchScript call stack. Compiler-inserted markers
+run only on explicit raise paths. Kotlin uses stack frames belonging to the submitted
+plan. Source locations are best effort: generated wrappers, files outside the task root,
+and errors whose original location cannot be recovered omit the location. File paths
+in reports are relative, never absolute. An abrupt worker crash retains its last stage
+but cannot supply context that the worker never sent.
+
+A report contains at most eight field observations with shapes of rank at most 16.
+Reports group by reason, stage, original location, and canonical field references;
+dtype and shape differences do not create new groups. Each group retains at most three
+representative examples with exact counts and an `otherCount` of remaining reports.
+Examples use the smallest canonical keys, not the most frequent variants, so merging
+across iterations produces the same result regardless of arrival order. There are at
+most 64 named groups plus an overflow total. No report totals are lost to these caps.
+
+For example, 100 reports with different row counts appear once:
+
+```text
+SOURCE_ROW_COUNT_MISMATCH: 100 — Source outputs have inconsistent row counts.
+  Fields: source["x"], source["y"]
+  Example (20 reports): source["x"]: float32[123, 4]; source["y"]: int64[122]
+  Example (10 reports): source["x"]: float32[200, 4]; source["y"]: int64[199]
+  Example (5 reports): source["x"]: float32[300, 4]; source["y"]: int64[299]
+  Other variations: 65 reports
+```
 
 ## Phases
 
@@ -85,7 +120,7 @@ Failures carry a phase tag — `FEDERATE`, `PROPOSE`, `UPLOAD`, `SUBMIT` — ind
 
 1. **Agent side** — `AgentRuntime.recordFailure` on a per-iteration failure:
    - Calls `ErrorClassifier.classify(throwable)`.
-   - Builds a single-entry `AgentAbortBatch` containing `(taskId, iterationId, agentId, phase, category, reason, stage)`.
+   - Builds a single-entry `AgentAbortBatch` containing `(taskId, iterationId, agentId, phase, category, reason, stage, context)`.
    - Posts directly to `POST /assigner/v2/task:abort` via `AssignerApi.abort`.
    - Failures in the call are swallowed — error reporting must never destabilize the agent.
 2. **`TaskHistory.hasFailure`** gates retries — an agent emits at most **one** report per iteration.
@@ -96,7 +131,7 @@ Failures carry a phase tag — `FEDERATE`, `PROPOSE`, `UPLOAD`, `SUBMIT` — ind
      val countsByPhase: Map<Phase, Int>,
      val countsByCategory: Map<ErrorCategory, Int>,
      val distinctAgentIds: List<String>,
-     val diagnostics: List<FailureCount>?, // reason, stage, count
+     val diagnostics: List<FailureCount>?, // grouped reason, stage, context, examples and counts
    )
    ```
 5. The iteration signals its parent `FederatedTaskWorkflow.reportIterationAborts(stats)` during execution, with throttling, and sends the final aggregate when execution ends.
@@ -111,7 +146,7 @@ Failures carry a phase tag — `FEDERATE`, `PROPOSE`, `UPLOAD`, `SUBMIT` — ind
 
 ## Design constraint
 
-Only closed diagnostic codes cross the failure-report boundary; descriptions and hints are resolved locally. Unknown codes from a worker become `UNKNOWN`. The abort HTTP endpoint rejects unknown/numeric enum values, missing required fields, extra fields, and inconsistent reason/category pairs with fixed responses. Reports remain bounded by body, batch, and identifier limits.
+Only closed diagnostic codes and validated public context cross the failure-report boundary; descriptions and hints are resolved locally. Unknown codes from a worker become `UNKNOWN`. The abort HTTP endpoint rejects unknown/numeric enum values, missing required fields, extra fields, and inconsistent reason/category pairs with fixed responses. Reports remain bounded by body, batch, and identifier limits.
 
 Existing shared logs are a separate surface and are not attached to failure reports.
 Historical Temporal aborts without reason/stage remain readable as unknown; new HTTP reports require both fields.

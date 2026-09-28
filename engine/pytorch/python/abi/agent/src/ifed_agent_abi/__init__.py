@@ -36,6 +36,8 @@ def get_library():
   lib.get_last_training_reason.restype = ctypes.c_char_p
   lib.get_last_training_stage.argtypes = []
   lib.get_last_training_stage.restype = ctypes.c_char_p
+  lib.get_last_training_context.argtypes = []
+  lib.get_last_training_context.restype = ctypes.c_char_p
   lib.pytorch_gpu_device.argtypes = []
   lib.pytorch_gpu_device.restype = ctypes.c_char_p
   lib.pytorch_gpu_device_name.argtypes = []

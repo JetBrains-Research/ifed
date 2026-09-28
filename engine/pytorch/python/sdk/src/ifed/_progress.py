@@ -146,7 +146,7 @@ class _Snapshot:
     if links:
       body += '<div class="ifed-progress-links">' + "".join(links) + "</div>"
     if self.warnings or self.diagnostics:
-      counts = "".join(f'<div>{html.escape(category)}: {count}</div>' for category, count in self.warnings + self.diagnostics)
+      counts = "".join(f'<div>{html.escape(category).replace(chr(10), '<br>')}: {count}</div>' for category, count in self.warnings + self.diagnostics)
       body += (f'<details class="ifed-progress-warnings"><summary>Warnings ({sum(count for _, count in self.warnings)})</summary>'
                f'<div class="ifed-progress-warning-counts">{counts}</div></details>')
     identity = f' id="{display_id}"' if display_id else ""

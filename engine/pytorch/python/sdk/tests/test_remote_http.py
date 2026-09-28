@@ -110,6 +110,7 @@ def test_json_does_not_retry_a_non_retriable_status(stub_server, status):
   with pytest.raises(DriverError) as excinfo:
     driver.status("task-1")
   assert excinfo.value.status == status
+  assert excinfo.value.url == stub_server.endpoint + "/driver/v1/tasks/task-1"
   assert len(stub_server.requests) == 1
 
 

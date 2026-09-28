@@ -134,7 +134,7 @@ def upload(storage: dict, path: str, upload_uri: str) -> str:
       request = urllib.request.Request(url, data=body, headers=headers, method="PUT")
       return _read(request, ARTIFACT_TIMEOUT)
 
-  _with_retry("PUT " + safe_uri(url), send)
+  _with_retry("PUT " + safe_uri(url), send, url=url)
   return checksum(path)
 
 
@@ -159,7 +159,7 @@ def download(storage: dict, ref: dict, target: str) -> str:
           break
         sink.write(block)
 
-  _with_retry("GET " + safe_uri(url), fetch)
+  _with_retry("GET " + safe_uri(url), fetch, url=url)
   return _verify_checksum(ref, target)
 
 
@@ -276,7 +276,7 @@ def _fetch(method: str, url: str, payload, headers: dict, *, deadline=None) -> b
   return _with_retry(
     f"{method} {safe_uri(url)}",
     lambda: deadline.call(lambda: _read(request, deadline.remaining(JSON_TIMEOUT), deadline=deadline)),
-    deadline=deadline,
+    deadline=deadline, url=url,
   )
 
 
@@ -296,10 +296,11 @@ def _open(request, timeout, *, deadline=None):
       f"{request.get_method()} {safe_uri(request.full_url)} failed: HTTP {error.code} {body[:500]}",
       status=error.code,
       body=body,
+      url=request.full_url,
     ) from error
 
 
-def _with_retry(what: str, call, *, deadline=None):
+def _with_retry(what: str, call, *, deadline=None, url=None):
   deadline = deadline or Deadline()
   for attempt in range(1, MAX_ATTEMPTS + 1):
     deadline.remaining()
@@ -310,11 +311,13 @@ def _with_retry(what: str, call, *, deadline=None):
     except DeadlineExceeded:
       raise
     except DriverError as error:
+      if error.url is None:
+        error.url = url
       if attempt == MAX_ATTEMPTS or error.status not in RETRIABLE_STATUSES:
         raise
     except _TRANSIENT as error:
       if attempt == MAX_ATTEMPTS:
-        raise DriverError(f"{what} failed after {MAX_ATTEMPTS} attempts: {error}") from error
+        raise DriverError(f"{what} failed after {MAX_ATTEMPTS} attempts: {error}", url=url) from error
     _backoff(attempt, deadline=deadline)
 
 

@@ -32,6 +32,7 @@ message ExecuteResponse {
 message FailureDetail {
   string reason = 1;
   string stage = 2;
+  string context_json = 3;
 }
 
 message ExecutionEvent {

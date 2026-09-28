@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.engine.pytorch.common
 
+import org.jetbrains.ifed.engine.api.common.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.dataset.api.DatasetReader
@@ -29,6 +30,7 @@ data class FieldDescriptor(
   val dtype: DataType,
   val elementsPerRecord: Int = 1,
   val categorical: Boolean = false,
+  val shape: List<Int>? = null,
 ) {
   init {
     require(elementsPerRecord >= 1) { "elementsPerRecord must be >= 1" }
@@ -66,6 +68,7 @@ object DatasetMaterializer {
     schema: Map<String, FieldDescriptor>,
     outputPath: Path,
     maxMemoryBytes: Long = defaultLimitBytes(),
+    datasetName: String? = null,
   ): Long = withContext(Dispatchers.IO) {
     require(schema.isNotEmpty()) { "schema must not be empty" }
     val memory = MaterializationMemory(schema, maxMemoryBytes)
@@ -100,18 +103,29 @@ object DatasetMaterializer {
       }
       for ((colIdx, entry) in sortedFields.withIndex()) {
         val (name, desc) = entry
-        val values = fieldValues(record, name, desc)
-        if (values == null) {
-          // the value slot keeps the zero it was allocated with; the mask is what tells the plan
-          val mask = nullMasks[colIdx] ?: ByteArray(capacity).also { nullMasks[colIdx] = it }
-          mask[numRecords.toInt()] = 1
-          indices[colIdx] += desc.elementsPerRecord
-          continue
-        }
-        for (v in values) {
-          if (desc.dtype == DataType.STRING) memory.retainString(asString(v, name))
-          writeToColumn(columns[colIdx], indices[colIdx], desc.dtype, v, name)
-          indices[colIdx]++
+        try {
+          val values = fieldValues(record, name, desc)
+          if (values == null) {
+            // the value slot keeps the zero it was allocated with; the mask is what tells the plan
+            val mask = nullMasks[colIdx] ?: ByteArray(capacity).also { nullMasks[colIdx] = it }
+            mask[numRecords.toInt()] = 1
+            indices[colIdx] += desc.elementsPerRecord
+            continue
+          }
+          for (v in values) {
+            if (desc.dtype == DataType.STRING) memory.retainString(asString(v, name))
+            writeToColumn(columns[colIdx], indices[colIdx], desc.dtype, v, name)
+            indices[colIdx]++
+          }
+        } catch (e: IllegalArgumentException) {
+          if (e is DiagnosedFailure) throw e
+          val expectedShape = desc.shape?.map { it.toLong() }
+            ?: if (desc.elementsPerRecord == 1) emptyList() else listOf(desc.elementsPerRecord.toLong())
+          val observation = FieldObservation(DiagnosticField(DiagnosticSubject.DATASET_FIELD, datasetName, name),
+            TensorDescription(DiagnosticType.valueOf(desc.dtype.name), expectedShape), describeDiagnosticValue(record.fields[name]))
+          val context = FailureContext(null, listOf(observation))
+          if (!context.valid()) throw e
+          throw DatasetFieldFailure(context, ExecutionStage.DATASET_MATERIALIZATION, e)
         }
       }
       numRecords++

@@ -63,6 +63,6 @@ data class FieldJson(
       if (next > MaterializationMemory.MAX_ARRAY_ELEMENTS) throw DatasetSizeLimitException()
       next
     }
-    return FieldDescriptor(dataType, totalElements.toInt(), categorical)
+    return FieldDescriptor(dataType, totalElements.toInt(), categorical, dims)
   }
 }

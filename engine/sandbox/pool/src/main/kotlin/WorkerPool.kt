@@ -342,7 +342,7 @@ class WorkerPool(
     if (response.hasFailure()) {
       val reason = FailureReason.entries.find { it.name == response.failure.reason } ?: FailureReason.UNKNOWN
       val stage = ExecutionStage.entries.find { it.name == response.failure.stage } ?: ExecutionStage.UNKNOWN
-      throw ExecutionFailure(reason, stage)
+      throw ExecutionFailure(reason, stage, context = decodeFailureContext(response.failure.contextJson))
     }
     if (response.error.isNotEmpty()) {
       throw RuntimeException("${SandboxError.WORKER_EXEC_PREFIX}${response.error}")
