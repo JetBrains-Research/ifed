@@ -1,6 +1,5 @@
 package org.jetbrains.ifed.agent.factory
 
-import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.ifed.agent.api.AgentApi
 import org.jetbrains.ifed.agent.api.CpuStatsSource
 import org.jetbrains.ifed.agent.api.HardwareProbe
@@ -33,7 +32,6 @@ import java.nio.file.Path
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.days
-import kotlin.time.Duration.Companion.seconds
 
 // todo: remove all optional values from AgentConfig
 data class AgentConfig(
@@ -91,7 +89,6 @@ data class AgentConfig(
 
 object AgentFactory {
   private val log = LoggerFactory.getLogger(AgentFactory::class.java)
-  private val DIAGNOSTIC_TIMEOUT = 120.seconds
 
   suspend fun create(config: AgentConfig): AgentApi {
     // Nothing else can reach the datastore or the worker pool if we fail before returning an AgentApi.
@@ -262,9 +259,7 @@ object AgentFactory {
     datasetVersion: String,
   ): Pair<EngineCapabilities, HardwareCapabilities> {
     val response = try {
-      withTimeoutOrNull(DIAGNOSTIC_TIMEOUT) {
-        engines.diagnoseAll(datasetName, datasetVersion)
-      }
+      engines.diagnoseAll(datasetName, datasetVersion)
     } catch (e: kotlinx.coroutines.CancellationException) {
       throw e
     } catch (e: Exception) {
@@ -273,11 +268,11 @@ object AgentFactory {
     }
 
     if (response == null) {
-      log.warn("Engine diagnostics timed out")
       return EngineCapabilities() to hardware
     }
 
     log.info("Sandbox diagnostics: engines={}, sandboxHeapMb={}, gpu={}, gpuName={}", response.engines, response.sandboxHeapMb, response.gpuAvailable, response.gpuName)
+    response.gpuError?.let { log.warn("GPU unavailable: {}", it) }
     log.info(
       "Sandbox memory: totalMb={}, heapMb={}, directMb={}, materializationMb={}, totalLimitEnforced={}",
       response.sandboxMemoryLimitMb, response.sandboxHeapMb, response.sandboxDirectMemoryMb,

@@ -249,22 +249,25 @@ class ProcessWorkerRuntime(
 
   private suspend fun spawnProcess(command: List<String>, launchEnv: Map<String, String> = emptyMap()) {
     log.debug("Starting worker process: ${command.joinToString(" ")}")
-    val running = withContext(Dispatchers.IO) {
-      val pb = ProcessBuilder(command)
-        .directory(paths.tmpDir.toFile())
-        .redirectErrorStream(true)
-      // Clear inherited environment to prevent secret leakage (VULN-2).
-      // Only preserve variables essential for JVM and locale operation.
-      val keepVars = setOf("PATH", "HOME", "JAVA_HOME", "LANG", "LC_ALL", "TZ")
-      pb.environment().keys.retainAll(keepVars)
-      pb.environment().putAll(launchEnv)
-      pb.environment()["TMPDIR"] = paths.tmpDir.toString()
-      pb.start()
+    val running = try {
+      withContext(Dispatchers.IO) {
+        val pb = ProcessBuilder(command)
+          .directory(paths.tmpDir.toFile())
+          .redirectErrorStream(true)
+        // Preserve only essential JVM and locale variables to avoid leaking host secrets.
+        val keepVars = setOf("PATH", "HOME", "JAVA_HOME", "LANG", "LC_ALL", "TZ")
+        pb.environment().keys.retainAll(keepVars)
+        pb.environment().putAll(launchEnv)
+        pb.environment()["TMPDIR"] = paths.tmpDir.toString()
+        pb.start().also {
+          process = it
+          pid = it.pid()
+        }
+      }
+    } catch (e: Exception) {
+      withContext(NonCancellable) { stop() }
+      throw e
     }
-
-    // Publish before readiness: only stop() kills sandboxed descendants and releases isolation + paths.
-    process = running
-    pid = running.pid()
 
     scope.launch {
       running.inputStream.bufferedReader().useLines { lines ->
@@ -290,7 +293,7 @@ class ProcessWorkerRuntime(
       waitForReady(running)
     } catch (e: Exception) {
       try {
-        stop()
+        withContext(NonCancellable) { stop() }
       } catch (ce: Exception) {
         log.warn("Failed to clean up worker $workerId after failed start: ${ce.message}")
       }

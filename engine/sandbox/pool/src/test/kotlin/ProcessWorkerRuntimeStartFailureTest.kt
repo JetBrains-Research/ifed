@@ -1,6 +1,10 @@
 package org.jetbrains.ifed.engine.sandbox.pool
 
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import org.jetbrains.ifed.engine.api.server.LaunchConfig
 import org.jetbrains.ifed.engine.sandbox.api.WorkerMemoryLimitException
 import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
@@ -45,6 +49,24 @@ private class StallingIsolationFactory(private val pidFile: Path) : ProcessIsola
 }
 
 class ProcessWorkerRuntimeStartFailureTest {
+
+  @Test
+  fun `cancelling readiness kills the process and its descendants`(@TempDir tempDir: Path) = runBlocking {
+    val pidFile = tempDir.resolve("child.pid")
+    val factory = StallingIsolationFactory(pidFile)
+    ProcessWorkerRuntime(
+      ProcessWorkerRuntimeConfig(), Files.createFile(tempDir.resolve("worker.jar")), factory,
+    ).use { runtime ->
+      val startup = launch { runtime.start() }
+      withTimeout(10_000) { while (!pidFile.exists() || pidFile.readText().isBlank()) delay(10) }
+      val child = pidFile.readText().trim().toLong()
+      startup.cancelAndJoin()
+      assertFalse(runtime.alive())
+      assertFalse(aliveWithin(child, Duration.ofSeconds(5)))
+      assertTrue(factory.isolation.closeCalled)
+      assertFalse(WorkerPaths(runtime.workerId).workDir.exists())
+    }
+  }
 
   @Test
   fun `OOM evidence survives cleanup and is reset for a new process`(@TempDir tempDir: Path) = runBlocking {

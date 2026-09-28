@@ -1,6 +1,10 @@
 package org.jetbrains.ifed.engine.sandbox.pool
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -17,6 +21,7 @@ import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertTrue
+import kotlin.test.assertFalse
 
 /**
  * A worker whose backend comes up, then parks before [WorkerRuntime.start] returns — the window in
@@ -46,6 +51,33 @@ private class GatedRuntime(
 }
 
 class WorkerPoolCloseDuringStartupTest {
+
+  @Test
+  fun `cancelled startup releases the live backend and pool capacity`(@TempDir dir: Path) = runBlocking {
+    val spawned = CompletableDeferred<Unit>()
+    val core = CoreWorkerRuntime(dir.resolve("cancel.sock"), "cancel-start", TestExecuteService())
+    val stalled = object : WorkerRuntime by core {
+      override suspend fun start(launch: LaunchConfig): Path {
+        core.start(launch)
+        spawned.complete(Unit)
+        awaitCancellation()
+      }
+    }
+    var created = 0
+    val factory = object : WorkerRuntimeFactory {
+      override fun create(): WorkerRuntime = if (created++ == 0) stalled else
+        CoreWorkerRuntime(dir.resolve("recovered.sock"), "recovered-start", TestExecuteService())
+    }
+    WorkerPool(WorkerPoolConfig(1, Duration.ofMinutes(1)), factory).use { pool ->
+      pool.start()
+      val post = launch { pool.post(TestCommand(), affinityKey = "") }
+      withTimeout(10_000) { spawned.await() }
+      post.cancelAndJoin()
+      assertFalse(core.alive())
+      withTimeout(10_000) { pool.post(TestCommand(), affinityKey = "") }
+      assertTrue(created >= 2)
+    }
+  }
 
   @Test
   fun closeWaitsForStartupInFlight(@TempDir tempDir: Path) = runBlocking(Dispatchers.Default) {

@@ -50,7 +50,24 @@ Join and filter boundaries recheck shared tensor metadata and storage bounds. St
 
 ## GPU detection
 
-Libtorch device detection selects CUDA, MPS or CPU. The agent diagnostic uses an actual forward/backward computation to check execution capability. Requirements select the permitted execution mode; see the [task device guide](../tasks/pytorch/gpu.md).
+Startup diagnostics first run Kotlin and an explicitly CPU-bound PyTorch probe.
+If CPU PyTorch works, a fresh worker detects CUDA or MPS and trains explicitly on
+that device. The probes run sequentially in a one-worker diagnostic pool; both
+processes are stopped after probing. Each probe has its own 120-second deadline.
+A GPU detection error, allocation failure, timeout, or worker crash leaves the
+CPU result intact and advertises GPU as unavailable. Caller cancellation still
+cancels diagnostics.
+
+The PyTorch diagnostic trains a fixed one-record dataset (`x=1`, `y=2`) for one
+SGD step at learning rate 0.01. Before exporting state, its scripted `dump()`
+checks weight 1.02 and bias 0.02 within floating-point tolerance. Unchanged,
+incorrect, and non-finite values fail the probe. Diagnostics therefore exercise
+forward, backward, optimizer update, and state export on the selected device.
+
+The reported PyTorch engine capability represents CPU availability; GPU fields
+represent the independently tested accelerator. Automatic tasks use CPU when no
+verified GPU device is available. Requirements select the permitted execution
+mode; see the [task device guide](../tasks/pytorch/gpu.md).
 
 Apple Silicon's standard native distribution supports MPS. Linux CUDA requires an appropriate CUDA libtorch build and the agent's `IFED_ALLOW_PYTORCH_CUDA=true` configuration. Sandbox GPU access also needs device/library permissions; see [sandbox](sandbox.md) and [agent CLI](../cli/agent.md).
 

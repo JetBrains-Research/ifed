@@ -77,9 +77,7 @@ class AgentFactoryCleanupTest {
   fun failedCreateLeavesNoWorkerProcesses(@TempDir tempDir: Path) {
     val cacheDir = tempDir.resolve("cache")
     val datastoreDir = cacheDir.resolve("datastore").also { Files.createDirectories(it) }
-    // A regular file where the task-history dataset dir belongs. create() opens that dataset only
-    // after the worker pool is started and diagnostics have run, so the failure lands in the window
-    // where a worker process is already alive.
+    // Fail initialization after diagnostics have spawned and stopped a worker.
     Files.createFile(datastoreDir.resolve(TaskHistoryStorage.metadata.name))
     val bridgeDir = bridgeDir(tempDir)
 
@@ -95,18 +93,20 @@ class AgentFactoryCleanupTest {
   }
 
   @Test
-  fun closeStopsWorkerProcesses(@TempDir tempDir: Path) {
+  fun diagnosticsLeaveNoWorkerProcessesAfterCreationAndClose(@TempDir tempDir: Path) {
     val cacheDir = tempDir.resolve("cache")
     Files.createDirectories(cacheDir.resolve("datastore"))
     val bridgeDir = bridgeDir(tempDir)
 
     val watcher = ChildWatcher()
     val agent = runBlocking { AgentFactory.create(config(cacheDir, bridgeDir)) }
-    // Diagnostics leave the worker idle rather than stopped, so it is still alive here.
-    assertTrue(watcher.alive().isNotEmpty(), "diagnostics left no live worker, so close() has nothing to stop")
-
-    agent.close()
-    watcher.stop()
+    try {
+      assertTrue(watcher.spawned.isNotEmpty(), "no diagnostic worker process was spawned")
+      assertTrue(watcher.alive().isEmpty(), "diagnostic workers survived creation: ${watcher.alive()}")
+    } finally {
+      agent.close()
+      watcher.stop()
+    }
     assertTrue(watcher.alive().isEmpty(), "worker processes survived close(): ${watcher.alive()}")
   }
 }

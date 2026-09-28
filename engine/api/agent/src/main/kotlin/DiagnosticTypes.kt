@@ -7,9 +7,13 @@ import org.jetbrains.ifed.dataset.api.Dataset
 data class DiagnosticRecord(val x: Int, val y: Float)
 
 @Serializable
+enum class DiagnosticProbe { CPU, GPU }
+
+@Serializable
 data class DiagnoseRequest(
   val datasetName: String,
   val datasetVersion: String,
+  val probe: DiagnosticProbe = DiagnosticProbe.CPU,
 )
 
 @Serializable
@@ -30,4 +34,5 @@ data class DiagnoseResponse(
   val sandboxDirectMemoryMb: Int? = null,
   val sandboxMaterializationMb: Int? = null,
   val sandboxMemoryLimitEnforced: Boolean? = null,
+  val gpuError: String? = null,
 )

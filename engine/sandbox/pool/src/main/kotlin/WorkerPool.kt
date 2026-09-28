@@ -213,12 +213,15 @@ class WorkerPool(
       sw.run(transport, env, affinityKey)
     } catch (e: Exception) {
       log.warn("Failed to start worker: ${e.message}", e)
-      try { env.close() } catch (ce: Exception) { log.warn("Failed to close env on worker start failure: {}", ce.message) }
-      mutex.withLock {
-        starting--
-        stopped.addLast(StoppedWorker(runtimes.create()))
+      withContext(NonCancellable) {
+        try { sw.stop() } catch (ce: Exception) { log.warn("Failed to stop worker after startup failure: {}", ce.message) }
+        try { env.close() } catch (ce: Exception) { log.warn("Failed to close env on worker start failure: {}", ce.message) }
+        mutex.withLock {
+          starting--
+          stopped.addLast(StoppedWorker(runtimes.create()))
+        }
+        startupDone.trySend(Unit)
       }
-      startupDone.trySend(Unit)
       throw e
     }
 

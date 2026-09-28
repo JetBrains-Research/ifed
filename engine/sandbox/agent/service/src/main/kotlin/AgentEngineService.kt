@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.engine.sandbox.agent.service
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -19,17 +20,27 @@ import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
 
-class AgentEngineService(
-  datasets: DatasetStorageView,
-  depsDir: Path,
+internal data class DetectedGpu(val device: String, val name: String?)
+
+class AgentEngineService internal constructor(
+  private val engines: AgentEngineFactory,
+  private val detectGpuDevice: () -> DetectedGpu?,
 ) : AbstractEngineService() {
+  constructor(datasets: DatasetStorageView, depsDir: Path) :
+    this(InprocAgentEngineFactory(datasets, depsDir.resolve("pytorch-agent-bridge")))
+
+  private constructor(engines: InprocAgentEngineFactory) : this(engines, {
+    engines.pytorchBridge?.let { bridge ->
+      val device = bridge.detectDevice()
+      if (device == "cpu") null else DetectedGpu(device, bridge.gpuDeviceName().ifBlank { null })
+    }
+  })
+
   companion object {
     private val log = LoggerFactory.getLogger(AgentEngineService::class.java)
     private val DIAGNOSE_ENGINES = listOf(ExecutionEngineType.KOTLIN, ExecutionEngineType.PYTORCH)
   }
 
-  private val bridgeDir = depsDir.resolve("pytorch-agent-bridge")
-  private val engines = InprocAgentEngineFactory(datasets, bridgeDir)
   private val startMutex = Mutex()
   private var started = false
 
@@ -58,11 +69,14 @@ class AgentEngineService(
 
   private suspend fun diagnose(request: DiagnoseRequest): DiagnoseResponse {
     val diagDataset = mapOf(request.datasetName to listOf(request.datasetVersion))
+    if (request.probe == DiagnosticProbe.GPU) return diagnoseGpu(diagDataset)
     val results = DIAGNOSE_ENGINES.map { type ->
       try {
         val engine = engines.create(type)
         smokeTest(engine, type, diagDataset)
         DiagnoseResult(engineType = type.name, available = true)
+      } catch (e: CancellationException) {
+        throw e
       } catch (e: Exception) {
         log.debug("Engine {} not available: {}", type, e.message)
         DiagnoseResult(engineType = type.name, available = false, error = e.message)
@@ -70,8 +84,6 @@ class AgentEngineService(
     }
 
     log.info("Engine diagnostics: {}", results.joinToString { "${it.engineType}=${it.available}" })
-
-    val gpuResult = detectGpu(diagDataset)
 
     val sandboxHeapMb = (Runtime.getRuntime().maxMemory() / (1024 * 1024)).toInt()
     return DiagnoseResponse(
@@ -81,43 +93,22 @@ class AgentEngineService(
       sandboxDirectMemoryMb = System.getProperty("ifed.worker.directMemoryLimitMb")?.toIntOrNull(),
       sandboxMaterializationMb = System.getProperty("ifed.worker.materializationLimitBytes")?.toLongOrNull()?.div(1024 * 1024)?.toInt(),
       sandboxMemoryLimitEnforced = System.getProperty("ifed.worker.memoryLimitEnforced")?.toBooleanStrictOrNull(),
-      gpuAvailable = gpuResult.available,
-      gpuName = gpuResult.name,
-      gpuDevice = gpuResult.device,
     )
   }
 
-  private data class GpuDetectionResult(val available: Boolean, val name: String?, val device: String?)
-
-  private suspend fun detectGpu(datasets: Map<String, List<String>>): GpuDetectionResult {
-    val bridge = engines.pytorchBridge
-    if (bridge == null) {
-      log.debug("PyTorch bridge not available, skipping GPU detection")
-      return GpuDetectionResult(false, null, null)
-    }
-    val gpuAvail = bridge.isGpuAvailable()
-    val deviceName = if (gpuAvail) bridge.gpuDeviceName().ifBlank { null } else null
-    val device = bridge.detectDevice()
-    log.info("GPU detection: available={}, device={}, name={}", gpuAvail, device, deviceName)
-
-    if (gpuAvail) {
-      try {
-        val engine = engines.create(ExecutionEngineType.PYTORCH)
-        pytorchSmokeTest(engine, datasets)
-        log.info("GPU smoke test passed: PyTorch training on {} works", device)
-      } catch (e: Exception) {
-        log.warn("GPU smoke test failed on {}, marking GPU as unavailable: {}", device, e.message)
-        return GpuDetectionResult(false, null, null)
-      }
-    }
-
-    return GpuDetectionResult(gpuAvail, deviceName, if (gpuAvail) device else null)
+  private suspend fun diagnoseGpu(datasets: Map<String, List<String>>): DiagnoseResponse {
+    val gpu = detectGpuDevice() ?: return DiagnoseResponse(gpuAvailable = false)
+    require(gpu.device == "cuda" || gpu.device == "mps") { "Unsupported GPU device" }
+    val engine = engines.create(ExecutionEngineType.PYTORCH)
+    pytorchSmokeTest(engine, datasets, gpu.device)
+    log.info("GPU smoke test passed: PyTorch training on {} works", gpu.device)
+    return DiagnoseResponse(gpuAvailable = true, gpuName = gpu.name, gpuDevice = gpu.device)
   }
 
   private suspend fun smokeTest(engine: AgentEngine, type: ExecutionEngineType, datasets: Map<String, List<String>>) {
     when (type) {
       ExecutionEngineType.KOTLIN -> kotlinSmokeTest(engine, datasets)
-      ExecutionEngineType.PYTORCH -> pytorchSmokeTest(engine, datasets)
+      ExecutionEngineType.PYTORCH -> pytorchSmokeTest(engine, datasets, "cpu")
       else -> throw IllegalArgumentException("No smoke test for engine type: $type")
     }
   }
@@ -156,7 +147,7 @@ class AgentEngineService(
     }
   }
 
-  private suspend fun pytorchSmokeTest(engine: AgentEngine, datasets: Map<String, List<String>>) {
+  private suspend fun pytorchSmokeTest(engine: AgentEngine, datasets: Map<String, List<String>>, device: String) {
     val tempDir = withContext(Dispatchers.IO) { Files.createTempDirectory("pytorch-diag-") }
     try {
       val planZip = extractResource("diagnostic/pytorch-diag-plan.zip", tempDir.resolve("plan.zip"))
@@ -167,6 +158,7 @@ class AgentEngineService(
         plan = planZip.toAbsolutePath().toString(),
         input = inputStatePt.toAbsolutePath().toString(),
         output = outputState.toAbsolutePath().toString(),
+        device = device,
         datasets = datasets,
         taskId = "", // in-worker diagnostic, no task affinity
       )
@@ -177,7 +169,7 @@ class AgentEngineService(
         "PyTorch diagnostic: output state is empty"
       }
 
-      log.info("PyTorch engine diagnostic passed: federate() with dataset produced output")
+      log.info("PyTorch engine diagnostic passed on {}: model verified the expected SGD update", device)
     } finally {
       deleteRecursivelyNoFollow(tempDir)
     }
