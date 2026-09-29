@@ -567,14 +567,20 @@ class AgentRuntime(
 
   private suspend fun recordFailure(task: AgentTask, agentId: String, phase: ErrorPhase, category: ErrorCategory, failure: Throwable) {
     val diagnostic = failure.diagnosedFailure()
-    history.append(
-      TaskEvent(
-        taskId = task.taskId,
-        iterationNumber = task.iterationNumber,
-        iterationId = task.iterationId,
-        type = TaskEventType.FAILURE,
+    try {
+      history.append(
+        TaskEvent(
+          taskId = task.taskId,
+          iterationNumber = task.iterationNumber,
+          iterationId = task.iterationId,
+          type = TaskEventType.FAILURE,
+        )
       )
-    )
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      log.warn("Failed to record task {} failure in local history", task.taskId, e)
+    }
     val report = AgentAbort(
       agentId = agentId,
       taskId = task.taskId,

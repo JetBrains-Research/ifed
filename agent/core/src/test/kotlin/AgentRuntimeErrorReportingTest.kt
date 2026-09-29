@@ -3,6 +3,7 @@ package org.jetbrains.ifed.agent.core
 import io.mockk.*
 import org.jetbrains.ifed.common.serialize.jsonMapper
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
@@ -26,6 +27,9 @@ import org.jetbrains.ifed.population.VersionRange
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
+import java.io.IOException
 import java.nio.file.Path
 import java.time.Duration
 import org.jetbrains.ifed.engine.api.common.*
@@ -286,6 +290,68 @@ class AgentRuntimeErrorReportingTest {
     }
 
   // ---- TaskEvent FAILURE is still written ------------------------------
+
+  @ParameterizedTest
+  @ValueSource(strings = ["history", "history-and-report", "cancellation"])
+  fun `history errors do not replace the task diagnostic or swallow cancellation`(scenario: String) =
+    runTest(timeout = 60.seconds) {
+      val assigner = mockk<AssignerClient>()
+      val executor = mockk<TaskExecutor>()
+      val history = mockk<TaskHistory>(relaxed = true)
+      val nextPoll = CompletableDeferred<Unit>()
+      val task = createTestTask("history-error")
+      val context = FailureContext(null, listOf(FieldObservation(
+        DiagnosticField(DiagnosticSubject.SOURCE_OUTPUT, null, "x"), null,
+        TensorDescription(DiagnosticType.FLOAT32, listOf(0L)))))
+
+      var assignCalls = 0
+      coEvery { assigner.assign(any()) } coAnswers {
+        if (++assignCalls == 1) AgentAssignment("agent-history", listOf(task))
+        else {
+          nextPoll.complete(Unit)
+          delay(1000)
+          AgentAssignment("agent-history", emptyList())
+        }
+      }
+      val reports = mutableListOf<AgentAbort>()
+      coEvery { assigner.abort(any()) } coAnswers {
+        reports.addAll(firstArg<AgentAbortBatch>().entries)
+        if (scenario == "history-and-report") throw IOException("private-report-error")
+      }
+      coEvery { executor.start() } just Runs
+      coEvery { executor.execute(task, any()) } throws ExecutionFailure(
+        FailureReason.SOURCE_EMPTY, ExecutionStage.SOURCE_PREPARATION,
+        IllegalStateException("private-task-error"), context)
+      coEvery { history.append(any()) } throws if (scenario == "cancellation") {
+        CancellationException("cancelled")
+      } else {
+        IOException("private-history-error")
+      }
+
+      val runtime = createRuntime(assigner = assigner, executor = executor, history = history)
+      runtime.start()
+      try {
+        nextPoll.await()
+      } finally {
+        runtime.stop()
+      }
+
+      coVerify(exactly = 1) { history.append(match { it.type == TaskEventType.FAILURE }) }
+      coVerify(exactly = 1) { executor.execute(task, any()) }
+      if (scenario == "cancellation") {
+        coVerify(exactly = 0) { assigner.abort(any()) }
+      } else {
+        coVerify(exactly = 1) { assigner.abort(any()) }
+        val report = reports.single()
+        assertEquals(task.iterationId, report.iterationId)
+        assertEquals(ErrorPhase.FEDERATE, report.phase)
+        assertEquals(ErrorCategory.INVALID_CONFIG, report.category)
+        assertEquals(FailureReason.SOURCE_EMPTY, report.reason)
+        assertEquals(ExecutionStage.SOURCE_PREPARATION, report.stage)
+        assertEquals(context, report.context)
+        assertTrue(!jsonMapper().writeValueAsString(report).contains("private-"))
+      }
+    }
 
   @Test
   fun `recordFailure on FEDERATE still writes TaskEvent of type FAILURE`() =
