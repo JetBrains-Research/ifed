@@ -32,7 +32,7 @@ Agent input/output state is distinct from server-only intermediate state. See th
 [PytorchAgentEngine](../../engine/pytorch/agent/src/main/kotlin/PytorchAgentEngine.kt) materializes datasets, extracts the agent bundle and invokes the [LibtorchBridge](../../engine/pytorch/agent/src/main/kotlin/LibtorchBridge.kt). The C++ [training loop](../../engine/pytorch/agent/src/main/cpp/training_loop.cpp):
 
 1. Loads the scripted model, selects the device and loads incoming agent state.
-2. Opens CPU dataset views and calls `source` once, then releases dataset resources when possible.
+2. Opens CPU dataset views and calls `source` once, then releases the engine's dataset references. Unused columns and null masks can be freed before training; source outputs and model attributes retain any shared storage they still reference.
 3. Validates source row dimensions, counts and training/evaluation partition sizes. Training/evaluation slice named tensors into batches and transfer batches to the execution device; collect flow proceeds to the contribution without forward/backward training.
 4. Calls `dump` and serializes the outgoing state, excluding frozen parameters from parameter updates.
 

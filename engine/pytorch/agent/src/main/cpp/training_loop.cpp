@@ -379,9 +379,8 @@ extern "C" int pytorch_train(
     auto datasets = load_datasets(dataset_dir, config.dataset_names);
     ifed_failure::report_stage("SOURCE_PREPARATION");
     auto source_output = run_source(model, datasets, config.dataset_names);
-    // source() returns tensors only; free the (possibly large) string buffers
-    // before the training loop, which never touches strings.
-    for (auto& entry : datasets) entry.second.clear_strings();
+    // Source outputs and model-held tensors retain shared storage independently.
+    datasets.clear();
 
     if (config.flow_kind != FlowKind::COLLECT) {
       const int64_t num_records = validate_source(source_output);
