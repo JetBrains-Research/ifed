@@ -272,19 +272,28 @@ def _in_memory_tensors(ds_name: str, source: list[dict] | dict, meta: _DatasetMe
 def _column_tensors(ds_name: str, columns: dict, count: int, meta: _DatasetMeta | None):
   tensors = {}
   string_col_names = []
+  null_col_names = []
   for name, values in columns.items():
     field = f"dataset '{ds_name}' column '{name}'"
     if len(values) != count:
       raise ValueError(f"{field}: must be present in every row")
     dtype = meta.dtypes.get(name) if meta else None
-    is_text = isinstance(values[0], str) and (dtype is None or name in meta.categoricals)
+    first = values[0]
+    if first is None:
+      first = next((value for value in values if value is not None), None)
+    is_text = isinstance(first, str) and (dtype is None or name in meta.categoricals)
     if is_text or (meta and name in meta.strings):
       if meta and meta.shapes.get(name, ()):
         raise ValueError(f"{field}: text requires scalar shape, got {meta.shapes[name]}")
       for index, value in enumerate(values):
-        if not isinstance(value, str):
+        if value is not None and not isinstance(value, str):
           raise TypeError(f"{field} row {index}: expected string, got {type(value).__name__}")
-      tensors[f"{name}.__offsets__"], tensors[f"{name}.__data__"] = _encode_string_column(values)
+      missing = [value is None for value in values]
+      if any(missing):
+        tensors[f"{name}.__null__"] = torch.tensor(missing, dtype=torch.bool)
+        null_col_names.append(name)
+      tensors[f"{name}.__offsets__"], tensors[f"{name}.__data__"] = _encode_string_column(
+        [value if value is not None else "" for value in values])
       string_col_names.append(name)
     elif dtype is not None:
       tensors[name] = _numeric_column(values, dtype, meta.shapes[name], field)
@@ -299,7 +308,7 @@ def _column_tensors(ds_name: str, columns: dict, count: int, meta: _DatasetMeta 
     else:
       column = torch.tensor(np.ascontiguousarray(values) if isinstance(values, np.ndarray) else values)
       tensors[name] = column.float() if column.is_floating_point() else column
-  return tensors, string_col_names
+  return tensors, string_col_names, null_col_names
 
 
 def _materialize_agent(agent_data: dict[str, list | dict], out_dir: str, meta_map: dict[str, _DatasetMeta] | None = None):
@@ -308,8 +317,8 @@ def _materialize_agent(agent_data: dict[str, list | dict], out_dir: str, meta_ma
     if not source:
       continue
     meta = (meta_map or {}).get(ds_name)
-    tensors, string_col_names = _in_memory_tensors(ds_name, source, meta)
-    metadata = _dataset_metadata(tensors, string_col_names, [], meta)
+    tensors, string_col_names, null_col_names = _in_memory_tensors(ds_name, source, meta)
+    metadata = _dataset_metadata(tensors, string_col_names, null_col_names, meta)
     save_file(tensors, os.path.join(out_dir, f"{ds_name}.safetensors"), metadata=metadata)
 
 
@@ -326,8 +335,7 @@ def dataset_columns(
     table = _read_table(ds_name, os.fspath(source), getattr(source, "transform", None))
     tensors, string_col_names, null_col_names = _parquet_tensors(ds_name, table, meta.dtypes)
   else:
-    tensors, string_col_names = _in_memory_tensors(ds_name, source, meta)
-    null_col_names = []
+    tensors, string_col_names, null_col_names = _in_memory_tensors(ds_name, source, meta)
   return tensors, _dataset_metadata(tensors, string_col_names, null_col_names, meta)
 
 

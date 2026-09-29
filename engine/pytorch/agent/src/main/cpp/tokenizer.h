@@ -21,6 +21,9 @@ public:
   std::tuple<torch::Tensor, torch::Tensor> tokenize(
       std::vector<std::string> texts, bool add_special_tokens) const;
 
+  std::tuple<torch::Tensor, torch::Tensor> tokenize_with_nulls(
+      std::vector<std::string> texts, bool add_special_tokens, const torch::Tensor& null_mask) const;
+
   const std::string& blob() const { return blob_; }
   int64_t max_len() const { return max_len_; }
 

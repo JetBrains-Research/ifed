@@ -127,13 +127,21 @@ String columns are not tensors and can't go into the training dict directly. Use
 n = raw.get_string("lang").len()
 ```
 
-**`get(self, i: int) -> str`** — the string at row `i`.
+**`get(self, i: int) -> Optional[str]`** — the string at row `i`, or `None` for a null/missing value. A valid empty string returns `""`.
 
 - `i` — the row index.
 
 ```python
 first = raw.get_string("lang").get(0)
+if first is not None:
+    length = len(first)
 ```
+
+**`is_null(self) -> Tensor`** — `[N]` bool row mask, true for null/missing strings.
+String columns retain this mask through dataset access, selection, filtering and
+joins. Unmatched outer-join rows are null. All four string predicates below return
+false for null rows, including comparisons with `""` and patterns that match empty
+strings.
 
 **`eq(self, value: str) -> Tensor`** — bool mask, true where the string equals `value`.
 
@@ -167,7 +175,7 @@ api = raw.get_string("path").starts_with("/api/")
 corp = raw.get_string("email").match(r"@company\.com$")
 ```
 
-**`unique(self, min_count: int = 1) -> List[str]`** — distinct non-empty values, returned **sorted lexicographically ascending** (sorted internally — you don't sort the result yourself). Build vocabularies with this; the lexicographic order makes the vocabulary deterministic across agents.
+**`unique(self, min_count: int = 1) -> List[str]`** — distinct non-null values (including `""`), returned **sorted lexicographically ascending** (sorted internally — you don't sort the result yourself). Build vocabularies with this; the lexicographic order makes the vocabulary deterministic across agents.
 
 - `min_count` — drop values occurring fewer than this many times.
 - **Returns** — the deterministic vocabulary list; pass it straight to `to_categorical`.
@@ -176,7 +184,7 @@ corp = raw.get_string("email").match(r"@company\.com$")
 vocab = raw.get_string("lang").unique(10)
 ```
 
-**`hash(self) -> IntegerColumn`** — FNV-1a int64 hash. Collisions are possible; join on the original string column to preserve equality.
+**`hash(self) -> IntegerColumn`** — FNV-1a int64 hash, retaining the input null mask. Null rows have zero as their placeholder value; use `is_null()` to distinguish them. Collisions are possible; join on the original string column to preserve equality.
 
 ```python
 key = raw.get_string("request_id").hash()
@@ -184,7 +192,7 @@ key = raw.get_string("request_id").hash()
 
 **`to_categorical(self, vocab: List[str]) -> CategoricalColumn`** — encode to indices (`0`=UNK, `1`=NULL, `2+`=vocab).
 
-- `vocab` — the ordered list of known category strings.
+- `vocab` — the ordered list of known category strings. An empty string is a valid category if included; otherwise it becomes UNK. Only null/missing values become NULL.
 
 ```python
 cat = raw.get_string("lang").to_categorical(["Python", "Java", "Go"])
@@ -194,7 +202,7 @@ cat = raw.get_string("lang").to_categorical(["Python", "Java", "Go"])
 
 - `tok` — an `ifed.Tokenizer` (loaded in `__init__`).
 - `add_special_tokens` — `True` (default) applies the tokenizer.json post-processor (e.g. adds `[CLS]`/`[SEP]`); `False` omits them.
-- **Returns** — `(input_ids, attention_mask)`, both `[N, max_len]` int64. `input_ids` is pad-filled with `tok.pad_id()`; `attention_mask` is `1` for real tokens, `0` for padding. Sequences longer than `max_len` are right-truncated.
+- **Returns** — `(input_ids, attention_mask)`, both `[N, max_len]` int64. `input_ids` is pad-filled with `tok.pad_id()`; `attention_mask` is `1` for real tokens, `0` for padding. Sequences longer than `max_len` are right-truncated. Null rows are entirely padding with zero attention and no special tokens. Valid empty strings are encoded normally, including special tokens when enabled. Use the column’s `is_null()` mask if downstream code needs to distinguish nulls from empty inputs that produce no tokens.
 
 ```python
 input_ids, attention_mask = raw.get_string("text").tokenize(self.tok)

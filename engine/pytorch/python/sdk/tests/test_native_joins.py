@@ -70,11 +70,8 @@ def snapshot(ds):
   for name in ds.strings().names():
     column = ds.get_string(name)
     values = [column.get(i) for i in range(ds.len())]
-    unique = list(dict.fromkeys(values))
-    probe = Dataset.create({"probe": torch.ones(len(unique), dtype=torch.int64)},
-                           {name: string_column(unique)}, {}, [])
-    nulls = ds.join(probe, name, "left").get_integer("probe").is_null().tolist()
-    result[name] = [None if null else value for value, null in zip(values, nulls)]
+    assert column.is_null().tolist() == [value is None for value in values]
+    result[name] = values
   return result
 
 

@@ -1,5 +1,6 @@
 #include "failure_detail.h"
 #include "tokenizer.h"
+#include "dataset_validation.h"
 #include <algorithm>
 #include <stdexcept>
 
@@ -56,7 +57,15 @@ int64_t Tokenizer::pad_id() const { return token_to_id("[PAD]"); }
 
 std::tuple<torch::Tensor, torch::Tensor> Tokenizer::tokenize(
     std::vector<std::string> texts, bool add_special_tokens) const {
+  return tokenize_with_nulls(std::move(texts), add_special_tokens, {});
+}
+
+std::tuple<torch::Tensor, torch::Tensor> Tokenizer::tokenize_with_nulls(
+    std::vector<std::string> texts, bool add_special_tokens, const torch::Tensor& null_mask) const {
   const int64_t n = static_cast<int64_t>(texts.size());
+  if (null_mask.defined()) ifed_data::check_mask(null_mask, n);
+  const auto nulls = null_mask.defined() ? null_mask.contiguous() : torch::Tensor();
+  const auto* missing = nulls.defined() ? nulls.data_ptr<bool>() : nullptr;
   const int64_t pad = pad_id();
   IFED_CHECK(pad >= 0, "TOKENIZER_CONFIG_INVALID", "tokenizer.json has no [PAD] token");
   auto ids = torch::full({n, max_len_}, pad, torch::kLong);
@@ -64,6 +73,7 @@ std::tuple<torch::Tensor, torch::Tensor> Tokenizer::tokenize(
   auto ids_a = ids.accessor<int64_t, 2>();
   auto mask_a = mask.accessor<int64_t, 2>();
   for (int64_t i = 0; i < n; ++i) {
+    if (missing && missing[i]) continue;
     Encoding encoded;
     check_status(ifed_tokenizer_encode(h_.get(), texts[i].data(), texts[i].size(),
                                       add_special_tokens, &encoded.value));

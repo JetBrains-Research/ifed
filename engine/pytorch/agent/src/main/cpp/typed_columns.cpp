@@ -246,7 +246,7 @@ std::string StringColumns::__str__() const {
   if (names_.empty() || columns_.empty()) return "Empty StringColumns";
   const int64_t n = columns_[0]->len();
   return format_table(names_, n, static_cast<int64_t>(names_.size()),
-                      [&](int64_t row, int64_t col) { return columns_[col]->get(row); });
+                      [&](int64_t row, int64_t col) { return columns_[col]->get(row).value_or("<null>"); });
 }
 
 c10::intrusive_ptr<StringColumn> StringColumns::get(const std::string& name) const {

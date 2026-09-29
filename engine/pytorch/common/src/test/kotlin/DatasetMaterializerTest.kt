@@ -441,6 +441,18 @@ class DatasetMaterializerTest {
   }
 
   @Test
+  fun `string null mask distinguishes absent and null fields from empty strings`(@TempDir tempDir: Path) = runTest {
+    val output = tempDir.resolve("strings.safetensors")
+    val records = listOf(DatasetRecord(emptyMap()), DatasetRecord(mapOf("s" to null)),
+      DatasetRecord(mapOf("s" to "")), DatasetRecord(mapOf("s" to "é\u0000界")))
+    DatasetMaterializer.materialize(records, mapOf("s" to FieldDescriptor(DataType.STRING)), output)
+    assertEquals(listOf("", "", "", "é\u0000界"), decodeStringColumn(output, "s", 4))
+    assertEquals("s", SafetensorsInspector.readMetadata(output)["null_columns"])
+    val mask = SafetensorsInspector.readHeader(output).first { it.name == "s.__null__" }
+    assertEquals(listOf<Byte>(1, 1, 0, 0), readBytes(output, mask.dataStart, mask.dataEnd).toList())
+  }
+
+  @Test
   fun `materialize writes empty string dataset`(@TempDir tempDir: Path) = runTest {
     val outputPath = tempDir.resolve("out.safetensors")
     val schema = mapOf("s" to FieldDescriptor(DataType.STRING))

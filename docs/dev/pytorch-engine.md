@@ -76,6 +76,16 @@ Run the wrapper tests with `make -C engine/pytorch/python test-tokenizers`. The 
 
 Native datasets require dense CPU tensors with a row dimension and equal row counts across numeric and string columns. Numeric dtypes match the safetensors reader; categorical metadata requires `int64` columns, including vector-valued columns. Column names cannot overlap between numeric and string storage. Null masks and filter masks must be one-dimensional CPU boolean tensors matching the row count. Construction makes non-contiguous inputs contiguous; integer join keys must be one-dimensional `int64` tensors.
 
+String columns carry their row null masks independently of the dataset. Dataset
+construction attaches supplied string masks to new views of the byte storage and
+retains masks from existing string views when none are supplied. Materializers
+continue to encode nulls and empty strings as zero bytes; the mask distinguishes
+them. Python in-memory string columns accept `None` and emit the same null masks
+as Parquet and JVM materialization. `StringColumn.get()` now returns `Optional[str]`, so task code must check for
+`None` before using string operations, and existing TorchScript plans using this
+method must be recompiled. Null masks survive hashing and categorical conversion;
+null tokenization rows skip encoding and remain padding with zero attention.
+
 Join and filter boundaries recheck shared tensor metadata and storage bounds. String reads also verify that the shared byte buffer still covers its original extent. Concurrent mutation during an operation remains unsupported. These checks produce fixed validation messages without field names or data values. Run `make -C engine/pytorch/python test-dataset-sanitizers` for the native boundary harness under ASan/UBSan; prebuilt libtorch and Rust dependencies are not instrumented by this target.
 
 ## GPU detection

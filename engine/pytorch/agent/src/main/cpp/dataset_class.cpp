@@ -31,6 +31,11 @@ c10::intrusive_ptr<DatasetClass> DatasetClass::create(
     ds->storage_->categoricals.insert(name);
   }
   ds->validate();
+  for (auto& [name, column] : ds->storage_->strings) {
+    const auto mask = ds->storage_->null_masks.find(name);
+    if (mask != ds->storage_->null_masks.end()) column = column->with_null_mask(mask->second);
+    else if (column->null_mask().defined()) ds->storage_->null_masks.emplace(name, column->null_mask());
+  }
   return ds;
 }
 
@@ -248,8 +253,8 @@ c10::intrusive_ptr<DatasetClass> DatasetClass::join_on(
   } else {
     const auto& left_keys = storage_->strings.at(left_on);
     const auto& right_keys = other->storage_->strings.at(right_on);
-    match_rows([&](int64_t row) { return left_keys->get(row); },
-               [&](int64_t row) { return right_keys->get(row); });
+    match_rows([&](int64_t row) { return left_keys->get(row).value(); },
+               [&](int64_t row) { return right_keys->get(row).value(); });
   }
   if (how == "right" || how == "outer") {
     for (int64_t i = 0; i < right_n; ++i) {
@@ -443,7 +448,7 @@ std::string DatasetClass::__str__() const {
     auto ti = storage_->tensors.find(name);
     if (ti != storage_->tensors.end()) return fmt_field(ti->second[row]);
     auto si = storage_->strings.find(name);
-    if (si != storage_->strings.end()) return si->second->get(row);
+    if (si != storage_->strings.end()) return si->second->get(row).value_or("<null>");
     return "";
   });
 }

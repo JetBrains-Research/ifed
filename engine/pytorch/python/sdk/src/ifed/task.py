@@ -297,7 +297,7 @@ def _check_row_types(name: str, row: dict, schema: tuple) -> None:
     if descriptor.dtype == "categorical":
       continue
     value = row[descriptor.name]
-    if descriptor.dtype == "string" and not isinstance(value, str):
+    if descriptor.dtype == "string" and value is not None and not isinstance(value, str):
       raise TypeError(
         f"{name} declares {descriptor.name!r} String() and the rows hold "
         f"{type(value).__name__} there. A column's type comes from its values, so source() "

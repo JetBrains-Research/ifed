@@ -94,6 +94,7 @@ TORCH_LIBRARY(ifed, m) {
     .def_static("from_raw", &StringColumn::from_raw)
     .def("len", &StringColumn::len)
     .def("get", &StringColumn::get)
+    .def("is_null", &StringColumn::is_null)
     .def("eq", &StringColumn::eq)
     .def("contains", &StringColumn::contains)
     .def("starts_with", &StringColumn::starts_with)

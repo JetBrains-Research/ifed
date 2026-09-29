@@ -420,3 +420,24 @@ def test_sdk_from_file_missing_path_raises():
   import ifed
   with pytest.raises((FileNotFoundError, OSError)):
     ifed.Tokenizer.from_file("/nonexistent/path/tokenizer.json", max_len=16)
+
+
+@pytest.mark.parametrize("special", [True, False])
+@pytest.mark.parametrize("texts", [[None, "", "hello"], [None, None], []])
+def test_null_text_is_padding_and_empty_text_is_encoded(special, texts):
+  tok = _tok()
+  ds = torch.classes.ifed.Dataset.create(
+    {}, {"text": _sc([v or "" for v in texts])},
+    {"text": torch.tensor([v is None for v in texts], dtype=torch.bool)}, [])
+  ids, attention = ds.get_string("text").tokenize(tok, special)
+  assert ids.shape == attention.shape == (len(texts), 16)
+  for i, text in enumerate(texts):
+    if text is None:
+      assert ids[i].tolist() == [tok.pad_id()] * 16
+      assert attention[i].tolist() == [0] * 16
+    else:
+      expected_ids, expected_attention = _sc([text]).tokenize(tok, special)
+      assert torch.equal(ids[i], expected_ids[0])
+      assert torch.equal(attention[i], expected_attention[0])
+      if text == "" and special:
+        assert attention[i].sum().item() == 2

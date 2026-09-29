@@ -23,6 +23,10 @@ import kotlin.test.assertTrue
 
 @Tag("pytorch")
 class PytorchAgentEngineTest {
+  // Extra fields prevent coroutine debug recovery from copying these injected failures.
+  private class ReaderFailure(val scenario: String) : IllegalStateException("reader failed")
+  private class ReaderCancellation(val scenario: String) : java.util.concurrent.CancellationException("cancelled")
+
   @Test
   fun `cumulative native inputs are rejected before loading the model`() = runTest {
     val model = Files.createFile(tmpDir.resolve("invalid-model.pt"))
@@ -52,8 +56,7 @@ class PytorchAgentEngineTest {
     PytorchAgentPlanBundle(model, FederateConfigJson(datasets = mapOf("Data" to schema))).save(plan)
     for (scenario in listOf("open", "cancel", "iterate")) {
       val closed = mutableListOf<String>()
-      val failure = if (scenario == "cancel") java.util.concurrent.CancellationException("cancelled")
-        else IllegalStateException("reader failed")
+      val failure = if (scenario == "cancel") ReaderCancellation(scenario) else ReaderFailure(scenario)
       val cleanup = IllegalArgumentException("close failed")
       val storage = object : DatasetStorageView {
         override fun openToRead(id: DatasetIdentity): DatasetReader {
@@ -277,6 +280,39 @@ def init() -> AgentState:
       assertEquals(0L, s.nanCount, "Tensor '${s.name}' should have no NaN values after training")
       assertEquals(0L, s.infCount, "Tensor '${s.name}' should have no Inf values after training")
     }
+  }
+
+  @Test
+  fun `JVM materialized strings retain null semantics in scripted source`() = runTest {
+    val code = PLAN_PY
+      .replace("Dataset, Float,", "Dataset, Float, String,")
+      .replace("class Train(Dataset):", "class Train(Dataset):\n    label = String()")
+      .replace("        return train.tensors()", """
+        label = train.label
+        assert label.get(0) is None
+        empty = label.get(1)
+        assert empty is not None and empty == ""
+        assert torch.equal(label.is_null(), torch.tensor([True, False, False, False]))
+        assert torch.equal(label.to_categorical(["", "cat"]).tensor(), torch.tensor([1, 2, 3, 0]))
+        assert torch.equal(label.hash().is_null(), label.is_null())
+        assert torch.equal(label.eq(""), torch.tensor([False, True, False, False]))
+        assert label.unique(1) == ["", "cat", "dog"]
+        return train.tensors()
+""".trimEnd())
+    val planPy = tmpDir.resolve("plan_strings.py")
+    Files.writeString(planPy, code)
+    val compiled = PytorchCompiler.compile(venvDir, planPy, tmpDir.resolve("strings-compiled"))
+    val bundle = tmpDir.resolve("strings.ptplan")
+    PytorchAgentPlanBundle(compiled.modelPt, compiled.configJson).save(bundle)
+    val records = listOf(null, "", "cat", "dog").mapIndexed { i, label ->
+      DatasetRecord(mapOf("label" to label, "x0" to i.toFloat(), "x1" to 1f, "y" to 0f))
+    }
+    val output = tmpDir.resolve("strings.state")
+    PytorchAgentEngine(ListDatasetStorageView(mapOf("Train:v1" to records)), bridge).federate(
+      FederateContext(plan = bundle.toString(), input = requireNotNull(compiled.initState).toString(),
+        output = output.toString(), datasets = mapOf("Train" to listOf("v1")), taskId = "", device = "cpu")
+    )
+    assertTrue(Files.size(output) > 0)
   }
 
   @Test

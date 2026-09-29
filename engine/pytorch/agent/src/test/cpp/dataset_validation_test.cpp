@@ -12,7 +12,7 @@ void require(bool condition) {
 void rejects(const std::function<void()>& call, const std::string& reason) {
   try {
     call();
-  } catch (const c10::Error& error) {
+  } catch (const std::exception& error) {
     require(std::string(error.what()).find(reason) != std::string::npos);
     return;
   }
@@ -55,6 +55,23 @@ void test_column_fields() {
   rejects([&] { columns->get("a"); }, "DATASET_STORAGE_INVALID");
 }
 
+void test_string_nulls() {
+  auto raw = StringColumn::from_raw(torch::tensor({0, 0, 0, 1}, torch::kLong),
+                                    torch::tensor({97}, torch::kUInt8));
+  auto mask = torch::tensor({true, false, false});
+  auto col = raw->with_null_mask(mask);
+  require(raw->get(0) == "" && !col->get(0).has_value() && col->get(1) == "");
+  require(torch::equal(col->eq(""), torch::tensor({false, true, false})));
+  require(torch::equal(col->hash()->is_null(), mask));
+  require(torch::equal(col->to_categorical({"", "a"})->value(), torch::tensor({1, 2, 3}, torch::kLong)));
+  auto selected = col->gather({1, -1, 0, 2});
+  require(torch::equal(selected->is_null(), torch::tensor({false, true, true, false})));
+  mask.resize_({1});
+  rejects([&] { col->get(0); }, "DATASET_MASK_INVALID");
+  rejects([&] { col->hash(); }, "DATASET_MASK_INVALID");
+  rejects([&] { col->gather({0}); }, "DATASET_MASK_INVALID");
+}
+
 void test_joins() {
   auto left = dataset(torch::tensor({0, 0, 2}, torch::kLong), torch::tensor({true, false, false}));
   auto right = dataset(torch::tensor({0, 3, 0}, torch::kLong), torch::tensor({false, false, true}));
@@ -75,7 +92,7 @@ void test_joins() {
   auto result = text_left->join(text_right, "key", "outer");
   require(result->len() == 3);
   require(result->string_col("key")->get(0) == "a");
-  require(result->string_col("key")->get(1) == "b");
+  require(!result->string_col("key")->get(1).has_value());
   require(result->string_col("key")->get(2) == "b");
   require(torch::equal(result->storage()->null_masks.at("key"), torch::tensor({false, true, false})));
   require(torch::equal(result->storage()->null_masks.at("text"), torch::tensor({true, false, true})));
@@ -83,7 +100,7 @@ void test_joins() {
 
   auto col = strings();
   auto merged = col->gather_with_fallback({1, -1, -1}, *col, {0, 0, -1});
-  require(merged->get(0) == "b" && merged->get(1) == "a" && merged->get(2).empty());
+  require(merged->get(0) == "b" && merged->get(1) == "a" && !merged->get(2).has_value());
   require(col->gather_with_fallback({-1}, *col, {1})->get(0) == "b");
   require(col->gather_with_fallback({0}, *col, {-1})->get(0) == "a");
   rejects([&] { col->gather_with_fallback({0}, *col, {}); }, "DATASET_INDEX_INVALID");
@@ -95,13 +112,14 @@ void test_joins() {
 int main() {
   try {
     test_joins();
+    test_string_nulls();
     test_column_fields();
     auto col = strings();
     for (const int64_t index : {-2, 2, 1000000}) {
       rejects([&] { col->gather({index}); }, "DATASET_INDEX_INVALID");
     }
     auto gathered = col->gather({1, -1, 0});
-    require(gathered->get(0) == "b" && gathered->get(1).empty() && gathered->get(2) == "a");
+    require(gathered->get(0) == "b" && !gathered->get(1).has_value() && gathered->get(2) == "a");
     require(col->gather({})->len() == 0);
     rejects([&] { col->filter(torch::empty({2, 0}, torch::kBool)); }, "DATASET_MASK_INVALID");
     rejects([&] { col->filter(torch::zeros({2, 2}, torch::kBool)); }, "DATASET_MASK_INVALID");
@@ -130,7 +148,7 @@ int main() {
     text.insert("text", strings());
     rejects([&] { DatasetClass::create(tensors, text); }, "DATASET_ROW_COUNT_MISMATCH");
     auto empty = StringColumn::from_raw(torch::tensor({0, 0}, torch::kLong), torch::empty({0}, torch::kUInt8));
-    require(empty->get(0).empty());
+    require(empty->get(0) == "");
     require(empty->hash()->len() == 1);
     require(strings()->filter(torch::tensor({true, false}, torch::kBool))->get(0) == "a");
     std::cout << "Dataset boundary checks passed\n";
