@@ -51,6 +51,12 @@ training requires exactly one epoch. Invalid settings report
 `INVALID_CONFIGURATION`. Batch indexes use 64-bit arithmetic and advance to the
 clipped batch end, preventing overflow with large batch sizes.
 
+Evaluation and training with shuffling disabled copy non-contiguous dense tensors
+and device transfers directly from a row slice. Dense batch fields retain independent
+contiguous storage, preserving source data and other fields when model code modifies
+a batch in place. Contiguous CPU tensors, non-strided layouts such as sparse tensors,
+and shuffled training retain indexed gathers.
+
 An agent with an empty source reports a failed attempt and does not contribute or
 retry that iteration. The iteration continues accepting other eligible agents
 until it has enough contributions; an empty source does not by itself terminate

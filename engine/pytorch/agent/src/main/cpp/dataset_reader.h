@@ -37,3 +37,10 @@ DictTensor build_batch_dict(
     const torch::Tensor& indices,
     torch::Device device
 );
+
+DictTensor build_batch_dict(
+    const DictTensor& columns,
+    int64_t start,
+    int64_t end,
+    torch::Device device
+);

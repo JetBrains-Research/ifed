@@ -184,8 +184,7 @@ namespace {
 
     for (int64_t batch_start = start; batch_start < end;) {
       const int64_t batch_end = batch_start + std::min(batch_size, end - batch_start);
-      const auto indices = torch::arange(batch_start, batch_end, torch::kLong);
-      auto batch = build_batch_dict(source_output, indices, dev);
+      auto batch = build_batch_dict(source_output, batch_start, batch_end, dev);
       const auto output = model.forward({batch}).toTensor();
       (void)model.get_method("evaluate")({output, batch, ctx});
       batch_start = batch_end;
@@ -234,18 +233,13 @@ namespace {
       ifed_failure::report_stage("TRAINING");
       for (int64_t batch_start = 0; batch_start < train_records;) {
         const int64_t batch_end = batch_start + std::min(config.batch_size, train_records - batch_start);
-        torch::Tensor indices;
-        if (config.shuffle) {
-          indices = perm.slice(0, batch_start, batch_end);
-        } else {
-          indices = torch::arange(batch_start, batch_end, torch::kLong);
-        }
-
         if (optimizer) {
           optimizer->zero_grad();
         }
 
-        auto batch = build_batch_dict(source_output, indices, dev);
+        auto batch = config.shuffle
+            ? build_batch_dict(source_output, perm.slice(0, batch_start, batch_end), dev)
+            : build_batch_dict(source_output, batch_start, batch_end, dev);
         const auto output = model.forward({batch}).toTensor();
 
         const auto loss = model.get_method("loss")({output, batch}).toTensor();
