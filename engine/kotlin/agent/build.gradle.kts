@@ -3,6 +3,7 @@ plugins {
 }
 
 dependencies {
+  implementation(project(":common:std"))
   api(project(":engine:kotlin:common"))
   api(project(":engine:api:agent"))
   implementation(project(":dataset:api"))

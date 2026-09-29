@@ -172,7 +172,7 @@ class AgentRuntimeErrorReportingTest {
       }
       val capturedReports = captureReports(assigner)
       coEvery { executor.start() } just Runs
-      coEvery { executor.execute(task, any()) } returns resultPath
+      coEvery { executor.execute(task, any()) } returns resultOwner(resultPath)
       coEvery { assigner.propose(any()) } throws RuntimeException("propose error")
       coEvery { history.append(match { it.type == TaskEventType.FAILURE }) } coAnswers {
         proposeDone.complete(Unit)
@@ -218,7 +218,7 @@ class AgentRuntimeErrorReportingTest {
       }
       val capturedReports = captureReports(assigner)
       coEvery { executor.start() } just Runs
-      coEvery { executor.execute(uploadTask, any()) } returns resultPath
+      coEvery { executor.execute(uploadTask, any()) } returns resultOwner(resultPath)
       coEvery { assigner.propose(any()) } returns AgentProposalDecision(
         agentId = "agent-upl",
         iterationId = uploadTask.iterationId,
@@ -262,7 +262,7 @@ class AgentRuntimeErrorReportingTest {
       }
       val capturedReports = captureReports(assigner)
       coEvery { executor.start() } just Runs
-      coEvery { executor.execute(task, any()) } returns resultPath
+      coEvery { executor.execute(task, any()) } returns resultOwner(resultPath)
       coEvery { assigner.propose(any()) } returns AgentProposalDecision(
         agentId = "agent-sub",
         iterationId = task.iterationId,

@@ -9,6 +9,7 @@ import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.AgentTask
 import org.jetbrains.ifed.engine.api.agent.AgentEngineFactory
 import org.jetbrains.ifed.engine.api.agent.FederateContext
+import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
 
@@ -33,10 +34,10 @@ class TaskExecutor(
     task: AgentTask,
     datasetVersions: Map<String, List<String>> = emptyMap(),
     datasetSlice: Map<String, Int> = emptyMap(),
-  ): Path {
-    val taskDir = workDir.resolve(task.iterationId)
-    taskDir.toFile().mkdirs()
-    val outputPath = taskDir.resolve("output.state")
+  ): TaskResult {
+    val result = TaskResult.create(workDir)
+    val taskDir = result.directory
+    val outputPath = result.path
     val inputStatePath = taskDir.resolve("input.state")
     val planPath = taskDir.resolve("plan")
     try {
@@ -59,12 +60,12 @@ class TaskExecutor(
           taskId = task.taskId,
         )
       )
-    } finally {
-      inputStatePath.toFile().delete()
-      planPath.toFile().delete()
+      Files.deleteIfExists(inputStatePath)
+      Files.deleteIfExists(planPath)
+      return result
+    } catch (error: Throwable) {
+      result.use { throw error }
     }
-
-    return outputPath
   }
 
   override fun close() {

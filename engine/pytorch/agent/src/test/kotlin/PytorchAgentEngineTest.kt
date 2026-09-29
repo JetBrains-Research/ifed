@@ -44,6 +44,39 @@ class PytorchAgentEngineTest {
     assertFalse(Files.exists(output))
   }
 
+  @Test
+  fun `reader failures release earlier versions and preserve the original exception`() = runTest {
+    val model = Files.createFile(tmpDir.resolve("unused-model.pt"))
+    val schema = DatasetJson(listOf(FieldJson("x", "int64")))
+    val plan = tmpDir.resolve("readers.ptplan")
+    PytorchAgentPlanBundle(model, FederateConfigJson(datasets = mapOf("Data" to schema))).save(plan)
+    for (scenario in listOf("open", "cancel", "iterate")) {
+      val closed = mutableListOf<String>()
+      val failure = if (scenario == "cancel") java.util.concurrent.CancellationException("cancelled")
+        else IllegalStateException("reader failed")
+      val cleanup = IllegalArgumentException("close failed")
+      val storage = object : DatasetStorageView {
+        override fun openToRead(id: DatasetIdentity): DatasetReader {
+          if (id.version == "v2" && scenario != "iterate") throw failure
+          return object : DatasetReader {
+            override suspend fun count() = 1L
+            override suspend fun iterate(): Sequence<DatasetRecord> = throw failure
+            override fun close() {
+              closed.add(id.version)
+              if (id.version == "v1") throw cleanup
+            }
+          }
+        }
+      }
+      val context = FederateContext(plan = plan.toString(), input = "unused", output = tmpDir.resolve("out").toString(),
+        datasets = mapOf("Data" to listOf("v1", "v2")), taskId = "task", device = "cpu")
+      val caught = kotlin.test.assertFailsWith<Exception> { PytorchAgentEngine(storage, bridge).federate(context) }
+      kotlin.test.assertSame(failure, caught)
+      assertEquals(if (scenario == "iterate") listOf("v2", "v1") else listOf("v1"), closed)
+      assertEquals(listOf(cleanup), caught.suppressed.toList())
+    }
+  }
+
   companion object {
     val venvDir: Path = Path.of(requireNotNull(System.getProperty("pytorch.test.venv")))
 

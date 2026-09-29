@@ -40,6 +40,19 @@ Model parameters and registered buffers move to the execution device before sour
 
 The local Python player uses the same native agent ABI. It is not an eager Python approximation of the training loop. Its orchestration and server phases run locally, without remote service assignment or artifact transport.
 
+On the JVM agent, `TaskExecutor.execute` returns an owned `TaskResult`. Callers must
+use `execute(...).use { result -> ... }` and keep that scope open through proposal,
+upload and submission. Each execution owns a unique attempt directory; closing
+the result removes the entire directory without following symlinks. Execution
+failure and cancellation clean the directory before propagating the error.
+Cleanup errors are suppressed behind an existing failure; after a completed
+submission they are logged without reporting a new task failure. Forced agent
+termination bypasses these scopes and requires separate recovery.
+
+Both JVM engines register each dataset reader in a `ResourceScope` immediately
+after acquisition. The scope closes readers in reverse order, including when a
+later version fails to open, and attempts every close even if one throws.
+
 The ABI manifest `engine/pytorch/agent/native-api.json` is authoritative.
 After changing it, run `python3 engine/pytorch/agent/generate_bindings.py` to generate
 both the C header (`training_loop.h`) and ctypes declarations. The generator reads

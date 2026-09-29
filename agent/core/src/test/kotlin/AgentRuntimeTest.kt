@@ -157,7 +157,7 @@ class AgentRuntimeTest {
     }
 
     coEvery { executor.start() } just Runs
-    coEvery { executor.execute(task, any(), any()) } returns resultPath
+    coEvery { executor.execute(task, any(), any()) } returns resultOwner(resultPath)
 
     coEvery { assigner.propose(any()) } returns AgentProposalDecision(
       agentId = "agent-1",
@@ -208,7 +208,7 @@ class AgentRuntimeTest {
     }
 
     coEvery { executor.start() } just Runs
-    coEvery { executor.execute(task, any(), any()) } returns resultPath
+    coEvery { executor.execute(task, any(), any()) } returns resultOwner(resultPath)
 
     coEvery { assigner.propose(any()) } coAnswers {
       proposalDeclined.complete(Unit)
@@ -330,7 +330,7 @@ class AgentRuntimeTest {
     coEvery { executor.start() } just Runs
     coEvery { executor.execute(task, any(), any()) } coAnswers {
       executeCalled.complete(Unit)
-      resultPath
+      resultOwner(resultPath)
     }
 
     coEvery { assigner.propose(any()) } returns AgentProposalDecision("agent-1", task.iterationId, null)
@@ -434,7 +434,7 @@ class AgentRuntimeTest {
       coEvery { executor.start() } just Runs
       coEvery { executor.execute(task, any(), any()) } coAnswers {
         executeCalled.complete(Unit)
-        resultPath
+        resultOwner(resultPath)
       }
 
       coEvery { assigner.propose(any()) } returns AgentProposalDecision("agent-1", task.iterationId, null)
@@ -548,7 +548,7 @@ class AgentRuntimeTest {
     }
 
     coEvery { executor.start() } just Runs
-    coEvery { executor.execute(task, any(), any()) } returns resultPath
+    coEvery { executor.execute(task, any(), any()) } returns resultOwner(resultPath)
     coEvery { assigner.propose(any()) } throws RuntimeException("propose failed")
 
     coEvery { history.append(match { it.type == TaskEventType.FAILURE }) } coAnswers {
@@ -633,7 +633,7 @@ class AgentRuntimeTest {
       coEvery { executor.start() } just Runs
       coEvery { executor.execute(newTask, any(), any()) } coAnswers {
         executeCalled.complete(Unit)
-        resultPath
+        resultOwner(resultPath)
       }
       coEvery { assigner.propose(any()) } returns AgentProposalDecision("agent-1", newTask.iterationId, null)
 
@@ -692,7 +692,7 @@ class AgentRuntimeTest {
     coEvery { executor.start() } just Runs
     coEvery { executor.execute(task, any(), any()) } coAnswers {
       executeCalled.complete(Unit)
-      resultPath
+      resultOwner(resultPath)
     }
     coEvery { assigner.propose(any()) } returns AgentProposalDecision("agent-1", task.iterationId, null)
 
@@ -816,7 +816,7 @@ class AgentRuntimeTest {
 
     coEvery { executor.execute(any(), any(), any()) } coAnswers {
       executeCalled.complete(Unit)
-      resultPath
+      resultOwner(resultPath)
     }
     coEvery { assigner.propose(any()) } returns AgentProposalDecision("agent-1", task.iterationId, null)
 
@@ -926,7 +926,7 @@ class AgentRuntimeTest {
     coEvery { executor.start() } just Runs
     coEvery { executor.execute(task, any(), any()) } coAnswers {
       executeCalled.complete(Unit)
-      resultPath
+      resultOwner(resultPath)
     }
     coEvery { assigner.propose(any()) } returns AgentProposalDecision("agent-1", task.iterationId, null)
 
@@ -1026,7 +1026,7 @@ class AgentRuntimeTest {
     coEvery { executor.start() } just Runs
     coEvery { executor.execute(task, any(), any()) } coAnswers {
       executeCalled.complete(Unit)
-      resultPath
+      resultOwner(resultPath)
     }
     coEvery { assigner.propose(any()) } returns AgentProposalDecision("agent-1", task.iterationId, null)
 

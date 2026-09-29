@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.engine.pytorch.agent
 
 import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
+import org.jetbrains.ifed.common.std.ResourceScope
 import org.jetbrains.ifed.engine.api.common.ExecutionProgress
 import org.jetbrains.ifed.engine.api.common.ExecutionStage
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
@@ -57,7 +58,7 @@ class PytorchAgentEngine(
 
         val datasetsDir = plan.modelPtPath.parent.resolve("datasets")
         Files.createDirectories(datasetsDir)
-        try {
+        AutoCloseable { deleteRecursivelyNoFollow(datasetsDir) }.use {
           // Timed INFO brackets so a stalled federate is diagnosable from the forwarded worker logs.
           ExecutionProgress.report(ExecutionStage.DATASET_MATERIALIZATION)
           var materializedBytes = 0L
@@ -66,12 +67,17 @@ class PytorchAgentEngine(
             val slice = ctx.datasetSlice[datasetName]
             val versions = ctx.datasets[datasetName]
               ?: error("Dataset '$datasetName' not found in FederateContext")
-            val readers = versions.map { datasets.openToRead(DatasetIdentity(datasetName, it)) }
             phase.set("materialize:$datasetName")
             log.info("Materializing dataset {} ({} versions, slice={})", datasetName, versions.size, slice)
             val startNanos = System.nanoTime()
-            val records = sliceWrap(CompositeDatasetReader(readers), slice).use {
-              DatasetMaterializer.materialize(it, schema, datasetOutputPath, materializationLimitBytes, datasetName)
+            val records = ResourceScope().use { resources ->
+              val readers = versions.map { version ->
+                resources.open { datasets.openToRead(DatasetIdentity(datasetName, version)) }
+              }
+              DatasetMaterializer.materialize(
+                sliceWrap(CompositeDatasetReader(readers), slice),
+                schema, datasetOutputPath, materializationLimitBytes, datasetName
+              )
             }
             val bytes = Files.size(datasetOutputPath)
             if (bytes > materializationLimitBytes - materializedBytes) throw MaterializationLimitException()
@@ -92,8 +98,6 @@ class PytorchAgentEngine(
             device = device,
           )
           log.info("Training completed in {} ms", (System.nanoTime() - trainStartNanos) / 1_000_000)
-        } finally {
-          deleteRecursivelyNoFollow(datasetsDir)
         }
       }
     } finally {

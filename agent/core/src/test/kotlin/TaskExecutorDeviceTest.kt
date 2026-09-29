@@ -42,11 +42,11 @@ class TaskExecutorDeviceTest {
     }
     var gpuDevice: String? = "mps"
     TaskExecutor(dir.resolve("work"), engines, gpuDevice = { gpuDevice }).use { executor ->
-      executor.execute(task)
+      executor.execute(task).use {}
       gpuDevice = null
-      executor.execute(task)
+      executor.execute(task).use {}
       gpuDevice = "mps"
-      executor.execute(task.copy(policy = task.policy.copy(require = Requirements(gpu = false))))
+      executor.execute(task.copy(policy = task.policy.copy(require = Requirements(gpu = false)))).use {}
     }
     assertEquals(listOf<String?>("mps", "cpu", "cpu"), devices)
   }

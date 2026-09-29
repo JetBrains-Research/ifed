@@ -8,6 +8,7 @@ import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.dataset.api.DatasetStorageView
 import org.jetbrains.ifed.dataset.common.CompositeDatasetReader
+import org.jetbrains.ifed.common.std.ResourceScope
 import org.jetbrains.ifed.engine.api.agent.AgentEngine
 import org.jetbrains.ifed.engine.api.agent.FederateContext
 import org.jetbrains.ifed.engine.kotlin.common.*
@@ -37,8 +38,7 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
       stage(ExecutionStage.STATE_LOADING)
       val state = proto.decodeFromByteArray(stateSerializer, Path.of(ctx.input).toFile().readBytes())
       val builders = planLoader.getBuilders(planPath)
-      val datasetReaders = mutableListOf<CompositeDatasetReader>()
-      try {
+      ResourceScope().use { readers ->
         stage(ExecutionStage.SOURCE_PREPARATION)
         val datasetArgs = mutableListOf<Sequence<Any>>()
         for (datasetArg in federateFn.parameters.drop(1)) {
@@ -59,9 +59,10 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
               ?: error("$recordTypeName must have a companion object with make() function")
             if (baseDataset != null) {
               val baseVersions = ctx.datasets[baseDataset] ?: error("No versions for base dataset '$baseDataset'")
-              val versionReaders = baseVersions.map { datasets.openToRead(DatasetIdentity(baseDataset, it)) }
+              val versionReaders = baseVersions.map { version ->
+                readers.open { datasets.openToRead(DatasetIdentity(baseDataset, version)) }
+              }
               val datasetReader = CompositeDatasetReader(versionReaders)
-              datasetReaders.add(datasetReader)
               // Slice is applied to the base (physical) source — the builder consumes the first N base records.
               val baseSlice = ctx.datasetSlice[baseDataset]
               val baseSeq = datasetReader.iterate()
@@ -85,9 +86,10 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
             val slice = ctx.datasetSlice[datasetName]
             val versions = ctx.datasets[datasetName]
               ?: error("No versions for dataset '$datasetName' in FederateContext")
-            val readers = versions.map { datasets.openToRead(DatasetIdentity(datasetName, it)) }
-            val compositeReader = CompositeDatasetReader(readers)
-            datasetReaders.add(compositeReader)
+            val versionReaders = versions.map { version ->
+              readers.open { datasets.openToRead(DatasetIdentity(datasetName, version)) }
+            }
+            val compositeReader = CompositeDatasetReader(versionReaders)
             val baseSeq = compositeReader.iterate()
             val sliced = if (slice != null) baseSeq.take(slice) else baseSeq
             datasetArgs.add(sliced.map { record ->
@@ -105,8 +107,6 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
           ?: throw IllegalStateException("federate() returned null")
         stage(ExecutionStage.OUTPUT_SERIALIZATION)
         Path.of(ctx.output).toFile().writeBytes(proto.encodeToByteArray(stateSerializer, result))
-      } finally {
-        datasetReaders.forEach { it.close() }
       }
     } catch (e: CancellationException) {
       throw e

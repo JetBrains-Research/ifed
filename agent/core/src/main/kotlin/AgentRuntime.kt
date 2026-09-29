@@ -35,7 +35,6 @@ import java.nio.file.Path
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.io.path.deleteIfExists
 import kotlin.reflect.KClass
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -273,50 +272,36 @@ class AgentRuntime(
             .toMap()
           launch {
             withTaskMdc(assignment.agentId, task) {
-              val executed = try {
-                executeTask(task, assignment.agentId, versions, datasetSlice)
-              } catch (e: CancellationException) {
-                throw e
-              } catch (e: Exception) {
-                val category = ErrorClassifier.classify(e)
-                log.warn("Failed to execute task ${task.taskId} [category=$category]: ", e)
-                recordFailure(task, assignment.agentId, ErrorPhase.FEDERATE, category, e)
-                return@withTaskMdc
-              }
-
-              val reviewed = try {
-                proposeResult(executed, assignment.agentId)
-              } catch (e: CancellationException) {
-                executed.path.deleteIfExists()
-                throw e
-              } catch (e: Exception) {
-                val category = ErrorClassifier.classify(e)
-                log.warn("Failed to propose task ${executed.task.taskId} [category=$category]: ", e)
-                recordFailure(executed.task, assignment.agentId, ErrorPhase.PROPOSE, category, e)
-                executed.path.deleteIfExists()
-                return@withTaskMdc
-              }
-
+              var phase = ErrorPhase.FEDERATE
+              var completed = false
               try {
-                val submitted = try {
-                  submitResult(reviewed, assignment.agentId)
-                } catch (e: CancellationException) {
-                  throw e
-                } catch (e: UploadFailedException) {
-                  val category = ErrorClassifier.classify(e.cause ?: e)
-                  log.warn("Failed to upload task ${reviewed.task.taskId} [category=$category]: ", e)
-                  recordFailure(reviewed.task, assignment.agentId, ErrorPhase.UPLOAD, category, e)
-                  return@withTaskMdc
-                } catch (e: Exception) {
-                  val category = ErrorClassifier.classify(e)
-                  log.warn("Failed to submit task ${reviewed.task.taskId} [category=$category]: ", e)
-                  recordFailure(reviewed.task, assignment.agentId, ErrorPhase.SUBMIT, category, e)
-                  return@withTaskMdc
+                executeTask(task, assignment.agentId, versions, datasetSlice).use { result ->
+                  val resultSize = withContext(Dispatchers.IO) { Files.size(result.path) }
+                  log.debug("Execution complete, result: {} ({} bytes)", result.path.fileName, resultSize)
+                  val executed = TaskExecutionResult(task, assignment.agentId, result.path)
+                  phase = ErrorPhase.PROPOSE
+                  val reviewed = proposeResult(executed, assignment.agentId)
+                  phase = ErrorPhase.SUBMIT
+                  val submitted = try {
+                    submitResult(reviewed, assignment.agentId)
+                  } catch (error: UploadFailedException) {
+                    phase = ErrorPhase.UPLOAD
+                    throw error
+                  }
+                  submitted?.let { updateHistory(it) }
+                  completed = true
                 }
-                submitted?.let { updateHistory(submitted) }
-              } finally {
-                executed.path.deleteIfExists()
-                executed.path.parent?.toFile()?.delete()
+              } catch (error: CancellationException) {
+                throw error
+              } catch (error: Exception) {
+                if (completed) {
+                  log.warn("Failed to clean completed task {}", task.taskId, error)
+                } else {
+                  val cause = if (error is UploadFailedException) error.cause ?: error else error
+                  val category = ErrorClassifier.classify(cause)
+                  log.warn("Task {} failed [phase={}, category={}]", task.taskId, phase, category, error)
+                  recordFailure(task, assignment.agentId, phase, category, cause)
+                }
               }
             }
           }
@@ -508,7 +493,7 @@ class AgentRuntime(
     sessionId: String,
     datasets: Map<String, List<String>>,
     datasetSlice: Map<String, Int>,
-  ): TaskExecutionResult {
+  ): TaskResult {
     log.info("Agent executes task: task=${task.taskId}, session=$sessionId")
     log.debug(
       "Task details: engine={}, iteration={}, population={}",
@@ -517,10 +502,7 @@ class AgentRuntime(
       task.population.name
     )
     log.debug("Datasets: {}", datasets.map { (name, versions) -> "$name[${versions.size} versions]" })
-    val resultPath = executor.execute(task, datasets, datasetSlice)
-    val resultSize = withContext(Dispatchers.IO) { Files.size(resultPath) }
-    log.debug("Execution complete, result: {} ({} bytes)", resultPath.fileName, resultSize)
-    return TaskExecutionResult(task, sessionId, resultPath)
+    return executor.execute(task, datasets, datasetSlice)
   }
 
   private suspend fun proposeResult(proposedResult: TaskExecutionResult, sessionId: String): TaskReviewedResult {
