@@ -35,12 +35,12 @@ def _b(s: str) -> bytes:
 
 def train(model_path: str, config_path: str, input_state_path: str,
           dataset_dir: str, output_state_path: str,
-          device: str = "cpu", cache_dir: str = ""):
+          device: str = "cpu"):
   lib = get_library()
   with _suppress_stdout():
     rc = lib.pytorch_train(
       _b(model_path), _b(config_path), _b(input_state_path),
-      _b(dataset_dir), _b(output_state_path), _b(device), _b(cache_dir),
+      _b(dataset_dir), _b(output_state_path), _b(device),
     )
   if rc != 0:
     raise AgentExecutionError(lib.get_last_training_reason().decode("utf-8", errors="replace"),

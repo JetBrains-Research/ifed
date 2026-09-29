@@ -24,6 +24,9 @@ RUN pip install --no-cache-dir --break-system-packages --extra-index-url https:/
 COPY engine/pytorch/agent/CMakeLists.txt engine/pytorch/agent/CMakeLists.txt
 COPY engine/pytorch/agent/src/main/cpp engine/pytorch/agent/src/main/cpp
 COPY engine/pytorch/agent/src/main/rust engine/pytorch/agent/src/main/rust
+COPY engine/pytorch/agent/src/main/java engine/pytorch/agent/src/main/java
+COPY engine/pytorch/agent/generate_bindings.py engine/pytorch/agent/native-api.json engine/pytorch/agent/
+COPY engine/pytorch/python/abi/agent/src/ifed_agent_abi/_bindings.py engine/pytorch/python/abi/agent/src/ifed_agent_abi/_bindings.py
 # No -j on the build: under buildkit the make jobserver's fds aren't valid pipes, corrupting recipes (exit 127); cargo parallelizes internally regardless.
 RUN cmake -B /tmp/bridge -S engine/pytorch/agent \
       -DCMAKE_PREFIX_PATH="$(python3 -c 'import torch; print(torch.utils.cmake_prefix_path)')" \

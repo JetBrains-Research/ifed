@@ -22,6 +22,29 @@ find_package(Torch REQUIRED)
 
 # JNI
 find_package(JNI REQUIRED)
+find_package(Java 17 REQUIRED COMPONENTS Development)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+set(ABI_HEADER ${CMAKE_CURRENT_SOURCE_DIR}/src/main/cpp/training_loop.h)
+set(JNI_SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/src/main/java/NativeBridge.java)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${ABI_HEADER} ${JNI_SOURCE})
+file(SHA256 ${ABI_HEADER} IFED_C_ABI)
+file(READ ${JNI_SOURCE} JNI_DECLARATIONS)
+string(SHA256 IFED_JNI_ABI "${IFED_C_ABI}${JNI_DECLARATIONS}")
+configure_file(src/main/cpp/native_abi_config.h.in generated/native_abi_config.h @ONLY)
+
+set(JNI_HEADER ${CMAKE_CURRENT_BINARY_DIR}/generated/org_jetbrains_ifed_engine_pytorch_agent_NativeBridge.h)
+add_custom_command(
+    OUTPUT ${JNI_HEADER}
+    COMMAND ${Java_JAVAC_EXECUTABLE} --release 17 -h ${CMAKE_CURRENT_BINARY_DIR}/generated
+        -d ${CMAKE_CURRENT_BINARY_DIR}/jni-classes ${JNI_SOURCE}
+    DEPENDS ${JNI_SOURCE}
+    VERBATIM
+)
+add_custom_target(check_native_bindings ALL
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/generate_bindings.py --check
+    VERBATIM
+)
 
 # nlohmann/json. FetchContent's own fetch has no retry, and one 504 from github.com fails the
 # whole build, so the archive is pulled here and the declare below reads the local copy.
@@ -109,6 +132,7 @@ endif()
 # --- Library target ---
 
 set(CORE_SOURCES
+    src/main/cpp/native_abi.cpp
     src/main/cpp/failure_detail.cpp
     src/main/cpp/training_loop.cpp
     src/main/cpp/config.cpp
@@ -123,17 +147,17 @@ set(CORE_SOURCES
 )
 
 # JNI bridge library — for JVM System.load()
-add_library(pytorch_agent_bridge SHARED src/main/cpp/jni_bridge.cpp ${CORE_SOURCES})
-add_dependencies(pytorch_agent_bridge tokenizers_c_build)
-target_include_directories(pytorch_agent_bridge PRIVATE ${JNI_INCLUDE_DIRS} src/main/cpp)
+add_library(pytorch_agent_bridge SHARED src/main/cpp/jni_bridge.cpp ${JNI_HEADER} ${CORE_SOURCES})
+add_dependencies(pytorch_agent_bridge tokenizers_c_build check_native_bindings)
+target_include_directories(pytorch_agent_bridge PRIVATE ${JNI_INCLUDE_DIRS} src/main/cpp ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(pytorch_agent_bridge PRIVATE ${TORCH_LIBRARIES} ${JNI_LIBRARIES} nlohmann_json::nlohmann_json ${TOKENIZERS_LINK_LIBS})
 target_link_options(pytorch_agent_bridge PRIVATE ${TOKENIZERS_LINK_OPTIONS})
 target_compile_options(pytorch_agent_bridge PRIVATE -fvisibility=hidden)
 
 # Standalone shared library — for Python ctypes (no JNI dependency)
 add_library(pytorch_agent_bridge_play SHARED ${CORE_SOURCES})
-add_dependencies(pytorch_agent_bridge_play tokenizers_c_build)
-target_include_directories(pytorch_agent_bridge_play PRIVATE src/main/cpp)
+add_dependencies(pytorch_agent_bridge_play tokenizers_c_build check_native_bindings)
+target_include_directories(pytorch_agent_bridge_play PRIVATE src/main/cpp ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(pytorch_agent_bridge_play PRIVATE ${TORCH_LIBRARIES} nlohmann_json::nlohmann_json ${TOKENIZERS_LINK_LIBS})
 target_link_options(pytorch_agent_bridge_play PRIVATE ${TOKENIZERS_LINK_OPTIONS})
 

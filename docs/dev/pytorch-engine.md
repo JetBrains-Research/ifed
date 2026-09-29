@@ -40,6 +40,23 @@ Model parameters and registered buffers move to the execution device before sour
 
 The local Python player uses the same native agent ABI. It is not an eager Python approximation of the training loop. Its orchestration and server phases run locally, without remote service assignment or artifact transport.
 
+The ABI manifest `engine/pytorch/agent/native-api.json` is authoritative.
+After changing it, run `python3 engine/pytorch/agent/generate_bindings.py` to generate
+both the C header (`training_loop.h`) and ctypes declarations. The generator reads
+JSON, without parsing C/C++ source. Native and wheel builds reject stale generated
+files. JNI declarations
+live in `NativeBridge.java`; CMake generates their JNI header with `javac -h` and
+compiles the implementation against it.
+
+Both loaders check a contract fingerprint and the native PyTorch version before
+training or device detection. The JVM fingerprint covers both the C interface and
+Java declarations. Python selects the exact supported OS/architecture filename
+under `IFED_BRIDGE_PATH` or the wheel's `_native` directory. Old libraries without
+the discovery exports and incompatible contracts fail at loading. Rebuild the
+native libraries and agent ABI wheel together when the interface changes.
+The low-level Python `agent.train` accepts six arguments; the unused `cache_dir`
+parameter has been removed.
+
 Tokenization uses an [IFED-owned Rust FFI wrapper](../../engine/pytorch/agent/src/main/rust/src/lib.rs) around Hugging Face's `tokenizers` crate, pinned by Cargo. Invalid configuration, invalid UTF-8 and encoding failures return fixed status codes that C++ converts into exceptions without dependency error text or input values. Rust unwind panics are caught at the FFI boundary; allocator aborts and segmentation faults still require process isolation. Rust's standard panic hook remains active, so caught unexpected panics can still write diagnostic text to local stderr.
 
 Run the wrapper tests with `make -C engine/pytorch/python test-tokenizers`. The SDK tokenizer tests also exercise malformed inputs in subprocesses and verify that subsequent tokenization succeeds.

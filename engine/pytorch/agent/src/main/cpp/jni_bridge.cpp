@@ -1,4 +1,5 @@
-#include <jni.h>
+#include "org_jetbrains_ifed_engine_pytorch_agent_NativeBridge.h"
+#include "native_abi_config.h"
 #include <string>
 #include <vector>
 #include "training_loop.h"
@@ -14,7 +15,18 @@ static std::string jstring_to_string(JNIEnv* env, jstring str) {
 extern "C" {
 
 JNIEXPORT jstring JNICALL
-Java_org_jetbrains_ifed_engine_pytorch_agent_LibtorchBridge_nativeTrain(
+Java_org_jetbrains_ifed_engine_pytorch_agent_NativeBridge_abi(JNIEnv* env, jclass cls) {
+    return env->NewStringUTF(IFED_JNI_ABI);
+}
+
+JNIEXPORT jstring JNICALL
+Java_org_jetbrains_ifed_engine_pytorch_agent_NativeBridge_torchVersion(JNIEnv* env, jclass cls) {
+    return env->NewStringUTF(pytorch_agent_torch_version());
+}
+
+
+JNIEXPORT jstring JNICALL
+Java_org_jetbrains_ifed_engine_pytorch_agent_NativeBridge_train(
     JNIEnv* env, jclass cls,
     jstring modelPath, jstring configPath,
     jstring inputStatePath, jstring datasetDir,
@@ -53,12 +65,12 @@ Java_org_jetbrains_ifed_engine_pytorch_agent_LibtorchBridge_nativeTrain(
 }
 
 JNIEXPORT jstring JNICALL
-Java_org_jetbrains_ifed_engine_pytorch_agent_LibtorchBridge_nativeFailureContext(JNIEnv* env, jclass cls) {
+Java_org_jetbrains_ifed_engine_pytorch_agent_NativeBridge_failureContext(JNIEnv* env, jclass cls) {
     return env->NewStringUTF(get_last_training_context());
 }
 
 JNIEXPORT jstring JNICALL
-Java_org_jetbrains_ifed_engine_pytorch_agent_LibtorchBridge_nativeGpuDevice(
+Java_org_jetbrains_ifed_engine_pytorch_agent_NativeBridge_gpuDevice(
     JNIEnv* env, jclass cls
 ) {
     const char* device = pytorch_gpu_device();
@@ -66,7 +78,7 @@ Java_org_jetbrains_ifed_engine_pytorch_agent_LibtorchBridge_nativeGpuDevice(
 }
 
 JNIEXPORT jstring JNICALL
-Java_org_jetbrains_ifed_engine_pytorch_agent_LibtorchBridge_nativeGpuDeviceName(
+Java_org_jetbrains_ifed_engine_pytorch_agent_NativeBridge_gpuDeviceName(
     JNIEnv* env, jclass cls
 ) {
     const char* name = pytorch_gpu_device_name();

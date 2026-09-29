@@ -246,7 +246,7 @@ abstract class ComputeBridgeVersionTask : DefaultTask() {
 
   @get:InputFiles
   @get:PathSensitive(PathSensitivity.RELATIVE)
-  abstract val rustSources: ConfigurableFileCollection
+  abstract val dependencySources: ConfigurableFileCollection
 
   @get:InputFile
   @get:PathSensitive(PathSensitivity.RELATIVE)
@@ -266,7 +266,7 @@ abstract class ComputeBridgeVersionTask : DefaultTask() {
       .filter { it.isFile }
       .sortedBy { it.relativeTo(srcDir).path }
       .forEach { digest.update(it.readBytes()) }
-    rustSources.files.sortedBy { it.invariantSeparatorsPath }.forEach { digest.update(it.readBytes()) }
+    dependencySources.files.sortedBy { it.invariantSeparatorsPath }.forEach { digest.update(it.readBytes()) }
     digest.update(cmakeListsFile.get().asFile.readBytes())
     libtorchUrls.get().sorted().forEach { digest.update(it.toByteArray()) }
     val full = digest.digest().joinToString("") { b -> "%02x".format(b) }
@@ -280,11 +280,33 @@ abstract class ComputeBridgeVersionTask : DefaultTask() {
 // Deployment and dependency resolution share this native source fingerprint.
 val computeBridgeVersion = tasks.register<ComputeBridgeVersionTask>("computeBridgeVersion") {
   sourceDir = cppSrc
-  rustSources.from(tokenizerRustSources)
+  dependencySources.from(tokenizerRustSources, layout.projectDirectory.file("src/main/java/NativeBridge.java"))
   cmakeListsFile = layout.projectDirectory.file("CMakeLists.txt")
   libtorchUrls = allLibtorchUrls
   outputFile = layout.buildDirectory.file("generated-resources/bridge-version.txt")
 }
+
+val nativeAbiIdentity = tasks.register("nativeAbiIdentity") {
+  val header = layout.projectDirectory.file("src/main/cpp/training_loop.h")
+  val java = layout.projectDirectory.file("src/main/java/NativeBridge.java")
+  val target = layout.buildDirectory.file("generated-native-abi/pytorch-native-abi.properties")
+  val torchVersion = libtorchVersion
+  inputs.files(header, java)
+  inputs.property("torchVersion", torchVersion)
+  outputs.file(target)
+  doLast {
+    fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes)
+      .joinToString("") { "%02x".format(it) }
+    val cAbi = sha256(header.asFile.readBytes())
+    val jniAbi = sha256((cAbi + java.asFile.readText()).toByteArray(Charsets.UTF_8))
+    target.get().asFile.apply {
+      parentFile.mkdirs()
+      writeText("abi=$jniAbi\ntorch=$torchVersion\n")
+    }
+  }
+}
+
+tasks.processResources { from(nativeAbiIdentity) }
 
 val bridgeVersionElements: Configuration by configurations.creating {
   isCanBeConsumed = true
