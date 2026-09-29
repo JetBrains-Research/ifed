@@ -7,7 +7,10 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.util.Properties
+import java.util.function.Consumer
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class NativeCompatibilityTest {
@@ -52,6 +55,28 @@ class NativeCompatibilityTest {
     assertFailsWith<ExecutionFailure> {
       bridge.train(dir.resolve("missing-model").toString(), dir.resolve("config").toString(),
         dir.resolve("state").toString(), dir.resolve("dataset").toString(), dir.resolve("output").toString())
+    }
+  }
+
+  @Test
+  @Tag("pytorch")
+  fun `JNI preserves callback exceptions and clears the observer before the next call`(@TempDir dir: Path) = runBlocking<Unit> {
+    val bridge = LibtorchBridge.create(Path.of(requireNotNull(System.getProperty("pytorch.agent.bridge.path"))))
+    val path = dir.resolve("missing").toString()
+    val failure = IllegalStateException("callback failed")
+    var callbacks = 0
+    val caught = assertFailsWith<IllegalStateException> {
+      NativeBridge.train(path, path, path, path, path, "cpu", Consumer {
+        callbacks++
+        throw failure
+      })
+    }
+    assertSame(failure, caught)
+    assertEquals(1, callbacks)
+    assertFailsWith<ExecutionFailure> { bridge.train(path, path, path, path, path) }
+    assertEquals(1, callbacks)
+    assertFailsWith<IllegalArgumentException> {
+      NativeBridge.train(null, path, path, path, path, "cpu", Consumer {})
     }
   }
 }

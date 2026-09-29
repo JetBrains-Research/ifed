@@ -410,8 +410,20 @@ artifacts {
 val nativeLibDir = nativeOutDir.get().asFile
 val tierNeedsVenv = extra["ifedTierNeedsVenv"] as Boolean
 val tierNeedsNative = extra["ifedTierNeedsNative"] as Boolean
+val testJniBoundary = if (cmakeBuild != null) {
+  val cmakeDir = layout.buildDirectory.dir("cmake-build").get().asFile
+  val buildJniBoundaryTest = tasks.register<Exec>("buildJniBoundaryTest") {
+    dependsOn(cmakeBuild)
+    commandLine("cmake", "--build", cmakeDir.absolutePath, "--target", "jni_boundary_test", "--config", "Release")
+  }
+  tasks.register<Exec>("testJniBoundary") {
+    dependsOn(buildJniBoundaryTest)
+    commandLine(cmakeDir.resolve("tests/jni_boundary_test").absolutePath)
+  }
+} else null
 tasks.test {
   if (tierNeedsNative && copyLibtorchDeps != null) dependsOn(copyLibtorchDeps)
+  if (tierNeedsNative && testJniBoundary != null) dependsOn(testJniBoundary)
   if (tierNeedsVenv) dependsOn(rootProject.tasks.named("setupPytorchVenv"))
   maxHeapSize = "4g"
   jvmArgs("-Dpytorch.agent.bridge.path=${nativeLibDir.absolutePath}")

@@ -164,6 +164,13 @@ target_link_options(pytorch_agent_bridge_play PRIVATE ${TOKENIZERS_LINK_OPTIONS}
 set_property(TARGET pytorch_agent_bridge PROPERTY CXX_STANDARD 20)
 set_property(TARGET pytorch_agent_bridge_play PROPERTY CXX_STANDARD 20)
 
+add_executable(jni_boundary_test EXCLUDE_FROM_ALL
+    src/test/cpp/jni_boundary_test.cpp src/main/cpp/jni_bridge.cpp ${JNI_HEADER})
+target_include_directories(jni_boundary_test PRIVATE ${JNI_INCLUDE_DIRS}
+    src/main/cpp ${CMAKE_CURRENT_BINARY_DIR}/generated)
+set_target_properties(jni_boundary_test PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tests")
+
 if(APPLE)
     set_target_properties(pytorch_agent_bridge PROPERTIES
         OUTPUT_NAME "pytorch_agent_bridge-osx-aarch64"

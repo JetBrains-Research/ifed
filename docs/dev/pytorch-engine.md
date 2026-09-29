@@ -89,6 +89,13 @@ Java declarations. Python selects the exact supported OS/architecture filename
 under `IFED_BRIDGE_PATH` or the wheel's `_native` directory. Old libraries without
 the discovery exports and incompatible contracts fail at loading. Rebuild the
 native libraries and agent ABI wheel together when the interface changes.
+
+JNI entry points preserve pending Java exceptions and release UTF buffers and
+stage observers on every exit. Unexpected C++ allocation failures become
+`OutOfMemoryError`; other C++ failures become `IllegalStateException` with fixed
+messages. Run `./gradlew :engine:pytorch:agent:testJniBoundary` for injected JNI
+failure checks; these also run with the agent module's native test tier.
+
 The low-level Python `agent.train` accepts six arguments; the unused `cache_dir`
 parameter has been removed.
 
