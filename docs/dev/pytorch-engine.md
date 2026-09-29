@@ -33,8 +33,28 @@ Agent input/output state is distinct from server-only intermediate state. See th
 
 1. Loads the scripted model, selects the device and loads incoming agent state.
 2. Opens CPU dataset views and calls `source` once, then releases dataset resources when possible.
-3. Validates source row counts. Training/evaluation slice named tensors into batches and transfer batches to the execution device; collect flow proceeds to the contribution without forward/backward training.
+3. Validates source row dimensions, counts and training/evaluation partition sizes. Training/evaluation slice named tensors into batches and transfer batches to the execution device; collect flow proceeds to the contribution without forward/backward training.
 4. Calls `dump` and serializes the outgoing state, excluding frozen parameters from parameter updates.
+
+Training and evaluation require a nonempty source dictionary of tensors with a
+leading row dimension, equal row counts, and at least one row. Violations report
+`SOURCE_EMPTY`, `SOURCE_RANK_INVALID`, or `SOURCE_ROW_COUNT_MISMATCH` at
+`SOURCE_PREPARATION`, before optimizer creation. Configured holdout evaluation
+requires nonempty training and holdout partitions; otherwise the agent reports
+`INSUFFICIENT_ROWS_FOR_HOLDOUT`. These reports include bounded public source-field
+names, types and shapes, without tensor values. Empty collection output remains
+valid and proceeds to `dump()`.
+
+The native configuration reader accepts only positive integer batch sizes or `-1`
+(the SDK's `batch_size=None`), and training epochs in `1..INT_MAX`. Gradient-only
+training requires exactly one epoch. Invalid settings report
+`INVALID_CONFIGURATION`. Batch indexes use 64-bit arithmetic and advance to the
+clipped batch end, preventing overflow with large batch sizes.
+
+An agent with an empty source reports a failed attempt and does not contribute or
+retry that iteration. The iteration continues accepting other eligible agents
+until it has enough contributions; an empty source does not by itself terminate
+the task or guarantee that a replacement agent is available.
 
 Model parameters and registered buffers move to the execution device before source processing. Dataset views remain CPU-backed, so ordinary CPU attributes are required for preprocessing tensor state that interacts with those views. Network layers belong in the network, not a trainable source module.
 

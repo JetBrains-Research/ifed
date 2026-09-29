@@ -6,4 +6,4 @@
 #
 # On a bridge source change: bump `version` in abi/agent/pyproject.toml, then run
 #   ./gradlew :engine:pytorch:agent:updateBridgeAbiLock
-3.0.2 bd5d0d27
+3.0.2 95d82f74

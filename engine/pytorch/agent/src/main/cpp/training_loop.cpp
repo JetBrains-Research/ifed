@@ -187,33 +187,28 @@ namespace {
     ctx_elems.resize(ctx_type->elements().size(), c10::IValue(false));
     auto ctx = c10::ivalue::Tuple::createNamed(std::move(ctx_elems), ctx_type);
 
-    for (int64_t batch_start = start; batch_start < end; batch_start += batch_size) {
-      const int64_t batch_end = std::min(batch_start + batch_size, end);
+    for (int64_t batch_start = start; batch_start < end;) {
+      const int64_t batch_end = batch_start + std::min(batch_size, end - batch_start);
       const auto indices = torch::arange(batch_start, batch_end, torch::kLong);
       auto batch = build_batch_dict(source_output, indices, dev);
       const auto output = model.forward({batch}).toTensor();
       (void)model.get_method("evaluate")({output, batch, ctx});
+      batch_start = batch_end;
     }
   }
 
   void run_train(
       torch::jit::Module& model,
       const DictTensor& source_output,
-      int64_t num_records,
+      int64_t num_records, int64_t train_records,
       const FederateConfig& config,
       std::vector<torch::Tensor>& params,
       torch::optim::Optimizer* optimizer,
       bool evaluate_present,
       torch::Device dev
   ) {
-    int64_t train_records = num_records;
-    int64_t test_start = num_records;
+    const int64_t test_start = train_records;
     const bool has_eval = config.evaluate_stage > 0 && evaluate_present;
-    if (has_eval && config.dataset_frac > 0.0) {
-      train_records = std::max(int64_t(1),
-          static_cast<int64_t>(num_records * (1.0 - config.dataset_frac)));
-      test_start = train_records;
-    }
 
     if (has_eval && (config.evaluate_stage & EVAL_STAGE_BEFORE_TRAIN)) {
       eval_pass(model, source_output,
@@ -241,10 +236,8 @@ namespace {
       int64_t batches = 0;
 
       ifed_failure::report_stage("TRAINING");
-      for (int64_t batch_start = 0; batch_start < train_records;
-           batch_start += config.batch_size) {
-        const int64_t batch_end = std::min(
-            batch_start + static_cast<int64_t>(config.batch_size), train_records);
+      for (int64_t batch_start = 0; batch_start < train_records;) {
+        const int64_t batch_end = batch_start + std::min(config.batch_size, train_records - batch_start);
         torch::Tensor indices;
         if (config.shuffle) {
           indices = perm.slice(0, batch_start, batch_end);
@@ -273,6 +266,7 @@ namespace {
           std::cout << "[ifed] train epoch " << epoch << "/" << config.local_epochs
                     << " batch " << batch_start << "/" << train_records << std::endl;
         }
+        batch_start = batch_end;
       }
 
       const auto epoch_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -297,18 +291,39 @@ namespace {
     }
   }
 
-  void validate_source_row_counts(const DictTensor& source_output) {
-    const int64_t num_records = source_output.begin()->value().size(0);
-    bool consistent = true;
-    for (const auto& entry : source_output) {
-      if (entry.value().size(0) != num_records) { consistent = false; break; }
-    }
-    if (consistent) return;
+  [[noreturn]] void source_failure(const DictTensor& output, const char* reason, const char* message) {
     std::vector<std::string> names;
-    for (const auto& entry : source_output) names.push_back(entry.key());
+    for (const auto& entry : output) names.push_back(entry.key());
     std::sort(names.begin(), names.end());
-    for (const auto& name : names) ifed_failure::source_tensor(name, source_output.at(name));
-    ifed_failure::fail("SOURCE_ROW_COUNT_MISMATCH", "Source outputs have inconsistent row counts.");
+    for (const auto& name : names) ifed_failure::source_tensor(name, output.at(name));
+    ifed_failure::fail(reason, message);
+  }
+
+  int64_t validate_source(const DictTensor& output) {
+    if (output.empty()) source_failure(output, "SOURCE_EMPTY", "Source output has no records.");
+    for (const auto& entry : output) {
+      if (!entry.value().defined() || entry.value().dim() < 1) {
+        source_failure(output, "SOURCE_RANK_INVALID", "A source output tensor has no row dimension.");
+      }
+    }
+    const int64_t rows = output.begin()->value().size(0);
+    for (const auto& entry : output) {
+      if (entry.value().size(0) != rows) {
+        source_failure(output, "SOURCE_ROW_COUNT_MISMATCH", "Source outputs have inconsistent row counts.");
+      }
+    }
+    if (rows == 0) source_failure(output, "SOURCE_EMPTY", "Source output has no records.");
+    return rows;
+  }
+
+  int64_t training_rows(const DictTensor& output, int64_t rows, const FederateConfig& config) {
+    if (config.flow_kind != FlowKind::TRAIN || config.evaluate_stage == 0) return rows;
+    const auto split = static_cast<double>(rows) * (1.0 - config.dataset_frac);
+    if (rows < 2 || split >= static_cast<double>(rows)) {
+      source_failure(output, "INSUFFICIENT_ROWS_FOR_HOLDOUT",
+                     "Source output cannot form nonempty training and holdout partitions.");
+    }
+    return std::max(int64_t(1), static_cast<int64_t>(split));
   }
 
   void validate_model_methods(const torch::jit::Module& model) {
@@ -370,12 +385,13 @@ extern "C" int pytorch_train(
     for (auto& entry : datasets) entry.second.clear_strings();
 
     if (config.flow_kind != FlowKind::COLLECT) {
-      if (source_output.size() == 0) {
-        throw std::runtime_error("source() returned an empty Dict[str, Tensor]");
-      }
-      validate_source_row_counts(source_output);
+      const int64_t num_records = validate_source(source_output);
+      const int64_t train_records = training_rows(source_output, num_records, config);
+      if (config.batch_size == -1) config.batch_size = num_records;
       validate_model_methods(model);
       const bool evaluate_present = model.find_method("evaluate").has_value();
+      IFED_CHECK(evaluate_present || (config.flow_kind != FlowKind::EVALUATE && config.evaluate_stage == 0),
+                 "MODEL_CONTRACT_INVALID", "Requested evaluation requires an evaluate() method.");
 
       std::vector<torch::Tensor> params;
       for (const auto& p : model.parameters()) {
@@ -387,15 +403,8 @@ extern "C" int pytorch_train(
         optimizer = create_optimizer(config.optimizer, params);
       }
 
-      const int64_t num_records = source_output.begin()->value().size(0);
-      if (config.batch_size <= 0) config.batch_size = num_records;
-
       switch (config.flow_kind) {
         case FlowKind::EVALUATE: {
-          if (!evaluate_present) {
-            throw std::runtime_error(
-                "Flow.Evaluate requires the model to define an evaluate() method");
-          }
           ifed_failure::report_stage("EVALUATION");
           eval_pass(model, source_output,
                     0, num_records, config.batch_size, dev,
@@ -404,7 +413,7 @@ extern "C" int pytorch_train(
         }
         case FlowKind::TRAIN: {
           ifed_failure::report_stage("TRAINING");
-          run_train(model, source_output, num_records, config,
+          run_train(model, source_output, num_records, train_records, config,
                     params, optimizer.get(), evaluate_present, dev);
           break;
         }

@@ -283,6 +283,52 @@ def init() -> AgentState:
   }
 
   @Test
+  fun `source bounds failures cross JNI with typed field context`() = runTest {
+    val cases = listOf(
+      """return {"x": train.x0.tensor()[:0]}""" to FailureReason.SOURCE_EMPTY,
+      """return {"x": train.x0.tensor().sum()}""" to FailureReason.SOURCE_RANK_INVALID,
+      """return {"x": train.x0.tensor()}""" to FailureReason.INSUFFICIENT_ROWS_FOR_HOLDOUT,
+    )
+    for ((source, reason) in cases) {
+      var code = PLAN_PY.replace("return train.tensors()", source)
+      if (reason == FailureReason.INSUFFICIENT_ROWS_FOR_HOLDOUT) {
+        code = code.replace("Dataset, Float,", "Dataset, Float, TrainEvaluate, EvalStage, EvalContext,")
+          .replace("local_epochs=1)", "local_epochs=1, evaluate=TrainEvaluate(EvalStage.AFTER_TRAIN, 0.2))")
+          .replace("    def load(self, state:", """
+    def evaluate(self, output: torch.Tensor, data: Dict[str, torch.Tensor], ctx: EvalContext) -> None:
+        pass
+
+    def load(self, state:""".trimStart('\n'))
+      }
+      val planPy = tmpDir.resolve("plan_" + reason.name + ".py")
+      Files.writeString(planPy, code)
+      val compiled = PytorchCompiler.compile(venvDir, planPy, tmpDir.resolve(reason.name))
+      val bundle = tmpDir.resolve(reason.name + ".ptplan")
+      PytorchAgentPlanBundle(compiled.modelPt, compiled.configJson).save(bundle)
+      val output = tmpDir.resolve(reason.name + ".state")
+      val records = listOf(DatasetRecord(mapOf("x0" to 1f, "x1" to 2f, "y" to 3f)))
+      val error = kotlin.test.assertFailsWith<ExecutionFailure> {
+        PytorchAgentEngine(ListDatasetStorageView(mapOf("Train:v1" to records)), bridge).federate(
+          FederateContext(plan = bundle.toString(), input = requireNotNull(compiled.initState).toString(),
+            output = output.toString(), datasets = mapOf("Train" to listOf("v1")), taskId = "", device = "cpu")
+        )
+      }
+      assertEquals(reason, error.reason)
+      assertEquals(ExecutionStage.SOURCE_PREPARATION, error.stage)
+      val field = requireNotNull(error.context).fields.single()
+      assertEquals("x", field.field.name)
+      assertEquals(DiagnosticType.FLOAT32, field.actual?.dtype)
+      val shape = when (reason) {
+        FailureReason.SOURCE_EMPTY -> listOf(0L)
+        FailureReason.SOURCE_RANK_INVALID -> emptyList()
+        else -> listOf(1L)
+      }
+      assertEquals(shape, field.actual?.shape)
+      assertFalse(Files.exists(output))
+    }
+  }
+
+  @Test
   fun `JVM materialized strings retain null semantics in scripted source`() = runTest {
     val code = PLAN_PY
       .replace("Dataset, Float,", "Dataset, Float, String,")

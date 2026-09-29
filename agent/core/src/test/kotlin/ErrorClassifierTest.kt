@@ -4,11 +4,21 @@ import org.jetbrains.ifed.artifactStorage.factory.ChecksumMismatchException
 import org.jetbrains.ifed.artifactStorage.factory.HttpStorageException
 import org.jetbrains.ifed.assigner.api.http.ErrorCategory
 import org.jetbrains.ifed.engine.sandbox.api.WorkerMemoryLimitException
+import org.jetbrains.ifed.engine.api.common.*
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import java.io.IOException
 
 class ErrorClassifierTest {
+  @Test
+  fun `source bounds failures are configuration errors even with misleading causes`() {
+    for (reason in listOf(FailureReason.SOURCE_EMPTY, FailureReason.SOURCE_RANK_INVALID,
+      FailureReason.INSUFFICIENT_ROWS_FOR_HOLDOUT)) {
+      val failure = ExecutionFailure(reason, ExecutionStage.SOURCE_PREPARATION, IOException("network"))
+      assertEquals(ErrorCategory.INVALID_CONFIG, ErrorClassifier.classify(failure))
+    }
+  }
+
 
   @Test
   fun `confirmed worker OOM is classified independently of budget rejection`() {

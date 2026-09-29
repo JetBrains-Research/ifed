@@ -1,4 +1,6 @@
 #include "config.h"
+#include "failure_detail.h"
+#include <limits>
 #include <fstream>
 #include <regex>
 #include <stdexcept>
@@ -12,7 +14,16 @@ static OptimizerType parse_optimizer_type(const std::string& s) {
   throw std::runtime_error("Unknown optimizer type: " + s);
 }
 
-FederateConfig load_config(const std::string& path) {
+static int64_t read_integer(const nlohmann::json& object, const char* name, int64_t fallback) {
+  if (!object.contains(name)) return fallback;
+  const auto& value = object.at(name);
+  IFED_CHECK(value.is_number_integer(), "INVALID_CONFIGURATION", "Configuration requires an integer.");
+  IFED_CHECK(!value.is_number_unsigned() || value.get<uint64_t>() <= uint64_t(std::numeric_limits<int64_t>::max()),
+             "INVALID_CONFIGURATION", "Configuration integer exceeds the supported range.");
+  return value.get<int64_t>();
+}
+
+FederateConfig load_config(const std::string& path) try {
   std::ifstream file(path);
   if (!file) throw std::runtime_error("Cannot open config: " + path);
 
@@ -60,19 +71,24 @@ FederateConfig load_config(const std::string& path) {
     } else {
       config.optimizer_present = false;
     }
-    config.local_epochs = flow.value("local_epochs", 1);
+    const auto epochs = read_integer(flow, "local_epochs", 1);
+    IFED_CHECK(epochs >= 1 && epochs <= std::numeric_limits<int>::max(),
+               "INVALID_CONFIGURATION", "Training epochs must be a positive supported integer.");
+    IFED_CHECK(config.optimizer_present || epochs == 1,
+               "INVALID_CONFIGURATION", "Training without an optimizer requires exactly one epoch.");
+    config.local_epochs = static_cast<int>(epochs);
     config.shuffle = flow.value("shuffle", true);
 
     if (flow.contains("evaluate") && !flow["evaluate"].is_null()) {
       const auto& eval_block = flow["evaluate"];
-      config.evaluate_stage = eval_block.value("stage", 0);
-      if (config.evaluate_stage < 1 || config.evaluate_stage > 7) {
-        throw std::runtime_error("evaluate.stage must be a bitmask in 1..7; got " + std::to_string(config.evaluate_stage));
-      }
+      const auto stage = read_integer(eval_block, "stage", 0);
+      IFED_CHECK(stage >= 1 && stage <= 7, "INVALID_CONFIGURATION", "Evaluation stage must be a bitmask in 1..7.");
+      config.evaluate_stage = static_cast<int>(stage);
+      IFED_CHECK(eval_block.contains("dataset_frac") && eval_block.at("dataset_frac").is_number(),
+                 "INVALID_CONFIGURATION", "Holdout fraction must be a number in (0, 1).");
       config.dataset_frac = eval_block.value("dataset_frac", 0.0);
-      if (!(config.dataset_frac > 0.0 && config.dataset_frac < 1.0)) {
-        throw std::runtime_error("dataset_frac must be in (0, 1); got " + std::to_string(config.dataset_frac));
-      }
+      IFED_CHECK(config.dataset_frac > 0.0 && config.dataset_frac < 1.0,
+                 "INVALID_CONFIGURATION", "Holdout fraction must be a number in (0, 1).");
     }
   } else if (kind == "evaluate") {
     config.flow_kind = FlowKind::EVALUATE;
@@ -86,7 +102,9 @@ FederateConfig load_config(const std::string& path) {
     throw std::runtime_error("config.flow.kind must be 'train', 'evaluate', or 'collect'; got '" + kind + "'");
   }
 
-  config.batch_size = j.value("batch_size", 32);
+  config.batch_size = read_integer(j, "batch_size", 32);
+  IFED_CHECK(config.batch_size == -1 || config.batch_size > 0,
+             "INVALID_CONFIGURATION", "Batch size must be positive or the full-batch marker.");
 
   if (j.contains("model_class")) {
     config.model_class = j["model_class"].get<std::string>();
@@ -106,6 +124,8 @@ FederateConfig load_config(const std::string& path) {
   }
 
   return config;
+} catch (const nlohmann::json::exception&) {
+  ifed_failure::fail("INVALID_CONFIGURATION", "Task configuration is invalid.");
 }
 
 } // namespace ifed::pytorch

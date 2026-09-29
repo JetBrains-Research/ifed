@@ -54,7 +54,7 @@ Collection derives an initial state from the result type's annotations. Use `Red
 
 ## Input binding
 
-`Rows` is `Dict[str, torch.Tensor]`; all tensors returned by a source must have the same first dimension. `Output`, `Target` and `LossValue` are tensor aliases. `Scores` is a dictionary of names to scalar floats or lists of histogram counts.
+`Rows` is `Dict[str, torch.Tensor]`; all tensors returned by a training/evaluation source must have a row dimension with the same positive row count. An empty dictionary or zero rows fails that agent attempt with `SOURCE_EMPTY`; a scalar tensor fails with `SOURCE_RANK_INVALID`. `Output`, `Target` and `LossValue` are tensor aliases. `Scores` is a dictionary of names to scalar floats or lists of histogram counts.
 
 - A Dataset class selects every numeric field except `target`, flattens each field per row and concatenates in declaration order into one float matrix. Strings are rejected. The network must take one tensor argument.
 - A custom source function is `source(data: MyDataset, ...) -> Rows`. Each network forward argument reads the tensor with the same name. No automatic reshaping or casting occurs; extra tensors are available through `data` in loss/evaluation.
@@ -64,7 +64,7 @@ Collection derives an initial state from the result type's annotations. Use `Red
 
 ## `Evaluate`
 
-`Evaluate(fn, *, holdout=0.2, at=EvalStage.AFTER_TRAIN)` reserves a random fraction in `(0, 1)` for evaluation during training. Combine `EvalStage` flags with `|`. The function is `(output, target) -> Scores`, optionally with `data: Rows`. A metrics subclass's `update(output, target, ctx)` runs alongside it.
+`Evaluate(fn, *, holdout=0.2, at=EvalStage.AFTER_TRAIN)` reserves a random fraction in `(0, 1)` for evaluation during training. Combine `EvalStage` flags with `|`. The function is `(output, target) -> Scores`, optionally with `data: Rows`. A metrics subclass's `update(output, target, ctx)` runs alongside it. Each agent needs nonempty training and holdout partitions after preprocessing. A one-row source, or a fraction too small to reserve a row, fails that attempt with `INSUFFICIENT_ROWS_FOR_HOLDOUT`.
 
 ## `Source`, `Mapper`, `Reducer`
 
