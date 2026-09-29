@@ -38,6 +38,8 @@ class BoundaryModel(ifed.FederatedModel):
       return {}
     if self.mode == 4:
       return {"x": x, "y": x[:0]}
+    if self.mode == 5:
+      print("user source output")
     return {"x": x}
 
   def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
@@ -73,9 +75,18 @@ from ifed.agent import train
 from ifed._failures import AgentExecutionError
 from ifed._wire import IFED_MAGIC, payload_of
 import torch
-model, config, state, directory, output = sys.argv[1:]
+model, config, state, directory, output, progress = sys.argv[1:]
 try:
-  train(model, config, state, directory, output)
+  if progress == 'sdk':
+    train(model, config, state, directory, output)
+  else:
+    from ifed_agent_abi import get_library
+    lib = get_library()
+    args = [value.encode('utf-8') for value in (model, config, state, directory, output, 'cpu')]
+    for enabled in json.loads(progress):
+      print('BEGIN', enabled, flush=True)
+      assert lib.pytorch_train(*args, enabled) == 0
+      print('END', enabled, flush=True)
 except AgentExecutionError as error:
   assert not Path(output).exists()
   print(json.dumps({'reason': error.reason, 'stage': error.stage, 'context': error.context, 'message': str(error)}))
@@ -84,7 +95,7 @@ else:
 '''
 
 
-def run_native(compiled, tmp_path, *, rows=0, mode=0, batch=-1, flow=None):
+def run_native_process(compiled, tmp_path, *, rows=0, mode=0, batch=-1, flow=None, progress="sdk"):
   config = json.loads(Path(compiled.config_json).read_text())
   config['batch_size'] = batch
   if flow is not None:
@@ -96,8 +107,13 @@ def run_native(compiled, tmp_path, *, rows=0, mode=0, batch=-1, flow=None):
   output = tmp_path / 'output.state'
   output.unlink(missing_ok=True)
   result = subprocess.run([sys.executable, '-c', RUN, compiled.model_pt, str(config_file), str(state_file),
-                           str(tmp_path), str(output)], capture_output=True, text=True, timeout=20)
+                           str(tmp_path), str(output), progress], capture_output=True, text=True, timeout=20)
   assert result.returncode == 0, result.stderr
+  return result
+
+
+def run_native(compiled, tmp_path, **kwargs):
+  result = run_native_process(compiled, tmp_path, **kwargs)
   return json.loads(result.stdout.strip().splitlines()[-1])
 
 
@@ -189,3 +205,23 @@ def test_valid_execution_boundaries(compiled, tmp_path, rows, batch, flow, train
 def test_collect_preserves_empty_results(compiled, tmp_path, mode):
   result = run_native(compiled, tmp_path, rows=0, mode=mode, flow={'kind': 'collect'})
   assert result == {'state': [0, mode, 0, 0]}
+
+
+def test_native_progress_is_selected_per_call(compiled, tmp_path):
+  result = run_native_process(compiled, tmp_path, rows=2, progress='[0, 1, 0]')
+  before, enabled = result.stdout.split('BEGIN 1\n')
+  enabled, after = enabled.split('END 1\n')
+  assert '[ifed] train epoch' not in before + after
+  assert '[ifed] train epoch 0/1 done: 1 batches, 2 records,' in enabled
+
+
+def test_sdk_training_disables_native_progress(compiled, tmp_path):
+  result = run_native_process(compiled, tmp_path, rows=2)
+  assert '[ifed] train epoch' not in result.stdout
+  assert json.loads(result.stdout) == {'state': [2, 0, 2, 0]}
+
+
+def test_sdk_training_preserves_scripted_user_output(compiled, tmp_path):
+  result = run_native_process(compiled, tmp_path, rows=2, mode=5)
+  assert 'user source output' in result.stdout
+  assert '[ifed] train epoch' not in result.stdout

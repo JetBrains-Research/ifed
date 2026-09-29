@@ -161,12 +161,12 @@ def test_failed_load_is_not_cached_and_can_be_retried(monkeypatch):
 
 def test_python_training_passes_exact_native_arguments(monkeypatch):
   received = []
-  def train(model, config, state, dataset, output, device):
-    received.append((model, config, state, dataset, output, device))
+  def train(model, config, state, dataset, output, device, progress):
+    received.append((model, config, state, dataset, output, device, progress))
     return 0
   monkeypatch.setattr(agent, 'get_library', lambda: SimpleNamespace(pytorch_train=train))
   agent.train('model', 'config', 'input', 'dataset', 'output', device='cpu')
-  assert received == [(b'model', b'config', b'input', b'dataset', b'output', b'cpu')]
+  assert received == [(b'model', b'config', b'input', b'dataset', b'output', b'cpu', 0)]
   with pytest.raises(TypeError, match='cache_dir'):
     agent.train('model', 'config', 'input', 'dataset', 'output', cache_dir='/unused')
 
@@ -188,6 +188,6 @@ def test_real_library_metadata_and_training_boundary(tmp_path):
   lib = abi.get_library()
   assert lib.pytorch_agent_abi() == _bindings.ABI.encode()
   assert lib.pytorch_agent_torch_version().decode() == torch.__version__.split('+')[0]
-  assert lib.pytorch_train.argtypes == [ctypes.c_char_p] * 6
+  assert lib.pytorch_train.argtypes == [ctypes.c_char_p] * 6 + [ctypes.c_int]
   with pytest.raises(AgentExecutionError):
     agent.train(*(str(tmp_path / name) for name in ('missing-model', 'config', 'state', 'dataset', 'output')))

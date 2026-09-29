@@ -58,6 +58,8 @@ the task or guarantee that a replacement agent is available.
 
 Model parameters and registered buffers move to the execution device before source processing. Dataset views remain CPU-backed, so ordinary CPU attributes are required for preprocessing tensor state that interacts with those views. Network layers belong in the network, not a trainable source module.
 
+Native training progress is selected per call: JVM agents retain heartbeat and epoch logs, while the Python SDK disables these lines and uses its own progress renderer. Neither the SDK nor the native library redirects process stdout or changes its buffering; explicit user-code prints and unrelated thread/process output remain visible. Structured failure diagnostics are independent of progress output.
+
 The local Python player uses the same native agent ABI. It is not an eager Python approximation of the training loop. Its orchestration and server phases run locally, without remote service assignment or artifact transport.
 
 On the JVM agent, `TaskExecutor.execute` returns an owned `TaskResult`. Callers must

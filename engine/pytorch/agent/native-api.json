@@ -18,7 +18,8 @@
         ["input_state_path", "string"],
         ["dataset_dir", "string"],
         ["output_state_path", "string"],
-        ["device", "string"]
+        ["device", "string"],
+        ["progress", "int"]
       ]
     },
     {"name": "get_last_training_error", "returns": "string", "args": []},

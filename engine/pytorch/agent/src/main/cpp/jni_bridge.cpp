@@ -56,7 +56,7 @@ Java_org_jetbrains_ifed_engine_pytorch_agent_NativeBridge_train(
     }, &callback);
     const int result = pytorch_train(
         model.c_str(), config.c_str(), input.c_str(),
-        ds_dir.c_str(), output.c_str(), dev.c_str()
+        ds_dir.c_str(), output.c_str(), dev.c_str(), 1
     );
 
     pytorch_set_stage_observer(nullptr, nullptr);

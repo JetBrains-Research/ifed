@@ -34,11 +34,6 @@ namespace {
   thread_local std::string gpu_device_cache;
   thread_local std::string gpu_device_name_cache;
 
-  const bool _stdout_unitbuf_init = []{
-    std::cout.setf(std::ios::unitbuf);
-    return true;
-  }();
-
   constexpr int64_t EVAL_STAGE_NO_STAGE = 0;
   constexpr int64_t EVAL_STAGE_BEFORE_TRAIN = 1;
   constexpr int64_t EVAL_STAGE_AFTER_EPOCH = 2;
@@ -205,6 +200,7 @@ namespace {
       std::vector<torch::Tensor>& params,
       torch::optim::Optimizer* optimizer,
       bool evaluate_present,
+      bool progress,
       torch::Device dev
   ) {
     const int64_t test_start = train_records;
@@ -230,7 +226,7 @@ namespace {
         perm = torch::randperm(train_records, torch::kLong);
       }
 
-      // stdout progress (forwarded by the agent log pipeline) so a stalled epoch is diagnosable
+      // Agent logs retain progress so a stalled epoch is diagnosable.
       const auto epoch_start = std::chrono::steady_clock::now();
       auto last_heartbeat = epoch_start;
       int64_t batches = 0;
@@ -261,7 +257,7 @@ namespace {
 
         batches++;
         const auto now = std::chrono::steady_clock::now();
-        if (std::chrono::duration_cast<std::chrono::seconds>(now - last_heartbeat).count() >= 10) {
+        if (progress && std::chrono::duration_cast<std::chrono::seconds>(now - last_heartbeat).count() >= 10) {
           last_heartbeat = now;
           std::cout << "[ifed] train epoch " << epoch << "/" << config.local_epochs
                     << " batch " << batch_start << "/" << train_records << std::endl;
@@ -269,11 +265,13 @@ namespace {
         batch_start = batch_end;
       }
 
-      const auto epoch_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-          std::chrono::steady_clock::now() - epoch_start).count();
-      std::cout << "[ifed] train epoch " << epoch << "/" << config.local_epochs
-                << " done: " << batches << " batches, " << train_records
-                << " records, " << epoch_ms << " ms" << std::endl;
+      if (progress) {
+        const auto epoch_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - epoch_start).count();
+        std::cout << "[ifed] train epoch " << epoch << "/" << config.local_epochs
+                  << " done: " << batches << " batches, " << train_records
+                  << " records, " << epoch_ms << " ms" << std::endl;
+      }
 
       if (has_eval && (config.evaluate_stage & EVAL_STAGE_AFTER_EPOCH)) {
         eval_pass(model, source_output,
@@ -342,7 +340,8 @@ extern "C" int pytorch_train(
   const char* input_state_path,
   const char* dataset_dir,
   const char* output_state_path,
-  const char* device_str
+  const char* device_str,
+  int progress
 ) {
   last_error.clear();
   ifed_failure::reason = "UNKNOWN";
@@ -414,7 +413,7 @@ extern "C" int pytorch_train(
         case FlowKind::TRAIN: {
           ifed_failure::report_stage("TRAINING");
           run_train(model, source_output, num_records, train_records, config,
-                    params, optimizer.get(), evaluate_present, dev);
+                    params, optimizer.get(), evaluate_present, progress != 0, dev);
           break;
         }
         default:

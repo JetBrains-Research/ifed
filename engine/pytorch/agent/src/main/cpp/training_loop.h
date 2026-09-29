@@ -17,7 +17,8 @@ int pytorch_train(
     const char* input_state_path,
     const char* dataset_dir,
     const char* output_state_path,
-    const char* device
+    const char* device,
+    int progress
 );
 
 const char* get_last_training_error(void);
