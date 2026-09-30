@@ -104,6 +104,11 @@ dependencies {
   implementation(project(":engine:sandbox:common"))
   implementation(libs.bundles.logging)
 
+  testImplementation(project(":engine:sandbox:pool"))
+  testImplementation(project(":engine:sandbox:worker"))
+  testImplementation(libs.kotlinxCoroutines)
+  testImplementation(libs.grpcKotlinStub)
+  testImplementation(libs.protobuf)
   testImplementation(kotlin("test"))
   testImplementation(platform(libs.junitBom))
   testImplementation(libs.junitJupiter)
@@ -115,4 +120,8 @@ dependencies {
 
 tasks.test {
   usesService(gradle.sharedServices.registrations.getByName("dockerTestLimit").service)
+  val entrypoint = rootProject.file("agent/hive/entrypoint.sh")
+  inputs.file(entrypoint)
+  systemProperty("ifed.oom.entrypoint", entrypoint.absolutePath)
+  doFirst { systemProperty("ifed.oom.classpath", classpath.asPath) }
 }

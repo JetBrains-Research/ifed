@@ -23,6 +23,10 @@ class ErrorClassifierTest {
   @Test
   fun `confirmed worker OOM is classified independently of budget rejection`() {
     assertEquals(ErrorCategory.OUT_OF_MEMORY, ErrorClassifier.classify(WorkerMemoryLimitException()))
+    for (status in listOf(io.grpc.Status.UNAVAILABLE, io.grpc.Status.DEADLINE_EXCEEDED)) {
+      val failure = ExecutionFailure(FailureReason.WORKER_OOM_KILLED, ExecutionStage.SOURCE_PREPARATION, status.asException())
+      assertEquals(ErrorCategory.OUT_OF_MEMORY, ErrorClassifier.classify(failure))
+    }
     for (type in listOf("MaterializationLimitException", "DatasetSizeLimitException")) {
       assertEquals(ErrorCategory.INVALID_CONFIG, ErrorClassifier.classify(RuntimeException("Worker execution failed: $type: fixed description")))
     }
