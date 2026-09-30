@@ -21,7 +21,6 @@ import java.time.Duration
 import java.time.Instant
 import java.util.*
 import java.util.concurrent.ConcurrentLinkedDeque
-import java.util.concurrent.TimeUnit
 
 data class ProcessWorkerRuntimeConfig(
   val jvmArgs: List<String> = emptyList(),
@@ -139,6 +138,8 @@ class ProcessWorkerRuntime(
 
   @Volatile
   private var pid: Long? = null
+  private var stopping = false
+  private val descendants = mutableSetOf<ProcessHandle>()
   private var needsCleanup = false
   private var isolationStarted = false
   private var initialOomKills: Long? = null
@@ -153,6 +154,7 @@ class ProcessWorkerRuntime(
   private val recentOutput = ConcurrentLinkedDeque<String>()
 
   override suspend fun start(launch: LaunchConfig): Path {
+    if (stopping) stop()
     if (process != null) return paths.socketPath
     if (needsCleanup) stop()
     needsCleanup = true
@@ -205,35 +207,13 @@ class ProcessWorkerRuntime(
   override suspend fun stop() = withContext(NonCancellable + Dispatchers.IO) {
     scope.cancel()
     if (!needsCleanup) return@withContext
+    stopping = true
     val running = process
-    process = null
 
     log.info("Stopping worker $workerId")
-    if (running != null) try {
-      // Snapshot descendants before killing the wrapper. Once it dies we can no longer
-      // walk down from it; on Linux the JVM child runs in its own PID namespace as a
-      // direct fork-child of `unshare`, so killing the wrapper alone does NOT terminate
-      // it on every kernel — `unshare --kill-child` is best-effort but PR_SET_PDEATHSIG
-      // can be cleared by exec chains involving capability changes (seccomp-exec) or
-      // pivot_root in the sandbox script. We capture PIDs now and force-kill them after.
-      val descendants = running.descendants().toList()
-
-      running.destroy()
-      val waitResult = running.waitFor(5, TimeUnit.SECONDS)
-      if (!waitResult) {
-        running.destroyForcibly()
-      }
-      running.waitFor(2, TimeUnit.SECONDS)
-
-      // Belt-and-suspenders: SIGKILL any captured descendants that survived the wrapper.
-      for (handle in descendants) {
-        if (handle.isAlive) {
-          log.warn("Worker $workerId: descendant pid={} survived wrapper kill, sending SIGKILL", handle.pid())
-          handle.destroyForcibly()
-        }
-      }
-    } catch (e: Exception) {
-      log.warn("Error stopping process for worker $workerId: ${e.message}")
+    if (running != null) {
+      terminateWorkerProcess(running, descendants, workerId)
+      process = null
     }
 
     var failure: Throwable? = null
@@ -262,6 +242,7 @@ class ProcessWorkerRuntime(
     }
     failure?.let { throw it }
     needsCleanup = false
+    stopping = false
     log.info("Worker $workerId stopped")
   }
 
