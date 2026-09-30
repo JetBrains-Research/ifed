@@ -53,7 +53,7 @@ A source can accept several dataset-typed arguments. Each dataset arrives with i
 ## Execution constraints
 
 - Preprocessing runs once per agent per iteration, before batching, without gradient tracking. It sees that agent's full input dataset.
-- Dataset tensors are on CPU. Keep preprocessing tensor state on CPU too; see [CPU tensor state](gpu.md#preprocessing-stays-on-cpu) before adding buffers to a source used with GPU training.
+- Dataset tensors and source preprocessing run on CPU, including registered buffers and frozen layers. Network batches move to the selected device afterward; see [devices](gpu.md#preprocessing-stays-on-cpu).
 - Source functions must support TorchScript and IFED's [column operations](reference/columns.md). Load files or construct Python resources before building the plan.
 
 There is no separate dataset declaration for the tensors returned by your source. Dataset requirements refer to the input datasets, such as `Iris`.

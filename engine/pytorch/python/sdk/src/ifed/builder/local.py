@@ -29,7 +29,7 @@ class Spec:
 
 def loss(cls, params, dataset, *, batch_size: Optional[int] = None, device: str = "cpu") -> float:
   spec = cls._ifed_local
-  model = _model(cls, spec, params, device)
+  model = _model(cls, spec, params)
   views = _views(spec, dataset)
   step = spec.batch_size if batch_size is None else batch_size
   model.rows.zero_()
@@ -39,6 +39,7 @@ def loss(cls, params, dataset, *, batch_size: Optional[int] = None, device: str 
   # leaves the caller's own random stream where it found it
   with torch.random.fork_rng(devices=[]), torch.no_grad():
     data = model.source(*views)
+    model.to(device)
     for output, batch in _forward(model, data, step, device):
       model.loss(output, batch)
   return _loss_avg(model.rows, model.loss_sum)
@@ -79,7 +80,7 @@ def _forward(
     yield model(batch), batch
 
 
-def _model(cls, spec, params, device):
+def _model(cls, spec, params):
   if spec.model is None:
     model = cls()
     model.net = copy.deepcopy(model.net)
@@ -91,9 +92,10 @@ def _model(cls, spec, params, device):
   # Each score starts from the same source state, even after an earlier call failed.
   if spec.model.from_obj:
     spec.model.src = copy.deepcopy(spec.source_template)
+  spec.model.cpu()
   spec.model.eval()
   _load(spec.model.net, params)
-  return spec.model.to(device)
+  return spec.model
 
 
 def _load(net, params) -> None:

@@ -347,8 +347,7 @@ extern "C" int pytorch_train(
     // (No-op on non-x86; returns false there.)
     at::globalContext().setFlushDenormal(true);
     const torch::Device dev(device_str);
-    auto model = torch::jit::load(model_path);
-    model.to(dev);
+    auto model = torch::jit::load(model_path, torch::kCPU);
     model.train();
 
     if (std::string(input_state_path).empty()) {
@@ -385,6 +384,8 @@ extern "C" int pytorch_train(
       IFED_CHECK(evaluate_present || (config.flow_kind != FlowKind::EVALUATE && config.evaluate_stage == 0),
                  "MODEL_CONTRACT_INVALID", "Requested evaluation requires an evaluate() method.");
 
+      ifed_failure::report_stage(config.flow_kind == FlowKind::EVALUATE ? "EVALUATION" : "TRAINING");
+      model.to(dev);
       std::vector<torch::Tensor> params;
       for (const auto& p : model.parameters()) {
         if (p.requires_grad()) params.push_back(p);
@@ -397,14 +398,12 @@ extern "C" int pytorch_train(
 
       switch (config.flow_kind) {
         case FlowKind::EVALUATE: {
-          ifed_failure::report_stage("EVALUATION");
           eval_pass(model, source_output,
                     0, num_records, config.batch_size, dev,
                     EVAL_STAGE_NO_STAGE);
           break;
         }
         case FlowKind::TRAIN: {
-          ifed_failure::report_stage("TRAINING");
           run_train(model, source_output, num_records, train_records, config,
                     params, optimizer.get(), evaluate_present, progress != 0, dev);
           break;

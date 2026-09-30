@@ -62,7 +62,7 @@ retry that iteration. The iteration continues accepting other eligible agents
 until it has enough contributions; an empty source does not by itself terminate
 the task or guarantee that a replacement agent is available.
 
-Model parameters and registered buffers move to the execution device before source processing. Dataset views remain CPU-backed, so ordinary CPU attributes are required for preprocessing tensor state that interacts with those views. Network layers belong in the network, not a trainable source module.
+Models load on CPU and run source preprocessing there, including registered buffers and frozen layers. Training and evaluation then move the model to the selected execution device before creating the optimizer; dataset outputs remain on CPU and transfer per batch. Collection-only execution stays on CPU. Local loss scoring resets its cached model to CPU before every source call and follows the same device order.
 
 Native training progress is selected per call: JVM agents retain heartbeat and epoch logs, while the Python SDK disables these lines and uses its own progress renderer. Neither the SDK nor the native library redirects process stdout or changes its buffering; explicit user-code prints and unrelated thread/process output remain visible. Structured failure diagnostics are independent of progress output.
 

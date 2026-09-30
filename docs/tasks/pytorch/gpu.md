@@ -37,13 +37,13 @@ The agent platform determines CUDA or MPS. `gpu_memory_mb` and other [datastore 
 
 ## Preprocessing stays on CPU
 
-`Source` and `Mapper` read CPU dataset views. Put trainable layers in `net=` and keep fixed preprocessing tensors as ordinary CPU attributes:
+`Source` and `Mapper` run on CPU dataset views, with model parameters and registered buffers on CPU during preprocessing. Put trainable layers in `net=`. Fixed preprocessing tensors can be registered buffers:
 
 ```python
-self.scale = torch.tensor([[2.0]], device="cpu")
+self.register_buffer("scale", torch.tensor([[2.0]]))
 ```
 
-This is a constructor fragment for a source object. Registered buffers and parameters move with the model and can conflict with CPU dataset tensors. See [preprocessing](virtual-datasets.md) for a source example.
+This is a constructor fragment for a source object. Frozen preprocessing layers also run on CPU. After preprocessing, training and evaluation move the model to the selected device and transfer each network batch there. Collection-only execution stays on CPU. Local `plan.loss()` follows the same order on every call, including when switching devices. See [preprocessing](virtual-datasets.md) for a source example.
 
 IFED transfers network batches to the selected device. If custom code creates tensors during `forward` or loss computation, derive their device from the inputs rather than assuming CPU.
 

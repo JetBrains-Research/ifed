@@ -8,7 +8,7 @@
 | Tensor rows do not match | Filter features, labels and auxiliary tensors together. Every source output needs the same first dimension. |
 | Class-label or loss shape error | Use integer labels with cross-entropy and match the output/target shapes described in [losses](model.md#choose-the-loss). |
 | File not found when building | Resolve assets from an explicit directory or `Path(__file__)`; see [existing weights](external-weights.md#locate-assets-explicitly). |
-| CPU/GPU mismatch in preprocessing | Keep source tensor state on CPU and network layers in `net`; see [devices](gpu.md#preprocessing-stays-on-cpu). |
+| CPU/GPU mismatch in preprocessing | Source runs on CPU, including registered buffers and frozen layers; avoid explicitly creating GPU tensors there. See [devices](gpu.md#preprocessing-stays-on-cpu). |
 | Custom module does not compile | Use supported TorchScript operations or provide a suitable traced network. Custom `nn.Module` subclasses are supported; there is no general flat-layer requirement for builder networks. |
 | Saved weights have missing keys | Frozen parameters are not returned as updates. Restore them from the original model before loading the trainable result. |
 | SDK import fails inside a server callback | Move the import to module scope; see [callback constraints](server-callbacks.md#callback-constraints). |
