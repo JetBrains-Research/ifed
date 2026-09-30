@@ -222,6 +222,7 @@ class WorkerPool(
           starting--
           stopped.addLast(StoppedWorker(runtimes.create()))
         }
+        freedSlot.trySend(Unit)
         startupDone.trySend(Unit)
       }
       throw e
