@@ -26,6 +26,7 @@ import org.jetbrains.ifed.dataset.common.DeclaredDatasetWriterImpl
 import org.jetbrains.ifed.dataset.common.inheriting
 import org.jetbrains.ifed.dataset.common.TypedDatasetWriterImpl
 import org.jetbrains.ifed.dataset.common.shortTypeName
+import org.jetbrains.ifed.dataset.common.datasetFieldTypesMatch
 import org.jetbrains.ifed.population.Version
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory.getLogger
@@ -420,17 +421,16 @@ class AgentRuntime(
     descriptor.copy(fields = emptyMap(), truncated = true)
 
   private fun resolveDatasets(policies: List<DataAvailabilityPolicy>): Map<String, List<String>> {
+    if (policies.isEmpty()) return emptyMap()
+    val available = datasets.list()
     return policies.associate { policy ->
-      val requiredVersion = policy.version
-      val requiredFields = policy.fields.keys
-      val versions =
-        if (requiredVersion != null) listOf(requiredVersion)
-        else if (requiredFields.isEmpty()) emptyList()
-        else {
-          datasets.list()
-            .filter { it.id.name == policy.dataset && it.fields.keys.containsAll(requiredFields) }
-            .map { it.id.version }
-        }
+      val versions = available.filter { dataset ->
+        dataset.id.name == policy.dataset &&
+          (policy.version == null || dataset.id.version == policy.version) &&
+          policy.fields.all { (name, required) ->
+            dataset.fields[name]?.let { actual -> datasetFieldTypesMatch(required, actual) } == true
+          }
+      }.map { it.id.version }
 
       if (versions.isEmpty()) {
         log.debug("No compatible versions for dataset '{}' with fields {}", policy.dataset, policy.fields)

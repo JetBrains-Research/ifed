@@ -34,6 +34,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlin.test.assertEquals
 
 class AgentRuntimeTest {
 
@@ -272,10 +273,14 @@ class AgentRuntimeTest {
       5
     }
     every { datasets.openToRead(match { it.name == datasetRef }) } returns datasetReader
+    every { datasets.openToWrite(any()) } returns mockk(relaxed = true)
 
     val executor = mockk<TaskExecutor>()
     coEvery { executor.start() } just Runs
     val (runtime, _) = createRuntime(assigner = assigner, executor = executor, datasets = datasets)
+    every { datasets.list() } returns listOf(DatasetMetadata(
+      DatasetIdentity(datasetRef, "v1"), RetentionPolicy(), emptyMap(),
+    ))
     runtime.start()
 
     filteringCompleted.await()
@@ -326,6 +331,7 @@ class AgentRuntimeTest {
 
     coEvery { datasetReader.count() } returns 15
     every { datasets.openToRead(match { it.name == datasetRef }) } returns datasetReader
+    every { datasets.openToWrite(any()) } returns mockk(relaxed = true)
 
     coEvery { executor.start() } just Runs
     coEvery { executor.execute(task, any(), any()) } coAnswers {
@@ -336,6 +342,9 @@ class AgentRuntimeTest {
     coEvery { assigner.propose(any()) } returns AgentProposalDecision("agent-1", task.iterationId, null)
 
     val (runtime, _) = createRuntime(assigner = assigner, executor = executor, datasets = datasets)
+    every { datasets.list() } returns listOf(DatasetMetadata(
+      DatasetIdentity(datasetRef, "v1"), RetentionPolicy(), emptyMap(),
+    ))
     runtime.start()
 
     executeCalled.await()
@@ -1154,6 +1163,91 @@ class AgentRuntimeTest {
     runtime.stop()
 
     coVerify(exactly = 0) { executor.execute(any(), any(), any()) }
+  }
+
+  @Test
+  fun `resolution excludes incompatible types and counts only matching versions`() = runTest {
+    checkSelection(mapOf("x" to "float32"), null, 10,
+      listOf("v1", "v2"), listOf("v1", "v2"))
+  }
+
+  @Test
+  fun `incompatible rows cannot satisfy minCount`() = runTest {
+    checkSelection(mapOf("x" to "float32"), null, 11,
+      listOf("v1", "v2"), emptyList())
+  }
+
+  @Test
+  fun `empty field requirements select all versions of the named dataset`() = runTest {
+    checkSelection(emptyMap(), null, 1,
+      listOf("v1", "v2", "text", "shaped", "missing"),
+      listOf("v1", "v2", "text", "shaped", "missing"))
+  }
+
+  @Test
+  fun `pinned version must exist and satisfy the required schema`() = runTest {
+    checkSelection(mapOf("x" to "float32"), "v2", 1, listOf("v2"), listOf("v2"))
+    checkSelection(mapOf("x" to "float32"), "text", 1, emptyList(), emptyList())
+    checkSelection(emptyMap(), "absent", 0, emptyList(), emptyList())
+  }
+
+  @Test
+  fun `shape selection excludes scalars and differently shaped versions`() = runTest {
+    checkSelection(mapOf("x" to "float32[3]"), null, 1, listOf("shaped"), listOf("shaped"))
+    checkSelection(mapOf("x" to "float32[4]"), null, 1, emptyList(), emptyList())
+  }
+
+  private suspend fun checkSelection(
+    fields: Map<String, String>, version: String?, minCount: Int,
+    expectedRead: List<String>, expectedExecuted: List<String>,
+  ) {
+    val assigner = mockk<AssignerClient>(relaxed = true)
+    val executor = mockk<TaskExecutor>(relaxed = true)
+    val datasets = mockk<DatasetStorage>(relaxed = true)
+    val roundDone = CompletableDeferred<Unit>()
+    val task = createTestTask("selection", policy = ComputationPolicy(
+      listOf(DataAvailabilityPolicy("Train", version, minCount, fields, null)),
+      AssignSeparationPolicy(0), Requirements(),
+    ))
+    var polls = 0
+    coEvery { assigner.assign(any()) } coAnswers {
+      if (polls++ == 0) AgentAssignment("agent-1", listOf(task)) else {
+        roundDone.complete(Unit)
+        suspendCancellableCoroutine { }
+      }
+    }
+    val read = mutableListOf<String>()
+    every { datasets.openToRead(any()) } answers {
+      val id = firstArg<DatasetIdentity>()
+      read.add(id.version)
+      mockk<org.jetbrains.ifed.dataset.api.DatasetReader>(relaxed = true).also {
+        coEvery { it.count() } returns 5L
+      }
+    }
+    val executed = mutableListOf<String>()
+    coEvery { executor.execute(any(), any(), any()) } coAnswers {
+      executed.addAll(secondArg<Map<String, List<String>>>().getValue("Train"))
+      resultOwner(java.nio.file.Files.createTempFile(tempDir, "selection", ".zip"))
+    }
+    coEvery { assigner.propose(any()) } returns AgentProposalDecision("agent-1", task.iterationId, null)
+    val (runtime, _) = createRuntime(assigner = assigner, executor = executor, datasets = datasets)
+    every { datasets.list() } returns listOf(
+      DatasetMetadata(DatasetIdentity("Train", "v1"), RetentionPolicy(), mapOf("x" to "kotlin.Float")),
+      DatasetMetadata(DatasetIdentity("Train", "v2"), RetentionPolicy(), mapOf("x" to "float32", "extra" to "string")),
+      DatasetMetadata(DatasetIdentity("Train", "text"), RetentionPolicy(), mapOf("x" to "kotlin.String")),
+      DatasetMetadata(DatasetIdentity("Train", "shaped"), RetentionPolicy(), mapOf("x" to "float32[3]")),
+      DatasetMetadata(DatasetIdentity("Train", "missing"), RetentionPolicy(), mapOf("y" to "float32")),
+      DatasetMetadata(DatasetIdentity("Other", "v1"), RetentionPolicy(), mapOf("x" to "float32")),
+    )
+    runtime.start()
+    try {
+      roundDone.await()
+      assertEquals(expectedRead, read)
+      assertEquals(expectedExecuted, executed)
+      coVerify(exactly = 0) { assigner.abort(any()) }
+    } finally {
+      runtime.stop()
+    }
   }
 
   private fun createRuntime(

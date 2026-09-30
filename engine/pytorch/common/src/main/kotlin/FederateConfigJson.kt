@@ -34,7 +34,12 @@ data class FederateConfigJson(
 @JsonInclude(JsonInclude.Include.NON_EMPTY)
 data class DatasetJson(
   val fields: List<FieldJson> = emptyList(),
-)
+) {
+  fun availabilityFields(): Map<String, String> = fields.associate { field ->
+    field.name to (field.dtype + field.dims.orEmpty().takeIf { it.isNotEmpty() }
+      ?.joinToString(",", "[", "]").orEmpty())
+  }
+}
 
 data class FieldJson(
   val name: String = "",

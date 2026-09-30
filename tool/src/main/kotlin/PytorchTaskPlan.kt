@@ -101,13 +101,9 @@ class PytorchTaskPlan(
       for ((dsName, ds) in config.datasets) {
         val taskDs = taskDatasets?.find { it.name == dsName || it.alias == dsName }
         val finalName = taskDs?.name?.ifEmpty { null } ?: dsName
-        put(finalName, ds.toFieldNameMap())
+        put(finalName, ds.availabilityFields())
       }
     }
-  }
-
-  private fun DatasetJson.toFieldNameMap(): Map<String, String> = buildMap {
-    for ((name, dtype) in fields) put(name, dtype)
   }
 
   override suspend fun test(): Unit = withContext(Dispatchers.IO) {

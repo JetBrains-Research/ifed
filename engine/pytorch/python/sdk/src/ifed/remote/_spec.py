@@ -88,10 +88,15 @@ def requirements(
 
 
 def dataset_fields(config: dict) -> dict:
-  """The compiled config's dataset schemas, flattened to ``{dataset: {field: dtype}}``."""
+  """The compiled schemas as availability types, including per-record dimensions."""
   out = {}
   for name, entry in (config.get("datasets") or {}).items():
-    out[name] = {field["name"]: field["type"] for field in entry.get("fields") or ()}
+    out[name] = {
+      field["name"]: field["type"] + (
+        "[" + ",".join(map(str, field["shape"])) + "]" if field.get("shape") else ""
+      )
+      for field in entry.get("fields") or ()
+    }
   return out
 
 

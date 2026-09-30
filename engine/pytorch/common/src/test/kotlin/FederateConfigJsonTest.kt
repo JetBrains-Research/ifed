@@ -9,6 +9,17 @@ import kotlin.test.assertTrue
 class FederateConfigJsonTest {
 
   @Test
+  fun `availability fields preserve scalar and multidimensional schemas`() {
+    val config = FederateConfigJson.parse("""{"datasets":{"Images":{"fields":[
+      {"name":"image","type":"float32","shape":[3,32,32]},
+      {"name":"label","type":"categorical","shape":[]},
+      {"name":"weight","type":"float64"}
+    ]}}}""")
+    assertEquals(mapOf("image" to "float32[3,32,32]", "label" to "categorical", "weight" to "float64"),
+      config.datasets.getValue("Images").availabilityFields())
+  }
+
+  @Test
   fun `parse reads model_class and dataset fields`() {
     val json = """
       {
