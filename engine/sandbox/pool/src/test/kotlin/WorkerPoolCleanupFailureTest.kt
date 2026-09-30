@@ -6,6 +6,7 @@ import org.jetbrains.ifed.engine.api.common.*
 import org.jetbrains.ifed.engine.api.server.LaunchConfig
 import org.jetbrains.ifed.engine.api.server.TaskEnvironment
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntime
+import org.jetbrains.ifed.engine.sandbox.api.WorkerCleanupException
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntimeFactory
 import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
 import org.jetbrains.ifed.engine.sandbox.worker.AbstractEngineService
@@ -72,7 +73,7 @@ class WorkerPoolCleanupFailureTest {
           override suspend fun stop() {
             stops[index]++
             core.stop()
-            workerPaths.delete()
+            try { workerPaths.delete() } catch (error: Throwable) { throw WorkerCleanupException(error) }
           }
         }
       }

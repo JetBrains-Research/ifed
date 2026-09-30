@@ -59,6 +59,7 @@ val tierNeedsVenv = extra["ifedTierNeedsVenv"] as Boolean
 tasks.test {
   if (tierNeedsVenv) dependsOn(rootProject.tasks.named("setupPytorchVenv"))
   systemProperty("pytorch.test.venv", rootProject.layout.buildDirectory.dir("pytorch-test-venv").get().asFile.absolutePath)
+  systemProperty("pytorch.native.libs", project(":engine:pytorch:agent").layout.buildDirectory.dir("native-libs").get().asFile.absolutePath)
   systemProperty("projectDir", rootProject.projectDir.absolutePath)
   systemProperty("java.util.logging.config.file", "${projectDir}/src/test/resources/logging.properties")
   jvmArgs(

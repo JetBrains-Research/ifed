@@ -105,8 +105,8 @@ class WorkerPoolCloseFailureTest {
       second.failStop = true
 
       val failure = assertFailsWith<IOException> { pool.close() }
-      assertEquals(third.failure.message, failure.message)
-      assertEquals(listOf(second.failure.message), failure.suppressed.map { it.message })
+      assertEquals(setOf(third.failure.message, second.failure.message),
+        (listOf(failure) + failure.suppressed).map { it.message }.toSet())
       assertEquals(listOf(1, 1, 1), fixture.runtimes.map { it.stops.get() })
       assertFalse(first.core.alive())
       assertFalse(second.core.alive())

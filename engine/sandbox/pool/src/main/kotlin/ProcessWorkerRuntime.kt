@@ -8,8 +8,10 @@ import net.logstash.logback.marker.Markers
 import org.jetbrains.ifed.engine.api.server.LaunchConfig
 import org.jetbrains.ifed.engine.sandbox.api.WorkerMemoryLimitException
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntime
+import org.jetbrains.ifed.engine.sandbox.api.WorkerCleanupException
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntimeFactory
 import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
+import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolation
 import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolationFactory
 import org.slf4j.LoggerFactory
 import java.nio.file.FileSystemException
@@ -138,10 +140,10 @@ class ProcessWorkerRuntime(
 
   @Volatile
   private var pid: Long? = null
-  private var stopping = false
+  private enum class Lifecycle { STOPPED, STARTING, RUNNING, STOPPING }
+  private var lifecycle = Lifecycle.STOPPED
   private val descendants = mutableSetOf<ProcessHandle>()
-  private var needsCleanup = false
-  private var isolationStarted = false
+  private var pendingIsolation: ProcessIsolation? = null
   private var initialOomKills: Long? = null
   private var memoryFailure: WorkerMemoryLimitException? = null
 
@@ -154,10 +156,9 @@ class ProcessWorkerRuntime(
   private val recentOutput = ConcurrentLinkedDeque<String>()
 
   override suspend fun start(launch: LaunchConfig): Path {
-    if (stopping) stop()
-    if (process != null) return paths.socketPath
-    if (needsCleanup) stop()
-    needsCleanup = true
+    if (lifecycle == Lifecycle.RUNNING) return paths.socketPath
+    if (lifecycle != Lifecycle.STOPPED) stop()
+    lifecycle = Lifecycle.STARTING
     scope.cancel()
     scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     lastWorkerOutputNanos = System.nanoTime()
@@ -167,7 +168,7 @@ class ProcessWorkerRuntime(
     try {
       paths.create()
       val workerJarPath = linkJar()
-      isolationStarted = true
+      pendingIsolation = isolation
       isolation.setup()
       initialOomKills = isolation.oomKillCount()
       val mergedArgs = config.args + launch.args
@@ -183,6 +184,7 @@ class ProcessWorkerRuntime(
       spawnProcess(command, config.extraEnv + launch.env)
       log.info("Worker $workerId is ready")
       workloadPidObserver?.addPid(pid!!)
+      lifecycle = Lifecycle.RUNNING
       return paths.socketPath
     } catch (error: Throwable) {
       try {
@@ -206,8 +208,8 @@ class ProcessWorkerRuntime(
 
   override suspend fun stop() = withContext(NonCancellable + Dispatchers.IO) {
     scope.cancel()
-    if (!needsCleanup) return@withContext
-    stopping = true
+    if (lifecycle == Lifecycle.STOPPED) return@withContext
+    lifecycle = Lifecycle.STOPPING
     val running = process
 
     log.info("Stopping worker $workerId")
@@ -226,11 +228,11 @@ class ProcessWorkerRuntime(
         else if (first !== error) first.addSuppressed(error)
       }
     }
-    if (isolationStarted) {
+    pendingIsolation?.let { ownedIsolation ->
       cleanup { memoryFailure() }
       cleanup {
-        isolation.close()
-        isolationStarted = false
+        ownedIsolation.close()
+        pendingIsolation = null
       }
     }
     cleanup { paths.delete() }
@@ -240,9 +242,8 @@ class ProcessWorkerRuntime(
         pid = null
       }
     }
-    failure?.let { throw it }
-    needsCleanup = false
-    stopping = false
+    failure?.let { throw WorkerCleanupException(it) }
+    lifecycle = Lifecycle.STOPPED
     log.info("Worker $workerId stopped")
   }
 
@@ -259,12 +260,7 @@ class ProcessWorkerRuntime(
     return memoryFailure
   }
 
-  override fun alive(): Boolean {
-    val alive = process?.isAlive == true
-    val stoppedPid = pid
-    if (!alive && stoppedPid != null) workloadPidObserver?.let { runBlocking { it.removePid(stoppedPid) } }
-    return alive
-  }
+  override fun alive(): Boolean = process?.isAlive == true
 
   private suspend fun spawnProcess(command: List<String>, launchEnv: Map<String, String> = emptyMap()) {
     log.debug("Starting worker process: ${command.joinToString(" ")}")

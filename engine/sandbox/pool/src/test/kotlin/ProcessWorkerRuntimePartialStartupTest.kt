@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.engine.sandbox.pool
 
 import kotlinx.coroutines.runBlocking
+import org.jetbrains.ifed.engine.sandbox.api.WorkerCleanupException
 import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
 import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolation
 import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolationFactory
@@ -153,7 +154,7 @@ class ProcessWorkerRuntimePartialStartupTest {
       Files.createDirectory(locked)
       Files.writeString(locked.resolve("data"), "test")
       Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString("---------"))
-      assertFailsWith<java.nio.file.FileSystemException> { runtime.stop() }
+      assertIs<java.nio.file.FileSystemException>(assertFailsWith<WorkerCleanupException> { runtime.stop() }.cause)
       assertFalse(runtime.alive())
       assertEquals(1, closes)
       assertEquals(registered, removed)

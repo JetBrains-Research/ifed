@@ -245,12 +245,15 @@ class AgentRuntime(
   }
 
   override fun close() {
-    runBlocking { stop() }
-    submitStorageCache.values.forEach { it.close() }
-    submitStorageCache.clear()
-    history.close()
-    executor.close()
-    datasets.close()
+    closeResources(listOf(
+      AutoCloseable { runBlocking { stop() } },
+      AutoCloseable {
+        closeResources(submitStorageCache.entries.map { (spec, storage) ->
+          AutoCloseable { storage.close(); submitStorageCache.remove(spec, storage) }
+        })
+      },
+      history, executor, datasets,
+    ))
   }
 
   private suspend fun round() {

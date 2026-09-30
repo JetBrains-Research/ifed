@@ -69,8 +69,8 @@ class TaskExecutor(
   }
 
   override fun close() {
-    storageCache.values.forEach { it.close() }
-    storageCache.clear()
-    engines.close()
+    closeResources(storageCache.entries.map { (spec, storage) ->
+      AutoCloseable { storage.close(); storageCache.remove(spec, storage) }
+    } + engines)
   }
 }
