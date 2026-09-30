@@ -140,6 +140,13 @@ Its existing total-budget default is half the detected system memory (minimum
 512 MiB, fallback 1024 MiB); the other budgets derive from that total. Configure
 explicit per-worker limits when multiple agents share a host.
 
+Plans with SHA-256 checksums are cached for the agent's lifetime under
+`cacheDir/executor`, with up to 512 MiB and 64 entries per agent. Least recently
+used plans are evicted first; larger plans and plans without checksums are
+downloaded for each attempt. Each attempt receives a separate copy, verified
+against the checksum. Input state is downloaded afresh for every iteration.
+Closing the agent deletes its plan cache.
+
 ## `@Dataset` annotation
 
 Annotate a data class with `@Dataset` to declare it as a typed dataset:

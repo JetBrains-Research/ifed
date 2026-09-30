@@ -22,6 +22,7 @@ class TaskExecutor(
   private val gpuDevice: () -> String? = { null },
 ) : AutoCloseable {
   private val storageCache = ConcurrentHashMap<ArtifactStorageSpec, ArtifactStorage>()
+  private val planCache = PlanArtifactCache(workDir)
 
   private fun getStorage(spec: ArtifactStorageSpec): ArtifactStorage =
     storageCache.computeIfAbsent(spec.withOverride(storageOverride)) { createArtifactStorage(it) }
@@ -44,7 +45,7 @@ class TaskExecutor(
       val engine = engines.create(task.engine.type)
       val storage = getStorage(task.storage)
       val (plan, input) = coroutineScope {
-        val planDeferred = async { storage.download(task.plan, planPath) }
+        val planDeferred = async { planCache.download(storage, task.plan, planPath) }
         val inputDeferred = async { storage.download(task.state, inputStatePath) }
         planDeferred.await() to inputDeferred.await()
       }
@@ -71,6 +72,6 @@ class TaskExecutor(
   override fun close() {
     closeResources(storageCache.entries.map { (spec, storage) ->
       AutoCloseable { storage.close(); storageCache.remove(spec, storage) }
-    } + engines)
+    } + listOf(planCache, engines))
   }
 }
