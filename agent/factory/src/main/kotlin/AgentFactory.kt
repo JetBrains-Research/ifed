@@ -8,9 +8,11 @@ import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.jetbrains.ifed.common.std.resourceOrNull
 import org.jetbrains.ifed.common.types.EngineCapabilities
 import org.jetbrains.ifed.common.types.HardwareCapabilities
+import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetStorage
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.dataset.common.TypedDatasetWriterImpl
+import org.jetbrains.ifed.dataset.common.of
 import org.jetbrains.ifed.engine.api.agent.AgentEngineFactory
 import org.jetbrains.ifed.engine.api.agent.DiagnosticRecord
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
@@ -312,16 +314,14 @@ object AgentFactory {
     return EngineCapabilities(kotlin = kotlinAvailable, pytorch = pytorchAvailable) to updatedHardware
   }
 
-  private suspend fun writeDiagnosticDataset(datastoreDir: Path, datasets: DatasetStorage): String {
-    val writer = TypedDatasetWriterImpl(DiagnosticRecord::class, datasets, RetentionPolicy())
-    // Delete stale diagnostic data from previous runs to ensure exactly 1 record.
-    // The Kotlin diagnostic expects diag.count()==1; leftover ChronicleQueue records cause mismatches.
-    val diagDir = datastoreDir.resolve("Diag").resolve(writer.version)
-    if (diagDir.toFile().exists()) {
-      deleteRecursivelyNoFollow(diagDir)
+  internal suspend fun writeDiagnosticDataset(datastoreDir: Path, datasets: DatasetStorage): String {
+    val id = DatasetIdentity.of(DiagnosticRecord::class)
+    val diagDir = datastoreDir.resolve(id.name).resolve(id.version)
+    if (Files.exists(diagDir)) deleteRecursivelyNoFollow(diagDir)
+    TypedDatasetWriterImpl(DiagnosticRecord::class, datasets, RetentionPolicy()).use {
+      it.write(DiagnosticRecord(x = 1, y = 2.0f))
     }
-    writer.use { it.write(DiagnosticRecord(x = 1, y = 2.0f)) }
-    return writer.version
+    return id.version
   }
 
 }

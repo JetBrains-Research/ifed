@@ -156,8 +156,7 @@ class AgentRuntime(
   override fun start() {
     datasets.list().forEach { datasets.openToWrite(it).close() }
     bg.launch {
-      awaitBootstrap()
-      executor.start()
+      awaitStartup()
       var failures = 0
       while (currentCoroutineContext().isActive) {
         try {
@@ -189,30 +188,30 @@ class AgentRuntime(
     }
   }
 
-  // Waits for what create() could not finish: an assigner outage leaves the dependencies the engines
-  // need unresolved. Rounds are pointless until it lands — every task would be filtered out by
-  // capabilities nothing has proven — but the datasets the collectors write are local and unaffected.
-  private suspend fun awaitBootstrap() {
-    val bootstrap = bootstrap ?: return
+  private suspend fun awaitStartup() = RemoteLogSharing.withBootstrapMdc(ctx.population) {
+    val resolved = bootstrap?.let { retryStartup("BOOTSTRAP", it) } ?: capabilities
+    retryStartup("EXECUTOR") { executor.start() }
+    capabilities = resolved
+  }
+
+  private suspend fun <T> retryStartup(stage: String, action: suspend () -> T): T {
     var failures = 0
-    RemoteLogSharing.withBootstrapMdc(ctx.population) {
-      while (true) {
-        try {
-          capabilities = bootstrap()
-          log.info("Engine bootstrap completed after {} failed attempt(s): {}", failures, capabilities.engine)
-          return@withBootstrapMdc
-        } catch (e: CancellationException) {
-          throw e
-        } catch (e: Exception) {
-          failures++
-          val retryIn = retryMillis(failures).milliseconds
-          // no stack: a retried outage repeats one failure per attempt, and its stack names ktor, not us
-          log.warn(
-            "Engine bootstrap failed [category={}, failures={}]: {}, retrying in {}",
-            ErrorClassifier.classify(e), failures, e.message ?: e::class.simpleName, retryIn,
-          )
-          delay(retryIn)
-        }
+    while (true) {
+      currentCoroutineContext().ensureActive()
+      try {
+        val result = action()
+        log.info("Agent startup stage {} completed after {} failed attempt(s)", stage, failures)
+        return result
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        failures++
+        val retryIn = retryMillis(failures).milliseconds
+        log.warn(
+          "Agent startup failed [stage={}, category={}, failures={}]: {}, retrying in {}",
+          stage, ErrorClassifier.classify(e), failures, e.message ?: e::class.simpleName, retryIn,
+        )
+        delay(retryIn)
       }
     }
   }

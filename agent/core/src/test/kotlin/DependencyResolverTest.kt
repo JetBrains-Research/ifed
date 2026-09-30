@@ -49,7 +49,8 @@ class DependencyResolverTest {
     resources: ClassLoader = noResources,
     local: Path? = null,
     factory: (ArtifactStorageSpec) -> ArtifactStorage = ::createArtifactStorage,
-  ) = DependencyResolver(cache, assigner, system, resourceClassLoader = resources, localBridgeDir = local, storageFactory = factory)
+    platform: SystemCapabilities = system,
+  ) = DependencyResolver(cache, assigner, platform, resourceClassLoader = resources, localBridgeDir = local, storageFactory = factory)
 
   private fun manifest(vararg artifacts: Pair<String, ArtifactReference>) {
     coEvery { assigner.resolveDependencies(any()) } returns DependencyResolveResponse(storage, mapOf(*artifacts))
@@ -345,8 +346,10 @@ class DependencyResolverTest {
   @Test
   fun `local bridge uses a private view and never modifies the source`() = runTest {
     val local = temp.resolve("local").createDirectories()
-    local.resolve("libpytorch_agent_bridge-test.so").writeText("bridge")
+    local.resolve("libpytorch_agent_bridge-linux-x86_64.so").writeText("bridge")
     local.resolve("libtorch.so").writeText("torch")
+    local.resolve("libtorch_cpu.so").writeText("cpu")
+    local.resolve("libc10.so").writeText("c10")
     local.resolve("notes.txt").writeText("notes")
     resolver(local = local).use { resolver ->
       val result = resolver.resolveAll()
@@ -354,7 +357,7 @@ class DependencyResolverTest {
       assertEquals("torch", result.libraryDir.resolve("libtorch.so").readText())
       assertFalse(result.libraryDir.resolve("notes.txt").exists())
     }
-    assertEquals("bridge", local.resolve("libpytorch_agent_bridge-test.so").readText())
+    assertEquals("bridge", local.resolve("libpytorch_agent_bridge-linux-x86_64.so").readText())
     coVerify(exactly = 0) { assigner.resolveDependencies(any()) }
   }
 
@@ -366,6 +369,44 @@ class DependencyResolverTest {
     }
     local.resolve("libpytorch_agent_bridge_play-linux-x86_64.so").writeText("play")
     resolver(local = local).use { assertFailsWith<IllegalArgumentException> { it.resolveAll() } }
+  }
+
+  @Test
+  fun `local bridge requires the running platform and its nonempty dependencies`() = runTest {
+    val platforms = listOf(
+      Triple("linux", "amd64", "linux-x86_64.so"),
+      Triple("linux", "x86_64", "linux-x86_64.so"),
+      Triple("linux", "arm64", "linux-aarch64.so"),
+      Triple("linux", "aarch64", "linux-aarch64.so"),
+      Triple("macos", "arm64", "osx-aarch64.dylib"),
+      Triple("macos", "aarch64", "osx-aarch64.dylib"),
+    )
+    for ((os, arch, suffix) in platforms) {
+      val local = temp.resolve("$os-$arch").createDirectories()
+      val ext = suffix.substringAfterLast('.')
+      val bridge = "libpytorch_agent_bridge-$suffix"
+      val required = listOf(bridge, "libtorch.$ext", "libtorch_cpu.$ext", "libc10.$ext")
+      required.forEach { local.resolve(it).writeText("library") }
+      local.resolve(bridge).toFile().delete()
+      local.resolve("libpytorch_agent_bridge-foreign.$ext").writeText("foreign")
+      resolver(local = local, platform = SystemCapabilities(os = os, arch = arch)).use { resolver ->
+        val wrongPlatform = assertFailsWith<IllegalArgumentException> { resolver.resolveAll() }
+        assertTrue(wrongPlatform.message.orEmpty().contains(bridge))
+        local.resolve(bridge).writeText("bridge")
+        for (library in required) {
+          local.resolve(library).writeText("")
+          val empty = assertFailsWith<IllegalArgumentException> { resolver.resolveAll() }
+          assertTrue(empty.message.orEmpty().contains(library))
+          Files.delete(local.resolve(library))
+          assertFailsWith<IllegalArgumentException> { resolver.resolveAll() }
+          local.resolve(library).writeText("library")
+        }
+        val result = resolver.resolveAll()
+        assertEquals(local.toRealPath(), result.dependencyDir.resolve("pytorch-agent-bridge").toRealPath())
+      }
+    }
+    coVerify(exactly = 0) { assigner.resolveDependencies(any()) }
+    assertNoStages()
   }
 
   @Test

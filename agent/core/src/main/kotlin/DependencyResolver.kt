@@ -215,7 +215,7 @@ class DependencyResolver(
       val ext = if (system.os == "macos") "dylib" else "so"
       for (lib in listOf("$BRIDGE_LIB_PREFIX$os-$arch.$ext", "libtorch.$ext", "libtorch_cpu.$ext", "libc10.$ext")) {
         require(Files.isRegularFile(dir.resolve(lib), NOFOLLOW_LINKS) && Files.size(dir.resolve(lib)) > 0) {
-          "Dependency is missing a required native library"
+          "Dependency is missing required native library: $lib"
         }
       }
     }
@@ -224,9 +224,7 @@ class DependencyResolver(
   private suspend fun validateLocalBridge(dir: Path): Path = withContext(Dispatchers.IO) {
     require(Files.isDirectory(dir)) { "IFED_BRIDGE_PATH is not a directory: $dir" }
     val src = dir.toRealPath()
-    require(libraries(src).any { it.fileName.toString().startsWith(BRIDGE_LIB_PREFIX) }) {
-      "IFED_BRIDGE_PATH holds no $BRIDGE_LIB_PREFIX* library"
-    }
+    validatePackage("pytorch-agent-bridge", src)
     src
   }
 

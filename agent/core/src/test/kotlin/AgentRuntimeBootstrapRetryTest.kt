@@ -9,6 +9,8 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -73,7 +75,7 @@ class AgentRuntimeBootstrapRetryTest {
         capabilities(EngineCapabilities(kotlin = true, pytorch = true))
       }
 
-      val runtime = runtime(assigner, storage(), bootstrap)
+      val runtime = runtime(assigner, storage(), bootstrap = bootstrap)
       runtimeLogger.addAppender(events)
       try {
         // nothing has proved an engine yet, so a readiness probe must not claim one
@@ -90,7 +92,7 @@ class AgentRuntimeBootstrapRetryTest {
       assertEquals(setOf(ExecutionEngineType.KOTLIN, ExecutionEngineType.PYTORCH), runtime.status().engines)
       val logged = events.list.toList()
       assertTrue(logged.none { it.level == Level.ERROR }, "unexpected ERROR: ${logged.map { it.formattedMessage }}")
-      val retries = logged.filter { it.formattedMessage.startsWith("Engine bootstrap failed") }
+      val retries = logged.filter { it.formattedMessage.startsWith("Agent startup failed [stage=BOOTSTRAP") }
       assertEquals(2, retries.size, "expected two retry lines, got ${retries.map { it.formattedMessage }}")
       assertTrue(retries[0].formattedMessage.contains("category=NETWORK"), retries[0].formattedMessage)
       assertTrue(retries[0].formattedMessage.contains("retrying in 100ms"), retries[0].formattedMessage)
@@ -111,7 +113,7 @@ class AgentRuntimeBootstrapRetryTest {
     }
 
     val datasets = storage()
-    val runtime = runtime(assigner, datasets, bootstrap)
+    val runtime = runtime(assigner, datasets, bootstrap = bootstrap)
     try {
       runtime.start()
       secondAttempt.await()
@@ -164,6 +166,127 @@ class AgentRuntimeBootstrapRetryTest {
     }
   }
 
+  @Test
+  fun `executor startup retries with backoff before polling without repeating bootstrap`() = runTest(timeout = 30.seconds) {
+    val assigner = mockk<AssignerAgentApi>(relaxed = true)
+    val executor = mockk<TaskExecutor>(relaxed = true)
+    val attempts = AtomicInteger()
+    val bootstraps = AtomicInteger()
+    val executorEntered = CompletableDeferred<Unit>()
+    val releaseExecutor = CompletableDeferred<Unit>()
+    val polled = CompletableDeferred<Unit>()
+    coEvery { executor.start() } coAnswers {
+      executorEntered.complete(Unit)
+      releaseExecutor.await()
+      if (attempts.incrementAndGet() <= 2) throw IOException("transport unavailable")
+    }
+    coEvery { assigner.assign(any()) } coAnswers {
+      polled.complete(Unit)
+      awaitCancellation()
+    }
+    val runtime = runtime(assigner, storage(), executor) {
+      bootstraps.incrementAndGet()
+      capabilities(EngineCapabilities(kotlin = true))
+    }
+    runtimeLogger.addAppender(events)
+    try {
+      runtime.start()
+      executorEntered.await()
+      assertTrue(runtime.status().engines.isEmpty())
+      coVerify(exactly = 0) { assigner.assign(any()) }
+      releaseExecutor.complete(Unit)
+      polled.await()
+      assertEquals(setOf(ExecutionEngineType.KOTLIN), runtime.status().engines)
+    } finally {
+      runtime.stop()
+    }
+    assertEquals(1, bootstraps.get())
+    assertEquals(3, attempts.get())
+    val retries = events.list.filter { it.formattedMessage.startsWith("Agent startup failed [stage=EXECUTOR") }
+    assertEquals(2, retries.size)
+    assertTrue(retries[0].formattedMessage.contains("retrying in 100ms"))
+    assertTrue(retries[1].formattedMessage.contains("retrying in 200ms"))
+    assertTrue(events.list.none { it.level == Level.ERROR || it.throwableProxy != null })
+  }
+
+  @Test
+  fun `executor failure retries when no deferred bootstrap is present`() = runTest(timeout = 30.seconds) {
+    val assigner = mockk<AssignerAgentApi>(relaxed = true)
+    val executor = mockk<TaskExecutor>(relaxed = true)
+    val attempts = AtomicInteger()
+    val polled = CompletableDeferred<Unit>()
+    coEvery { executor.start() } coAnswers {
+      if (attempts.incrementAndGet() == 1) throw IOException("transport unavailable")
+    }
+    coEvery { assigner.assign(any()) } coAnswers { polled.complete(Unit); awaitCancellation() }
+    val runtime = runtime(assigner, storage(), executor)
+    try {
+      runtime.start()
+      polled.await()
+    } finally {
+      runtime.stop()
+    }
+    assertEquals(2, attempts.get())
+  }
+
+  @Test
+  fun `stop cancels startup backoff without polling or retrying`() = runTest(timeout = 30.seconds) {
+    for (stage in listOf("BOOTSTRAP", "EXECUTOR")) {
+      val assigner = mockk<AssignerAgentApi>(relaxed = true)
+      val executor = mockk<TaskExecutor>(relaxed = true)
+      val backingOff = CompletableDeferred<Unit>()
+      val observer = object : ListAppender<ILoggingEvent>() {
+        override fun append(event: ILoggingEvent) {
+          if (event.formattedMessage.startsWith("Agent startup failed [stage=$stage")) backingOff.complete(Unit)
+        }
+      }.also { it.start(); runtimeLogger.addAppender(it) }
+      val attempts = AtomicInteger()
+      val failure: suspend () -> Unit = {
+        attempts.incrementAndGet()
+        throw IOException("startup unavailable")
+      }
+      if (stage == "EXECUTOR") coEvery { executor.start() } coAnswers { failure() }
+      val bootstrap: (suspend () -> Capabilities)? = if (stage == "BOOTSTRAP") {
+        { failure(); capabilities(EngineCapabilities()) }
+      } else null
+      val runtime = runtime(assigner, storage(), executor, Duration.ofMinutes(1), bootstrap)
+      try {
+        runtime.start()
+        backingOff.await()
+        withContext(Dispatchers.Default) { withTimeout(5.seconds) { runtime.stop() } }
+      } finally {
+        runtime.stop()
+        runtimeLogger.detachAppender(observer)
+        observer.stop()
+      }
+      assertEquals(1, attempts.get(), stage)
+      coVerify(exactly = 0) { assigner.assign(any()) }
+      if (stage == "BOOTSTRAP") coVerify(exactly = 0) { executor.start() }
+    }
+  }
+
+  @Test
+  fun `startup cancellation is not retried or logged as failure`() = runTest(timeout = 30.seconds) {
+    val assigner = mockk<AssignerAgentApi>(relaxed = true)
+    val executor = mockk<TaskExecutor>(relaxed = true)
+    val entered = CompletableDeferred<Unit>()
+    coEvery { executor.start() } coAnswers {
+      entered.complete(Unit)
+      throw CancellationException("startup cancelled")
+    }
+    val runtime = runtime(assigner, storage(), executor)
+    runtimeLogger.addAppender(events)
+    try {
+      runtime.start()
+      entered.await()
+    } finally {
+      runtime.stop()
+    }
+    coVerify(exactly = 1) { executor.start() }
+    coVerify(exactly = 0) { assigner.assign(any()) }
+    assertTrue(events.list.none { it.level.isGreaterOrEqual(Level.WARN) })
+  }
+
   private fun capabilities(engine: EngineCapabilities) = Capabilities(
     system = SystemCapabilities(os = "linux", arch = "amd64"),
     hardware = HardwareCapabilities(cpuCount = 2, memoryMb = 512, gpu = false),
@@ -186,18 +309,20 @@ class AgentRuntimeBootstrapRetryTest {
   private fun runtime(
     assigner: AssignerAgentApi,
     datasets: DatasetStorage,
-    bootstrap: suspend () -> Capabilities,
+    executor: TaskExecutor = mockk(relaxed = true),
+    retryDelay: Duration = Duration.ofMillis(100),
+    bootstrap: (suspend () -> Capabilities)? = null,
   ): AgentRuntime {
     val ctx = AgentRuntimeContext(
       population = "test-pop",
       version = Version(major = 1, minor = 0, patch = 0),
-      retryDelay = Duration.ofMillis(100),
+      retryDelay = retryDelay,
       datasetRetention = RetentionPolicy(),
       // what the factory could prove without the assigner: no engine
       capabilities = capabilities(EngineCapabilities()),
     )
     return AgentRuntime(
-      ctx, assigner, mockk(relaxed = true), mockk(relaxed = true), datasets, SystemLoadDetectorNoOp(),
+      ctx, assigner, executor, mockk(relaxed = true), datasets, SystemLoadDetectorNoOp(),
       bootstrap = bootstrap,
     )
   }
