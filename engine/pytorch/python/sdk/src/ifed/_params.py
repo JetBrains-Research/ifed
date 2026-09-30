@@ -28,6 +28,7 @@ def dump_params() -> Dict[str, torch.Tensor]:
       return AgentState(params=dump_params())
 
   Frozen parameters are excluded. With FedSGD (``optimizer=None``) these are gradients.
+  Unused trainable parameters contribute zero gradients.
   """
   raise NotImplementedError(f"dump_params: {_TRANSFERRED_BY_AGENT}")
 

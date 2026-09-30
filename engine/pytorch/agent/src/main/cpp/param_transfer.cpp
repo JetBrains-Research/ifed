@@ -26,10 +26,8 @@ c10::Dict<std::string, torch::Tensor> dump_params() {
   for (const auto& p : current_model("dump_params").named_parameters()) {
     if (!p.value.requires_grad()) continue;  // frozen params stay local
     const torch::Tensor& source = g_dump_grads ? p.value.grad() : p.value;
-    if (!source.defined()) {
-      throw std::runtime_error("no gradient for parameter '" + p.name + "'");
-    }
-    out.insert(p.name, source.detach().clone());
+    out.insert(p.name, source.defined() ? source.detach().clone()
+                                      : torch::zeros_like(p.value));
   }
   return out;
 }
