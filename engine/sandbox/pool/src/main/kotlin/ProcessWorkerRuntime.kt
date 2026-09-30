@@ -315,15 +315,19 @@ class ProcessWorkerRuntime(
             if (tail.isNotBlank()) "; recent output:\n$tail" else ""
         )
       }
-      val reason = monitor.poll(System.nanoTime(), Duration.between(startInstant, Instant.now()), cpuNanosOf(process), lastWorkerOutputNanos)
+      val reason = monitor.poll(System.nanoTime(), Duration.between(startInstant, Instant.now()), cpuNanosOf(process.toHandle()), lastWorkerOutputNanos)
       if (reason != null) {
         throw IllegalStateException("Worker $workerId failed to become ready: $reason")
       }
       delay(100)
     }
   }
+}
 
-  // Total CPU time consumed by the worker process, or null if the platform doesn't report it.
-  private fun cpuNanosOf(process: Process): Long? =
-    process.toHandle().info().totalCpuDuration().orElse(null)?.toNanos()
+// Process telemetry may disappear while the OS is starting or reaping a worker.
+internal fun cpuNanosOf(process: ProcessHandle): Long? = try {
+  process.info().totalCpuDuration().orElse(null)?.toNanos()
+} catch (e: RuntimeException) {
+  if (e is CancellationException) throw e
+  null
 }

@@ -23,7 +23,6 @@ import org.slf4j.LoggerFactory
 import java.nio.file.Path
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.io.path.ExperimentalPathApi
 
 data class WorkerPoolConfig(
   val workerCount: Int,
@@ -85,7 +84,6 @@ class WorkerPool(
     }
   }
 
-  @OptIn(ExperimentalPathApi::class)
   suspend fun post(
     command: WorkerCommand,
     env: TaskEnvironment = NoopTaskEnvironment,
@@ -97,22 +95,24 @@ class WorkerPool(
     while (currentCoroutineContext().isActive) {
       if (closed.get()) throw ClosedReceiveChannelException("Pool is closed")
       val worker = acquireWorker(env, affinityKey)
-      if (!ensureAlive(worker, retries)) {
-        ++retries
-        continue
-      }
-
-      val paths = WorkerPaths(worker.workerId).apply { cleanup() }
-      var workerStopped = false
+      val lease = WorkerLease(worker)
+      var failure: Throwable? = null
       try {
-        val payload = execute(worker, command, paths) { workerStopped = true }
-        paths.cleanup()
-        returnWorker(worker)
-        return payload
+        if (!worker.alive()) {
+          lease.stop()
+          if (retries > config.workerCount) error("All workers are dead, giving up after $retries retries")
+          retries++
+          continue
+        }
+        lease.discard = true
+        lease.paths.cleanup()
+        lease.discard = false
+        return execute(lease, command)
       } catch (e: Throwable) {
-        paths.cleanup()
-        if (!workerStopped) returnWorker(worker)
+        failure = e
         throw e
+      } finally {
+        lease.release(failure)
       }
     }
 
@@ -257,40 +257,67 @@ class WorkerPool(
     return startAndAcquire(sw, env, affinityKey)
   }
 
-  private suspend fun returnWorker(worker: RunningWorker) {
-    mutex.withLock {
-      busy.remove(worker)
-      idle.addLast(worker)
-    }
-    freedSlot.trySend(Unit)
-  }
+  private inner class WorkerLease(val worker: RunningWorker) {
+    val paths = WorkerPaths(worker.workerId)
+    var discard = false
+    private var stopAttempted = false
+    private var stoppedWorker: StoppedWorker? = null
+    private var cleanupFailure: Throwable? = null
 
-  private suspend fun recycleWorker(worker: RunningWorker) = mutex.withLock {
-    busy.remove(worker)
-    val stoppedWorker = worker.stop()
-    val memoryFailure = worker.memoryFailure()
-    stopped.addLast(stoppedWorker)
-    freedSlot.trySend(Unit)
-    memoryFailure
-  }
-
-  private suspend fun ensureAlive(worker: RunningWorker, attempt: Int) = if (!worker.alive()) {
-    log.warn("Worker ${worker.workerId} is not alive, recycling")
-    recycleWorker(worker)
-    if (attempt > config.workerCount) {
-      throw IllegalStateException("All workers are dead, giving up after $attempt retries")
+    private fun recordFailure(error: Throwable) {
+      val first = cleanupFailure
+      if (first == null) cleanupFailure = error
+      else if (first !== error) first.addSuppressed(error)
     }
-    false
-  } else {
-    true
+
+    private suspend fun stopLocked() {
+      if (stopAttempted) return
+      stopAttempted = true
+      try {
+        stoppedWorker = worker.stop()
+      } catch (e: Throwable) {
+        discard = true
+        recordFailure(e)
+      }
+    }
+
+    suspend fun stop() = withContext(NonCancellable) {
+      mutex.withLock {
+        if (worker in busy) stopLocked()
+      }
+    }
+
+    suspend fun release(primary: Throwable?) = withContext(NonCancellable) {
+      try {
+        paths.cleanup()
+      } catch (e: Throwable) {
+        discard = true
+        recordFailure(e)
+      }
+      mutex.withLock {
+        if (busy.remove(worker)) {
+          if (discard || primary is CancellationException || closed.get()) stopLocked()
+          when {
+            discard || closed.get() -> totalWorkers--
+            stopAttempted -> stopped.addLast(checkNotNull(stoppedWorker))
+            else -> idle.addLast(worker)
+          }
+          freedSlot.trySend(Unit)
+        }
+      }
+      cleanupFailure?.let { error ->
+        if (primary == null) throw error
+        if (primary !== error) primary.addSuppressed(error)
+      }
+    }
   }
 
   private suspend fun execute(
-    worker: RunningWorker,
+    lease: WorkerLease,
     command: WorkerCommand,
-    paths: WorkerPaths,
-    onWorkerStopped: () -> Unit,
   ): ByteArray {
+    val worker = lease.worker
+    val paths = lease.paths
     val request = try {
       command.makeRequest(paths.inputDir, paths.outputDir)
     } catch (e: Exception) {
@@ -300,18 +327,15 @@ class WorkerPool(
     val response = try {
       worker.execute(request, config.executionTimeout)
     } catch (e: CancellationException) {
-      withContext(NonCancellable) {
-        log.info("Worker ${worker.workerId} execution cancelled, stopping process")
-        recycleWorker(worker)
-        onWorkerStopped()
-      }
+      log.info("Worker ${worker.workerId} execution cancelled, stopping process")
+      lease.stop()
       throw e
     } catch (e: Exception) {
       log.warn("Worker ${worker.workerId} failed to execute", e)
       val memoryFailure = worker.memoryFailure()
       val wasAlive = worker.alive()
-      val stoppedMemoryFailure = recycleWorker(worker)
-      onWorkerStopped()
+      lease.stop()
+      val stoppedMemoryFailure = worker.memoryFailure()
       if (request.commandType == CommandType.CT_FEDERATE) {
         val reason = when {
           memoryFailure != null || stoppedMemoryFailure != null -> FailureReason.WORKER_OOM_KILLED
@@ -329,8 +353,7 @@ class WorkerPool(
     }
 
     if (response.hasFailure() && response.failure.reason == FailureReason.ALLOCATION_FAILED.name) {
-      recycleWorker(worker)
-      onWorkerStopped()
+      lease.stop()
     }
     val payload = checkResponse(response)
     command.done()

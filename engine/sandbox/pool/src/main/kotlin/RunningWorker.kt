@@ -74,11 +74,14 @@ class RunningWorker(
       log.warn("Worker ${runtime.workerId}: error shutting down channel: ${e.message}")
     }
 
-    runtime.stop()
     try {
-      env.close()
-    } catch (e: Exception) {
-      log.warn("Worker ${runtime.workerId}: error closing environment: ${e.message}")
+      runtime.stop()
+    } finally {
+      try {
+        env.close()
+      } catch (e: Exception) {
+        log.warn("Worker ${runtime.workerId}: error closing environment: ${e.message}")
+      }
     }
     return@withContext StoppedWorker(runtime)
   }
