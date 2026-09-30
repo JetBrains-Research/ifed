@@ -47,4 +47,40 @@ This is a constructor fragment for a source object. Frozen preprocessing layers 
 
 IFED transfers network batches to the selected device. If custom code creates tensors during `forward` or loss computation, derive their device from the inputs rather than assuming CPU.
 
+## Traced network portability
+
+Task writers are responsible for a traced network's device compatibility. IFED
+moves model parameters, registered buffers and batches to the selected device;
+it does not rewrite device choices captured by `torch.jit.trace`.
+
+For example, this code reads `x.device` in Python during tracing:
+
+```python
+def forward(self, x):
+    return x + torch.ones(x.shape, device=x.device)
+```
+
+Tracing it with CPU inputs captures a CPU device constant. Moving the traced
+model to MPS or CUDA does not change that constant, so the addition can fail
+with a device mismatch. Tracing on a GPU can likewise produce a graph that
+cannot run on CPU. Calling `.cpu()` before saving moves weights and buffers,
+but does not make captured device choices portable.
+
+Prefer `torch.jit.script` when the network supports it: scripting can preserve
+device selection from the runtime input. When tracing, use tensor operations
+that inherit the input's device, such as `ones_like` or `zeros_like`, where they
+express the intended computation:
+
+```python
+def forward(self, x):
+    return x + torch.ones_like(x)
+```
+
+Test the traced network on every intended backend, including backward execution
+for training. If its graph contains fixed device choices, trace for the intended
+backend and select compatible agents. For CPU-only remote execution, set
+`gpu=False` on `FederatedDatastore`; `gpu=True` requires a GPU but does not
+distinguish CUDA from MPS. The [text session example](../../../examples/pytorch-text-session/README.md)
+traces for the chosen local device and restricts remote runs to CPU.
+
 For agent installation and native GPU setup, see [developer documentation](../../dev/pytorch-engine.md#gpu-detection). The [training example](../../../examples/pytorch-builder/README.md) exposes local `--device` and remote `--gpu` options.

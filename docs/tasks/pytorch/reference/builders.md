@@ -60,7 +60,7 @@ Collection derives an initial state from the result type's annotations. Use `Red
 - A custom source function is `source(data: MyDataset, ...) -> Rows`. Each network forward argument reads the tensor with the same name. No automatic reshaping or casting occurs; extra tensors are available through `data` in loss/evaluation.
 - `Source` subclasses implement that signature as `forward(self, ...)`. Source state accompanies the task but is not trained or aggregated. Trainable parameters are rejected. Pass an unscripted `Source`; only `net` accepts a precompiled module.
 - Source preprocessing runs on CPU, including registered buffers and frozen layers; see [device constraints](../gpu.md#preprocessing-stays-on-cpu).
-- A traced network's tuple output is read through its first element. Ensure the trace represents the inputs and control flow you intend to run.
+- A traced network's tuple output is read through its first element. Ensure the trace represents the inputs and control flow you intend to run, and test its [device compatibility](../gpu.md#traced-network-portability). Moving weights does not rewrite device constants captured by tracing.
 
 ## `Evaluate`
 
