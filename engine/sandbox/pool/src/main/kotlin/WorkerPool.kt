@@ -48,10 +48,12 @@ class WorkerPool(
   }
 
   private val mutex = Mutex()
+  private val closeMutex = Mutex()
+  private val closing = mutableSetOf<RunningWorker>()
   private val idle = ArrayDeque<RunningWorker>()
   private val stopped = ArrayDeque<StoppedWorker>()
   private val busy = mutableSetOf<RunningWorker>()
-  // Total runtimes owned by the pool (idle + busy + stopped + in-flight being started)
+  // Total runtimes owned by the pool, including pending shutdowns and in-flight startups.
   private var totalWorkers = 0
   // Workers taken out of `stopped`/`idle` but not yet in `busy` sit in no collection at all, so
   // close() has to wait for them rather than sweep past them.
@@ -130,6 +132,7 @@ class WorkerPool(
     val descriptor = env.descriptor
     while (true) {
       val action = mutex.withLock {
+        if (closed.get()) throw ClosedReceiveChannelException("Pool is closed")
         // 1. Look for idle worker matching this task (descriptor + affinity)
         val matched = findIdleWorker(descriptor, affinityKey)
         if (matched != null) {
@@ -231,14 +234,22 @@ class WorkerPool(
     val accepted = mutex.withLock {
       starting--
       val accept = !closed.get()
-      if (accept) busy.add(worker)
+      if (accept) busy.add(worker) else closing.add(worker)
       accept
     }
     startupDone.trySend(Unit)
     if (!accepted) {
-      // The pool closed while this worker was coming up, so its sweep never saw it.
+      // Retain ownership if shutdown of a late startup fails.
       log.info("Pool closed while worker ${worker.workerId} was starting, stopping it")
-      worker.stop()
+      withContext(NonCancellable) {
+        mutex.withLock {
+          if (worker in closing) {
+            worker.stop()
+            closing.remove(worker)
+            totalWorkers--
+          }
+        }
+      }
       throw ClosedReceiveChannelException("Pool is closed")
     }
     log.debug("Started and acquired worker ${worker.workerId} (descriptor=${env.descriptor})")
@@ -299,6 +310,7 @@ class WorkerPool(
         if (busy.remove(worker)) {
           if (discard || primary is CancellationException || closed.get()) stopLocked()
           when {
+            closed.get() && stopAttempted && stoppedWorker == null -> closing.add(worker)
             discard || closed.get() -> totalWorkers--
             stopAttempted -> stopped.addLast(checkNotNull(stoppedWorker))
             else -> idle.addLast(worker)
@@ -389,45 +401,67 @@ class WorkerPool(
   }
 
   override fun close() = runBlocking {
-    log.info("Shutting down worker pool")
-    closed.set(true)
-    stopperJob?.cancelAndJoin()
-
-    // Startups in flight are in no collection, so the sweep below cannot reach them. Each one now
-    // either lands in `busy` and gets swept, or stops itself on seeing `closed`.
-    val drained = withTimeoutOrNull(STARTUP_DRAIN_TIMEOUT.toMillis()) {
-      while (mutex.withLock { starting } > 0) startupDone.receive()
-    }
-    if (drained == null) log.warn("Timed out draining in-flight worker startups; they stop themselves")
-
-    mutex.withLock {
-      log.info("Stopping ${idle.size} idle + ${busy.size} busy + ${stopped.size} stopped workers")
-      for (worker in idle) {
-        worker.stop()
+    closeMutex.withLock {
+      log.info("Shutting down worker pool")
+      closed.set(true)
+      freedSlot.close()
+      var failure: Throwable? = null
+      suspend fun attempt(action: suspend () -> Unit) {
+        try {
+          action()
+        } catch (e: Throwable) {
+          val first = failure
+          if (first == null) failure = e
+          else if (first !== e) first.addSuppressed(e)
+        }
       }
-      idle.clear()
 
-      for (worker in busy) {
-        worker.stop()
+      try {
+        attempt { stopperJob?.cancelAndJoin() }
+        attempt {
+          val drained = withTimeoutOrNull(STARTUP_DRAIN_TIMEOUT.toMillis()) {
+            while (mutex.withLock { starting } > 0) {
+              if (startupDone.receiveCatching().isClosed) break
+            }
+          }
+          if (drained == null) log.warn("Timed out draining in-flight worker startups; they stop themselves")
+        }
+
+        mutex.withLock {
+          log.info("Stopping ${idle.size} idle + ${busy.size} busy + ${stopped.size} stopped + ${closing.size} pending workers")
+          closing.addAll(idle)
+          closing.addAll(busy)
+          idle.clear()
+          busy.clear()
+          val runningWorkers = closing.iterator()
+          while (runningWorkers.hasNext()) {
+            val worker = runningWorkers.next()
+            attempt {
+              worker.stop()
+              runningWorkers.remove()
+            }
+          }
+          val stoppedWorkers = stopped.iterator()
+          while (stoppedWorkers.hasNext()) {
+            val worker = stoppedWorkers.next()
+            attempt {
+              worker.stop()
+              stoppedWorkers.remove()
+            }
+          }
+          totalWorkers = starting + closing.size + stopped.size
+        }
+      } finally {
+        startupDone.close()
+        try {
+          attempt { if (::transport.isInitialized) transport.close() }
+        } finally {
+          scope.cancel()
+        }
       }
-      busy.clear()
 
-      for (sw in stopped) {
-        sw.stop()
-      }
-      stopped.clear()
-
-      totalWorkers = 0
+      failure?.let { throw it }
+      log.info("Worker pool shut down")
     }
-
-    freedSlot.close()
-    startupDone.close()
-
-    if (started.get()) {
-      transport.close()
-    }
-
-    scope.cancel()
-    log.info("Worker pool shut down")
   }
 }
