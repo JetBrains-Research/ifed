@@ -50,13 +50,13 @@ class WorkerPool(
   private val mutex = Mutex()
   private val closeMutex = Mutex()
   private val closing = mutableSetOf<RunningWorker>()
+  private val pendingRecycle = ArrayDeque<RunningWorker>()
   private val idle = ArrayDeque<RunningWorker>()
   private val stopped = ArrayDeque<StoppedWorker>()
   private val busy = mutableSetOf<RunningWorker>()
-  // Total runtimes owned by the pool, including pending shutdowns and in-flight startups.
+  // Total runtimes owned by the pool, including pending cleanup and in-flight startups.
   private var totalWorkers = 0
-  // Workers taken out of `stopped`/`idle` but not yet in `busy` sit in no collection at all, so
-  // close() has to wait for them rather than sweep past them.
+  // Shutdown drains in-flight starts and recycling attempts before sweeping owned workers.
   private var starting = 0
   private val startupDone = Channel<Unit>(Channel.UNLIMITED)
   private val freedSlot = Channel<Unit>(Channel.UNLIMITED)
@@ -161,6 +161,12 @@ class WorkerPool(
           return@withLock AcquireAction.Evict(victim)
         }
 
+        if (pendingRecycle.isNotEmpty()) {
+          val victim = pendingRecycle.removeFirst()
+          starting++
+          return@withLock AcquireAction.Evict(victim)
+        }
+
         // 5. All workers busy, wait for a slot
         log.debug("All workers busy, waiting for freed slot")
         AcquireAction.Wait
@@ -257,13 +263,18 @@ class WorkerPool(
   }
 
   private suspend fun evictAndReplace(victim: RunningWorker, env: TaskEnvironment, affinityKey: String): RunningWorker {
-    log.debug("Recycling idle worker ${victim.workerId} for descriptor=${env.descriptor} task=$affinityKey")
+    log.debug("Recycling worker ${victim.workerId} for descriptor=${env.descriptor} task=$affinityKey")
     val sw = try {
       victim.stop()
-    } catch (e: Exception) {
-      // The startup this eviction was counted against never happens, so release it.
-      mutex.withLock { starting-- }
-      startupDone.trySend(Unit)
+    } catch (e: Throwable) {
+      withContext(NonCancellable) {
+        mutex.withLock {
+          starting--
+          pendingRecycle.addLast(victim)
+        }
+        freedSlot.trySend(Unit)
+        startupDone.trySend(Unit)
+      }
       throw e
     }
     return startAndAcquire(sw, env, affinityKey)
@@ -394,7 +405,14 @@ class WorkerPool(
         if (worker.idlePeriod() > config.idleTimeout) {
           log.debug("Stopping idle worker ${worker.workerId}")
           iter.remove()
-          stopped.addLast(worker.stop())
+          try {
+            stopped.addLast(worker.stop())
+          } catch (e: Throwable) {
+            pendingRecycle.addLast(worker)
+            throw e
+          } finally {
+            freedSlot.trySend(Unit)
+          }
         }
       }
     }
@@ -428,9 +446,11 @@ class WorkerPool(
         }
 
         mutex.withLock {
-          log.info("Stopping ${idle.size} idle + ${busy.size} busy + ${stopped.size} stopped + ${closing.size} pending workers")
+          log.info("Stopping ${idle.size} idle + ${busy.size} busy + ${stopped.size} stopped + ${closing.size + pendingRecycle.size} pending workers")
           closing.addAll(idle)
           closing.addAll(busy)
+          closing.addAll(pendingRecycle)
+          pendingRecycle.clear()
           idle.clear()
           busy.clear()
           val runningWorkers = closing.iterator()
