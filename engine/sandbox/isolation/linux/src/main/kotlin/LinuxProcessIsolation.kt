@@ -82,6 +82,7 @@ class LinuxProcessIsolation(
     // Delegation was detected, so a failure here must propagate rather than degrade to pod-only limits.
     val cgroupDir = parent.resolve("ifed-worker-$workerId")
     Files.createDirectories(cgroupDir)
+    cgroupPath = cgroupDir
 
     val memoryBytes = config.memoryLimitMb.toLong() * 1024 * 1024
     cgroupDir.resolve("memory.max").writeText(memoryBytes.toString())

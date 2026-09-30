@@ -10,14 +10,26 @@ import kotlin.io.path.*
 import kotlin.test.*
 
 class CgroupMemoryTest {
-  private fun isolation(dir: Path, delegated: Boolean): LinuxProcessIsolation {
+  private fun isolation(dir: Path, delegated: Boolean, setup: Boolean = true): LinuxProcessIsolation {
     val clone = Path.of("/proc/sys/kernel/unprivileged_userns_clone")
     assumeTrue(!clone.exists() || clone.readText().trim() == "1")
     return LinuxProcessIsolation(
       IsolationConfig(1024, 1), Path.of(System.getProperty("java.home")),
       Files.createDirectories(dir.resolve("tmp")), dir.resolve("root"),
       Files.createFile(dir.resolve("seccomp")), "test", if (delegated) dir.resolve("cgroup") else null,
-    ).also { it.setup() }
+    ).also { if (setup) it.setup() }
+  }
+
+  @Test
+  fun `cgroup remains owned when limit configuration fails`(@TempDir dir: Path) {
+    val isolation = isolation(dir, true, setup = false)
+    val cgroup = dir.resolve("cgroup/ifed-worker-test")
+    val invalidControl = Files.createDirectories(cgroup.resolve("memory.max"))
+    assertFailsWith<java.io.IOException> { isolation.setup() }
+    Files.delete(invalidControl)
+    isolation.close()
+    assertFalse(cgroup.exists())
+    isolation.close()
   }
 
   @Test

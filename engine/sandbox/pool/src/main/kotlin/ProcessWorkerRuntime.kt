@@ -139,6 +139,8 @@ class ProcessWorkerRuntime(
 
   @Volatile
   private var pid: Long? = null
+  private var needsCleanup = false
+  private var isolationStarted = false
   private var initialOomKills: Long? = null
   private var memoryFailure: WorkerMemoryLimitException? = null
 
@@ -152,29 +154,42 @@ class ProcessWorkerRuntime(
 
   override suspend fun start(launch: LaunchConfig): Path {
     if (process != null) return paths.socketPath
-    // Fresh scope per start so a recycled runtime (stop -> start) can relaunch its stdout reader.
+    if (needsCleanup) stop()
+    needsCleanup = true
+    scope.cancel()
     scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     lastWorkerOutputNanos = System.nanoTime()
     recentOutput.clear()
-    paths.create()
-    val workerJarPath = linkJar()
-    isolation.setup()
-    initialOomKills = isolation.oomKillCount()
+    initialOomKills = null
     memoryFailure = null
-    val mergedArgs = config.args + launch.args
-    val args = config.jvmArgs + listOf(
-      "-DSIMULATION_MODE=$simulationMode",
-      "-jar", workerJarPath.toString(),
-      "--socket", paths.socketPath.toString(),
-      "--ready", paths.readyPath.toString(),
-      "--id", workerId,
-    ) + mergedArgs.flatMap { (k, v) -> listOf(k, v) }
+    try {
+      paths.create()
+      val workerJarPath = linkJar()
+      isolationStarted = true
+      isolation.setup()
+      initialOomKills = isolation.oomKillCount()
+      val mergedArgs = config.args + launch.args
+      val args = config.jvmArgs + listOf(
+        "-DSIMULATION_MODE=$simulationMode",
+        "-jar", workerJarPath.toString(),
+        "--socket", paths.socketPath.toString(),
+        "--ready", paths.readyPath.toString(),
+        "--id", workerId,
+      ) + mergedArgs.flatMap { (k, v) -> listOf(k, v) }
 
-    val command = isolation.java(args)
-    spawnProcess(command, config.extraEnv + launch.env)
-    log.info("Worker $workerId is ready")
-    workloadPidObserver?.addPid(pid!!)
-    return paths.socketPath
+      val command = isolation.java(args)
+      spawnProcess(command, config.extraEnv + launch.env)
+      log.info("Worker $workerId is ready")
+      workloadPidObserver?.addPid(pid!!)
+      return paths.socketPath
+    } catch (error: Throwable) {
+      try {
+        stop()
+      } catch (cleanup: Throwable) {
+        if (cleanup !== error) error.addSuppressed(cleanup)
+      }
+      throw error
+    }
   }
 
   private fun linkJar(): Path {
@@ -187,13 +202,14 @@ class ProcessWorkerRuntime(
     return target
   }
 
-  override suspend fun stop() = withContext(Dispatchers.IO) {
+  override suspend fun stop() = withContext(NonCancellable + Dispatchers.IO) {
+    scope.cancel()
+    if (!needsCleanup) return@withContext
     val running = process
     process = null
-    if (running == null) return@withContext
 
     log.info("Stopping worker $workerId")
-    try {
+    if (running != null) try {
       // Snapshot descendants before killing the wrapper. Once it dies we can no longer
       // walk down from it; on Linux the JVM child runs in its own PID namespace as a
       // direct fork-child of `unshare`, so killing the wrapper alone does NOT terminate
@@ -220,12 +236,33 @@ class ProcessWorkerRuntime(
       log.warn("Error stopping process for worker $workerId: ${e.message}")
     }
 
-    scope.cancel()
-    memoryFailure()
-    isolation.close()
-    paths.delete()
+    var failure: Throwable? = null
+    suspend fun cleanup(action: suspend () -> Unit) {
+      try {
+        action()
+      } catch (error: Throwable) {
+        val first = failure
+        if (first == null) failure = error
+        else if (first !== error) first.addSuppressed(error)
+      }
+    }
+    if (isolationStarted) {
+      cleanup { memoryFailure() }
+      cleanup {
+        isolation.close()
+        isolationStarted = false
+      }
+    }
+    cleanup { paths.delete() }
+    pid?.let { stoppedPid ->
+      cleanup {
+        workloadPidObserver?.removePid(stoppedPid)
+        pid = null
+      }
+    }
+    failure?.let { throw it }
+    needsCleanup = false
     log.info("Worker $workerId stopped")
-    workloadPidObserver?.removePid(pid!!)
   }
 
   override suspend fun wait(): Unit = withContext(Dispatchers.IO) {
@@ -243,30 +280,26 @@ class ProcessWorkerRuntime(
 
   override fun alive(): Boolean {
     val alive = process?.isAlive == true
-    if (!alive) workloadPidObserver?.let { runBlocking { it.removePid(pid ?: 0) } }
+    val stoppedPid = pid
+    if (!alive && stoppedPid != null) workloadPidObserver?.let { runBlocking { it.removePid(stoppedPid) } }
     return alive
   }
 
   private suspend fun spawnProcess(command: List<String>, launchEnv: Map<String, String> = emptyMap()) {
     log.debug("Starting worker process: ${command.joinToString(" ")}")
-    val running = try {
-      withContext(Dispatchers.IO) {
-        val pb = ProcessBuilder(command)
-          .directory(paths.tmpDir.toFile())
-          .redirectErrorStream(true)
-        // Preserve only essential JVM and locale variables to avoid leaking host secrets.
-        val keepVars = setOf("PATH", "HOME", "JAVA_HOME", "LANG", "LC_ALL", "TZ")
-        pb.environment().keys.retainAll(keepVars)
-        pb.environment().putAll(launchEnv)
-        pb.environment()["TMPDIR"] = paths.tmpDir.toString()
-        pb.start().also {
-          process = it
-          pid = it.pid()
-        }
+    val running = withContext(Dispatchers.IO) {
+      val pb = ProcessBuilder(command)
+        .directory(paths.tmpDir.toFile())
+        .redirectErrorStream(true)
+      // Preserve only essential JVM and locale variables to avoid leaking host secrets.
+      val keepVars = setOf("PATH", "HOME", "JAVA_HOME", "LANG", "LC_ALL", "TZ")
+      pb.environment().keys.retainAll(keepVars)
+      pb.environment().putAll(launchEnv)
+      pb.environment()["TMPDIR"] = paths.tmpDir.toString()
+      pb.start().also {
+        process = it
+        pid = it.pid()
       }
-    } catch (e: Exception) {
-      withContext(NonCancellable) { stop() }
-      throw e
     }
 
     scope.launch {
@@ -289,16 +322,7 @@ class ProcessWorkerRuntime(
     }
 
     log.info("Started worker process $workerId (PID: ${running.pid()}, workDir: ${paths.workDir})")
-    try {
-      waitForReady(running)
-    } catch (e: Exception) {
-      try {
-        withContext(NonCancellable) { stop() }
-      } catch (ce: Exception) {
-        log.warn("Failed to clean up worker $workerId after failed start: ${ce.message}")
-      }
-      throw e
-    }
+    waitForReady(running)
   }
 
   // Wait on real startup progress rather than a flat deadline: a slow cold-start under load keeps
