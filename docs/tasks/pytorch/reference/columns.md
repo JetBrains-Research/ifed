@@ -202,7 +202,7 @@ cat = raw.get_string("lang").to_categorical(["Python", "Java", "Go"])
 
 - `tok` — an `ifed.Tokenizer` (loaded in `__init__`).
 - `add_special_tokens` — `True` (default) applies the tokenizer.json post-processor (e.g. adds `[CLS]`/`[SEP]`); `False` omits them.
-- **Returns** — `(input_ids, attention_mask)`, both `[N, max_len]` int64. `input_ids` is pad-filled with `tok.pad_id()`; `attention_mask` is `1` for real tokens, `0` for padding. Sequences longer than `max_len` are right-truncated. Null rows are entirely padding with zero attention and no special tokens. Valid empty strings are encoded normally, including special tokens when enabled. Use the column’s `is_null()` mask if downstream code needs to distinguish nulls from empty inputs that produce no tokens.
+- **Returns** — `(input_ids, attention_mask)`, both `[N, max_len]` int64. `input_ids` is pad-filled with `tok.pad_id()`; `attention_mask` is `1` for real tokens, `0` for padding. Truncation preserves enabled special tokens and follows the configured direction (right by default). Null rows are entirely padding with zero attention and no special tokens. Valid empty strings are encoded normally, including special tokens when enabled. Use the column’s `is_null()` mask if downstream code needs to distinguish nulls from empty inputs that produce no tokens.
 
 ```python
 input_ids, attention_mask = raw.get_string("text").tokenize(self.tok)
@@ -358,7 +358,7 @@ See the [text guide](../text.md) for builder usage.
 **`Tokenizer.from_file(path: str, max_len: int) -> Tokenizer`** — load a HuggingFace `tokenizer.json`. Call it in `__init__` and store it on the object that owns the source: the `source=` object under [`build_train`](../text.md), the model itself in a hand-written plan.
 
 - `path` — path to a `tokenizer.json`. The file is read when `from_file` is called. Prefer an absolute path or `Path(__file__).with_name("tokenizer.json")`.
-- `max_len` — fixed sequence length. `tokenize()` pads shorter sequences and right-truncates longer ones to this length.
+- `max_len` — fixed sequence length, including special tokens (1–65536). It overrides serialized length and padding-multiple settings. Truncation and padding follow their configured directions (right by default); truncation uses no overlapping windows. Configured padding uses its token and ID; otherwise `[PAD]` must exist in the vocabulary. A length too small for the enabled special tokens raises `TOKENIZER_CONFIG_INVALID` when encoding.
 - **Returns** — a native `torch.classes.ifed.Tokenizer`. The vocabulary is frozen at load time.
 
 ```python

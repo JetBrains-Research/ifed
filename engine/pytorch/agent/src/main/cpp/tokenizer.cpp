@@ -1,7 +1,6 @@
 #include "failure_detail.h"
 #include "tokenizer.h"
 #include "dataset_validation.h"
-#include <algorithm>
 #include <stdexcept>
 
 namespace {
@@ -37,7 +36,7 @@ Tokenizer::Tokenizer(std::string blob, int64_t max_len)
   IFED_CHECK(max_len_ > 0, "TOKENIZER_CONFIG_INVALID", "Tokenizer max_len must be positive");
   IFED_CHECK(max_len_ <= 65536, "TOKENIZER_CONFIG_INVALID", "Tokenizer max_len too large");
   IfedTokenizer* handle = nullptr;
-  check_status(ifed_tokenizer_create(blob_.data(), blob_.size(), &handle));
+  check_status(ifed_tokenizer_create(blob_.data(), blob_.size(), static_cast<size_t>(max_len_), &handle));
   h_.reset(handle);
 }
 
@@ -53,7 +52,11 @@ int64_t Tokenizer::token_to_id(std::string token) const {
   return id;
 }
 
-int64_t Tokenizer::pad_id() const { return token_to_id("[PAD]"); }
+int64_t Tokenizer::pad_id() const {
+  int64_t id = -1;
+  check_status(ifed_tokenizer_pad_id(h_.get(), &id));
+  return id;
+}
 
 std::tuple<torch::Tensor, torch::Tensor> Tokenizer::tokenize(
     std::vector<std::string> texts, bool add_special_tokens) const {
@@ -67,7 +70,6 @@ std::tuple<torch::Tensor, torch::Tensor> Tokenizer::tokenize_with_nulls(
   const auto nulls = null_mask.defined() ? null_mask.contiguous() : torch::Tensor();
   const auto* missing = nulls.defined() ? nulls.data_ptr<bool>() : nullptr;
   const int64_t pad = pad_id();
-  IFED_CHECK(pad >= 0, "TOKENIZER_CONFIG_INVALID", "tokenizer.json has no [PAD] token");
   auto ids = torch::full({n, max_len_}, pad, torch::kLong);
   auto mask = torch::zeros({n, max_len_}, torch::kLong);
   auto ids_a = ids.accessor<int64_t, 2>();
@@ -78,10 +80,10 @@ std::tuple<torch::Tensor, torch::Tensor> Tokenizer::tokenize_with_nulls(
     check_status(ifed_tokenizer_encode(h_.get(), texts[i].data(), texts[i].size(),
                                       add_special_tokens, &encoded.value));
     const auto& r = encoded.value;
-    const int64_t len = static_cast<int64_t>(std::min(r.len, static_cast<size_t>(max_len_)));
-    for (int64_t j = 0; j < len; ++j) {
+    IFED_CHECK(r.len == static_cast<size_t>(max_len_), "TOKENIZER_INTERNAL_ERROR", "Unexpected tokenizer output length");
+    for (int64_t j = 0; j < max_len_; ++j) {
       ids_a[i][j] = r.ids[j];
-      mask_a[i][j] = 1;
+      mask_a[i][j] = r.attention_mask[j];
     }
   }
   return std::make_tuple(ids, mask);

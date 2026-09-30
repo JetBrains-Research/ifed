@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import sys
@@ -79,6 +80,7 @@ def test_tokenizer_construct_fails_on_invalid_json():
   ("unknown_model", "TOKENIZER_CONFIG_INVALID"),
   ("utf8", "TOKENIZER_INVALID_UTF8"),
   ("encoding", "TOKENIZER_ENCODE_FAILED"),
+  ("length", "TOKENIZER_CONFIG_INVALID"),
 ])
 def test_tokenizer_errors_preserve_process_and_hide_input(failure, reason):
   script = textwrap.dedent("""
@@ -113,6 +115,8 @@ def test_tokenizer_errors_preserve_process_and_hide_input(failure, reason):
         Tokenizer(json.dumps({"model": {"type": private}}), 16)
       elif failure == "utf8":
         column(b"\\xff" + private.encode()).tokenize(healthy, False)
+      elif failure == "length":
+        column(private.encode()).tokenize(Tokenizer(config, 1), True)
       elif failure == "encoding":
         config = json.dumps({"model": {
           "type": "WordLevel", "vocab": {"[PAD]": 0, "hello": 1}, "unk_token": private,
@@ -319,30 +323,37 @@ def test_def_pickle_roundtrip_vocab_size():
       os.remove(tmp)
 
 
-def test_def_pickle_roundtrip_tokenize_output():
+@pytest.mark.parametrize("direction", [None, "Right", "Left"])
+def test_def_pickle_roundtrip_tokenize_output(direction, tmp_path):
   import torch.nn as nn
   class _M(nn.Module):
     def __init__(self, tok):
       super().__init__()
       self.tok = tok
-    def forward(self, sc: torch.classes.ifed.StringColumn) -> torch.Tensor:
-      ids, _ = sc.tokenize(self.tok, True)
-      return ids
+    def forward(self, sc: torch.classes.ifed.StringColumn) -> tuple[torch.Tensor, torch.Tensor]:
+      return sc.tokenize(self.tok, True)
 
-  tok = _tok(max_len=8)
-  texts = ["great movie", "boring film"]
-  sc = _sc(texts)
-  m = torch.jit.script(_M(tok))
-  ids_before = m(sc)
-  tmp = tempfile.mktemp(suffix=".pt")
-  try:
-    torch.jit.save(m, tmp)
-    m2 = torch.jit.load(tmp)
-    ids_after = m2(sc)
-    assert torch.equal(ids_before, ids_after)
-  finally:
-    if os.path.exists(tmp):
-      os.remove(tmp)
+  with open(_TOK_JSON) as f:
+    config = json.load(f)
+  if direction is not None:
+    config["padding"] = {
+      "strategy": {"Fixed": 8}, "direction": direction, "pad_to_multiple_of": 8,
+      "pad_id": 1, "pad_type_id": 0, "pad_token": "[UNK]",
+    }
+  tok = Tokenizer(json.dumps(config), 4)
+  sc = _sc(["great movie terrible boring", "great"])
+  model = torch.jit.script(_M(tok))
+  path = str(tmp_path / "model.pt")
+  torch.jit.save(model, path)
+  restored = torch.jit.load(path)
+  pad = 0 if direction is None else 1
+  short_ids = [pad, 2, 25, 3] if direction == "Left" else [2, 25, 3, pad]
+  short_mask = [0, 1, 1, 1] if direction == "Left" else [1, 1, 1, 0]
+  for candidate in (model, restored):
+    ids, mask = candidate(sc)
+    assert ids.tolist() == [[2, 25, 17, 3], short_ids]
+    assert mask.tolist() == [[1, 1, 1, 1], short_mask]
+    assert candidate.tok.pad_id() == pad
 
 
 def test_def_pickle_roundtrip_pad_cls_sep_ids_preserved():
@@ -441,3 +452,81 @@ def test_null_text_is_padding_and_empty_text_is_encoded(special, texts):
       assert torch.equal(attention[i], expected_attention[0])
       if text == "" and special:
         assert attention[i].sum().item() == 2
+
+
+@pytest.mark.parametrize("special, expected", [
+  (True, ["[CLS]", "great", "movie", "[SEP]"]),
+  (False, ["great", "movie", "terrible", "boring"]),
+])
+@pytest.mark.parametrize("direction", ["Right", "Left"])
+def test_truncation_preserves_special_tokens_and_direction(special, expected, direction):
+  with open(_TOK_JSON) as f:
+    config = json.load(f)
+  config["truncation"] = {
+    "direction": direction, "max_length": 20, "strategy": "LongestFirst", "stride": 10,
+  }
+  tok = Tokenizer(json.dumps(config), 4)
+  ids, mask = _sc(["great movie terrible boring wonderful"]).tokenize(tok, special)
+  if direction == "Left":
+    expected = (["[CLS]", "boring", "wonderful", "[SEP]"] if special else
+                ["movie", "terrible", "boring", "wonderful"])
+  assert ids.tolist() == [[tok.token_to_id(token) for token in expected]]
+  assert mask.tolist() == [[1, 1, 1, 1]]
+
+
+@pytest.mark.parametrize("direction", ["Right", "Left"])
+@pytest.mark.parametrize("strategy", [{"Fixed": 2}, {"Fixed": 16}, "BatchLongest"])
+@pytest.mark.parametrize("special", [True, False])
+@pytest.mark.parametrize("pad_token, pad_id", [("[PAD]", 0), ("[UNK]", 1)])
+def test_configured_padding_uses_exact_width_and_attention(direction, strategy, special, pad_token, pad_id):
+  with open(_TOK_JSON) as f:
+    config = json.load(f)
+  config["padding"] = {
+    "strategy": strategy, "direction": direction, "pad_to_multiple_of": 8,
+    "pad_id": pad_id, "pad_type_id": 0, "pad_token": pad_token,
+  }
+  tok = Tokenizer(json.dumps(config), 5)
+  assert tok.pad_id() == pad_id
+  ids, mask = _sc(["great"]).tokenize(tok, special)
+  real = [2, 25, 3] if special else [25]
+  pads = [pad_id] * (5 - len(real))
+  attention = [1] * len(real)
+  zeros = [0] * len(pads)
+  assert ids.tolist() == [real + pads if direction == "Right" else pads + real]
+  assert mask.tolist() == [attention + zeros if direction == "Right" else zeros + attention]
+  ds = torch.classes.ifed.Dataset.create(
+    {}, {"text": _sc([""])}, {"text": torch.tensor([True])}, [])
+  null_ids, null_mask = ds.get_string("text").tokenize(tok, special)
+  assert null_ids.tolist() == [[pad_id] * 5]
+  assert null_mask.tolist() == [[0] * 5]
+
+
+def test_length_smaller_than_special_tokens_is_safe_and_recovers():
+  tok = _tok(max_len=1)
+  with pytest.raises(RuntimeError, match="TOKENIZER_CONFIG_INVALID"):
+    _sc(["great movie"]).tokenize(tok, True)
+  ids, mask = _sc(["great movie"]).tokenize(tok, False)
+  assert ids.tolist() == [[25]]
+  assert mask.tolist() == [[1]]
+
+
+@pytest.mark.parametrize("text", ["", "great movie"])
+def test_length_equal_to_special_tokens(text):
+  tok = _tok(max_len=2)
+  ids, mask = _sc([text]).tokenize(tok, True)
+  assert ids.tolist() == [[2, 3]]
+  assert mask.tolist() == [[1, 1]]
+
+
+def test_truncation_without_serialized_settings_keeps_sep():
+  tok = _tok(max_len=4)
+  ids, mask = _sc(["great great great great"]).tokenize(tok, True)
+  assert ids.tolist() == [[2, 25, 25, 3]]
+  assert mask.tolist() == [[1, 1, 1, 1]]
+
+
+def test_literal_pad_token_is_not_masked_as_inserted_padding():
+  tok = _tok(max_len=3)
+  ids, mask = _sc(["[PAD]"]).tokenize(tok, False)
+  assert ids.tolist() == [[0, 0, 0]]
+  assert mask.tolist() == [[1, 0, 0]]
