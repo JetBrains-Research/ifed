@@ -61,27 +61,31 @@ class AgentShutdownTest {
   }
 
   @Test
-  fun `agent shutdown attempts storage history engine and datasets before reporting failures`() {
+  fun `agent shutdown closes log sharing after other resources even when cleanup fails`() {
     val engines = mockk<AgentEngineFactory>(relaxed = true)
     val history = mockk<TaskHistory>(relaxed = true)
     val datasets = mockk<DatasetStorage>(relaxed = true)
     val storage = mockk<ArtifactStorage>(relaxed = true)
+    val logSharing = mockk<AutoCloseable>(relaxed = true)
     val storageFailure = IllegalStateException("storage failure")
     val historyFailure = IllegalArgumentException("history failure")
     val engineFailure = IllegalStateException("engine failure")
+    val logFailure = IllegalStateException("log sharing failure")
     every { storage.close() } throws storageFailure
     every { history.close() } throws historyFailure
     every { engines.close() } throws engineFailure
+    every { logSharing.close() } throws logFailure
     val runtime = AgentRuntime(mockk(relaxed = true), mockk(relaxed = true), TaskExecutor(dir, engines),
-      history, datasets, SystemLoadDetectorNoOp())
+      history, datasets, SystemLoadDetectorNoOp(), logSharing = logSharing)
     cache(runtime, "submitStorageCache")[ArtifactStorageSpec.Fs(dir)] = storage
     val thrown = assertFailsWith<IllegalStateException> { runtime.close() }
     assertSame(storageFailure, thrown)
-    assertEquals(listOf(historyFailure, engineFailure), thrown.suppressed.toList())
-    verify(exactly = 1) { storage.close(); history.close(); engines.close(); datasets.close() }
+    assertEquals(listOf(historyFailure, engineFailure, logFailure), thrown.suppressed.toList())
+    verifyOrder { storage.close(); history.close(); engines.close(); datasets.close(); logSharing.close() }
     every { storage.close() } just Runs
     every { history.close() } just Runs
     every { engines.close() } just Runs
+    every { logSharing.close() } just Runs
     runtime.close()
     assertTrue(cache(runtime, "submitStorageCache").isEmpty())
   }

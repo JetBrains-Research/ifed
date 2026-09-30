@@ -10,6 +10,7 @@ import java.util.logging.Logger
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.test.assertNotNull
 
 /**
  * The IntelliJ platform has no logback and binds SLF4J to `java.util.logging`. Logback is on this
@@ -38,17 +39,22 @@ class RemoteLogSharingTest {
 
   // JUL keeps only a weak reference to the loggers it hands out.
   private val ifedLogger: Logger = Logger.getLogger(RemoteLogSharing.IFED_LOGGER_NAME)
+  private val installations = mutableListOf<AutoCloseable>()
+
+  private fun install(assigner: AssignerAgentApi, level: String, loader: ClassLoader = javaClass.classLoader) =
+    assertNotNull(RemoteLogSharing.install(assigner, level, loader)).also { installations.add(it) }
 
   @AfterEach
   fun tearDown() {
     MDC.clear()
+    installations.asReversed().forEach { it.close() }
     ifedLogger.handlers.filterIsInstance<JulRemoteHandler>().forEach { it.close() }
     ifedLogger.level = null
   }
 
   @Test
   fun `install falls back to the JUL handler and forwards entries when logback is absent`() {
-    RemoteLogSharing.install(fakeAssigner, "DEBUG", WithoutLogback(javaClass.classLoader))
+    val installation = install(fakeAssigner, "DEBUG", WithoutLogback(javaClass.classLoader))
 
     val handler = ifedLogger.handlers.filterIsInstance<JulRemoteHandler>().single()
     // Item 5: JUL gates on the logger's own effective level before handlers run.
@@ -57,7 +63,7 @@ class RemoteLogSharingTest {
     MDC.put(RemoteLogSink.MDC_AGENT_ID, "agent-1")
     MDC.put(RemoteLogSink.MDC_TASK_ID, "task-1")
     Logger.getLogger("${RemoteLogSharing.IFED_LOGGER_NAME}.agent.core.Test").fine("shared")
-    handler.close()
+    installation.close()
 
     assertEquals(1, capturedBatches.size)
     assertEquals("shared", capturedBatches[0].entries[0].message)
@@ -76,7 +82,7 @@ class RemoteLogSharingTest {
       override suspend fun ingestLogs(batch: AgentLogBatch) = throw RuntimeException("boom")
       override suspend fun abort(batch: AgentAbortBatch) {}
     }
-    RemoteLogSharing.install(brokenAssigner, "INFO", WithoutLogback(javaClass.classLoader))
+    install(brokenAssigner, "INFO", WithoutLogback(javaClass.classLoader))
 
     MDC.put(RemoteLogSink.MDC_AGENT_ID, "agent-1")
     MDC.put(RemoteLogSink.MDC_TASK_ID, "task-1")
@@ -99,12 +105,12 @@ class RemoteLogSharingTest {
 
   @Test
   fun `install uses the logback appender when logback is the binding`() {
-    RemoteLogSharing.install(fakeAssigner, "DEBUG")
+    val installation = install(fakeAssigner, "DEBUG")
 
     assertTrue(ifedLogger.handlers.none { it is JulRemoteHandler }, "JUL fallback must not be used")
     val root = org.slf4j.LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME) as ch.qos.logback.classic.Logger
     val appender = root.iteratorForAppenders().asSequence().filterIsInstance<LogbackRemoteAppender>().single()
-    appender.stop()
-    root.detachAppender(appender)
+    installation.close()
+    assertTrue(root.iteratorForAppenders().asSequence().none { it === appender })
   }
 }

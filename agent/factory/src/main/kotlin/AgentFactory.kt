@@ -121,16 +121,17 @@ object AgentFactory {
       tokenProvider = jbaTokenProvider ?: config.accessToken?.let { token -> suspend { token } },
     )
     // Before anything is logged: startup is the window an operator cannot reach on a fleet host.
-    if (config.shareLog) {
+    val logSharing = if (config.shareLog) {
       RemoteLogSharing.install(assigner, config.shareLogLevel)?.also { opened += it }
-    }
-    return RemoteLogSharing.withBootstrapMdc(config.population) { buildAgent(config, assigner, opened) }
+    } else null
+    return RemoteLogSharing.withBootstrapMdc(config.population) { buildAgent(config, assigner, opened, logSharing) }
   }
 
   private suspend fun buildAgent(
     config: AgentConfig,
     assigner: AssignerAgentApi,
     opened: MutableList<AutoCloseable>,
+    logSharing: AutoCloseable?,
   ): AgentApi {
     // Stage 1: System capabilities (needed for dependency resolution)
     val system = CapabilityCollector.collectSystem()
@@ -251,6 +252,7 @@ object AgentFactory {
     return AgentRuntime(
       ctx, assigner, executor, history, datasets, supervisor,
       bootstrap = if (capabilities == null) bootstrap else null,
+      logSharing = logSharing,
     )
   }
 

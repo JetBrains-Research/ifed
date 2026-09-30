@@ -84,6 +84,7 @@ class AgentRuntime(
   // Set when the assigner was unreachable at creation, so dependencies and engines are still unresolved.
   // The loop retries it before its first round; dataset writing never waits for it.
   private val bootstrap: (suspend () -> Capabilities)? = null,
+  private val logSharing: AutoCloseable? = null,
 ) : AgentApi {
   companion object {
     private const val EMPTY_RESPONSE_GUARD_MS = 1000L
@@ -245,14 +246,14 @@ class AgentRuntime(
   }
 
   override fun close() {
-    closeResources(listOf(
+    closeResources(listOfNotNull(
       AutoCloseable { runBlocking { stop() } },
       AutoCloseable {
         closeResources(submitStorageCache.entries.map { (spec, storage) ->
           AutoCloseable { storage.close(); submitStorageCache.remove(spec, storage) }
         })
       },
-      history, executor, datasets,
+      history, executor, datasets, logSharing,
     ))
   }
 
