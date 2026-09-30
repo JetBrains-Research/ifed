@@ -1,3 +1,4 @@
+import copy
 import json
 import subprocess
 import sys
@@ -60,6 +61,112 @@ class BoundaryModel(ifed.FederatedModel):
 
   def dump(self) -> BoundaryState:
     return BoundaryState(self.rows, self.mode, self.trained, self.evaluated)
+
+
+class NoEvaluateModel(ifed.FederatedModel):
+  def __init__(self):
+    super().__init__(flow=ifed.Flow.Evaluate(), batch_size=2)
+    self.rows = 0
+    self.evaluated = 0
+
+  def source(self) -> Dict[str, torch.Tensor]:
+    return {"x": torch.ones(self.rows)}
+
+  def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    return data["x"]
+
+  def load(self, state: BoundaryState) -> None:
+    self.rows = state.rows
+    self.evaluated = 0
+
+  def dump(self) -> BoundaryState:
+    return BoundaryState(self.rows, 0, 0, self.evaluated)
+
+
+class EvaluationModel(NoEvaluateModel):
+  def evaluate(self, output: torch.Tensor, data: Dict[str, torch.Tensor], ctx: ifed.EvalContext) -> None:
+    self.evaluated += output.size(0)
+
+
+class EvaluationWithLossMissingEvaluate(NoEvaluateModel):
+  def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    return output.sum()
+
+
+class TrainingWithoutEvaluate(EvaluationWithLossMissingEvaluate):
+  def __init__(self):
+    super().__init__()
+    ifed.FederatedModel.__init__(self, flow=ifed.Flow.Train(optimizer=ifed.Optimizer.Sgd()))
+
+
+class TrainingWithEvaluationMissingEvaluate(EvaluationWithLossMissingEvaluate):
+  def __init__(self):
+    super().__init__()
+    ifed.FederatedModel.__init__(self, flow=ifed.Flow.Train(
+      optimizer=ifed.Optimizer.Sgd(),
+      evaluate=ifed.TrainEvaluate(stage=ifed.EvalStage.AFTER_TRAIN, dataset_frac=0.2),
+    ))
+
+
+class NoLossTrainingModel(EvaluationModel):
+  def __init__(self):
+    super().__init__()
+    ifed.FederatedModel.__init__(self, flow=ifed.Flow.Train(optimizer=ifed.Optimizer.Sgd()))
+
+
+class NoForwardEvaluationModel(EvaluationModel):
+  forward = torch.nn.Module.forward
+
+
+@pytest.fixture(scope="module")
+def evaluation_compiled(tmp_path_factory):
+  path = tmp_path_factory.mktemp("native-evaluation-contract")
+  return Compiler(output_dir=str(path)).compile(model=EvaluationModel)
+
+
+def test_evaluation_without_loss_compiles_and_runs(evaluation_compiled, tmp_path):
+  assert not hasattr(torch.jit.load(evaluation_compiled.model_pt), 'loss')
+  assert run_native(evaluation_compiled, tmp_path, rows=5) == {'state': [5, 0, 0, 5]}
+
+
+@pytest.mark.parametrize('model,message', [
+  (NoEvaluateModel, r'Flow.Evaluate\(\).*requires.*evaluate'),
+  (EvaluationWithLossMissingEvaluate, r'Flow.Evaluate\(\).*requires.*evaluate'),
+  (NoLossTrainingModel, r'loss\(\)'),
+  (TrainingWithEvaluationMissingEvaluate, r'Flow.Train\(evaluate=.*requires.*evaluate'),
+  (NoForwardEvaluationModel, r'forward\(\)'),
+])
+def test_compiler_rejects_missing_flow_methods(tmp_path, model, message):
+  with pytest.raises(ValueError, match=message):
+    Compiler(output_dir=str(tmp_path)).compile(model=model)
+
+
+def test_training_without_evaluation_does_not_require_evaluate(tmp_path):
+  compiled = Compiler(output_dir=str(tmp_path)).compile(model=TrainingWithoutEvaluate)
+  assert not hasattr(torch.jit.load(compiled.model_pt), 'evaluate')
+
+
+def test_native_training_rejects_evaluation_model_without_loss(evaluation_compiled, tmp_path):
+  result = run_native(evaluation_compiled, tmp_path, rows=5, flow=train_flow())
+  assert result['reason'] == 'MODEL_CONTRACT_INVALID'
+  assert result['stage'] == 'SOURCE_PREPARATION'
+
+
+@pytest.mark.parametrize('flow', [{'kind': 'evaluate'}, {'kind': 'train',
+  'optimizer': {'type': 'sgd', 'lr': 0.01}, 'evaluate': {'stage': 4, 'dataset_frac': 0.2}}])
+def test_native_evaluation_rejects_missing_evaluate(compiled, tmp_path, flow):
+  model = torch.jit.load(compiled.model_pt)
+  # Save only the methods reachable from the explicitly preserved entry points.
+  model.eval()
+  model = torch.jit.freeze(model, preserved_attrs=['source_entry', 'load', 'dump', 'loss'])
+  assert not hasattr(model, 'evaluate')
+  model_path = tmp_path / 'without-evaluate.pt'
+  model.save(str(model_path))
+  without_evaluate = copy.copy(compiled)
+  without_evaluate.model_pt = str(model_path)
+  result = run_native(without_evaluate, tmp_path, rows=5, flow=flow)
+  assert result['reason'] == 'MODEL_CONTRACT_INVALID'
+  assert result['stage'] == 'SOURCE_PREPARATION'
 
 
 @pytest.fixture(scope="module")

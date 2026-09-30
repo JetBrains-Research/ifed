@@ -318,12 +318,12 @@ namespace {
     return std::max(int64_t(1), static_cast<int64_t>(split));
   }
 
-  void validate_model_methods(const torch::jit::Module& model) {
+  void validate_model_methods(const torch::jit::Module& model, FlowKind flow_kind) {
     if (!model.find_method("forward").has_value()) {
-      ifed_failure::fail("MODEL_CONTRACT_INVALID", "Model must define forward() and loss() methods.");
+      ifed_failure::fail("MODEL_CONTRACT_INVALID", "Model must define a forward() method.");
     }
-    if (!model.find_method("loss").has_value()) {
-      ifed_failure::fail("MODEL_CONTRACT_INVALID", "Model must define forward() and loss() methods.");
+    if (flow_kind == FlowKind::TRAIN && !model.find_method("loss").has_value()) {
+      ifed_failure::fail("MODEL_CONTRACT_INVALID", "Training requires a loss() method.");
     }
   }
 }
@@ -379,7 +379,7 @@ extern "C" int pytorch_train(
       const int64_t num_records = validate_source(source_output);
       const int64_t train_records = training_rows(source_output, num_records, config);
       if (config.batch_size == -1) config.batch_size = num_records;
-      validate_model_methods(model);
+      validate_model_methods(model, config.flow_kind);
       const bool evaluate_present = model.find_method("evaluate").has_value();
       IFED_CHECK(evaluate_present || (config.flow_kind != FlowKind::EVALUATE && config.evaluate_stage == 0),
                  "MODEL_CONTRACT_INVALID", "Requested evaluation requires an evaluate() method.");

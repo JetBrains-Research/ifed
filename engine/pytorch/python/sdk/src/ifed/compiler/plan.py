@@ -18,6 +18,7 @@ import torch.nn as nn
 from ifed.compiler.duck import (
   is_dataset_meta,
   is_eval_context,
+  is_flow_evaluate,
   is_flow_train,
   validate_agent_state_class,
   validate_federate_config,
@@ -240,14 +241,15 @@ def _validate_evaluate_method(model_class, config) -> bool:
     and callable(getattr(model_class, "evaluate"))
   )
 
-  needs_evaluate = False
   flow = config.flow
-  if is_flow_train(flow) and getattr(flow, "evaluate", None) is not None:
-    needs_evaluate = True
+  needs_evaluate = is_flow_evaluate(flow) or (
+    is_flow_train(flow) and getattr(flow, "evaluate", None) is not None
+  )
 
   if needs_evaluate and not has_method:
+    flow_name = "Flow.Evaluate()" if is_flow_evaluate(flow) else "Flow.Train(evaluate=...)"
     raise ValueError(
-      f"{model_class.__name__}: Flow.Train(evaluate=...) requires the "
+      f"{model_class.__name__}: {flow_name} requires the "
       f"model to define `evaluate(self, output, data, ctx: EvalContext) -> None`."
     )
 

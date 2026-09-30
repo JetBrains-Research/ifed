@@ -28,6 +28,10 @@ def is_flow_train(flow) -> bool:
   return type(flow).__qualname__ == "Flow.Train"
 
 
+def is_flow_evaluate(flow) -> bool:
+  return type(flow).__qualname__ == "Flow.Evaluate"
+
+
 def is_flow_collect(flow) -> bool:
   return type(flow).__qualname__ == "Flow.Collect"
 

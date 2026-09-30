@@ -1,6 +1,6 @@
 """Phase 2: validate the plan and extract its config."""
 
-from ifed.compiler.duck import is_flow_collect
+from ifed.compiler.duck import is_flow_collect, is_flow_train
 from ifed.compiler.plan import (
   _extract_config,
   _inspect_source,
@@ -23,7 +23,8 @@ def analyze(model_class) -> AnalysisResult:
     _validate_collect_flow(model_class)
     evaluate_present = False
   else:
-    _prepare_loss_method(model_class)
+    if is_flow_train(config.flow):
+      _prepare_loss_method(model_class)
     evaluate_present = _validate_evaluate_method(model_class, config)
 
   config_json = _extract_config(config, _inspect_source(model_class))

@@ -165,11 +165,6 @@ def _template_loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) ->
   return value * count if self.gradients else value
 
 
-def _template_no_loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
-  # every plan declares a loss and the bridge checks for one; a measuring round never calls it
-  return output.new_zeros(())
-
-
 def _template_track(self, output: torch.Tensor, target: torch.Tensor, ctx: EvalContext) -> None:
   pass
 

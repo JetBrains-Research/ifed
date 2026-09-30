@@ -140,8 +140,9 @@ def test_batch_size_none_reaches_the_config_as_one_full_batch():
 
 def test_every_method_the_flow_runs_is_installed():
   model = _floor().model
-  for name in ("source", "forward", "loss", "_track", "evaluate", "load", "dump"):
+  for name in ("source", "forward", "_track", "evaluate", "load", "dump"):
     assert name in vars(model)
+  assert not hasattr(model, "loss")
 
 
 def test_the_model_scripts():
@@ -241,11 +242,9 @@ def test_a_loss_is_not_taken_because_nothing_would_call_it():
     _floor(loss=Loss.cross_entropy)
 
 
-def test_the_generated_class_still_declares_the_loss_every_plan_declares():
-  model = _floor().model()
-  assert callable(model.loss)
-  output = torch.zeros((4, 3))
-  assert float(model.loss(output, {"species": torch.zeros(4)})) == 0.0
+def test_the_scripted_evaluation_model_has_no_dummy_loss():
+  model = torch.jit.script(_floor().model())
+  assert not hasattr(model, "loss")
 
 
 def test_plan_loss_says_a_measuring_plan_carries_none():
