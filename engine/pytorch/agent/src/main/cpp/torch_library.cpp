@@ -1,3 +1,4 @@
+#include "failure_detail.h"
 #include "string_column.h"
 #include "typed_columns.h"
 #include "dataset_class.h"
@@ -36,6 +37,7 @@ void def_plural_common(torch::class_<T>& c) {
 }  // namespace
 
 TORCH_LIBRARY(ifed, m) {
+  m.def(torch::schema("failure_location(str token) -> ()", c10::AliasAnalysisKind::CONSERVATIVE), &ifed_failure::record_location);
   // Singular column types
   auto float_col = m.class_<FloatColumn>("FloatColumn");
   def_singular_common(float_col);
@@ -92,6 +94,7 @@ TORCH_LIBRARY(ifed, m) {
     .def_static("from_raw", &StringColumn::from_raw)
     .def("len", &StringColumn::len)
     .def("get", &StringColumn::get)
+    .def("is_null", &StringColumn::is_null)
     .def("eq", &StringColumn::eq)
     .def("contains", &StringColumn::contains)
     .def("starts_with", &StringColumn::starts_with)

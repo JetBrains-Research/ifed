@@ -1,6 +1,9 @@
 package org.jetbrains.ifed.engine.pytorch.agent
 
 import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
+import org.jetbrains.ifed.common.std.ResourceScope
+import org.jetbrains.ifed.engine.api.common.ExecutionProgress
+import org.jetbrains.ifed.engine.api.common.ExecutionStage
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetReader
 import org.jetbrains.ifed.dataset.api.DatasetRecord
@@ -8,6 +11,7 @@ import org.jetbrains.ifed.dataset.api.DatasetStorageView
 import org.jetbrains.ifed.dataset.common.CompositeDatasetReader
 import org.jetbrains.ifed.engine.api.agent.AgentEngine
 import org.jetbrains.ifed.engine.api.agent.FederateContext
+import org.jetbrains.ifed.engine.pytorch.common.MaterializationLimitException
 import org.jetbrains.ifed.engine.pytorch.common.DatasetMaterializer
 import org.jetbrains.ifed.engine.pytorch.common.PytorchAgentPlanBundle
 import kotlinx.coroutines.coroutineScope
@@ -24,6 +28,7 @@ import kotlin.math.min
 class PytorchAgentEngine(
   private val datasets: DatasetStorageView,
   private val bridge: LibtorchBridge,
+  private val materializationLimitBytes: Long = DatasetMaterializer.defaultLimitBytes(),
 ) : AgentEngine {
   companion object {
     private val log = LoggerFactory.getLogger(PytorchAgentEngine::class.java)
@@ -46,26 +51,37 @@ class PytorchAgentEngine(
       }
     }
     try {
+      ExecutionProgress.report(ExecutionStage.PLAN_LOADING)
       PytorchAgentPlanBundle.load(Path.of(ctx.plan)).use { plan ->
         val datasetSchemas = plan.config.datasetSchemas()
         // No datasets is valid: a generator source() synthesizes its own training data.
 
         val datasetsDir = plan.modelPtPath.parent.resolve("datasets")
         Files.createDirectories(datasetsDir)
-        try {
+        AutoCloseable { deleteRecursivelyNoFollow(datasetsDir) }.use {
           // Timed INFO brackets so a stalled federate is diagnosable from the forwarded worker logs.
+          ExecutionProgress.report(ExecutionStage.DATASET_MATERIALIZATION)
+          var materializedBytes = 0L
           for ((datasetName, schema) in datasetSchemas) {
             val datasetOutputPath = datasetsDir.resolve("$datasetName.safetensors")
             val slice = ctx.datasetSlice[datasetName]
             val versions = ctx.datasets[datasetName]
               ?: error("Dataset '$datasetName' not found in FederateContext")
-            val readers = versions.map { datasets.openToRead(DatasetIdentity(datasetName, it)) }
             phase.set("materialize:$datasetName")
             log.info("Materializing dataset {} ({} versions, slice={})", datasetName, versions.size, slice)
             val startNanos = System.nanoTime()
-            val records = sliceWrap(CompositeDatasetReader(readers), slice).use {
-              DatasetMaterializer.materialize(it, schema, datasetOutputPath)
+            val records = ResourceScope().use { resources ->
+              val readers = versions.map { version ->
+                resources.open { datasets.openToRead(DatasetIdentity(datasetName, version)) }
+              }
+              DatasetMaterializer.materialize(
+                sliceWrap(CompositeDatasetReader(readers), slice),
+                schema, datasetOutputPath, materializationLimitBytes, datasetName
+              )
             }
+            val bytes = Files.size(datasetOutputPath)
+            if (bytes > materializationLimitBytes - materializedBytes) throw MaterializationLimitException()
+            materializedBytes += bytes
             log.info("Materialized dataset {}: {} records in {} ms", datasetName, records, (System.nanoTime() - startNanos) / 1_000_000)
           }
 
@@ -80,10 +96,9 @@ class PytorchAgentEngine(
             datasetDir = datasetsDir.toString(),
             outputStatePath = ctx.output,
             device = device,
+            allowCpuFallback = ctx.allowCpuFallback,
           )
           log.info("Training completed in {} ms", (System.nanoTime() - trainStartNanos) / 1_000_000)
-        } finally {
-          deleteRecursivelyNoFollow(datasetsDir)
         }
       }
     } finally {

@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.agent.factory.AgentConfig
 import org.jetbrains.ifed.agent.factory.AgentFactory
+import org.jetbrains.ifed.artifactStorage.factory.parseStorageFromEnv
 import org.jetbrains.ifed.common.std.awaitTermSignal
 import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.jetbrains.ifed.population.Version
@@ -141,6 +142,7 @@ class AgentCmd : Subcommand("agent", "Start IFED agent") {
           shareLogToken = effectiveLogKey,
           allowPytorchCuda = withCuda,
           accessToken = effectiveAccessToken,
+          storageOverride = parseStorageFromEnv(),
           localBridgeDir = localBridgeDir,
         )
       )

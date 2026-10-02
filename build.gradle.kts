@@ -216,7 +216,12 @@ val deployables = listOf(
     name = "tool",
     kind = "cli",
     entry = listOf(":tool"),
-    extraPaths = listOf("engine/pytorch/python/scaffold-task", "engine/pytorch/python/diag-task"),
+    extraPaths = listOf(
+      "engine/pytorch/python/scaffold-task",
+      "engine/pytorch/python/diag-task",
+      "engine/pytorch/python/abi/agent/pyproject.toml",
+      "engine/pytorch/python/check_torch_versions.py",
+    ),
     stgn = "tool/stgn/upgrade.sh",
     prod = "tool/prod/upgrade.sh",
   ),
@@ -248,6 +253,7 @@ val deployables = listOf(
     extraPaths = listOf(
       "engine/pytorch/python/abi/agent",
       "engine/pytorch/python/Dockerfile.native-wheel",
+      "engine/pytorch/python/check_torch_versions.py",
     ),
     versionFile = "engine/pytorch/python/abi/agent/pyproject.toml",
     versionFormat = "pyproject",
@@ -257,8 +263,11 @@ val deployables = listOf(
     kind = "native-dep",
     extraPaths = listOf(
       "engine/pytorch/agent/src/main/cpp",
+      "engine/pytorch/agent/src/main/rust",
       "engine/pytorch/agent/CMakeLists.txt",
       "engine/pytorch/agent/build.gradle.kts",
+      "engine/pytorch/python/abi/agent/pyproject.toml",
+      "engine/pytorch/python/check_torch_versions.py",
       "engine/pytorch/agent/bridge-abi.lock",
       "engine/pytorch/agent/deploy.sh",
       "engine/pytorch/agent/seed-bridge.sh",

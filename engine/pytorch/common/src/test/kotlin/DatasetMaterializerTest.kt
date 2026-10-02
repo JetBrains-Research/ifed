@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.engine.pytorch.common
 
+import org.jetbrains.ifed.engine.api.common.*
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.common.safetensors.SafetensorsInspector
 import org.jetbrains.ifed.dataset.api.DatasetRecord
@@ -17,6 +18,19 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class DatasetMaterializerTest {
+
+  @Test
+  fun `field shape failure reports expected and actual dimensions`(@TempDir dir: Path) = runTest {
+    val error = assertFailsWith<DatasetFieldFailure> {
+      DatasetMaterializer.materialize(listOf(DatasetRecord(mapOf("features" to floatArrayOf(1f, 2f)))),
+        mapOf("features" to FieldDescriptor(DataType.FLOAT32, 4, shape = listOf(2, 2))), dir.resolve("out.safetensors"))
+    }
+    val field = error.context.fields.single()
+    assertEquals("features", field.field.name)
+    assertEquals(TensorDescription(DiagnosticType.FLOAT32, listOf(2, 2)), field.expected)
+    assertEquals(TensorDescription(DiagnosticType.FLOAT32, listOf(2)), field.actual)
+    assertEquals(ExecutionStage.DATASET_MATERIALIZATION, error.stage)
+  }
 
   @Test
   fun `materialize writes safetensors format`(@TempDir tempDir: Path) = runTest {
@@ -137,7 +151,12 @@ class DatasetMaterializerTest {
     val ex = assertFailsWith<IllegalArgumentException> {
       DatasetMaterializer.materialize(records, schema, outputPath)
     }
-    assertTrue(ex.message.orEmpty().contains("numeric"))
+    assertEquals(FailureReason.DATASET_FIELD_INVALID, (ex as DatasetFieldFailure).reason)
+    val field = ex.context.fields.single()
+    assertEquals("x", field.field.name)
+    assertEquals(TensorDescription(DiagnosticType.FLOAT32, emptyList()), field.expected)
+    assertEquals(TensorDescription(DiagnosticType.STRING, emptyList()), field.actual)
+    assertFalse(ex.message.orEmpty().contains("not-a-number"))
   }
 
   @Test
@@ -157,7 +176,7 @@ class DatasetMaterializerTest {
     val ex = assertFailsWith<IllegalArgumentException> {
       DatasetMaterializer.materialize(records, schema, outputPath)
     }
-    assertTrue(ex.message.orEmpty().contains("overflows"))
+    assertEquals(FailureReason.DATASET_FIELD_INVALID, (ex as DatasetFieldFailure).reason)
   }
 
   @Test
@@ -357,7 +376,7 @@ class DatasetMaterializerTest {
     val ex = assertFailsWith<IllegalArgumentException> {
       DatasetMaterializer.materialize(listOf(DatasetRecord(mapOf("x" to 200))), schema, tempDir.resolve("o.safetensors"))
     }
-    assertTrue(ex.message.orEmpty().contains("overflows"))
+    assertEquals(FailureReason.DATASET_FIELD_INVALID, (ex as DatasetFieldFailure).reason)
   }
 
   @Test
@@ -366,7 +385,7 @@ class DatasetMaterializerTest {
     val ex = assertFailsWith<IllegalArgumentException> {
       DatasetMaterializer.materialize(listOf(DatasetRecord(mapOf("x" to 40000))), schema, tempDir.resolve("o.safetensors"))
     }
-    assertTrue(ex.message.orEmpty().contains("overflows"))
+    assertEquals(FailureReason.DATASET_FIELD_INVALID, (ex as DatasetFieldFailure).reason)
   }
 
   @Test
@@ -375,12 +394,12 @@ class DatasetMaterializerTest {
     assertTrue(
       assertFailsWith<IllegalArgumentException> {
         DatasetMaterializer.materialize(listOf(DatasetRecord(mapOf("x" to -1))), schema, tempDir.resolve("a.safetensors"))
-      }.message.orEmpty().contains("overflows"),
+      }.let { it is DatasetFieldFailure && it.reason == FailureReason.DATASET_FIELD_INVALID },
     )
     assertTrue(
       assertFailsWith<IllegalArgumentException> {
         DatasetMaterializer.materialize(listOf(DatasetRecord(mapOf("x" to 256))), schema, tempDir.resolve("b.safetensors"))
-      }.message.orEmpty().contains("overflows"),
+      }.let { it is DatasetFieldFailure && it.reason == FailureReason.DATASET_FIELD_INVALID },
     )
   }
 
@@ -419,6 +438,18 @@ class DatasetMaterializerTest {
 
     assertEquals("name", SafetensorsInspector.readMetadata(outputPath)["string_columns"])
     assertEquals(values, decodeStringColumn(outputPath, "name", values.size))
+  }
+
+  @Test
+  fun `string null mask distinguishes absent and null fields from empty strings`(@TempDir tempDir: Path) = runTest {
+    val output = tempDir.resolve("strings.safetensors")
+    val records = listOf(DatasetRecord(emptyMap()), DatasetRecord(mapOf("s" to null)),
+      DatasetRecord(mapOf("s" to "")), DatasetRecord(mapOf("s" to "é\u0000界")))
+    DatasetMaterializer.materialize(records, mapOf("s" to FieldDescriptor(DataType.STRING)), output)
+    assertEquals(listOf("", "", "", "é\u0000界"), decodeStringColumn(output, "s", 4))
+    assertEquals("s", SafetensorsInspector.readMetadata(output)["null_columns"])
+    val mask = SafetensorsInspector.readHeader(output).first { it.name == "s.__null__" }
+    assertEquals(listOf<Byte>(1, 1, 0, 0), readBytes(output, mask.dataStart, mask.dataEnd).toList())
   }
 
   @Test

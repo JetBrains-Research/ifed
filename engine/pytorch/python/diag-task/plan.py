@@ -21,7 +21,7 @@ class Diag(Dataset):
 class DiagModel(FederatedModel):
   def __init__(self):
     super().__init__(
-      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)),
+      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1),
       batch_size=2,
     )
     self.w = nn.Parameter(torch.ones(1))
@@ -34,6 +34,11 @@ class DiagModel(FederatedModel):
 
   def load(self, state: AgentState) -> None: load_params(state.params)
   def dump(self) -> AgentState:
+    # One SGD step on x=1, y=2 must update both parameters by 0.02.
+    if not torch.allclose(self.w, torch.full_like(self.w, 1.02), rtol=1e-5, atol=1e-6):
+      raise RuntimeError("PyTorch diagnostic: unexpected weight after training")
+    if not torch.allclose(self.b, torch.full_like(self.b, 0.02), rtol=1e-5, atol=1e-6):
+      raise RuntimeError("PyTorch diagnostic: unexpected bias after training")
     sc: Dict[str, float] = {}
     hist: Dict[str, List[float]] = {}
     return AgentState(params=dump_params(), metrics=MetricsBundle(scalars=sc, histograms=hist))
@@ -67,7 +72,7 @@ def main(argv: list[str] | None = None):
     from ifed.player import play_agent
 
     state = AgentState(params=dict(DiagModel().state_dict()), metrics=MetricsBundle(scalars={}, histograms={}))
-    data = [{"x": torch.randint(0, 10, (1,)).squeeze(), "y": torch.randn(1).squeeze()} for _ in range(20)]
+    data = [{"x": torch.tensor(1.0), "y": torch.tensor(2.0)}]
     result = play_agent(__file__, state, ("Diag", data))
     print(f"params: {list(result.params.keys())}")
     return

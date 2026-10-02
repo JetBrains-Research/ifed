@@ -1,7 +1,9 @@
 #include "string_column.h"
+#include "dataset_validation.h"
 #include "typed_columns.h"
 #include "tokenizer.h"
 #include <cstring>
+#include <limits>
 #include <regex>
 #include <sstream>
 #include <stdexcept>
@@ -9,6 +11,8 @@
 
 c10::intrusive_ptr<StringColumn> StringColumn::from_raw(
     torch::Tensor offsets, torch::Tensor data) {
+  ifed_data::check_tensor(offsets);
+  ifed_data::check_tensor(data);
   TORCH_CHECK(offsets.dtype() == torch::kInt64,
               "StringColumn offsets must be int64");
   TORCH_CHECK(data.dtype() == torch::kUInt8,
@@ -18,8 +22,8 @@ c10::intrusive_ptr<StringColumn> StringColumn::from_raw(
   TORCH_CHECK(data.dim() == 1,
               "StringColumn data must be 1-D");
 
-  offsets = offsets.contiguous().cpu();
-  data = data.contiguous().cpu();
+  offsets = offsets.contiguous();
+  data = data.contiguous();
 
   const auto* o = offsets.data_ptr<int64_t>();
   const int64_t n = offsets.size(0) - 1;
@@ -44,27 +48,62 @@ c10::intrusive_ptr<StringColumn> StringColumn::from_raw(
 }
 
 c10::intrusive_ptr<StringColumn> StringColumn::make_view(
-    torch::Tensor starts, torch::Tensor lengths, torch::Tensor data) {
+    torch::Tensor starts, torch::Tensor lengths, torch::Tensor data, torch::Tensor null_mask) {
   auto col = c10::make_intrusive<StringColumn>();
   col->starts_ = std::move(starts);
   col->lengths_ = std::move(lengths);
   col->data_ = std::move(data);
+  col->data_extent_ = col->data_.size(0);
+  col->null_mask_ = std::move(null_mask);
   return col;
 }
 
 int64_t StringColumn::len() const {
+  ifed_data::check_tensor(data_);
+  TORCH_CHECK(data_.scalar_type() == torch::kUInt8 && data_.dim() == 1 &&
+              data_.is_contiguous() && data_.size(0) >= data_extent_,
+              "DATASET_STRING_STORAGE_INVALID: String byte buffer no longer matches its offsets.");
+  if (null_mask_.defined()) {
+    ifed_data::check_mask(null_mask_, starts_.size(0));
+    TORCH_CHECK(null_mask_.is_contiguous(), "DATASET_MASK_INVALID: Stored null masks must be contiguous.");
+  }
   return starts_.size(0);
 }
 
-std::string StringColumn::get(int64_t index) const {
+std::optional<std::string> StringColumn::get(int64_t index) const {
   const int64_t n = len();
   TORCH_CHECK(index >= 0 && index < n,
               "StringColumn index out of range");
+  if (null_at(index)) return std::nullopt;
+  return value_at(index);
+}
+
+bool StringColumn::null_at(int64_t index) const {
+  return null_mask_.defined() && null_mask_.data_ptr<bool>()[index];
+}
+
+std::string StringColumn::value_at(int64_t index) const {
   const auto* st = starts_.data_ptr<int64_t>();
   const auto* ln = lengths_.data_ptr<int64_t>();
+  if (ln[index] == 0) return {};
   const auto* d = data_.data_ptr<uint8_t>();
   return std::string(reinterpret_cast<const char*>(d + st[index]),
                      static_cast<size_t>(ln[index]));
+}
+
+torch::Tensor StringColumn::is_null() const {
+  const auto n = len();
+  return null_mask_.defined() ? null_mask_.clone() : torch::zeros({n}, torch::kBool);
+}
+
+torch::Tensor StringColumn::null_mask() const {
+  len();
+  return null_mask_;
+}
+
+c10::intrusive_ptr<StringColumn> StringColumn::with_null_mask(torch::Tensor mask) const {
+  ifed_data::check_mask(mask, len());
+  return make_view(starts_, lengths_, data_, mask.contiguous());
 }
 
 torch::Tensor StringColumn::eq(const std::string& value) const {
@@ -77,7 +116,7 @@ torch::Tensor StringColumn::eq(const std::string& value) const {
   const int64_t vlen = static_cast<int64_t>(value.size());
   for (int64_t i = 0; i < n; ++i) {
     const int64_t slen = ln[i];
-    out[i] = (slen == vlen) &&
+    out[i] = !null_at(i) && (slen == vlen) &&
              (slen == 0 || std::memcmp(d + st[i], value.data(), slen) == 0);
   }
   return result;
@@ -88,7 +127,7 @@ torch::Tensor StringColumn::contains(const std::string& substring) const {
   auto result = torch::empty({n}, torch::kBool);
   auto* out = result.data_ptr<bool>();
   for (int64_t i = 0; i < n; ++i) {
-    out[i] = get(i).find(substring) != std::string::npos;
+    out[i] = !null_at(i) && value_at(i).find(substring) != std::string::npos;
   }
   return result;
 }
@@ -103,7 +142,7 @@ torch::Tensor StringColumn::starts_with(const std::string& prefix) const {
   const int64_t plen = static_cast<int64_t>(prefix.size());
   for (int64_t i = 0; i < n; ++i) {
     const int64_t slen = ln[i];
-    out[i] = (slen >= plen) &&
+    out[i] = !null_at(i) && (slen >= plen) &&
              (plen == 0 || std::memcmp(d + st[i], prefix.data(), plen) == 0);
   }
   return result;
@@ -113,8 +152,7 @@ c10::List<std::string> StringColumn::unique(int64_t min_count) const {
   const int64_t n = len();
   std::unordered_map<std::string, int64_t> counts;
   for (int64_t i = 0; i < n; ++i) {
-    auto s = get(i);
-    if (!s.empty()) counts[s]++;
+    if (!null_at(i)) counts[value_at(i)]++;
   }
   std::vector<std::string> result;
   for (const auto& [val, cnt] : counts) {
@@ -132,7 +170,7 @@ torch::Tensor StringColumn::match(const std::string& pattern) const {
   auto result = torch::empty({n}, torch::kBool);
   auto* out = result.data_ptr<bool>();
   for (int64_t i = 0; i < n; ++i) {
-    out[i] = std::regex_search(get(i), re);
+    out[i] = !null_at(i) && std::regex_search(value_at(i), re);
   }
   return result;
 }
@@ -147,6 +185,7 @@ c10::intrusive_ptr<IntegerColumn> StringColumn::hash() const {
   const auto* ln = lengths_.data_ptr<int64_t>();
   const auto* d = data_.data_ptr<uint8_t>();
   for (int64_t i = 0; i < n; ++i) {
+    if (null_at(i)) { out[i] = 0; continue; }
     uint64_t h = FNV_OFFSET;
     const int64_t end = st[i] + ln[i];
     for (int64_t j = st[i]; j < end; ++j) {
@@ -155,7 +194,7 @@ c10::intrusive_ptr<IntegerColumn> StringColumn::hash() const {
     }
     out[i] = static_cast<int64_t>(h);
   }
-  return IntegerColumn::create("hash", result);
+  return IntegerColumn::create("hash", result, null_mask_);
 }
 
 c10::intrusive_ptr<CategoricalColumn> StringColumn::to_categorical(
@@ -172,13 +211,12 @@ c10::intrusive_ptr<CategoricalColumn> StringColumn::to_categorical(
   auto* nm = null_mask.data_ptr<bool>();
   bool has_any_null = false;
   for (int64_t i = 0; i < n; ++i) {
-    const auto s = get(i);
-    if (s.empty()) {
+    if (null_at(i)) {
       out[i] = 1;
       nm[i] = true;
       has_any_null = true;
     } else {
-      const auto it = lookup.find(s);
+      const auto it = lookup.find(value_at(i));
       out[i] = (it != lookup.end()) ? it->second : 0;
       nm[i] = false;
     }
@@ -192,8 +230,8 @@ std::tuple<torch::Tensor, torch::Tensor> StringColumn::tokenize(
   const int64_t n = len();
   std::vector<std::string> rows;
   rows.reserve(n);
-  for (int64_t i = 0; i < n; ++i) rows.push_back(get(i));
-  return tok->tokenize(std::move(rows), add_special_tokens);
+  for (int64_t i = 0; i < n; ++i) rows.push_back(null_at(i) ? "" : value_at(i));
+  return tok->tokenize_with_nulls(std::move(rows), add_special_tokens, null_mask_);
 }
 
 std::string StringColumn::__str__() const {
@@ -220,7 +258,7 @@ std::string StringColumn::__str__() const {
   std::ostringstream os;
   for (auto idx : row_indices) {
     auto idx_str = (idx == -1) ? "" : std::to_string(idx);
-    auto val = (idx == -1) ? "..." : get(idx);
+    auto val = (idx == -1) ? "..." : get(idx).value_or("<null>");
     os << lpad(idx_str, idx_width) << "    " << val << "\n";
   }
   if (truncated)
@@ -235,33 +273,82 @@ void StringColumn::show() const {
 }
 
 c10::intrusive_ptr<StringColumn> StringColumn::gather(const std::vector<int64_t>& idx) const {
+  const int64_t n = len();
+  for (const auto row : idx) ifed_data::check_index(row, n);
   const int64_t m = static_cast<int64_t>(idx.size());
   auto starts = torch::empty({m}, torch::kInt64);
   auto lengths = torch::empty({m}, torch::kInt64);
+  auto nulls = torch::empty({m}, torch::kBool);
+  auto* nm = nulls.data_ptr<bool>();
   auto* st = starts.data_ptr<int64_t>();
   auto* ln = lengths.data_ptr<int64_t>();
   const auto* ps = starts_.data_ptr<int64_t>();
   const auto* pl = lengths_.data_ptr<int64_t>();
   for (int64_t i = 0; i < m; ++i) {
     const int64_t row = idx[i];
+    nm[i] = row < 0 || null_at(row);
     if (row >= 0) {
       st[i] = ps[row];
       ln[i] = pl[row];
     } else {
-      st[i] = 0;  // unmatched join row -> empty string
+      st[i] = 0;
       ln[i] = 0;
     }
   }
-  return make_view(std::move(starts), std::move(lengths), data_);
+  return make_view(std::move(starts), std::move(lengths), data_, std::move(nulls));
+}
+
+c10::intrusive_ptr<StringColumn> StringColumn::gather_with_fallback(
+    const std::vector<int64_t>& idx, const StringColumn& fallback,
+    const std::vector<int64_t>& fallback_idx) const {
+  TORCH_CHECK(idx.size() == fallback_idx.size(),
+              "DATASET_INDEX_INVALID: Gather index lengths must match.");
+  const auto n = len();
+  const auto fallback_n = fallback.len();
+  bool has_left = false, has_right = false;
+  for (size_t i = 0; i < idx.size(); ++i) {
+    ifed_data::check_index(idx[i], n);
+    ifed_data::check_index(fallback_idx[i], fallback_n);
+    has_left = has_left || idx[i] >= 0;
+    has_right = has_right || (idx[i] < 0 && fallback_idx[i] >= 0);
+  }
+  if (!has_right) return gather(idx);
+  if (!has_left) return fallback.gather(fallback_idx);
+
+  const int64_t count = static_cast<int64_t>(idx.size());
+  auto starts = torch::empty({count}, torch::kInt64);
+  auto lengths = torch::empty({count}, torch::kInt64);
+  auto nulls = torch::empty({count}, torch::kBool);
+  auto* nm = nulls.data_ptr<bool>();
+  auto* st = starts.data_ptr<int64_t>();
+  auto* ln = lengths.data_ptr<int64_t>();
+  int64_t bytes = 0;
+  for (int64_t i = 0; i < count; ++i) {
+    const auto& source = idx[i] >= 0 ? *this : fallback;
+    const auto row = idx[i] >= 0 ? idx[i] : fallback_idx[i];
+    nm[i] = row < 0 || source.null_at(row);
+    st[i] = bytes;
+    ln[i] = row < 0 ? 0 : source.lengths_.data_ptr<int64_t>()[row];
+    TORCH_CHECK(ln[i] <= std::numeric_limits<int64_t>::max() - bytes,
+                "DATASET_JOIN_SIZE_INVALID: Joined string data exceeds the supported size.");
+    bytes += ln[i];
+  }
+  auto data = torch::empty({bytes}, torch::kUInt8);
+  auto* out = data.data_ptr<uint8_t>();
+  for (int64_t i = 0; i < count; ++i) {
+    if (ln[i] == 0) continue;
+    const auto& source = idx[i] >= 0 ? *this : fallback;
+    const auto row = idx[i] >= 0 ? idx[i] : fallback_idx[i];
+    const auto offset = source.starts_.data_ptr<int64_t>()[row];
+    std::memcpy(out + st[i], source.data_.data_ptr<uint8_t>() + offset, ln[i]);
+  }
+  return make_view(std::move(starts), std::move(lengths), std::move(data), std::move(nulls));
 }
 
 c10::intrusive_ptr<StringColumn> StringColumn::filter(torch::Tensor mask) const {
-  mask = mask.contiguous().cpu();
-  TORCH_CHECK(mask.dtype() == torch::kBool,
-              "StringColumn filter mask must be bool");
   const int64_t n = len();
-  TORCH_CHECK(mask.size(0) == n,
-              "StringColumn filter mask length mismatch");
+  ifed_data::check_mask(mask, n);
+  mask = mask.contiguous();
   const auto* m = mask.data_ptr<bool>();
   std::vector<int64_t> idx;
   for (int64_t i = 0; i < n; ++i) {

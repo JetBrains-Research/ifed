@@ -119,6 +119,28 @@ class FederatedIterationWorkflowTest {
   }
 
   @Test
+  fun warningsCountOnlyAcceptedContributions(workflow: FederatedIterationWorkflow, testEnv: TestWorkflowEnvironment) = runTest {
+    val worker = testEnv.newWorker(EXECUTION_TASK_QUEUE)
+    worker.registerActivitiesImplementations(executorMock)
+    testEnv.start()
+    val warning = org.jetbrains.ifed.engine.api.common.ExecutionWarning(
+      org.jetbrains.ifed.engine.api.common.WarningReason.MPS_PRECISION_REDUCED,
+      org.jetbrains.ifed.engine.api.common.ExecutionStage.TRAINING, null)
+    val future = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(makeIteration(cardinality = 2)) }
+    waitUntilAssignable(workflow)
+    workflow.propose(AgentProposal("a1", "", 1))
+    workflow.propose(AgentProposal("a2", "", 1))
+    workflow.submit(AgentSubmission("declined", "", "", listOf(warning)))
+    repeat(2) { workflow.submit(AgentSubmission("a1", "", "", listOf(warning, warning))) }
+    workflow.submit(AgentSubmission("a2", "", "", listOf(warning)))
+    future.get()
+    val stats = workflow.getAbortStats()
+    assertEquals(0, stats.totalReports)
+    assertEquals(2, stats.warnings!!.single().count)
+    assertEquals(warning, stats.warnings!!.single().warning)
+  }
+
+  @Test
   fun testFirstWinner(workflow: FederatedIterationWorkflow, testEnv: TestWorkflowEnvironment) = runTest {
     val worker = testEnv.newWorker(EXECUTION_TASK_QUEUE)
     worker.registerActivitiesImplementations(executorMock)

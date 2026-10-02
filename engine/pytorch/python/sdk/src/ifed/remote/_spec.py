@@ -62,10 +62,17 @@ def requirements(
   platform=None,
   arch=None,
   gpu_name=None,
+  gpu_device=None,
   runtime_version=None,
   engine_version=None,
 ) -> dict:
   """The Requirements block: CLI flag names snake_cased, ``None`` values omitted."""
+  if gpu_device is not None:
+    if gpu_device not in ("cuda", "mps"):
+      raise ValueError("gpu_device must be 'cuda' or 'mps'.")
+    if gpu is False:
+      raise ValueError("gpu_device conflicts with gpu=False.")
+    gpu = True
   values = {
     "cpuCount": cpu_count,
     "memoryMb": memory_mb,
@@ -76,6 +83,7 @@ def requirements(
     "os": _as_list(platform),
     "arch": _as_list(arch),
     "gpuName": _as_list(gpu_name),
+    "gpuDevice": gpu_device,
     "runtimeVersion": runtime_version,
     "engineVersion": _as_list(engine_version),
   }
@@ -88,10 +96,15 @@ def requirements(
 
 
 def dataset_fields(config: dict) -> dict:
-  """The compiled config's dataset schemas, flattened to ``{dataset: {field: dtype}}``."""
+  """The compiled schemas as availability types, including per-record dimensions."""
   out = {}
   for name, entry in (config.get("datasets") or {}).items():
-    out[name] = {field["name"]: field["type"] for field in entry.get("fields") or ()}
+    out[name] = {
+      field["name"]: field["type"] + (
+        "[" + ",".join(map(str, field["shape"])) + "]" if field.get("shape") else ""
+      )
+      for field in entry.get("fields") or ()
+    }
   return out
 
 

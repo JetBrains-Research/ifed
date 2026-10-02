@@ -43,9 +43,9 @@ def _plan(batch_size, *, weighted=False, source=rows, evaluate=None, strategy=No
   )
 
 
-def _run(plan, datasets, iterations=1):
+def _run(plan, datasets, iterations=1, *, device="auto"):
   with ifed.submit(plan, ifed.LocalDatastore(datasets=datasets),
-                   iterations=iterations, progress=False) as task:
+                   iterations=iterations, progress=False, device=device) as task:
     return task.result()
 
 
@@ -116,3 +116,52 @@ def test_fedavg_still_steps_on_batch_means_and_counts_the_input_once():
   assert state.params["weight"].item() == pytest.approx(1 - 0.8 ** 4)
   assert state.metrics.scalars["n"] == 4
   assert state.metrics.scalars["loss"] == pytest.approx(sum(0.8 ** (2 * i) for i in range(4)) / 4)
+
+
+class BranchNet(torch.nn.Module):
+  def __init__(self):
+    super().__init__()
+    self.positive = torch.nn.Linear(1, 1, bias=False)
+    self.negative = torch.nn.Linear(1, 1, bias=False)
+    self.unused = torch.nn.Parameter(torch.full((2, 3), 1.25, dtype=torch.float64))
+    self.frozen = torch.nn.Parameter(torch.ones(1), requires_grad=False)
+    with torch.no_grad():
+      self.positive.weight.zero_()
+      self.negative.weight.zero_()
+
+  def forward(self, input: torch.Tensor) -> torch.Tensor:
+    if bool((input > 0).all()):
+      return self.positive(input)
+    return self.negative(input)
+
+
+@pytest.mark.parametrize("weighted", [False, True])
+@pytest.mark.parametrize("mixed_batches", [False, True])
+def test_unused_branch_gradients_keep_the_full_agent_weight(weighted, mixed_batches):
+  shards = [([1.0, 1.0], [1.0, 1.0]), ([-1.0] * 3, [2.0] * 3)]
+  if mixed_batches:
+    shards.append(([1.0, 1.0, -1.0, -1.0, 1.0], [1.0, 1.0, 2.0, 2.0, 1.0]))
+  reference = BranchNet()
+  parameters = [(name, value) for name, value in reference.named_parameters() if value.requires_grad]
+  for _ in range(2):
+    updates = []
+    for inputs, targets in shards:
+      reference.zero_grad(set_to_none=True)
+      x, target = torch.tensor(inputs).unsqueeze(1), torch.tensor(targets)
+      for start in range(0, len(inputs), 2):
+        loss = (reference(x[start:start + 2]).squeeze(-1) - target[start:start + 2]).square().sum()
+        loss.backward()
+      updates.append({name: torch.zeros_like(value) if value.grad is None else value.grad.detach().clone() / len(inputs)
+                      for name, value in parameters})
+    weights = [len(inputs) if weighted else 1 for inputs, _ in shards]
+    with torch.no_grad():
+      for name, value in parameters:
+        value -= 0.1 * sum(update[name] * weight for update, weight in zip(updates, weights)) / sum(weights)
+
+  plan = ifed.build_train(net=BranchNet(), source=rows, loss=ifed.Loss.mse, batch_size=2,
+                          shuffle=False, strategy=ifed.FedSgd(lr=0.1, weighted=weighted))
+  state = _run(plan, [_data(inputs, targets) for inputs, targets in shards], iterations=2, device="cpu")
+  assert set(state.params) == {name for name, _ in parameters}
+  for name, expected in parameters:
+    torch.testing.assert_close(state.params[name], expected.detach())
+  assert state.metrics.scalars["n"] == sum(len(inputs) for inputs, _ in shards)

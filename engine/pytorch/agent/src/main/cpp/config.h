@@ -38,7 +38,7 @@ struct FederateConfig {
   bool shuffle = true;
   int evaluate_stage = 0;
   double dataset_frac = 0.0;
-  int batch_size = 32;
+  int64_t batch_size = 32;
   std::string model_class;
   std::vector<std::string> dataset_names;
 };

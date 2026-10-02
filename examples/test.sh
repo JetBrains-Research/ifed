@@ -81,6 +81,8 @@ done
 # forces the working tree everywhere (an unreleased SDK against staging), false never builds.
 TOOL_BASE_URL="https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool"
 ORIG_PATH="$PATH"
+ORIG_UV_INDEX="${UV_INDEX:-}"
+LOCAL_UV_INDEX="https://download.pytorch.org/whl/cpu https://pypi.org/simple"
 LOCAL_TREE_READY=false
 declare -A CHANNEL_DIR=() CHANNEL_VER=()
 
@@ -140,7 +142,7 @@ prepare_working_tree() {
     for project in "$SCRIPT_DIR"/*/ "$SCRIPT_DIR"/*/*/; do
       [[ -f "$project/pyproject.toml" ]] || continue
       [[ -d "$project/.venv" ]] || planned_from_working_tree "$(basename "$project")" || continue
-      UV_FIND_LINKS="$LOCAL_FIND_LINKS" uv sync --project "$project" -q \
+      UV_INDEX="$LOCAL_UV_INDEX" UV_FIND_LINKS="$LOCAL_FIND_LINKS" uv sync --project "$project" -q \
         --reinstall-package ifed-sdk --reinstall-package ifed-server-abi \
         --reinstall-package ifed-agent-abi >>/tmp/ifed_wheels.log 2>&1 ||
         printf "${YELLOW}Warning:${NC} uv sync failed for %s. See /tmp/ifed_wheels.log\n" "$(basename "$project")"
@@ -174,7 +176,9 @@ activate_mode() {
   local mode="$1" ch
   PATH="$ORIG_PATH"
   unset UV_FIND_LINKS IFED_BRIDGE_PATH
+  if [[ -n "$ORIG_UV_INDEX" ]]; then export UV_INDEX="$ORIG_UV_INDEX"; else unset UV_INDEX; fi
   if tests_working_tree "$mode"; then
+    export UV_INDEX="$LOCAL_UV_INDEX"
     # The CLI jar and the SDK wheels take minutes to build, so say so before going quiet.
     [[ "$LOCAL_TREE_READY" == "true" ]] || printf "  Building the working-tree CLI and SDK wheels...\n"
     prepare_working_tree

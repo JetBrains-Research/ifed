@@ -28,6 +28,10 @@ private val SAFE_PROPERTIES = setOf(
   "java.vm.version",
   "java.specification.version",
   "SIMULATION_MODE",
+  "ifed.worker.memoryLimitMb",
+  "ifed.worker.directMemoryLimitMb",
+  "ifed.worker.materializationLimitBytes",
+  "ifed.worker.memoryLimitEnforced",
 )
 
 private fun sanitizeSystemProperties() {

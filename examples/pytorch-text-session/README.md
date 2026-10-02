@@ -2,6 +2,16 @@
 
 An `ifed.Source` holds a native tokenizer and binds `input_ids` and `attention_mask` to a traced Hugging Face BERT classifier. The tiny randomly initialized model and checked-in tokenizer need no pretrained download. Inline text rows exercise two string fields. A session reads held-out metrics after each iteration.
 
+The two BERT encoder layers share their query-projection weight:
+
+```python
+bert.bert.encoder.layer[1].attention.self.query.weight = bert.bert.encoder.layer[0].attention.self.query.weight
+```
+
+IFED transfers and updates this shared parameter once, under its first name
+(`bert.encoder.layer.0.attention.self.query.weight`). Both layers use the updated
+weight on every round. Other parameters remain independent.
+
 ## Run
 
 From this directory:
@@ -19,8 +29,9 @@ For a local simulation:
 
 For an existing federation, pass `stgn`, `prod`, or a server URL in place of `local`. Its agents must provide the declared datasets. `IFED_POPULATION` defaults to `/hive`.
 
-Tracing can bake device constants into the graph. This example traces on the selected local device; remote runs trace on CPU and request CPU agents. Use `.eval()` before tracing so dropout is disabled.
+Tracing can bake device constants into the graph. This example traces on the selected local device; remote runs trace on CPU and request CPU execution (`gpu=False`). Remote `--gpu` is rejected. Returning the traced model's weights to CPU for serialization does not change its captured device choices. A trace built for CPU is not guaranteed to run on MPS or CUDA, or vice versa; task writers must test each intended backend. See [traced network portability](../../docs/tasks/pytorch/gpu.md#traced-network-portability).
 
+Use `.eval()` before tracing so dropout is disabled.
 
 ## Attach and continue
 

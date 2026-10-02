@@ -4,6 +4,8 @@ import io.temporal.client.WorkflowClient
 import io.temporal.testing.TestWorkflowEnvironment
 import io.temporal.testing.TestWorkflowExtension
 import kotlinx.coroutines.test.runTest
+import org.jetbrains.ifed.engine.api.common.*
+import org.jetbrains.ifed.assigner.api.http.FailureCount
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.AgentProposal
@@ -85,6 +87,7 @@ class FederatedTaskWorkflowErrorReportingTest {
         countsByPhase = countsByPhase,
         countsByCategory = countsByCategory,
         distinctAgentIds = distinctAgentIds,
+        diagnostics = listOf(FailureCount(FailureReason.WORKER_EXIT_UNKNOWN, ExecutionStage.TRAINING, totalReports)),
     )
 
     /**
@@ -131,6 +134,27 @@ class FederatedTaskWorkflowErrorReportingTest {
      * A single [reportIterationAborts] signal for iteration 1 must be visible
      * via [FederatedTaskWorkflow.getErrorStats] with correct rollup values.
      */
+    @Test
+    fun `transfer retry evidence survives Temporal signals and task aggregation`(
+        testEnv: TestWorkflowEnvironment,
+        worker: io.temporal.worker.Worker,
+        workflow: FederatedTaskWorkflow,
+    ) = runTest {
+        val diagnostic = FailureCount.report(FailureReason.ARTIFACT_STORAGE_UNAVAILABLE,
+            ExecutionStage.INPUT_STATE_DOWNLOAD, FailureContext(null, emptyList(), true))
+        val iterations = (1L..2L).associateWith { iteration ->
+            makeIterationStats(iteration, totalReports = 1, countsByPhase = mapOf(ErrorPhase.DOWNLOAD to 1))
+                .copy(diagnostics = listOf(diagnostic))
+        }
+        registerIterationSender(worker, iterations)
+        testEnv.start()
+        workflow.execute(makeTask(iterationCount = 2))
+        val stats = workflow.getErrorStats()
+        assertEquals(2, stats.countsByPhase[ErrorPhase.DOWNLOAD])
+        assertEquals(listOf(diagnostic.copy(count = 2, otherCount = 2)), stats.diagnostics)
+        assertTrue(stats.perIteration.all { it.diagnostics!!.single().retriesExhausted == true })
+    }
+
     @Test
     fun `single iteration errors surface via getErrorStats query`(
         testEnv: TestWorkflowEnvironment,
@@ -190,6 +214,7 @@ class FederatedTaskWorkflowErrorReportingTest {
         workflow.execute(makeTask(iterationCount = 2L))
 
         val stats = workflow.getErrorStats()
+        assertEquals(listOf(FailureCount(FailureReason.WORKER_EXIT_UNKNOWN, ExecutionStage.TRAINING, 4)), stats.diagnostics)
         assertEquals(4, stats.totalReports)
         assertEquals(3, stats.totalFailedAgents) {
             "Expected union of distinct agent ids (3) but got ${stats.totalFailedAgents}"

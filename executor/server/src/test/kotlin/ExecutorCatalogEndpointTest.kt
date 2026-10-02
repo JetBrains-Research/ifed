@@ -148,7 +148,7 @@ class ExecutorCatalogEndpointTest {
   }
 
   @Test
-  fun `GET executor v1 catalog pytorch torch version matches engine pyproject`() = runBlocking {
+  fun `GET executor v1 catalog preserves configured package versions`() = runBlocking {
     val rawCatalog = Catalog(
       dependencies = mapOf("pytorch" to mapOf("python" to "3.13", "torch" to "2.14")),
     )
@@ -159,12 +159,12 @@ class ExecutorCatalogEndpointTest {
       assertEquals(
         rawCatalog.dependencies["pytorch"]?.get("torch"),
         httpCatalog.dependencies["pytorch"]?.get("torch"),
-        "torch version from HTTP must match engine pyproject.toml",
+        "torch version from HTTP must match the configured catalog",
       )
       assertEquals(
         rawCatalog.dependencies["pytorch"]?.minus("python"),
         httpCatalog.dependencies["pytorch"]?.minus("python"),
-        "Package versions from HTTP must match engine pyproject.toml",
+        "Package versions from HTTP must match the configured catalog",
       )
     } finally {
       client.close()

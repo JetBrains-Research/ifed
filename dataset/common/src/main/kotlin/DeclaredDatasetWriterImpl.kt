@@ -97,10 +97,13 @@ private fun scalarCoercer(dataset: String, field: String, declared: String): (An
   when (canonicalTypeName(declared)) {
     // ranges mirror DatasetMaterializer.intInRange, so the writer never stores what the reader will reject
     "kotlin.Int" -> narrowed(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong())
-    // the narrow widths have no canonical name of their own; safetensors columns arrive with them
-    "int8" -> narrowed(Byte.MIN_VALUE.toLong(), Byte.MAX_VALUE.toLong())
-    "int16" -> narrowed(Short.MIN_VALUE.toLong(), Short.MAX_VALUE.toLong())
-    "uint8" -> narrowed(0, 255)
+    "kotlin.Byte" -> { v -> integral(v, -128, 127)?.toByte() }
+    "kotlin.Short" -> { v -> integral(v, -32768, 32767)?.toShort() }
+    "kotlin.UByte" -> { v -> integral(v, 0, 255)?.toUByte() }
+    "kotlin.UShort" -> { v -> integral(v, 0, 65535)?.toUShort() }
+    "kotlin.UInt" -> { v -> integral(v, 0, 4294967295)?.toUInt() }
+    "kotlin.Char" -> { v -> v as? Char }
+    "categorical" -> { v -> (v as? Enum<*>) ?: integral(v, 0, Long.MAX_VALUE) }
     "kotlin.Long" -> { v -> integral(v, Long.MIN_VALUE, Long.MAX_VALUE) }
     "kotlin.Float", "float16", "bfloat16" -> { v -> (v as? Number)?.toFloat() }
     "kotlin.Double" -> { v -> (v as? Number)?.toDouble() }
@@ -115,6 +118,9 @@ private fun narrowed(min: Long, max: Long): (Any) -> Any? = { v -> integral(v, m
 private fun integral(value: Any, min: Long, max: Long): Long? {
   val long = when (value) {
     is Byte, is Short, is Int, is Long -> (value as Number).toLong()
+    is UByte -> value.toLong()
+    is UShort -> value.toLong()
+    is UInt -> value.toLong()
     is Float, is Double -> {
       val d = (value as Number).toDouble()
       // NaN and infinity have no integer meaning, and a double past Long saturates rather than wrapping

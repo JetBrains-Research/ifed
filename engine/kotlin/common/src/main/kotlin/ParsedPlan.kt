@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.engine.kotlin.common
 
+import org.jetbrains.ifed.engine.api.common.SourceLocation
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -81,6 +82,12 @@ class ParsedPlan private constructor(private val classes: Map<String, Class<*>>)
         "Available top-level functions: $allFreeFunctions"
     )
   }
+
+  fun failureLocation(error: Throwable): SourceLocation? =
+    generateSequence(error) { it.cause }.take(16).toList().asReversed().asSequence()
+      .flatMap { it.stackTrace.asSequence() }.filter { it.className in classes }
+      .mapNotNull { frame -> frame.fileName?.let { SourceLocation(it, frame.methodName, frame.lineNumber) } }
+      .firstOrNull { it.valid() }
 
   suspend fun init(): Any? = call("init")
 
@@ -192,7 +199,8 @@ class ParsedPlan private constructor(private val classes: Map<String, Class<*>>)
       ?: error("${klass.qualifiedName ?: klass.simpleName} has no primary constructor")
     return ctor.parameters.associate { p ->
       val fieldName = p.name ?: error("Record field has no name")
-      val typeName = (p.type.classifier as? KClass<*>)?.qualifiedName ?: p.type.toString()
+      val type = p.type.classifier as? KClass<*>
+      val typeName = if (type?.java?.isEnum == true) "categorical" else type?.qualifiedName ?: p.type.toString()
       fieldName to typeName
     }
   }

@@ -3,11 +3,34 @@ package org.jetbrains.ifed.agent.core
 import org.jetbrains.ifed.artifactStorage.factory.ChecksumMismatchException
 import org.jetbrains.ifed.artifactStorage.factory.HttpStorageException
 import org.jetbrains.ifed.assigner.api.http.ErrorCategory
+import org.jetbrains.ifed.engine.sandbox.api.WorkerMemoryLimitException
+import org.jetbrains.ifed.engine.api.common.*
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import java.io.IOException
 
 class ErrorClassifierTest {
+  @Test
+  fun `source bounds failures are configuration errors even with misleading causes`() {
+    for (reason in listOf(FailureReason.SOURCE_EMPTY, FailureReason.SOURCE_RANK_INVALID,
+      FailureReason.INSUFFICIENT_ROWS_FOR_HOLDOUT)) {
+      val failure = ExecutionFailure(reason, ExecutionStage.SOURCE_PREPARATION, IOException("network"))
+      assertEquals(ErrorCategory.INVALID_CONFIG, ErrorClassifier.classify(failure))
+    }
+  }
+
+
+  @Test
+  fun `confirmed worker OOM is classified independently of budget rejection`() {
+    assertEquals(ErrorCategory.OUT_OF_MEMORY, ErrorClassifier.classify(WorkerMemoryLimitException()))
+    for (status in listOf(io.grpc.Status.UNAVAILABLE, io.grpc.Status.DEADLINE_EXCEEDED)) {
+      val failure = ExecutionFailure(FailureReason.WORKER_OOM_KILLED, ExecutionStage.SOURCE_PREPARATION, status.asException())
+      assertEquals(ErrorCategory.OUT_OF_MEMORY, ErrorClassifier.classify(failure))
+    }
+    for (type in listOf("MaterializationLimitException", "DatasetSizeLimitException")) {
+      assertEquals(ErrorCategory.INVALID_CONFIG, ErrorClassifier.classify(RuntimeException("Worker execution failed: $type: fixed description")))
+    }
+  }
 
   // ---- HttpStorageException → NETWORK -----------------------------------
 

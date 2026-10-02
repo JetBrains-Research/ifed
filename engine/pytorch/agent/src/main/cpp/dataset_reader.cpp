@@ -86,3 +86,26 @@ DictTensor build_batch_dict(
   return dict;
 }
 
+DictTensor build_batch_dict(
+    const DictTensor& columns,
+    int64_t start,
+    int64_t end,
+    const torch::Device device
+) {
+  DictTensor dict;
+  torch::Tensor indices;
+  for (const auto& entry : columns) {
+    const auto& source = entry.value();
+    const bool contiguous_cpu = source.device().is_cpu() && device.is_cpu() && source.is_contiguous();
+    if (source.layout() != torch::kStrided || contiguous_cpu) {
+      if (!indices.defined()) indices = torch::arange(start, end, torch::kLong);
+      dict.insert(entry.key(), source.index_select(0, indices).to(device));
+      continue;
+    }
+    // Batches must not expose source storage to in-place model operations.
+    auto selected = source.narrow(0, start, end - start).to(
+        device, source.scalar_type(), false, true, torch::MemoryFormat::Contiguous);
+    dict.insert(entry.key(), selected);
+  }
+  return dict;
+}

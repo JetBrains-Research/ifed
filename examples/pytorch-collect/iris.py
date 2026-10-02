@@ -93,7 +93,10 @@ def datastore(options):
 def main(argv: list) -> int:
   parser = argparse.ArgumentParser(description="Collect Iris statistics")
   parser.set_defaults(population="/hive")
-  args = ifed.cli.parse_args(parser, argv[1:])
+  return ifed.cli.run(execute, parser=parser, argv=argv[1:])
+
+
+def execute(args):
   plan = ifed.build_collect(
     map=StatsMapper(["setosa", "versicolor", "virginica"]),
     reduce=reduce,

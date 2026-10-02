@@ -3,6 +3,7 @@ package org.jetbrains.ifed.dataset.chronicleQueue
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.dataset.common.DeclaredDatasetWriterImpl
+import org.jetbrains.ifed.dataset.common.datasetFieldTypesMatch
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -93,8 +94,9 @@ class DeclaredDatasetWriterChronicleQueueTest {
     DeclaredDatasetWriterImpl("Clicks", mapOf("a" to "int64", "b" to "int64"), storage, RetentionPolicy())
       .use { it.write(mapOf("a" to 2L, "b" to 3L)) }
 
-    // the predicate AgentRuntime.resolveDatasets applies: match on field names only
-    val matching = storage.list().filter { it.id.name == "Clicks" && it.fields.keys.containsAll(setOf("a")) }
+    val matching = storage.list().filter {
+      it.id.name == "Clicks" && it.fields["a"]?.let { type -> datasetFieldTypesMatch("int64", type) } == true
+    }
     assertEquals(2, matching.size, "both versions carry field 'a'")
 
     val narrower = storage.list().filter { it.id.name == "Clicks" && it.fields.keys.containsAll(setOf("a", "b")) }

@@ -3,25 +3,21 @@ package org.jetbrains.ifed.engine.sandbox.pool
 import io.grpc.Status
 import io.grpc.StatusException
 import kotlinx.coroutines.*
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.time.delay
 import org.jetbrains.ifed.common.std.SandboxError
+import org.jetbrains.ifed.engine.api.common.*
 import org.jetbrains.ifed.engine.api.server.NoopTaskEnvironment
 import org.jetbrains.ifed.engine.api.server.TaskEnvironment
-import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntimeFactory
-import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
+import org.jetbrains.ifed.engine.sandbox.api.*
 import org.jetbrains.ifed.engine.sandbox.common.WorkerTransport
-import org.jetbrains.ifed.sandbox.ExecuteRequest
-import org.jetbrains.ifed.sandbox.ExecuteResponse
-import org.slf4j.Logger
+import org.jetbrains.ifed.sandbox.*
 import org.slf4j.LoggerFactory
 import java.nio.file.Path
 import java.time.Duration
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.io.path.ExperimentalPathApi
+import java.time.Instant
 
 data class WorkerPoolConfig(
   val workerCount: Int,
@@ -42,287 +38,242 @@ class WorkerPool(
   private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob()),
 ) : AutoCloseable {
   companion object {
-    private val log: Logger = LoggerFactory.getLogger(WorkerPool::class.java)
-    private val STARTUP_DRAIN_TIMEOUT = Duration.ofSeconds(30)
+    private val log = LoggerFactory.getLogger(WorkerPool::class.java)
+    private val DRAIN_TIMEOUT = Duration.ofSeconds(30)
   }
 
   private val mutex = Mutex()
-  private val idle = ArrayDeque<RunningWorker>()
-  private val stopped = ArrayDeque<StoppedWorker>()
-  private val busy = mutableSetOf<RunningWorker>()
-  // Total runtimes owned by the pool (idle + busy + stopped + in-flight being started)
-  private var totalWorkers = 0
-  // Workers taken out of `stopped`/`idle` but not yet in `busy` sit in no collection at all, so
-  // close() has to wait for them rather than sweep past them.
-  private var starting = 0
-  private val startupDone = Channel<Unit>(Channel.UNLIMITED)
-  private val freedSlot = Channel<Unit>(Channel.UNLIMITED)
+  private val closeMutex = Mutex()
+  private val workers = linkedSetOf<WorkerEntry>()
+  private var changed = CompletableDeferred<Unit>()
+  private var closed = false
+  private var transport: WorkerTransport? = null
   private var stopperJob: Job? = null
-  private val started = AtomicBoolean(false)
-  private val closed = AtomicBoolean(false)
-  private lateinit var transport: WorkerTransport
 
-  suspend fun start() {
-    if (!started.compareAndSet(false, true)) {
-      // the factory starts the pool for diagnostics, the runtime starts it again: a second call is expected
-      log.debug("Pool already started")
-      return
-    }
+  suspend fun start() = mutex.withLock {
+    if (closed) throw ClosedReceiveChannelException("Pool is closed")
+    if (transport != null) return@withLock
     transport = WorkerTransport()
-    log.info("Initialized worker pool (capacity=${config.workerCount}, on-demand)")
-    if (!config.tenantIsolation) log.warn("TENANT ISOLATION DISABLED: workers reused across tasks with no recycle — INSECURE, do not use in a multi-tenant deployment")
+    if (!config.tenantIsolation) log.warn("TENANT ISOLATION DISABLED: workers reused across tasks — INSECURE in a multi-tenant deployment")
     stopperJob = scope.launch {
       while (currentCoroutineContext().isActive) {
         delay(config.idleTimeout)
-        try {
-          stopIdle()
-        } catch (e: Exception) {
-          log.error("Error in stopper routine", e)
-        }
+        try { stopIdle() }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { log.error("Error in stopper routine", e) }
       }
     }
+    log.info("Initialized worker pool (capacity=${config.workerCount}, on-demand)")
   }
 
-  @OptIn(ExperimentalPathApi::class)
-  suspend fun post(
-    command: WorkerCommand,
-    env: TaskEnvironment = NoopTaskEnvironment,
-    affinityKey: String,
-  ): ByteArray {
-    if (closed.get()) throw ClosedReceiveChannelException("Pool is closed")
-    check(started.get()) { "Pool not started" }
-    var retries = 0
-    while (currentCoroutineContext().isActive) {
-      if (closed.get()) throw ClosedReceiveChannelException("Pool is closed")
-      val worker = acquireWorker(env, affinityKey)
-      if (!ensureAlive(worker, retries)) {
-        ++retries
-        continue
-      }
-
-      val paths = WorkerPaths(worker.workerId).apply { cleanup() }
-      var workerStopped = false
-      try {
-        val payload = execute(worker, command, paths) { workerStopped = true }
-        paths.cleanup()
-        returnWorker(worker)
-        return payload
-      } catch (e: Throwable) {
-        paths.cleanup()
-        if (!workerStopped) returnWorker(worker)
-        throw e
-      }
-    }
-
-    throw IllegalStateException("Pool is closed")
+  private data class Claim(val worker: WorkerEntry, val state: WorkerState)
+  private sealed interface Acquisition {
+    data class Use(val claim: Claim) : Acquisition
+    data class Start(val claim: Claim) : Acquisition
+    data class Retire(val claim: Claim, val retirement: Retirement) : Acquisition
+    data class Wait(val changed: Deferred<Unit>) : Acquisition
   }
 
-  private sealed class AcquireAction {
-    data class UseIdle(val worker: RunningWorker) : AcquireAction()
-    data class StartStopped(val sw: StoppedWorker) : AcquireAction()
-    data class Evict(val victim: RunningWorker) : AcquireAction()
-    data object Wait : AcquireAction()
+  private fun claim(worker: WorkerEntry, state: WorkerState): Claim {
+    worker.state = state
+    return Claim(worker, state)
   }
 
-  private suspend fun acquireWorker(env: TaskEnvironment, affinityKey: String): RunningWorker {
-    val descriptor = env.descriptor
+  // All ownership changes complete their operation and wake waiters at this boundary.
+  private fun publish(claim: Claim, state: WorkerState?) {
+    check(claim.worker.state === claim.state)
+    if (state == null) workers.remove(claim.worker) else claim.worker.state = state
+    (claim.state as? WorkerState.Operation)?.completed?.complete(Unit)
+    changed.complete(Unit)
+    changed = CompletableDeferred()
+  }
+
+  private suspend fun acquire(env: TaskEnvironment, affinity: String): Claim {
     while (true) {
+      currentCoroutineContext().ensureActive()
       val action = mutex.withLock {
-        // 1. Look for idle worker matching this task (descriptor + affinity)
-        val matched = findIdleWorker(descriptor, affinityKey)
-        if (matched != null) {
-          busy.add(matched)
-          return@withLock AcquireAction.UseIdle(matched)
+        if (closed) throw ClosedReceiveChannelException("Pool is closed")
+        check(transport != null) { "Pool not started" }
+        val idle = workers.filter { it.state is WorkerState.Idle }
+          .sortedBy { (it.state as WorkerState.Idle).since }
+        val compatible = idle.filter { !config.tenantIsolation || it.affinityKey == affinity }
+        val matched = compatible.firstOrNull { it.descriptor == env.descriptor }
+          ?: if (env.descriptor.isEmpty()) compatible.lastOrNull() else null
+        if (matched != null) return@withLock Acquisition.Use(claim(matched, WorkerState.Leased()))
+        val stopped = workers.firstOrNull { it.state == WorkerState.Stopped }
+        if (stopped != null) return@withLock Acquisition.Start(claim(stopped, WorkerState.Starting()))
+        if (workers.count { it.state.reservesCapacity } < config.workerCount) {
+          val worker = WorkerEntry(runtimes)
+          workers.add(worker)
+          return@withLock Acquisition.Start(claim(worker, WorkerState.Starting()))
         }
-
-        // 2. If total capacity allows, create a new stopped worker
-        if (totalWorkers < config.workerCount) {
-          val sw = StoppedWorker(runtimes.create())
-          totalWorkers++
-          stopped.addLast(sw)
+        idle.firstOrNull()?.let {
+          return@withLock Acquisition.Retire(claim(it, WorkerState.Finishing(true)), Retirement.RECYCLE)
         }
-
-        // 3. Try starting a stopped worker
-        if (stopped.isNotEmpty()) {
-          val sw = stopped.removeFirst()
-          starting++
-          return@withLock AcquireAction.StartStopped(sw)
+        workers.firstOrNull { it.state is WorkerState.CleanupPending && it.state.reservesCapacity }?.let {
+          val retirement = (it.state as WorkerState.CleanupPending).retirement
+          return@withLock Acquisition.Retire(claim(it, WorkerState.Finishing(true)), retirement)
         }
-
-        // 4. Evict oldest idle worker with wrong descriptor
-        if (idle.isNotEmpty()) {
-          val victim = idle.removeFirst()
-          starting++
-          return@withLock AcquireAction.Evict(victim)
-        }
-
-        // 5. All workers busy, wait for a slot
-        log.debug("All workers busy, waiting for freed slot")
-        AcquireAction.Wait
+        Acquisition.Wait(changed)
       }
-
       when (action) {
-        is AcquireAction.UseIdle -> {
-          log.debug("Acquired idle worker ${action.worker.workerId} (descriptor=$descriptor)")
-          return action.worker
-        }
-        is AcquireAction.StartStopped -> {
-          return startAndAcquire(action.sw, env, affinityKey)
-        }
-        is AcquireAction.Evict -> {
-          return evictAndReplace(action.victim, env, affinityKey)
-        }
-        is AcquireAction.Wait -> {
-          freedSlot.receive()
-        }
+        is Acquisition.Use -> return action.claim
+        is Acquisition.Start -> return start(action.claim, env, affinity)
+        is Acquisition.Retire -> retire(action.claim, action.retirement).error?.let { throw it }
+        is Acquisition.Wait -> action.changed.await()
       }
     }
   }
 
-  // Same-task reuse; cross-task workers go to the evict/recycle path — unless tenant isolation is off,
-  // which reuses them across tenants by descriptor alone (INSECURE, no recycle).
-  private fun findIdleWorker(descriptor: String, affinityKey: String): RunningWorker? {
-    val ignoreAffinity = !config.tenantIsolation
-    if (descriptor.isNotEmpty()) {
-      val iter = idle.iterator()
-      while (iter.hasNext()) {
-        val w = iter.next()
-        if (w.descriptor == descriptor && (ignoreAffinity || w.affinityKey == affinityKey)) {
-          iter.remove()
-          return w
+  private suspend fun start(claim: Claim, env: TaskEnvironment, affinity: String): Claim {
+    try {
+      claim.worker.start(checkNotNull(transport), env, affinity)
+      currentCoroutineContext().ensureActive()
+      val lease = withContext(NonCancellable) {
+        mutex.withLock {
+          if (closed) null else {
+            val state = WorkerState.Leased()
+            publish(claim, state)
+            Claim(claim.worker, state)
+          }
         }
       }
-      return null
-    }
-    // No special needs — prefer unbound workers of the same task to avoid stealing from tasks with extras
-    val iter = idle.iterator()
-    while (iter.hasNext()) {
-      val w = iter.next()
-      if (w.descriptor.isEmpty() && (ignoreAffinity || w.affinityKey == affinityKey)) {
-        iter.remove()
-        return w
-      }
-    }
-    val fallback = idle.lastOrNull { ignoreAffinity || it.affinityKey == affinityKey } ?: return null
-    idle.remove(fallback)
-    return fallback
-  }
-
-  private suspend fun startAndAcquire(sw: StoppedWorker, env: TaskEnvironment, affinityKey: String): RunningWorker {
-    val worker = try {
-      sw.run(transport, env, affinityKey)
-    } catch (e: Exception) {
-      log.warn("Failed to start worker: ${e.message}", e)
-      try { env.close() } catch (ce: Exception) { log.warn("Failed to close env on worker start failure: {}", ce.message) }
-      mutex.withLock {
-        starting--
-        stopped.addLast(StoppedWorker(runtimes.create()))
-      }
-      startupDone.trySend(Unit)
-      throw e
-    }
-
-    val accepted = mutex.withLock {
-      starting--
-      val accept = !closed.get()
-      if (accept) busy.add(worker)
-      accept
-    }
-    startupDone.trySend(Unit)
-    if (!accepted) {
-      // The pool closed while this worker was coming up, so its sweep never saw it.
-      log.info("Pool closed while worker ${worker.workerId} was starting, stopping it")
-      worker.stop()
+      if (lease != null) return lease
       throw ClosedReceiveChannelException("Pool is closed")
+    } catch (error: Throwable) {
+      val cleanup = withContext(NonCancellable) { retire(claim, Retirement.DISCARD).error }
+      if (cleanup != null && cleanup !== error) error.addSuppressed(cleanup)
+      throw error
     }
-    log.debug("Started and acquired worker ${worker.workerId} (descriptor=${env.descriptor})")
-    return worker
   }
 
-  private suspend fun evictAndReplace(victim: RunningWorker, env: TaskEnvironment, affinityKey: String): RunningWorker {
-    log.debug("Recycling idle worker ${victim.workerId} for descriptor=${env.descriptor} task=$affinityKey")
-    val sw = try {
-      victim.stop()
-    } catch (e: Exception) {
-      // The startup this eviction was counted against never happens, so release it.
-      mutex.withLock { starting-- }
-      startupDone.trySend(Unit)
-      throw e
+  private suspend fun retire(claim: Claim, retirement: Retirement): RetirementResult {
+    var completed: RetirementResult? = null
+    try {
+      // Retain the result even if cancellation interrupts the return from the IO dispatcher.
+      withContext(Dispatchers.IO) { completed = claim.worker.retire() }
+    } catch (error: Throwable) {
+      if (completed == null) completed = RetirementResult(WorkerStopOutcome.TerminationUnconfirmed(error), null)
     }
-    return startAndAcquire(sw, env, affinityKey)
-  }
-
-  private suspend fun returnWorker(worker: RunningWorker) {
-    mutex.withLock {
-      busy.remove(worker)
-      idle.addLast(worker)
-    }
-    freedSlot.trySend(Unit)
-  }
-
-  private suspend fun recycleWorker(worker: RunningWorker) {
-    mutex.withLock {
-      busy.remove(worker)
-      stopped.addLast(worker.stop())
-    }
-    freedSlot.trySend(Unit)
-  }
-
-  private suspend fun ensureAlive(worker: RunningWorker, attempt: Int) = if (!worker.alive()) {
-    log.warn("Worker ${worker.workerId} is not alive, recycling")
-    recycleWorker(worker)
-    if (attempt > config.workerCount) {
-      throw IllegalStateException("All workers are dead, giving up after $attempt retries")
-    }
-    false
-  } else {
-    true
-  }
-
-  private suspend fun execute(
-    worker: RunningWorker,
-    command: WorkerCommand,
-    paths: WorkerPaths,
-    onWorkerStopped: () -> Unit,
-  ): ByteArray {
-    val request = try {
-      command.makeRequest(paths.inputDir, paths.outputDir)
-    } catch (e: Exception) {
-      log.warn("Command for worker ${worker.workerId} failed to make request", e)
-      throw e
-    }
-    val response = try {
-      worker.execute(request, config.executionTimeout)
-    } catch (e: CancellationException) {
-      withContext(NonCancellable) {
-        log.info("Worker ${worker.workerId} execution cancelled, stopping process")
-        recycleWorker(worker)
-        onWorkerStopped()
+    val stopped = checkNotNull(completed)
+    val result = if (!claim.state.reservesCapacity && stopped.outcome is WorkerStopOutcome.TerminationUnconfirmed)
+      stopped.copy(outcome = WorkerStopOutcome.CleanupPending(stopped.outcome.error)) else stopped
+    withContext(NonCancellable) { mutex.withLock {
+      val next = when (result.outcome) {
+        WorkerStopOutcome.Complete -> if (!closed && retirement == Retirement.RECYCLE && claim.state.reservesCapacity)
+          WorkerState.Stopped else null
+        else -> WorkerState.CleanupPending(result.outcome, retirement)
       }
-      throw e
-    } catch (e: StatusException) {
-      recycleWorker(worker)
-      onWorkerStopped()
-      if (e.status.code == Status.Code.DEADLINE_EXCEEDED) {
-        log.warn("Worker ${worker.workerId} timed out after ${config.executionTimeout}")
-        throw RuntimeException("Worker execution timed out after ${config.executionTimeout}", e)
-      }
-      log.warn("Worker ${worker.workerId} failed to execute", e)
-      throw e
-    } catch (e: Exception) {
-      log.warn("Worker ${worker.workerId} failed to execute", e)
-      recycleWorker(worker)
-      onWorkerStopped()
-      throw e
-    }
+      publish(claim, next)
+    } }
+    return result
+  }
 
-    val payload = checkResponse(response)
-    command.done()
-    log.debug("Worker ${worker.workerId} executed command")
-    return payload
+  private enum class Completion { REUSE, RECYCLE, DISCARD }
+
+  private suspend fun finish(lease: Claim, completion: Completion): RetirementResult? = withContext(NonCancellable) {
+    val claim = mutex.withLock {
+      if (lease.worker !in workers || lease.worker.state !== lease.state) null
+      else claim(lease.worker, WorkerState.Finishing(true))
+    } ?: return@withContext null
+    var cleanup: Throwable? = null
+    if (completion == Completion.REUSE) {
+      try { claim.worker.paths.cleanup() } catch (error: Throwable) { cleanup = error }
+      if (cleanup == null) {
+        val reused = mutex.withLock {
+          if (closed) false else { publish(claim, WorkerState.Idle()); true }
+        }
+        if (reused) return@withContext null
+      }
+    }
+    val retirement = if (completion == Completion.DISCARD || cleanup != null) Retirement.DISCARD else Retirement.RECYCLE
+    val result = retire(claim, retirement)
+    if (cleanup == null) result else {
+      result.error?.let { if (it !== cleanup) cleanup.addSuppressed(it) }
+      RetirementResult(WorkerStopOutcome.CleanupPending(cleanup), result.memoryFailure)
+    }
+  }
+
+  suspend fun post(command: WorkerCommand, env: TaskEnvironment = NoopTaskEnvironment, affinityKey: String): ByteArray {
+    var retries = 0
+    while (true) {
+      val lease = acquire(env, affinityKey)
+      val worker = lease.worker
+      var completion = Completion.RECYCLE
+      var failure: Throwable? = null
+      var evidence: ExecutionEvidence? = null
+      try {
+        if (!worker.runtime.alive()) {
+          if (retries++ > config.workerCount) error("All workers are dead, giving up after ${retries - 1} retries")
+          continue
+        }
+        completion = Completion.DISCARD
+        worker.paths.cleanup()
+        completion = Completion.REUSE
+        val request = command.makeRequest(worker.paths.inputDir, worker.paths.outputDir)
+        val response = try {
+          worker.execute(request, config.executionTimeout)
+        } catch (error: Throwable) {
+          completion = Completion.RECYCLE
+          evidence = executionEvidence(worker, request, error)
+          throw error
+        }
+        if (response.hasFailure() && response.failure.reason == FailureReason.ALLOCATION_FAILED.name) completion = Completion.RECYCLE
+        val payload = checkResponse(response)
+        command.done()
+        return payload
+      } catch (error: Throwable) {
+        failure = error
+        if (error is CancellationException) completion = Completion.RECYCLE
+      } finally {
+        val result = finish(lease, completion)
+        val error = failure?.let { evidence?.diagnose(it, result?.memoryFailure, config.executionTimeout) ?: it }
+        val cleanup = result?.error
+        if (error != null) {
+          if (cleanup != null && cleanup !== error) error.addSuppressed(cleanup)
+          throw error
+        }
+        if (cleanup != null) throw cleanup
+      }
+    }
+  }
+
+  private data class ExecutionEvidence(val federate: Boolean, val stage: ExecutionStage, val alive: Boolean, val memory: WorkerMemoryLimitException?) {
+    fun diagnose(error: Throwable, stoppedMemory: WorkerMemoryLimitException?, timeout: Duration): Throwable {
+      if (error is CancellationException) return error
+      val memoryFailure = memory ?: stoppedMemory
+      if (federate) {
+        val reason = when {
+          memoryFailure != null -> FailureReason.WORKER_OOM_KILLED
+          Status.fromThrowable(error).code == Status.Code.DEADLINE_EXCEEDED -> FailureReason.EXECUTION_DEADLINE_EXCEEDED
+          alive -> FailureReason.WORKER_CONNECTION_LOST
+          else -> FailureReason.WORKER_EXIT_UNKNOWN
+        }
+        return ExecutionFailure(reason, stage, error)
+      }
+      if (memoryFailure != null) return memoryFailure
+      if (error is StatusException && error.status.code == Status.Code.DEADLINE_EXCEEDED) {
+        return RuntimeException("Worker execution timed out after $timeout", error)
+      }
+      return error
+    }
+  }
+
+  private fun executionEvidence(worker: WorkerEntry, request: ExecuteRequest, primary: Throwable): ExecutionEvidence {
+    fun <T> observe(fallback: T, action: () -> T): T = try { action() } catch (error: Throwable) {
+      if (error !== primary) primary.addSuppressed(error)
+      fallback
+    }
+    return ExecutionEvidence(request.commandType == CommandType.CT_FEDERATE, worker.lastStage,
+      observe(false) { worker.runtime.alive() }, observe(null) { worker.runtime.memoryFailure() })
   }
 
   private fun checkResponse(response: ExecuteResponse): ByteArray {
+    if (response.hasFailure()) {
+      val reason = FailureReason.entries.find { it.name == response.failure.reason } ?: FailureReason.UNKNOWN
+      val stage = ExecutionStage.entries.find { it.name == response.failure.stage } ?: ExecutionStage.UNKNOWN
+      throw ExecutionFailure(reason, stage, context = decodeFailureContext(response.failure.contextJson))
+    }
     if (response.error.isNotEmpty()) {
       throw RuntimeException("${SandboxError.WORKER_EXEC_PREFIX}${response.error}")
     }
@@ -330,59 +281,57 @@ class WorkerPool(
   }
 
   private suspend fun stopIdle() {
-    mutex.withLock {
-      val iter = idle.iterator()
-      while (iter.hasNext()) {
-        val worker = iter.next()
-        if (worker.idlePeriod() > config.idleTimeout) {
-          log.debug("Stopping idle worker ${worker.workerId}")
-          iter.remove()
-          stopped.addLast(worker.stop())
+    val snapshot = mutex.withLock { if (closed) emptyList() else workers.toList() }
+    for (worker in snapshot) {
+      currentCoroutineContext().ensureActive()
+      val action = mutex.withLock {
+        if (closed || worker !in workers) return@withLock null
+        when (val state = worker.state) {
+          is WorkerState.Idle -> if (Duration.between(state.since, Instant.now()) > config.idleTimeout)
+            claim(worker, WorkerState.Finishing(true)) to Retirement.RECYCLE else null
+          is WorkerState.CleanupPending -> if (!state.reservesCapacity)
+            claim(worker, WorkerState.Finishing(false)) to state.retirement else null
+          else -> null
         }
-      }
+      } ?: continue
+      retire(action.first, action.second).error?.let { log.warn("Failed to clean up worker", it) }
     }
   }
 
-  override fun close() = runBlocking {
-    log.info("Shutting down worker pool")
-    closed.set(true)
-    stopperJob?.cancelAndJoin()
-
-    // Startups in flight are in no collection, so the sweep below cannot reach them. Each one now
-    // either lands in `busy` and gets swept, or stops itself on seeing `closed`.
-    val drained = withTimeoutOrNull(STARTUP_DRAIN_TIMEOUT.toMillis()) {
-      while (mutex.withLock { starting } > 0) startupDone.receive()
-    }
-    if (drained == null) log.warn("Timed out draining in-flight worker startups; they stop themselves")
-
-    mutex.withLock {
-      log.info("Stopping ${idle.size} idle + ${busy.size} busy + ${stopped.size} stopped workers")
-      for (worker in idle) {
-        worker.stop()
+  override fun close(): Unit = runBlocking {
+    closeMutex.withLock {
+      mutex.withLock { closed = true; changed.complete(Unit) }
+      var failure: Throwable? = null
+      fun record(error: Throwable) {
+        if (failure == null) failure = error
+        else if (failure !== error) failure!!.addSuppressed(error)
       }
-      idle.clear()
-
-      for (worker in busy) {
-        worker.stop()
+      try {
+        stopperJob?.cancel()
+        try {
+          val drained = withTimeoutOrNull(DRAIN_TIMEOUT.toMillis()) {
+            stopperJob?.join()
+            while (true) {
+              val operations = mutex.withLock { workers.mapNotNull { it.state as? WorkerState.Operation } }
+              if (operations.isEmpty()) break
+              operations.forEach { it.completed.await() }
+            }
+          }
+          if (drained == null) log.warn("Timed out draining worker lifecycle operations; they retain cleanup ownership")
+        } catch (error: Throwable) { record(error) }
+        val snapshot = mutex.withLock { workers.toList() }
+        for (worker in snapshot) {
+          val claim = mutex.withLock {
+            if (worker !in workers || worker.state is WorkerState.Operation) null
+            else claim(worker, WorkerState.Finishing(worker.state.reservesCapacity))
+          } ?: continue
+          retire(claim, Retirement.DISCARD).error?.let(::record)
+        }
+      } finally {
+        try { transport?.close() } catch (error: Throwable) { record(error) }
+        finally { scope.cancel() }
       }
-      busy.clear()
-
-      for (sw in stopped) {
-        sw.stop()
-      }
-      stopped.clear()
-
-      totalWorkers = 0
+      failure?.let { throw it }
     }
-
-    freedSlot.close()
-    startupDone.close()
-
-    if (started.get()) {
-      transport.close()
-    }
-
-    scope.cancel()
-    log.info("Worker pool shut down")
   }
 }

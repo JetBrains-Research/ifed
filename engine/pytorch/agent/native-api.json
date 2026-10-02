@@ -1,0 +1,39 @@
+{
+  "callbacks": [
+    {
+      "name": "pytorch_stage_observer",
+      "returns": "void",
+      "args": [["stage", "string"], ["context", "pointer"]]
+    }
+  ],
+  "functions": [
+    {"name": "pytorch_agent_abi", "returns": "string", "args": []},
+    {"name": "pytorch_agent_torch_version", "returns": "string", "args": []},
+    {
+      "name": "pytorch_train",
+      "returns": "int",
+      "args": [
+        ["model_path", "string"],
+        ["config_path", "string"],
+        ["input_state_path", "string"],
+        ["dataset_dir", "string"],
+        ["output_state_path", "string"],
+        ["device", "string"],
+        ["progress", "int"],
+        ["allow_cpu_fallback", "int"]
+      ]
+    },
+    {"name": "get_last_training_error", "returns": "string", "args": []},
+    {"name": "get_last_training_reason", "returns": "string", "args": []},
+    {"name": "get_last_training_context", "returns": "string", "args": []},
+    {"name": "get_last_training_warnings", "returns": "string", "args": []},
+    {"name": "get_last_training_stage", "returns": "string", "args": []},
+    {
+      "name": "pytorch_set_stage_observer",
+      "returns": "void",
+      "args": [["observer", "pytorch_stage_observer"], ["context", "pointer"]]
+    },
+    {"name": "pytorch_gpu_device", "returns": "string", "args": []},
+    {"name": "pytorch_gpu_device_name", "returns": "string", "args": []}
+  ]
+}

@@ -60,7 +60,7 @@ abstract class AbstractProcessIsolationTest {
     isolation.setup()
     isolation.use { isolation ->
       val command = isolation.java(listOf("-jar", "worker.jar"))
-      assertContains(command, "-Xmx2048m")
+      assertContains(command, "-Xmx512m")
       assertContains(command, "-XX:ActiveProcessorCount=4")
     }
   }

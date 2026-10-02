@@ -240,7 +240,7 @@ class DeclaredDatasetWriterTest {
 
     assertNull(delegate.written[0]["pixel"])
     assertNull(delegate.written[1]["pixel"])
-    assertEquals(200, delegate.written[2]["pixel"])
+    assertEquals(200.toUByte(), delegate.written[2]["pixel"])
   }
 
   @Test
@@ -343,7 +343,7 @@ class DeclaredDatasetWriterTest {
       .use { it.write(mapOf("half" to 1.5, "small" to 7L)) }
 
     assertEquals(1.5f, delegate.written.single()["half"])
-    assertEquals(7, delegate.written.single()["small"])
+    assertEquals(7.toByte(), delegate.written.single()["small"])
   }
 
   @Test

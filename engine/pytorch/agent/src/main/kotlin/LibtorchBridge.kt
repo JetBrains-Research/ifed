@@ -1,5 +1,7 @@
 package org.jetbrains.ifed.engine.pytorch.agent
 
+import org.jetbrains.ifed.engine.api.common.*
+import java.util.function.Consumer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.common.std.Platform
@@ -22,6 +24,7 @@ class LibtorchBridge private constructor() {
       val libFile = nativeLibDir.resolve("libpytorch_agent_bridge-${np.id}.${np.libExt}") // todo: rename to pytorch_agent_jni
       // RPATH ($ORIGIN / @loader_path) resolves transitive libtorch deps from this dir.
       System.load(libFile.toString())
+      NativeCompatibility.verify(NativeBridge::abi, NativeBridge::torchVersion)
 
       log.info("Loaded libtorch bridge from: $libFile")
       LibtorchBridge()
@@ -39,30 +42,14 @@ class LibtorchBridge private constructor() {
         log.debug("Could not ensure /proc/cpuinfo: ${e.message}")
       }
     }
-
-    @JvmStatic
-    private external fun nativeTrain(
-      modelPath: String,
-      configPath: String,
-      inputStatePath: String,
-      datasetDir: String,
-      outputStatePath: String,
-      device: String,
-    ): Int
-
-    @JvmStatic
-    private external fun nativeGpuDevice(): String
-
-    @JvmStatic
-    private external fun nativeGpuDeviceName(): String
   }
 
   fun isGpuAvailable(): Boolean = detectDevice() != "cpu"
 
-  fun gpuDeviceName(): String = nativeGpuDeviceName()
+  fun gpuDeviceName(): String = NativeBridge.gpuDeviceName()
 
   /** Returns "cuda" if CUDA is available, "mps" if MPS is available, "cpu" otherwise. */
-  fun detectDevice(): String = nativeGpuDevice()
+  fun detectDevice(): String = NativeBridge.gpuDevice()
 
   fun train(
     modelPath: String,
@@ -71,7 +58,17 @@ class LibtorchBridge private constructor() {
     datasetDir: String,
     outputStatePath: String,
     device: String = "cpu",
+    allowCpuFallback: Boolean = false,
   ) {
-    nativeTrain(modelPath, configPath, inputStatePath, datasetDir, outputStatePath, device)
+    var stage = ExecutionStage.UNKNOWN
+    val reason = NativeBridge.train(modelPath, configPath, inputStatePath, datasetDir, outputStatePath, device, allowCpuFallback, Consumer {
+      stage = ExecutionStage.entries.find { stage -> stage.name == it } ?: ExecutionStage.UNKNOWN
+      ExecutionProgress.report(stage)
+    })
+    if (reason == null) decodeWarnings(NativeBridge.warnings()).forEach(ExecutionWarnings::report)
+    if (reason != null) {
+      throw ExecutionFailure(FailureReason.entries.find { it.name == reason } ?: FailureReason.UNKNOWN, stage,
+        context = decodeFailureContext(NativeBridge.failureContext()))
+    }
   }
 }

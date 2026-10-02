@@ -1,7 +1,9 @@
 package org.jetbrains.ifed.agent.core
 
 import io.mockk.*
+import org.jetbrains.ifed.common.serialize.jsonMapper
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
@@ -25,8 +27,12 @@ import org.jetbrains.ifed.population.VersionRange
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
+import java.io.IOException
 import java.nio.file.Path
 import java.time.Duration
+import org.jetbrains.ifed.engine.api.common.*
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -36,6 +42,40 @@ import kotlin.time.Duration.Companion.seconds
  * populates fields from the task, and still writes a [TaskEvent] of type FAILURE.
  */
 class AgentRuntimeErrorReportingTest {
+
+  @ParameterizedTest
+  @ValueSource(strings = ["PLAN_DOWNLOAD", "INPUT_STATE_DOWNLOAD"])
+  fun `download reports retain operation and retries and prevent repeating the iteration`(stageName: String) = runTest {
+    val stage = ExecutionStage.valueOf(stageName)
+    val task = createTestTask("download")
+    val assigner = mockk<AssignerClient>(relaxed = true)
+    val executor = mockk<TaskExecutor>(relaxed = true)
+    val history = mockk<TaskHistory>(relaxed = true)
+    val nextPoll = CompletableDeferred<Unit>()
+    var polls = 0
+    var failed = false
+    coEvery { assigner.assign(any()) } coAnswers {
+      if (++polls <= 2) AgentAssignment("agent", listOf(task))
+      else { nextPoll.complete(Unit); delay(1000); AgentAssignment("agent", emptyList()) }
+    }
+    coEvery { history.hasFailure(task.iterationId) } coAnswers { failed }
+    coEvery { history.append(any()) } coAnswers { failed = true }
+    val cause = org.jetbrains.ifed.artifactStorage.api.StorageRetriesExhaustedException(
+      org.jetbrains.ifed.artifactStorage.factory.HttpStorageException(503, "PRIVATE_URL PRIVATE_BODY PRIVATE_TOKEN"))
+    coEvery { executor.execute(task, any(), any()) } throws ArtifactTransferFailure(stage, cause)
+    val reports = captureReports(assigner)
+    val runtime = createRuntime(assigner, executor, history)
+    runtime.start()
+    try { nextPoll.await() } finally { runtime.stop() }
+    coVerify(exactly = 1) { executor.execute(task, any(), any()) }
+    val report = reports.single()
+    assertEquals(ErrorPhase.DOWNLOAD, report.phase)
+    assertEquals(stage, report.stage)
+    assertEquals(FailureReason.ARTIFACT_STORAGE_UNAVAILABLE, report.reason)
+    assertEquals(ErrorCategory.NETWORK, report.category)
+    assertEquals(true, report.context?.retriesExhausted)
+    assertTrue(!jsonMapper().writeValueAsString(report).contains("PRIVATE_"))
+  }
 
   @TempDir
   lateinit var tempDir: Path
@@ -170,7 +210,7 @@ class AgentRuntimeErrorReportingTest {
       }
       val capturedReports = captureReports(assigner)
       coEvery { executor.start() } just Runs
-      coEvery { executor.execute(task, any()) } returns resultPath
+      coEvery { executor.execute(task, any()) } returns resultOwner(resultPath)
       coEvery { assigner.propose(any()) } throws RuntimeException("propose error")
       coEvery { history.append(match { it.type == TaskEventType.FAILURE }) } coAnswers {
         proposeDone.complete(Unit)
@@ -216,7 +256,7 @@ class AgentRuntimeErrorReportingTest {
       }
       val capturedReports = captureReports(assigner)
       coEvery { executor.start() } just Runs
-      coEvery { executor.execute(uploadTask, any()) } returns resultPath
+      coEvery { executor.execute(uploadTask, any()) } returns resultOwner(resultPath)
       coEvery { assigner.propose(any()) } returns AgentProposalDecision(
         agentId = "agent-upl",
         iterationId = uploadTask.iterationId,
@@ -235,6 +275,9 @@ class AgentRuntimeErrorReportingTest {
       assertTrue(capturedReports.isNotEmpty(), "Expected at least one error report")
       val report = capturedReports.first()
       assertEquals(ErrorPhase.UPLOAD, report.phase)
+      assertEquals(ExecutionStage.RESULT_UPLOAD, report.stage)
+      assertEquals(FailureReason.ARTIFACT_LOCAL_IO_FAILED, report.reason)
+      assertEquals(ErrorCategory.ARTIFACT_STORAGE, report.category)
       assertEquals("task-upload", report.taskId)
     }
 
@@ -260,7 +303,7 @@ class AgentRuntimeErrorReportingTest {
       }
       val capturedReports = captureReports(assigner)
       coEvery { executor.start() } just Runs
-      coEvery { executor.execute(task, any()) } returns resultPath
+      coEvery { executor.execute(task, any()) } returns resultOwner(resultPath)
       coEvery { assigner.propose(any()) } returns AgentProposalDecision(
         agentId = "agent-sub",
         iterationId = task.iterationId,
@@ -284,6 +327,68 @@ class AgentRuntimeErrorReportingTest {
     }
 
   // ---- TaskEvent FAILURE is still written ------------------------------
+
+  @ParameterizedTest
+  @ValueSource(strings = ["history", "history-and-report", "cancellation"])
+  fun `history errors do not replace the task diagnostic or swallow cancellation`(scenario: String) =
+    runTest(timeout = 60.seconds) {
+      val assigner = mockk<AssignerClient>()
+      val executor = mockk<TaskExecutor>()
+      val history = mockk<TaskHistory>(relaxed = true)
+      val nextPoll = CompletableDeferred<Unit>()
+      val task = createTestTask("history-error")
+      val context = FailureContext(null, listOf(FieldObservation(
+        DiagnosticField(DiagnosticSubject.SOURCE_OUTPUT, null, "x"), null,
+        TensorDescription(DiagnosticType.FLOAT32, listOf(0L)))))
+
+      var assignCalls = 0
+      coEvery { assigner.assign(any()) } coAnswers {
+        if (++assignCalls == 1) AgentAssignment("agent-history", listOf(task))
+        else {
+          nextPoll.complete(Unit)
+          delay(1000)
+          AgentAssignment("agent-history", emptyList())
+        }
+      }
+      val reports = mutableListOf<AgentAbort>()
+      coEvery { assigner.abort(any()) } coAnswers {
+        reports.addAll(firstArg<AgentAbortBatch>().entries)
+        if (scenario == "history-and-report") throw IOException("private-report-error")
+      }
+      coEvery { executor.start() } just Runs
+      coEvery { executor.execute(task, any()) } throws ExecutionFailure(
+        FailureReason.SOURCE_EMPTY, ExecutionStage.SOURCE_PREPARATION,
+        IllegalStateException("private-task-error"), context)
+      coEvery { history.append(any()) } throws if (scenario == "cancellation") {
+        CancellationException("cancelled")
+      } else {
+        IOException("private-history-error")
+      }
+
+      val runtime = createRuntime(assigner = assigner, executor = executor, history = history)
+      runtime.start()
+      try {
+        nextPoll.await()
+      } finally {
+        runtime.stop()
+      }
+
+      coVerify(exactly = 1) { history.append(match { it.type == TaskEventType.FAILURE }) }
+      coVerify(exactly = 1) { executor.execute(task, any()) }
+      if (scenario == "cancellation") {
+        coVerify(exactly = 0) { assigner.abort(any()) }
+      } else {
+        coVerify(exactly = 1) { assigner.abort(any()) }
+        val report = reports.single()
+        assertEquals(task.iterationId, report.iterationId)
+        assertEquals(ErrorPhase.FEDERATE, report.phase)
+        assertEquals(ErrorCategory.INVALID_CONFIG, report.category)
+        assertEquals(FailureReason.SOURCE_EMPTY, report.reason)
+        assertEquals(ExecutionStage.SOURCE_PREPARATION, report.stage)
+        assertEquals(context, report.context)
+        assertTrue(!jsonMapper().writeValueAsString(report).contains("private-"))
+      }
+    }
 
   @Test
   fun `recordFailure on FEDERATE still writes TaskEvent of type FAILURE`() =
@@ -336,6 +441,8 @@ class AgentRuntimeErrorReportingTest {
       val task = createTestTask(taskId = "task-sanit")
       // Use a sensitive message to prove it is never embedded in the report.
       val rawMessage = "cannot read file /home/alice/secret.txt"
+      val context = FailureContext(SourceLocation("plan.py", "source", 12), listOf(FieldObservation(
+        DiagnosticField(DiagnosticSubject.SOURCE_OUTPUT, null, "x"), null, TensorDescription(DiagnosticType.FLOAT32, listOf(123, 4)))))
 
       var assignCallCount = 0
       coEvery { assigner.assign(any()) } coAnswers {
@@ -345,7 +452,8 @@ class AgentRuntimeErrorReportingTest {
       }
       val capturedReports = captureReports(assigner)
       coEvery { executor.start() } just Runs
-      coEvery { executor.execute(task, any()) } throws RuntimeException(rawMessage)
+      coEvery { executor.execute(task, any()) } throws ExecutionFailure(
+        FailureReason.SOURCE_ROW_COUNT_MISMATCH, ExecutionStage.SOURCE_PREPARATION, RuntimeException(rawMessage), context)
       coEvery { history.append(match { it.type == TaskEventType.FAILURE }) } coAnswers {
         done.complete(Unit)
       }
@@ -358,8 +466,11 @@ class AgentRuntimeErrorReportingTest {
 
       assertTrue(capturedReports.isNotEmpty())
       val report = capturedReports.first()
-      // Unclassified RuntimeException stays UNKNOWN regardless of phase.
-      assertEquals(ErrorCategory.UNKNOWN, report.category)
+      assertEquals(ErrorCategory.INVALID_CONFIG, report.category)
+      assertEquals(FailureReason.SOURCE_ROW_COUNT_MISMATCH, report.reason)
+      assertEquals(ExecutionStage.SOURCE_PREPARATION, report.stage)
+      assertEquals(context, report.context)
+      assertTrue(!jsonMapper().writeValueAsString(AgentAbortBatch(listOf(report))).contains(rawMessage))
       // The data class has no `message` field — compile-time guarantee via signature below.
       val fieldNames = AgentAbort::class.java.declaredFields.map { it.name }.toSet()
       assertTrue("message" !in fieldNames, "AgentAbort must not contain a `message` field")

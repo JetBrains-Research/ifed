@@ -75,7 +75,8 @@ HUGE_ONLY_PREFIXES='[
 
 # Inputs consumed by the SDK suite or its native build, independent of JVM test gates.
 SDK_PREFIXES='[
-  "engine/pytorch/python", "engine/pytorch/agent/src/main/cpp",
+  "engine/pytorch/python", "engine/pytorch/agent/src/main/cpp", "engine/pytorch/agent/src/main/rust",
+  "engine/pytorch/agent/src/test/cpp",
   "engine/pytorch/agent/CMakeLists.txt", "engine/pytorch/agent/build.gradle.kts",
   "examples", "tool/src/main/resources/templates/pytorch",
   "buildSrc", "build.gradle.kts", "settings.gradle.kts", "gradle.properties",

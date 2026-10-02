@@ -1,9 +1,16 @@
 package org.jetbrains.ifed.driver.core
 
+import org.jetbrains.ifed.assigner.api.http.WarningCount
+import org.jetbrains.ifed.assigner.api.http.mergeWarningCounts
+
 import io.temporal.common.SearchAttributeUpdate
 import io.temporal.workflow.Async
 import io.temporal.workflow.Promise
 import io.temporal.workflow.Workflow
+import org.jetbrains.ifed.engine.api.common.ExecutionStage
+import org.jetbrains.ifed.engine.api.common.FailureReason
+import org.jetbrains.ifed.assigner.api.http.FailureCount
+import org.jetbrains.ifed.assigner.api.http.mergeFailureCounts
 import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactPaths
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
@@ -41,6 +48,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   }
 
   private val proposalQueue = Workflow.newWorkflowQueue<AgentProposal>(Int.MAX_VALUE)
+  private var warningCounts = emptyList<WarningCount>()
   private val submissionQueue = Workflow.newWorkflowQueue<AgentSubmission>(Int.MAX_VALUE)
 
   private lateinit var iteration: WorkflowIteration
@@ -79,6 +87,10 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
       val proposalLimit = expected - submissions.size
       val proposals = collectProposals(proposalLimit)
       submissions += collectSubmissions(proposals)
+      warningCounts = mergeWarningCounts(submissions.values.flatMap {
+        it.warnings.orEmpty().distinct().map { warning -> WarningCount(warning, 1) }
+      })
+      signalParentErrorStats(computeStats())
       log.info(
         "Submissions collected: current=${submissions.size}, " +
           "target=$expected, iteration=$iterationId"
@@ -213,6 +225,10 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
       countsByPhase = countsByPhase,
       countsByCategory = countsByCategory,
       distinctAgentIds = distinctAgentIds,
+      warnings = warningCounts,
+      diagnostics = mergeFailureCounts(errorReports.map {
+        FailureCount.report(it.reason ?: FailureReason.UNKNOWN, it.stage ?: ExecutionStage.UNKNOWN, it.context)
+      }),
     )
   }
 

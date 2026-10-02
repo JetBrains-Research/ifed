@@ -175,10 +175,18 @@ def _import_entry(source: str, model_class):
 def build(model_class, analysis):
   _script_signature_dataclasses(model_class)
   dataset_methods, plain = _classify(model_class)
-  is_collect = analysis.config_json.get("flow", {}).get("kind") == "collect"
-  required = ["source", "load", "dump"] if is_collect else ["source", "loss", "load", "dump"]
+  flow_kind = analysis.config_json["flow"]["kind"]
+  is_collect = flow_kind == "collect"
+  required = ["source", "load", "dump"]
+  if not is_collect:
+    required.append("forward")
+  if flow_kind == "train":
+    required.append("loss")
+  if analysis.evaluate_present:
+    required.append("evaluate")
   for name in required:
-    if not hasattr(model_class, name):
+    method = getattr(model_class, name, None)
+    if not callable(method) or (name == "forward" and method is nn.Module.forward):
       raise ValueError(f"Model '{model_class.__name__}' must define '{name}()'")
 
   for attr in plain:

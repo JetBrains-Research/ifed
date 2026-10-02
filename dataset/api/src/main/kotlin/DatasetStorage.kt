@@ -4,6 +4,8 @@ import kotlinx.serialization.Serializable
 import java.security.MessageDigest
 import kotlin.time.Duration
 
+data class DatasetEnumValue(val name: String, val ordinal: Int)
+
 @JvmInline
 value class DatasetRecord(
   val fields: Map<String, Any?>

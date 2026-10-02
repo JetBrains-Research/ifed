@@ -23,6 +23,12 @@ data class DatasetYamlSpec(
 }
 
 private val SHORT_TYPE_MAP = mapOf(
+  "int8" to "kotlin.Byte",
+  "int16" to "kotlin.Short",
+  "uint8" to "kotlin.UByte",
+  "uint16" to "kotlin.UShort",
+  "uint32" to "kotlin.UInt",
+  "char" to "kotlin.Char",
   "int32" to "kotlin.Int",
   "int64" to "kotlin.Long",
   "float32" to "kotlin.Float",

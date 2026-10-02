@@ -23,6 +23,7 @@ _LOG = logging.getLogger(__name__)
 
 
 _SCHEMA_DTYPE_MAP = {
+  "uint8": torch.uint8,
   "float16": torch.float16, "float32": torch.float32, "float64": torch.float64,
   "int8": torch.int8, "int16": torch.int16, "int32": torch.int32, "int64": torch.int64,
   "bool": torch.bool, "categorical": torch.int64,
@@ -115,13 +116,14 @@ def _read_table(ds_name: str, parquet_path: str, transform):
   return table
 
 
-_INT_MAP = {'int8': torch.int8, 'int16': torch.int16, 'int32': torch.int32, 'int64': torch.int64}
+_INT_MAP = {'uint8': torch.uint8, 'uint16': torch.int32, 'uint32': torch.int64, 'int8': torch.int8, 'int16': torch.int16, 'int32': torch.int32, 'int64': torch.int64}
 _FLOAT_MAP = {'float': torch.float32, 'float16': torch.float16, 'halffloat': torch.float16,
               'double': torch.float64, 'float32': torch.float32, 'float64': torch.float64}
 
 # the field descriptor that declares a column at the width the file already carries
 _DECLARE = {
   torch.float16: "Float(bits=16)", torch.float32: "Float()", torch.float64: "Float(bits=64)",
+  torch.uint8: "Integer(bits=8, signed=False)",
   torch.int8: "Integer(bits=8)", torch.int16: "Integer(bits=16)",
   torch.int32: "Integer(bits=32)", torch.int64: "Integer()",
 }
@@ -173,6 +175,8 @@ def _parquet_tensors(ds_name: str, table, schema_dtypes: dict[str, torch.dtype])
     elif str(col.type) == 'bool':
       tensors[col_name] = _column_tensor(col, torch.bool, lambda v: bool(v) if v is not None else False)
     elif 'int' in str(col.type):
+      if str(col.type) == "uint64":
+        raise TypeError(f"dataset '{ds_name}' column '{col_name}': uint64 is unsupported")
       dtype = _INT_MAP.get(str(col.type), torch.int64)
       _check_dtype(ds_name, col_name, col.type, schema_dtypes.get(col_name), dtype)
       tensors[col_name] = _column_tensor(col, dtype, lambda v: int(v) if v is not None else 0)
@@ -272,19 +276,28 @@ def _in_memory_tensors(ds_name: str, source: list[dict] | dict, meta: _DatasetMe
 def _column_tensors(ds_name: str, columns: dict, count: int, meta: _DatasetMeta | None):
   tensors = {}
   string_col_names = []
+  null_col_names = []
   for name, values in columns.items():
     field = f"dataset '{ds_name}' column '{name}'"
     if len(values) != count:
       raise ValueError(f"{field}: must be present in every row")
     dtype = meta.dtypes.get(name) if meta else None
-    is_text = isinstance(values[0], str) and (dtype is None or name in meta.categoricals)
+    first = values[0]
+    if first is None:
+      first = next((value for value in values if value is not None), None)
+    is_text = isinstance(first, str) and (dtype is None or name in meta.categoricals)
     if is_text or (meta and name in meta.strings):
       if meta and meta.shapes.get(name, ()):
         raise ValueError(f"{field}: text requires scalar shape, got {meta.shapes[name]}")
       for index, value in enumerate(values):
-        if not isinstance(value, str):
+        if value is not None and not isinstance(value, str):
           raise TypeError(f"{field} row {index}: expected string, got {type(value).__name__}")
-      tensors[f"{name}.__offsets__"], tensors[f"{name}.__data__"] = _encode_string_column(values)
+      missing = [value is None for value in values]
+      if any(missing):
+        tensors[f"{name}.__null__"] = torch.tensor(missing, dtype=torch.bool)
+        null_col_names.append(name)
+      tensors[f"{name}.__offsets__"], tensors[f"{name}.__data__"] = _encode_string_column(
+        [value if value is not None else "" for value in values])
       string_col_names.append(name)
     elif dtype is not None:
       tensors[name] = _numeric_column(values, dtype, meta.shapes[name], field)
@@ -299,7 +312,7 @@ def _column_tensors(ds_name: str, columns: dict, count: int, meta: _DatasetMeta 
     else:
       column = torch.tensor(np.ascontiguousarray(values) if isinstance(values, np.ndarray) else values)
       tensors[name] = column.float() if column.is_floating_point() else column
-  return tensors, string_col_names
+  return tensors, string_col_names, null_col_names
 
 
 def _materialize_agent(agent_data: dict[str, list | dict], out_dir: str, meta_map: dict[str, _DatasetMeta] | None = None):
@@ -308,8 +321,8 @@ def _materialize_agent(agent_data: dict[str, list | dict], out_dir: str, meta_ma
     if not source:
       continue
     meta = (meta_map or {}).get(ds_name)
-    tensors, string_col_names = _in_memory_tensors(ds_name, source, meta)
-    metadata = _dataset_metadata(tensors, string_col_names, [], meta)
+    tensors, string_col_names, null_col_names = _in_memory_tensors(ds_name, source, meta)
+    metadata = _dataset_metadata(tensors, string_col_names, null_col_names, meta)
     save_file(tensors, os.path.join(out_dir, f"{ds_name}.safetensors"), metadata=metadata)
 
 
@@ -326,8 +339,7 @@ def dataset_columns(
     table = _read_table(ds_name, os.fspath(source), getattr(source, "transform", None))
     tensors, string_col_names, null_col_names = _parquet_tensors(ds_name, table, meta.dtypes)
   else:
-    tensors, string_col_names = _in_memory_tensors(ds_name, source, meta)
-    null_col_names = []
+    tensors, string_col_names, null_col_names = _in_memory_tensors(ds_name, source, meta)
   return tensors, _dataset_metadata(tensors, string_col_names, null_col_names, meta)
 
 
@@ -389,19 +401,24 @@ def _local_progress(progress, phase, iteration, total, agents, received=0):
 
 
 def _run_agents(model_pt, config_json, agent_state_path, agent_dirs, work_dir, device,
-                progress, iteration, total):
+                progress, iteration, total, allow_cpu_fallback=False):
   agent_result_paths = []
+  warning_reports = []
+  from ifed._warnings import warning_counts
   for a, ds_dir in enumerate(agent_dirs):
     _local_progress(progress, "Federate", iteration, total, len(agent_dirs), a)
     result_path = os.path.join(work_dir, f"agent_result_{a}.pt")
-    agent_train(
+    execution_warnings = agent_train(
       model_path=model_pt,
       config_path=config_json,
       input_state_path=agent_state_path,
       dataset_dir=ds_dir,
       output_state_path=result_path,
       device=device,
+      allow_cpu_fallback=allow_cpu_fallback,
     )
+    warning_reports.extend({"warning": warning, "count": 1} for warning in execution_warnings or [])
+    progress.update("Federate", warnings=warning_counts(warning_reports))
     agent_result_paths.append(result_path)
     _local_progress(progress, "Federate", iteration, total, len(agent_dirs), a + 1)
   return agent_result_paths
@@ -429,11 +446,15 @@ def play_agent(task_dir: str, agent_state, dataset: tuple[str, list], *, device:
   with progress.operation():
     try:
       progress.update("Compiling")
+      allow_cpu_fallback = device == "auto"
       device = _resolve_device(device)
       plan_path = os.path.abspath(task_dir)
       work_dir = tempfile.mkdtemp(prefix="ifed-play-agent-")
 
       model_pt, config_json, server_dir, _ = _compile(plan_path, work_dir)
+      if not allow_cpu_fallback:
+        from ifed.compiler.device_compatibility import validate_local
+        validate_local(config_json, device)
 
       # the codec types the write from its own schema, so the caller's class identity is irrelevant
       agent_state_cls = type(agent_state)
@@ -447,15 +468,19 @@ def play_agent(task_dir: str, agent_state, dataset: tuple[str, list], *, device:
 
       result_path = os.path.join(work_dir, "agent_result.pt")
       progress.update("Federate")
-      agent_train(
+      execution_warnings = agent_train(
         model_path=model_pt,
         config_path=config_json,
         input_state_path=agent_state_path,
         dataset_dir=ds_dir,
         output_state_path=result_path,
         device=device,
+        allow_cpu_fallback=allow_cpu_fallback,
       )
 
+      from ifed._warnings import warning_counts
+      progress.update("Federate", warnings=warning_counts([
+        {"warning": warning, "count": 1} for warning in execution_warnings or []]))
       result = load_state(result_path, type(agent_state))
       if (type(result) is not agent_state_cls
           and isinstance(agent_state_cls, type)
@@ -564,12 +589,16 @@ class Run:
     self._progress = progress_for(progress, title="Local task")
     self._iterations = iterations
     held_by = _agent_specs(agents)
+    self._allow_cpu_fallback = device == "auto"
     self.device = _resolve_device(device)
     os.makedirs(work_dir, exist_ok=True)
     self.work_dir = work_dir
     self.iteration = 0
     self._progress.update("Compiling")
     model_pt, config_json, server_dir, init_state = compile_fn(work_dir)
+    if not self._allow_cpu_fallback:
+      from ifed.compiler.device_compatibility import validate_local
+      validate_local(config_json, self.device)
     self._progress.update("Preparing datasets")
     self._model_pt = model_pt
     self._config_json = config_json
@@ -613,7 +642,7 @@ class Run:
 
     agent_result_paths = _run_agents(
       self._model_pt, self._config_json, agent_state_path, self._agent_dirs, self.work_dir,
-      self.device, self._progress, self.iteration + 1, self._iterations,
+      self.device, self._progress, self.iteration + 1, self._iterations, self._allow_cpu_fallback,
     )
 
     _local_progress(self._progress, "Aggregate", self.iteration + 1, self._iterations, self.agents, self.agents)

@@ -3,6 +3,9 @@ package org.jetbrains.ifed.agent.core
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.LoggerContext
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.classic.filter.ThresholdFilter
+import ch.qos.logback.core.read.ListAppender
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.assigner.api.http.*
 import org.junit.jupiter.api.AfterEach
@@ -12,6 +15,8 @@ import org.slf4j.LoggerFactory
 import org.slf4j.MDC
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.seconds
 
 class LogbackRemoteAppenderTest {
@@ -56,6 +61,68 @@ class LogbackRemoteAppenderTest {
     MDC.put(RemoteLogSink.MDC_TASK_ID, taskId)
     MDC.put(RemoteLogSink.MDC_POPULATION, population)
     iterationId?.let { MDC.put(RemoteLogSink.MDC_ITERATION_ID, it) }
+  }
+
+  @Test
+  fun `closing installation restores levels and removes only its own filters`() {
+    val context = LoggerContext()
+    try {
+      val root = context.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME).apply { level = Level.INFO }
+      val logger = context.getLogger(RemoteLogSharing.IFED_LOGGER_NAME)
+      val console = ListAppender<ILoggingEvent>().apply { this.context = context; start() }
+      val existing = ThresholdFilter().apply { setLevel("TRACE"); start() }
+      console.addFilter(existing)
+      logger.addAppender(console)
+
+      for (previous in listOf(null, Level.WARN, Level.TRACE)) {
+        logger.level = previous
+        val installation = LogbackRemoteAppender.install(root, RemoteLogSink(fakeAssigner), "DEBUG")
+        val remote = root.iteratorForAppenders().asSequence().filterIsInstance<LogbackRemoteAppender>().single()
+        try {
+          assertEquals(if (previous == Level.TRACE) Level.TRACE else Level.DEBUG, logger.level)
+          assertEquals(if (previous == Level.TRACE) 1 else 2, console.copyOfAttachedFiltersList.size)
+          val addedByHost = ThresholdFilter().apply { setLevel("DEBUG"); start() }
+          console.addFilter(addedByHost)
+          installation.close()
+
+          assertEquals(previous, logger.level)
+          assertEquals(listOf(existing, addedByHost), console.copyOfAttachedFiltersList)
+          assertFalse(remote.isStarted)
+          assertFalse(root.isAttached(remote))
+          console.clearAllFilters()
+          console.addFilter(existing)
+          addedByHost.stop()
+
+          LogbackRemoteAppender.install(root, RemoteLogSink(fakeAssigner), "DEBUG").use {
+            installation.close()
+            assertEquals(if (previous == Level.TRACE) Level.TRACE else Level.DEBUG, logger.level)
+            assertEquals(1, root.iteratorForAppenders().asSequence().count())
+          }
+          assertEquals(previous, logger.level)
+          assertEquals(listOf(existing), console.copyOfAttachedFiltersList)
+        } finally {
+          installation.close()
+        }
+      }
+    } finally {
+      context.stop()
+    }
+  }
+
+  @Test
+  fun `closing installation preserves a later host level change`() {
+    val context = LoggerContext()
+    try {
+      val root = context.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME).apply { level = Level.INFO }
+      val logger = context.getLogger(RemoteLogSharing.IFED_LOGGER_NAME)
+      assertNull(logger.level)
+      LogbackRemoteAppender.install(root, RemoteLogSink(fakeAssigner), "DEBUG").use {
+        logger.level = Level.ERROR
+      }
+      assertEquals(Level.ERROR, logger.level)
+    } finally {
+      context.stop()
+    }
   }
 
   @Test

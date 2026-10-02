@@ -1,9 +1,12 @@
 package org.jetbrains.ifed.agent.core
 
+import org.jetbrains.ifed.engine.api.common.ExecutionWarning
+
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.slf4j.MDCContext
+import org.jetbrains.ifed.engine.api.common.*
 import org.jetbrains.ifed.agent.api.AgentApi
 import org.jetbrains.ifed.agent.api.AgentStatus
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
@@ -25,6 +28,7 @@ import org.jetbrains.ifed.dataset.common.DeclaredDatasetWriterImpl
 import org.jetbrains.ifed.dataset.common.inheriting
 import org.jetbrains.ifed.dataset.common.TypedDatasetWriterImpl
 import org.jetbrains.ifed.dataset.common.shortTypeName
+import org.jetbrains.ifed.dataset.common.datasetFieldTypesMatch
 import org.jetbrains.ifed.population.Version
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory.getLogger
@@ -34,7 +38,6 @@ import java.nio.file.Path
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.io.path.deleteIfExists
 import kotlin.reflect.KClass
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -83,6 +86,7 @@ class AgentRuntime(
   // Set when the assigner was unreachable at creation, so dependencies and engines are still unresolved.
   // The loop retries it before its first round; dataset writing never waits for it.
   private val bootstrap: (suspend () -> Capabilities)? = null,
+  private val logSharing: AutoCloseable? = null,
 ) : AgentApi {
   companion object {
     private const val EMPTY_RESPONSE_GUARD_MS = 1000L
@@ -155,8 +159,7 @@ class AgentRuntime(
   override fun start() {
     datasets.list().forEach { datasets.openToWrite(it).close() }
     bg.launch {
-      awaitBootstrap()
-      executor.start()
+      awaitStartup()
       var failures = 0
       while (currentCoroutineContext().isActive) {
         try {
@@ -188,30 +191,30 @@ class AgentRuntime(
     }
   }
 
-  // Waits for what create() could not finish: an assigner outage leaves the dependencies the engines
-  // need unresolved. Rounds are pointless until it lands — every task would be filtered out by
-  // capabilities nothing has proven — but the datasets the collectors write are local and unaffected.
-  private suspend fun awaitBootstrap() {
-    val bootstrap = bootstrap ?: return
+  private suspend fun awaitStartup() = RemoteLogSharing.withBootstrapMdc(ctx.population) {
+    val resolved = bootstrap?.let { retryStartup("BOOTSTRAP", it) } ?: capabilities
+    retryStartup("EXECUTOR") { executor.start() }
+    capabilities = resolved
+  }
+
+  private suspend fun <T> retryStartup(stage: String, action: suspend () -> T): T {
     var failures = 0
-    RemoteLogSharing.withBootstrapMdc(ctx.population) {
-      while (true) {
-        try {
-          capabilities = bootstrap()
-          log.info("Engine bootstrap completed after {} failed attempt(s): {}", failures, capabilities.engine)
-          return@withBootstrapMdc
-        } catch (e: CancellationException) {
-          throw e
-        } catch (e: Exception) {
-          failures++
-          val retryIn = retryMillis(failures).milliseconds
-          // no stack: a retried outage repeats one failure per attempt, and its stack names ktor, not us
-          log.warn(
-            "Engine bootstrap failed [category={}, failures={}]: {}, retrying in {}",
-            ErrorClassifier.classify(e), failures, e.message ?: e::class.simpleName, retryIn,
-          )
-          delay(retryIn)
-        }
+    while (true) {
+      currentCoroutineContext().ensureActive()
+      try {
+        val result = action()
+        log.info("Agent startup stage {} completed after {} failed attempt(s)", stage, failures)
+        return result
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        failures++
+        val retryIn = retryMillis(failures).milliseconds
+        log.warn(
+          "Agent startup failed [stage={}, category={}, failures={}]: {}, retrying in {}",
+          stage, ErrorClassifier.classify(e), failures, e.message ?: e::class.simpleName, retryIn,
+        )
+        delay(retryIn)
       }
     }
   }
@@ -245,12 +248,15 @@ class AgentRuntime(
   }
 
   override fun close() {
-    runBlocking { stop() }
-    submitStorageCache.values.forEach { it.close() }
-    submitStorageCache.clear()
-    history.close()
-    executor.close()
-    datasets.close()
+    closeResources(listOfNotNull(
+      AutoCloseable { runBlocking { stop() } },
+      AutoCloseable {
+        closeResources(submitStorageCache.entries.map { (spec, storage) ->
+          AutoCloseable { storage.close(); submitStorageCache.remove(spec, storage) }
+        })
+      },
+      history, executor, datasets, logSharing,
+    ))
   }
 
   private suspend fun round() {
@@ -272,50 +278,31 @@ class AgentRuntime(
             .toMap()
           launch {
             withTaskMdc(assignment.agentId, task) {
-              val executed = try {
-                executeTask(task, assignment.agentId, versions, datasetSlice)
-              } catch (e: CancellationException) {
-                throw e
-              } catch (e: Exception) {
-                val category = ErrorClassifier.classify(e)
-                log.warn("Failed to execute task ${task.taskId} [category=$category]: ", e)
-                recordFailure(task, assignment.agentId, ErrorPhase.FEDERATE, category)
-                return@withTaskMdc
-              }
-
-              val reviewed = try {
-                proposeResult(executed, assignment.agentId)
-              } catch (e: CancellationException) {
-                executed.path.deleteIfExists()
-                throw e
-              } catch (e: Exception) {
-                val category = ErrorClassifier.classify(e)
-                log.warn("Failed to propose task ${executed.task.taskId} [category=$category]: ", e)
-                recordFailure(executed.task, assignment.agentId, ErrorPhase.PROPOSE, category)
-                executed.path.deleteIfExists()
-                return@withTaskMdc
-              }
-
+              var phase = ErrorPhase.FEDERATE
+              var completed = false
               try {
-                val submitted = try {
-                  submitResult(reviewed, assignment.agentId)
-                } catch (e: CancellationException) {
-                  throw e
-                } catch (e: UploadFailedException) {
-                  val category = ErrorClassifier.classify(e.cause ?: e)
-                  log.warn("Failed to upload task ${reviewed.task.taskId} [category=$category]: ", e)
-                  recordFailure(reviewed.task, assignment.agentId, ErrorPhase.UPLOAD, category)
-                  return@withTaskMdc
-                } catch (e: Exception) {
-                  val category = ErrorClassifier.classify(e)
-                  log.warn("Failed to submit task ${reviewed.task.taskId} [category=$category]: ", e)
-                  recordFailure(reviewed.task, assignment.agentId, ErrorPhase.SUBMIT, category)
-                  return@withTaskMdc
+                executeTask(task, assignment.agentId, versions, datasetSlice).use { result ->
+                  val resultSize = withContext(Dispatchers.IO) { Files.size(result.path) }
+                  log.debug("Execution complete, result: {} ({} bytes)", result.path.fileName, resultSize)
+                  val executed = TaskExecutionResult(task, assignment.agentId, result.path)
+                  phase = ErrorPhase.PROPOSE
+                  val reviewed = proposeResult(executed, assignment.agentId)
+                  phase = ErrorPhase.SUBMIT
+                  val submitted = submitResult(reviewed, assignment.agentId, result.warnings)
+                  submitted?.let { updateHistory(it) }
+                  completed = true
                 }
-                submitted?.let { updateHistory(submitted) }
-              } finally {
-                executed.path.deleteIfExists()
-                executed.path.parent?.toFile()?.delete()
+              } catch (error: CancellationException) {
+                throw error
+              } catch (error: Exception) {
+                if (completed) {
+                  log.warn("Failed to clean completed task {}", task.taskId, error)
+                } else {
+                  phase = (error as? ArtifactTransferFailure)?.phase ?: phase
+                  val category = ErrorClassifier.classify(error)
+                  log.warn("Task {} failed [phase={}, category={}]", task.taskId, phase, category, error)
+                  recordFailure(task, assignment.agentId, phase, category, error)
+                }
               }
             }
           }
@@ -431,17 +418,16 @@ class AgentRuntime(
     descriptor.copy(fields = emptyMap(), truncated = true)
 
   private fun resolveDatasets(policies: List<DataAvailabilityPolicy>): Map<String, List<String>> {
+    if (policies.isEmpty()) return emptyMap()
+    val available = datasets.list()
     return policies.associate { policy ->
-      val requiredVersion = policy.version
-      val requiredFields = policy.fields.keys
-      val versions =
-        if (requiredVersion != null) listOf(requiredVersion)
-        else if (requiredFields.isEmpty()) emptyList()
-        else {
-          datasets.list()
-            .filter { it.id.name == policy.dataset && it.fields.keys.containsAll(requiredFields) }
-            .map { it.id.version }
-        }
+      val versions = available.filter { dataset ->
+        dataset.id.name == policy.dataset &&
+          (policy.version == null || dataset.id.version == policy.version) &&
+          policy.fields.all { (name, required) ->
+            dataset.fields[name]?.let { actual -> datasetFieldTypesMatch(required, actual) } == true
+          }
+      }.map { it.id.version }
 
       if (versions.isEmpty()) {
         log.debug("No compatible versions for dataset '{}' with fields {}", policy.dataset, policy.fields)
@@ -507,7 +493,7 @@ class AgentRuntime(
     sessionId: String,
     datasets: Map<String, List<String>>,
     datasetSlice: Map<String, Int>,
-  ): TaskExecutionResult {
+  ): TaskResult {
     log.info("Agent executes task: task=${task.taskId}, session=$sessionId")
     log.debug(
       "Task details: engine={}, iteration={}, population={}",
@@ -516,10 +502,7 @@ class AgentRuntime(
       task.population.name
     )
     log.debug("Datasets: {}", datasets.map { (name, versions) -> "$name[${versions.size} versions]" })
-    val resultPath = executor.execute(task, datasets, datasetSlice)
-    val resultSize = withContext(Dispatchers.IO) { Files.size(resultPath) }
-    log.debug("Execution complete, result: {} ({} bytes)", resultPath.fileName, resultSize)
-    return TaskExecutionResult(task, sessionId, resultPath)
+    return executor.execute(task, datasets, datasetSlice)
   }
 
   private suspend fun proposeResult(proposedResult: TaskExecutionResult, sessionId: String): TaskReviewedResult {
@@ -538,22 +521,18 @@ class AgentRuntime(
     return TaskReviewedResult(proposedResult.task, proposedResult.agentId, decision.upload, proposedResult.path)
   }
 
-  private suspend fun submitResult(reviewedResult: TaskReviewedResult, sessionId: String): TaskSubmittedResult? {
+  private suspend fun submitResult(reviewedResult: TaskReviewedResult, sessionId: String, warnings: List<ExecutionWarning>): TaskSubmittedResult? {
     if (reviewedResult.upload == null) {
       log.info("Agent result declined: task=${reviewedResult.task.taskId}, session=$sessionId")
       return null
     }
 
     log.info("Agent result accepted: task=${reviewedResult.task.taskId}, session=$sessionId")
-    val storageSpec = reviewedResult.upload.storage.withOverride(ctx.storageOverride)
-    val storage = submitStorageCache.computeIfAbsent(storageSpec) { createArtifactStorage(it) }
     log.debug("Uploading to: ${reviewedResult.upload.path}")
-    val uploaded = try {
+    val uploaded = artifactTransfer(ExecutionStage.RESULT_UPLOAD) {
+      val storageSpec = reviewedResult.upload.storage.withOverride(ctx.storageOverride)
+      val storage = submitStorageCache.computeIfAbsent(storageSpec) { createArtifactStorage(it) }
       storage.upload(reviewedResult.path, reviewedResult.upload.path)
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
-      throw UploadFailedException(e)
     }
     log.info("Agent result uploaded: task=${reviewedResult.task.taskId}, session=$sessionId")
     log.debug("Upload checksum: ${uploaded.checksum}")
@@ -562,14 +541,13 @@ class AgentRuntime(
         agentId = reviewedResult.agentId,
         iterationId = reviewedResult.task.iterationId,
         checksum = uploaded.checksum,
+        warnings = warnings,
       )
     )
 
     log.info("Agent result submitted: task=${reviewedResult.task.taskId}, session=$sessionId, ok=$submissionOk")
     return if (submissionOk) TaskSubmittedResult(reviewedResult.task) else null
   }
-
-  private class UploadFailedException(cause: Throwable) : RuntimeException(cause.message, cause)
 
   private suspend fun updateHistory(result: TaskSubmittedResult) {
     history.append(
@@ -582,15 +560,22 @@ class AgentRuntime(
     )
   }
 
-  private suspend fun recordFailure(task: AgentTask, agentId: String, phase: ErrorPhase, category: ErrorCategory) {
-    history.append(
-      TaskEvent(
-        taskId = task.taskId,
-        iterationNumber = task.iterationNumber,
-        iterationId = task.iterationId,
-        type = TaskEventType.FAILURE,
+  private suspend fun recordFailure(task: AgentTask, agentId: String, phase: ErrorPhase, category: ErrorCategory, failure: Throwable) {
+    val diagnostic = failure.diagnosedFailure()
+    try {
+      history.append(
+        TaskEvent(
+          taskId = task.taskId,
+          iterationNumber = task.iterationNumber,
+          iterationId = task.iterationId,
+          type = TaskEventType.FAILURE,
+        )
       )
-    )
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      log.warn("Failed to record task {} failure in local history", task.taskId, e)
+    }
     val report = AgentAbort(
       agentId = agentId,
       taskId = task.taskId,
@@ -600,6 +585,9 @@ class AgentRuntime(
       phase = phase,
       category = category,
       timestamp = System.currentTimeMillis(),
+      reason = diagnostic?.reason ?: FailureReason.UNKNOWN,
+      stage = diagnostic?.stage ?: ExecutionStage.UNKNOWN,
+      context = diagnostic?.context?.takeIf { it.valid() }?.canonical(),
     )
     try {
       assigner.abort(AgentAbortBatch(listOf(report)))

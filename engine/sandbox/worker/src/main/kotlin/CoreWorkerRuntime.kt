@@ -4,9 +4,11 @@ import io.grpc.*
 import io.grpc.ForwardingServerCall.SimpleForwardingServerCall
 import io.grpc.netty.NettyServerBuilder
 import io.netty.channel.unix.DomainSocketAddress
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.engine.api.server.LaunchConfig
+import org.jetbrains.ifed.engine.sandbox.api.WorkerCleanupException
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntime
 import org.jetbrains.ifed.engine.sandbox.common.WorkerTransport
 import org.jetbrains.ifed.sandbox.SandboxEngineGrpcKt
@@ -50,7 +52,7 @@ class CoreWorkerRuntime(
 
   override suspend fun start(launch: LaunchConfig): Path = withContext(Dispatchers.IO) {
     if (server != null) return@withContext socketPath
-    val newTransport = WorkerTransport()
+    val newTransport = WorkerTransport().also { transport = it }
     try {
       Files.deleteIfExists(socketPath)
       server = NettyServerBuilder.forAddress(DomainSocketAddress(socketPath.toFile()))
@@ -60,20 +62,19 @@ class CoreWorkerRuntime(
         .addService(service)
         .intercept(ExceptionTransmittingInterceptor)
         .build()
-        .start()
+      checkNotNull(server).start()
       Files.setPosixFilePermissions(socketPath, PosixFilePermissions.fromString("rw-------"))
       log.info("Started on Unix socket: $socketPath")
       transport = newTransport
       socketPath
     } catch (e: Exception) {
       log.error("Failed to start: ${e.message}", e)
-      newTransport.close()
-      Files.deleteIfExists(socketPath)
+      try { stop() } catch (cleanup: Throwable) { if (cleanup !== e) e.addSuppressed(cleanup) }
       throw e
     }
   }
 
-  override suspend fun stop(): Unit = withContext(Dispatchers.IO) {
+  override suspend fun stop(): Unit = withContext(NonCancellable + Dispatchers.IO) {
     val running = server
     if (running != null) {
       log.info("Shutting down grpc server")
@@ -88,16 +89,18 @@ class CoreWorkerRuntime(
         running.shutdownNow()
       }
 
+      check(running.awaitTermination(2, TimeUnit.SECONDS)) { "Worker service termination could not be confirmed" }
       log.info("Grpc server stopped")
       server = null
     }
 
     log.info("Stopping transport")
-    transport?.close()
     try {
+      transport?.close()
+      transport = null
       Files.deleteIfExists(socketPath)
-    } catch (e: Exception) {
-      log.warn("Error deleting socket file: ${e.message}")
+    } catch (e: Throwable) {
+      throw WorkerCleanupException(e)
     }
 
     log.info("Runtime stopped")

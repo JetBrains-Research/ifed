@@ -27,7 +27,7 @@ from ifed.config import (
 from ifed.builder.hooks import (
   _asis, _collect_dump_template, _collect_load_template, _collect_source_template,
   _named_forward_template, _tabular_forward_template, _permute, _source_template, _template_dump, _template_eval,
-  _template_load, _template_loss, _template_no_loss, _template_track,
+  _template_load, _template_loss, _template_track,
   _template_track_update,
 )
 from ifed.builder import local as _local
@@ -414,7 +414,6 @@ def build_evaluate(*, net: torch.nn.Module,
       "source", _source_template(len(datasets), shape, bound, target, name), injected, annotations,
     ),
     "forward": _install("forward", forward(bound, unwrap)),
-    "loss": _install("loss", _template_no_loss),
     "_track": _install(
       "_track",
       _template_track_update if hasattr(type(metrics), "update") else _template_track,

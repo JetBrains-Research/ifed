@@ -86,6 +86,7 @@ for tier in "${TIERS[@]}"; do
   case "$tier" in
     huge) run_huge ;;
     sdk) phase "Python SDK tests" make -C engine/pytorch/python build-native sync test ;;
+    tiny) phase "Kotlin tests (tiny)" ./gradlew :buildSrc:test test -Pifed.tier=tiny ;;
     *) phase "Kotlin tests ($tier)" ./gradlew test "-Pifed.tier=$tier" ;;
   esac
 done

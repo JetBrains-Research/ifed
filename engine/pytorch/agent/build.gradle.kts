@@ -1,4 +1,5 @@
 import org.gradle.internal.os.OperatingSystem
+import buildsrc.convention.PytorchDependencies
 import java.security.MessageDigest
 
 plugins {
@@ -6,6 +7,9 @@ plugins {
 }
 
 val cppSrc = layout.projectDirectory.dir("src/main/cpp")
+val tokenizerRustSources = fileTree("src/main/rust") {
+  include("Cargo.toml", "Cargo.lock", "src/**/*.rs")
+}
 val nativeOutDir = layout.buildDirectory.dir("native-libs")
 val preparedNativeDir = providers.gradleProperty("ifed.prebuiltNativeDir")
   .orElse(providers.environmentVariable("IFED_PREBUILT_NATIVE_DIR")).orNull?.takeIf { it.isNotBlank() }
@@ -19,7 +23,7 @@ val libtorchVariant: String = (findProperty("libtorchVariant") as? String)
   ?: System.getenv("LIBTORCH_VARIANT")
   ?: "cpu"
 
-val libtorchVersion = "2.14.0"
+val libtorchVersion = PytorchDependencies.version(rootDir)
 
 // Outside build/, so `clean` keeps it and CI can cache it; version-scoped so a bump re-downloads.
 val libtorchHome: String = System.getenv("IFED_LIBTORCH_DIR")?.takeIf { it.isNotBlank() }
@@ -193,6 +197,8 @@ val downloadLibtorch = if (libtorchUrl != null && preparedNativeDir == null) {
 val cmakeBuild = if (downloadLibtorch != null) {
   tasks.register<CmakeBuildTask>("cmakeBuild") {
     dependsOn(downloadLibtorch)
+    inputs.files(tokenizerRustSources).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(layout.projectDirectory.file("CMakeLists.txt"))
     sourceDir = cppSrc
     cmakeListsDir = layout.projectDirectory.asFile.absolutePath
     prefixPath = File(libtorchDir.get().asFile, "libtorch").absolutePath
@@ -233,12 +239,15 @@ val copyLibtorchDeps = if (preparedNativeDir != null) {
   tasks.register("copyLibtorchDeps")
 }
 
-// Hash inputs: every C++ source file (sorted by relative path), CMakeLists.txt,
-// the full set of libtorch download URLs (sorted). 8-char hex prefix of SHA-256.
+// Native sources, dependency locks, CMake, and libtorch URLs determine the bridge version.
 abstract class ComputeBridgeVersionTask : DefaultTask() {
   @get:InputDirectory
   @get:PathSensitive(PathSensitivity.RELATIVE)
   abstract val sourceDir: DirectoryProperty
+
+  @get:InputFiles
+  @get:PathSensitive(PathSensitivity.RELATIVE)
+  abstract val dependencySources: ConfigurableFileCollection
 
   @get:InputFile
   @get:PathSensitive(PathSensitivity.RELATIVE)
@@ -258,6 +267,7 @@ abstract class ComputeBridgeVersionTask : DefaultTask() {
       .filter { it.isFile }
       .sortedBy { it.relativeTo(srcDir).path }
       .forEach { digest.update(it.readBytes()) }
+    dependencySources.files.sortedBy { it.invariantSeparatorsPath }.forEach { digest.update(it.readBytes()) }
     digest.update(cmakeListsFile.get().asFile.readBytes())
     libtorchUrls.get().sorted().forEach { digest.update(it.toByteArray()) }
     val full = digest.digest().joinToString("") { b -> "%02x".format(b) }
@@ -268,15 +278,36 @@ abstract class ComputeBridgeVersionTask : DefaultTask() {
   }
 }
 
-// Auto-generated bridge-version.txt — emitted to <build>/generated-resources/
-// and consumed via the bridgeVersionElements configuration. Fast (just hashes
-// C++ source); deploy.sh invokes this to derive the deployment version.
+// Deployment and dependency resolution share this native source fingerprint.
 val computeBridgeVersion = tasks.register<ComputeBridgeVersionTask>("computeBridgeVersion") {
   sourceDir = cppSrc
+  dependencySources.from(tokenizerRustSources, layout.projectDirectory.file("src/main/java/NativeBridge.java"))
   cmakeListsFile = layout.projectDirectory.file("CMakeLists.txt")
   libtorchUrls = allLibtorchUrls
   outputFile = layout.buildDirectory.file("generated-resources/bridge-version.txt")
 }
+
+val nativeAbiIdentity = tasks.register("nativeAbiIdentity") {
+  val header = layout.projectDirectory.file("src/main/cpp/training_loop.h")
+  val java = layout.projectDirectory.file("src/main/java/NativeBridge.java")
+  val target = layout.buildDirectory.file("generated-native-abi/pytorch-native-abi.properties")
+  val torchVersion = libtorchVersion
+  inputs.files(header, java)
+  inputs.property("torchVersion", torchVersion)
+  outputs.file(target)
+  doLast {
+    fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes)
+      .joinToString("") { "%02x".format(it) }
+    val cAbi = sha256(header.asFile.readBytes())
+    val jniAbi = sha256((cAbi + java.asFile.readText()).toByteArray(Charsets.UTF_8))
+    target.get().asFile.apply {
+      parentFile.mkdirs()
+      writeText("abi=$jniAbi\ntorch=$torchVersion\n")
+    }
+  }
+}
+
+tasks.processResources { from(nativeAbiIdentity) }
 
 val bridgeVersionElements: Configuration by configurations.creating {
   isCanBeConsumed = true
@@ -380,10 +411,25 @@ artifacts {
 val nativeLibDir = nativeOutDir.get().asFile
 val tierNeedsVenv = extra["ifedTierNeedsVenv"] as Boolean
 val tierNeedsNative = extra["ifedTierNeedsNative"] as Boolean
+val testJniBoundary = if (cmakeBuild != null) {
+  val cmakeDir = layout.buildDirectory.dir("cmake-build").get().asFile
+  val buildJniBoundaryTest = tasks.register<Exec>("buildJniBoundaryTest") {
+    dependsOn(cmakeBuild)
+    commandLine("cmake", "--build", cmakeDir.absolutePath, "--target", "jni_boundary_test", "--config", "Release")
+  }
+  tasks.register<Exec>("testJniBoundary") {
+    dependsOn(buildJniBoundaryTest)
+    commandLine(cmakeDir.resolve("tests/jni_boundary_test").absolutePath)
+  }
+} else null
 tasks.test {
   if (tierNeedsNative && copyLibtorchDeps != null) dependsOn(copyLibtorchDeps)
+  if (tierNeedsNative && testJniBoundary != null) dependsOn(testJniBoundary)
   if (tierNeedsVenv) dependsOn(rootProject.tasks.named("setupPytorchVenv"))
   maxHeapSize = "4g"
+  jvmArgs("--add-opens", "java.base/java.lang=ALL-UNNAMED", "--add-opens", "java.base/java.lang.reflect=ALL-UNNAMED",
+    "--add-opens", "java.base/java.io=ALL-UNNAMED", "--add-opens", "java.base/java.nio=ALL-UNNAMED",
+    "--add-opens", "java.base/sun.nio.ch=ALL-UNNAMED", "--add-opens", "java.base/java.util=ALL-UNNAMED")
   jvmArgs("-Dpytorch.agent.bridge.path=${nativeLibDir.absolutePath}")
   systemProperty("pytorch.test.venv", rootProject.layout.buildDirectory.dir("pytorch-test-venv").get().asFile.absolutePath)
 }
@@ -402,4 +448,5 @@ dependencies {
   testImplementation(libs.junitJupiter)
   testImplementation(libs.kotlinCoroutinesTest)
   testImplementation(project(":common:safetensors"))
+  testImplementation(project(":dataset:chronicleQueue"))
 }

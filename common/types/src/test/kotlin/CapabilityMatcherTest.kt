@@ -5,6 +5,19 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
+class GpuBackendMatcherTest {
+  @Test
+  fun `explicit backend excludes other and unknown GPU backends`() {
+    val required = Requirements(gpu = true, gpuDevice = "cuda")
+    for (device in listOf("cuda", "mps", null)) {
+      val capabilities = Capabilities(hardware = HardwareCapabilities(gpu = true, gpuDevice = device))
+      kotlin.test.assertEquals(device == "cuda", CapabilityMatcher.matches(capabilities, required))
+      assertTrue(CapabilityMatcher.matches(capabilities, Requirements(gpu = true)))
+    }
+    assertFalse(CapabilityMatcher.matches(Capabilities(), Requirements(gpuDevice = "cuda")))
+  }
+}
+
 private fun caps(
   cpuCount: Int = 1,
   memoryMb: Int = 512,

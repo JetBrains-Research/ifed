@@ -48,7 +48,18 @@ class LinuxProcessIsolation(
 
   override fun java(args: List<String>) = listOf(
     "/bin/sh", scriptPath.toString(),
-  ) + config.jvmResourceFlags(tmpDir) + args
+  ) + config.jvmResourceFlags(tmpDir, memoryLimitEnforced = cgroupPath != null) + args
+
+  override fun oomKillCount(): Long? = try {
+    cgroupPath?.let { path ->
+      val local = path.resolve("memory.events.local")
+      val events = if (local.exists()) local else path.resolve("memory.events")
+      events.readText().lineSequence().map { it.trim().split(Regex("\\s+")) }
+        .firstOrNull { it.size == 2 && it[0] == "oom_kill" }?.get(1)?.toLongOrNull()?.takeIf { it >= 0 }
+    }
+  } catch (_: Exception) {
+    null
+  }
 
   override fun close() {
     cgroupPath?.let { path ->
@@ -71,9 +82,11 @@ class LinuxProcessIsolation(
     // Delegation was detected, so a failure here must propagate rather than degrade to pod-only limits.
     val cgroupDir = parent.resolve("ifed-worker-$workerId")
     Files.createDirectories(cgroupDir)
+    cgroupPath = cgroupDir
 
     val memoryBytes = config.memoryLimitMb.toLong() * 1024 * 1024
     cgroupDir.resolve("memory.max").writeText(memoryBytes.toString())
+    cgroupDir.resolve("memory.oom.group").writeText("1")
     val cpuQuotaUs = config.cpuLimit.toLong() * 100_000
     cgroupDir.resolve("cpu.max").writeText("$cpuQuotaUs 100000")
     if (config.pidsLimit > 0) {

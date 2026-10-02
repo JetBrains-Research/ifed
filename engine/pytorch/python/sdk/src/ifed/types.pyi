@@ -95,7 +95,7 @@ class StringColumn:
     """
     ...
   def hash(self) -> "IntegerColumn":
-    """FNV-1a hash of each string as int64. Use for join keys.
+    """FNV-1a hash of each string as int64; collisions are possible. Join on the original strings.
 
     Example::
 
@@ -132,12 +132,12 @@ class StringColumn:
     ...
 
 
-# --- Singular column types (single column, 1D data) ---
+# --- Singular column types (one named field with shape [N, ...]) ---
 
 class FloatColumn:
   """A single float column with optional null mask."""
   def tensor(self) -> torch.Tensor:
-    """Raw 1D float tensor.
+    """Field tensor with original shape [N, ...].
 
     Example::
 
@@ -153,7 +153,7 @@ class FloatColumn:
     """
     ...
   def is_null(self) -> torch.Tensor:
-    """Bool tensor: True where value is null/missing.
+    """[N] bool row mask: True where the field is null/missing.
 
     Example::
 
@@ -224,7 +224,7 @@ class FloatColumn:
 class IntegerColumn:
   """A single integer column with optional null mask."""
   def tensor(self) -> torch.Tensor:
-    """Raw 1D int64 tensor.
+    """Int64 field tensor with original shape [N, ...].
 
     Example::
 
@@ -240,7 +240,7 @@ class IntegerColumn:
     """
     ...
   def is_null(self) -> torch.Tensor:
-    """Bool tensor: True where null.
+    """[N] bool row mask: True where null.
 
     Example::
 
@@ -267,7 +267,7 @@ class IntegerColumn:
 class BooleanColumn:
   """A single boolean column with optional null mask."""
   def tensor(self) -> torch.Tensor:
-    """Raw 1D bool tensor.
+    """Boolean field tensor with original shape [N, ...].
 
     Example::
 
@@ -278,7 +278,7 @@ class BooleanColumn:
     """Number of rows."""
     ...
   def is_null(self) -> torch.Tensor:
-    """Bool tensor: True where null."""
+    """[N] bool row mask: True where null."""
     ...
   def name(self) -> str:
     """Column name."""
@@ -301,7 +301,7 @@ class BooleanColumn:
 class CategoricalColumn:
   """A single categorical column (int64 indices) with optional null mask."""
   def tensor(self) -> torch.Tensor:
-    """Raw 1D int64 tensor. 0=UNK, 1=NULL, 2+=known categories.
+    """Int64 field tensor with original shape [N, ...]. 0=UNK, 1=NULL, 2+=known categories.
 
     Example::
 
@@ -312,7 +312,7 @@ class CategoricalColumn:
     """Number of rows."""
     ...
   def is_null(self) -> torch.Tensor:
-    """Bool tensor: True where null."""
+    """[N] bool row mask: True where null."""
     ...
   def name(self) -> str:
     """Column name."""
@@ -323,12 +323,12 @@ class CategoricalColumn:
   def __str__(self) -> str: ...
 
 
-# --- Plural column types (multiple columns, 2D data) ---
+# --- Plural column types (ordered fields, materialized as [N, K]) ---
 
 class FloatColumns:
-  """All float columns stacked as [N, K] tensor."""
+  """Float fields retaining their original [N, ...] shapes."""
   def tensors(self) -> torch.Tensor:
-    """Stacked [N, K] float tensor.
+    """New float32 matrix [N, K]; K sums the flattened field widths.
 
     Example::
 
@@ -344,7 +344,7 @@ class FloatColumns:
     """
     ...
   def is_null(self) -> torch.Tensor:
-    """[N, K] bool tensor: True where null.
+    """[N, K] bool mask; row nulls repeat across each field’s components.
 
     Example::
 
@@ -352,7 +352,7 @@ class FloatColumns:
     """
     ...
   def names(self) -> List[str]:
-    """Column names, sorted alphabetically.
+    """Field names in collection order; dataset accessors start alphabetically.
 
     Example::
 
@@ -361,7 +361,7 @@ class FloatColumns:
     """
     ...
   def get(self, name: str) -> FloatColumn:
-    """Extract single column by name.
+    """Get a complete field with its original shape and [N] row null mask.
 
     Example::
 
@@ -369,7 +369,7 @@ class FloatColumns:
     """
     ...
   def select(self, columns: List[str]) -> "FloatColumns":
-    """Subset to named columns.
+    """Select unique field names in the requested order; [] retains N rows.
 
     Example::
 
@@ -385,7 +385,7 @@ class FloatColumns:
     """
     ...
   def concat(self, other: "FloatColumns") -> "FloatColumns":
-    """Concatenate columns from another FloatColumns. Same row count required.
+    """Append fields with the same row count; suffix overlaps with _right and reject remaining collisions.
 
     Example::
 
@@ -399,9 +399,9 @@ class FloatColumns:
 
 
 class IntegerColumns:
-  """All integer columns (non-categorical) stacked as [N, K] tensor."""
+  """Integer fields (non-categorical) retaining their original shapes."""
   def tensors(self) -> torch.Tensor:
-    """Stacked [N, K] float tensor (cast from int).
+    """New int64 matrix [N, K]; K sums the flattened field widths.
 
     Example::
 
@@ -412,13 +412,13 @@ class IntegerColumns:
     """Number of rows."""
     ...
   def is_null(self) -> torch.Tensor:
-    """[N, K] bool tensor: True where null."""
+    """[N, K] bool mask; row nulls repeat across each field’s components."""
     ...
   def names(self) -> List[str]:
-    """Column names, sorted alphabetically."""
+    """Field names in collection order; dataset accessors start alphabetically."""
     ...
   def get(self, name: str) -> IntegerColumn:
-    """Extract single column by name.
+    """Get a complete field with its original shape and [N] row null mask.
 
     Example::
 
@@ -426,7 +426,7 @@ class IntegerColumns:
     """
     ...
   def select(self, columns: List[str]) -> "IntegerColumns":
-    """Subset to named columns."""
+    """Select unique field names in the requested order; [] retains N rows."""
     ...
   def filter(self, mask: torch.Tensor) -> "IntegerColumns":
     """Filter rows by bool mask."""
@@ -446,24 +446,24 @@ class IntegerColumns:
 
 
 class BooleanColumns:
-  """All boolean columns stacked as [N, K] tensor."""
+  """Boolean fields retaining their original shapes."""
   def tensors(self) -> torch.Tensor:
-    """Stacked [N, K] bool tensor."""
+    """New bool matrix [N, K]; K sums the flattened field widths."""
     ...
   def len(self) -> int:
     """Number of rows."""
     ...
   def is_null(self) -> torch.Tensor:
-    """[N, K] bool tensor: True where null."""
+    """[N, K] bool mask; row nulls repeat across each field’s components."""
     ...
   def names(self) -> List[str]:
-    """Column names, sorted alphabetically."""
+    """Field names in collection order; dataset accessors start alphabetically."""
     ...
   def get(self, name: str) -> BooleanColumn:
-    """Extract single column by name."""
+    """Get a complete field with its original shape and [N] row null mask."""
     ...
   def select(self, columns: List[str]) -> "BooleanColumns":
-    """Subset to named columns."""
+    """Select unique field names in the requested order; [] retains N rows."""
     ...
   def filter(self, mask: torch.Tensor) -> "BooleanColumns":
     """Filter rows by bool mask."""
@@ -483,24 +483,24 @@ class BooleanColumns:
 
 
 class CategoricalColumns:
-  """All categorical columns stacked as [N, K] int64 tensor."""
+  """Categorical fields retaining their original shapes."""
   def tensors(self) -> torch.Tensor:
-    """Stacked [N, K] int64 tensor."""
+    """New int64 matrix [N, K]; K sums the flattened field widths."""
     ...
   def len(self) -> int:
     """Number of rows."""
     ...
   def is_null(self) -> torch.Tensor:
-    """[N, K] bool tensor: True where null."""
+    """[N, K] bool mask; row nulls repeat across each field’s components."""
     ...
   def names(self) -> List[str]:
-    """Column names, sorted alphabetically."""
+    """Field names in collection order; dataset accessors start alphabetically."""
     ...
   def get(self, name: str) -> CategoricalColumn:
-    """Extract single column by name."""
+    """Get a complete field with its original shape and [N] row null mask."""
     ...
   def select(self, columns: List[str]) -> "CategoricalColumns":
-    """Subset to named columns."""
+    """Select unique field names in the requested order; [] retains N rows."""
     ...
   def filter(self, mask: torch.Tensor) -> "CategoricalColumns":
     """Filter rows by bool mask."""
@@ -560,7 +560,7 @@ class _FieldDescriptor:
   name: str
 
 class Integer(_FieldDescriptor):
-  def __init__(self, *shape: int, bits: int = 64, tags: List[str] | None = None) -> None:
+  def __init__(self, *shape: int, bits: int = 64, signed: bool = True, tags: List[str] | None = None) -> None:
     """Integer field. bits: 8, 16, 32, or 64. shape: per-record dimensions. tags: user-defined labels.
 
     Example::
@@ -715,7 +715,7 @@ class Dataset:
     """
     ...
   def join(self: _D, other: "Dataset", on: str, how: str) -> _D:
-    """Join two datasets on a shared key column. how: inner/left/right/outer.
+    """Many-to-one join on a shared key; right non-null keys must be unique and nulls never match.
 
     Example::
 
@@ -723,7 +723,7 @@ class Dataset:
     """
     ...
   def join_on(self: _D, other: "Dataset", left_on: str, right_on: str, how: str) -> _D:
-    """Join on differently-named key columns.
+    """Many-to-one join retaining both differently-named keys; nulls never match.
 
     Example::
 

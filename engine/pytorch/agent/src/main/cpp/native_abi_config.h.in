@@ -1,0 +1,4 @@
+#pragma once
+
+#define IFED_C_ABI "@IFED_C_ABI@"
+#define IFED_JNI_ABI "@IFED_JNI_ABI@"

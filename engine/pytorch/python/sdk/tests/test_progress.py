@@ -84,14 +84,14 @@ def test_notebook_warning_counts_follow_links_and_survive_completion(notebook):
   view.identify("task-123", "https://example.test/task")
   view.update("Federate", iteration=1, warnings={"NETWORK": 1, "ENGINE_CRASH": 2, "TIMEOUT": 0})
   rendered = notebook.calls[-1][1]
-  assert rendered.index('>Task task-123</a>') < rendered.index('<summary>Warnings (3)</summary>')
+  assert rendered.index('>Task task-123</a>') < rendered.index('<summary><strong>Warnings</strong> (3)</summary>')
   assert rendered.index('ENGINE_CRASH: 2') < rendered.index('NETWORK: 1')
   assert 'TIMEOUT' not in rendered
   assert '<details class="ifed-progress-warnings">' in rendered
   display_id = view._renderer._display_id
   assert f'const key = "{display_id}"' in rendered
   view.update("Completed", finished=True)
-  assert '<summary>Warnings (3)</summary>' in notebook.calls[-1][1]
+  assert '<summary><strong>Warnings</strong> (3)</summary>' in notebook.calls[-1][1]
   assert f'const key = "{display_id}"' in notebook.calls[-1][1]
   view.update("Starting iteration", iteration=2)
   assert '<details' not in notebook.calls[-1][1]
@@ -120,8 +120,8 @@ def test_terminal_warning_rows_are_yellow_and_below_task_link(finished):
   rows = list(_terminal_view(snapshot, 3, finished).renderable.renderables)
   assert rows[-3].plain == "Task task-123"
   assert [(row.plain, row.style) for row in rows[-2:]] == [
-    ("ENGINE_CRASH: 1", "yellow"), ("NETWORK: 2", "yellow")]
-  assert 'ENGINE_CRASH: 1 · NETWORK: 2' in snapshot.text()
+    ("Warning: ENGINE_CRASH: 1", "yellow"), ("Warning: NETWORK: 2", "yellow")]
+  assert 'Warning: ENGINE_CRASH: 1 · Warning: NETWORK: 2' in snapshot.text()
 
 
 @pytest.mark.parametrize("message", ["Completed", "Iteration completed"])

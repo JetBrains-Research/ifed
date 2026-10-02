@@ -27,6 +27,15 @@ data class ArtifactReference(
 
 Checksums are validated on read. Mismatches throw `ChecksumMismatchException`, which `ErrorClassifier` maps to `CHECKSUM_FAILED`.
 
+## HTTP download timeouts
+
+HTTP downloads allow 30 seconds to connect, 60 seconds to receive response headers,
+and 60 seconds for each blocked body read. A body-read timeout closes the response
+stream and retries the whole download through the existing three-attempt policy.
+The agent reports `ARTIFACT_TIMEOUT`, with retry exhaustion when all attempts fail.
+There is no total download-duration limit: successful reads reset the timeout, and
+time the caller spends processing data between reads does not consume it.
+
 ## Selection
 
 Service config (env or `config.{env-type}.env`) selects the backend:

@@ -4,11 +4,11 @@
 
 ## Columns
 
-The snippets below are expressions inside a source function. Column objects are what you manipulate inside `source()`. Singular types wrap one column (1-D); plural types wrap several stacked as `[N, K]`. In every signature below, `self` is the column object you got from a getter like `raw.get_float("score")` or `raw.floats()`.
+The snippets below are expressions inside a source function. Column objects are what you manipulate inside `source()`. Singular types wrap one field with shape `[N, ...]`; plural types retain several named fields and materialize them as `[N, K]` on request. In every signature below, `self` is the column object you got from a getter like `raw.get_float("score")` or `raw.floats()`.
 
 ### Common single-column methods
 
-`FloatColumn`, `IntegerColumn`, `BooleanColumn`, and `CategoricalColumn` each expose the four methods below with identical behavior. `value` differs by type and is documented per type. (`StringColumn` is different — see its section.)
+`FloatColumn`, `IntegerColumn`, `BooleanColumn`, and `CategoricalColumn` each expose the four methods below with identical behavior. `tensor` differs by type and is documented per type. (`StringColumn` is different — see its section.)
 
 **`len(self) -> int`** — number of rows.
 
@@ -16,7 +16,7 @@ The snippets below are expressions inside a source function. Column objects are 
 n = raw.get_float("score").len()
 ```
 
-**`is_null(self) -> Tensor`** — bool mask, true where the value is null/missing.
+**`is_null(self) -> Tensor`** — `[N]` bool row mask, true where the field is null/missing, including vector and matrix fields.
 
 ```python
 valid = raw.filter(~raw.get_float("score").is_null())
@@ -36,7 +36,9 @@ raw.get_float("score").show()
 
 ### `FloatColumn`
 
-**`value(self) -> Tensor`** — the values as a 1-D float tensor.
+Reductions (`min`, `max`, `percentile`, `iqr`) consider all finite components of the field. A null row excludes every component in that row.
+
+**`tensor(self) -> Tensor`** — the float field tensor with its original `[N, ...]` shape.
 
 ```python
 x = raw.get_float("score").tensor()   # [N]
@@ -81,7 +83,7 @@ scaled = col.robust_scale(col.percentile(50.0), 1.0 / col.iqr(), 3.0)
 
 ### `IntegerColumn`
 
-**`value(self) -> Tensor`** — the values as a 1-D int64 tensor.
+**`tensor(self) -> Tensor`** — the integer field tensor with its original `[N, ...]` shape.
 
 ```python
 ages = raw.get_integer("age").tensor()
@@ -95,7 +97,7 @@ raw.get_integer("age").to_float().robust_scale(m, f, 3.0)
 
 ### `BooleanColumn`
 
-**`value(self) -> Tensor`** — the values as a 1-D bool tensor.
+**`tensor(self) -> Tensor`** — the boolean field tensor with its original `[N, ...]` shape.
 
 ```python
 active = raw.get_boolean("active").tensor()
@@ -109,7 +111,7 @@ feat = raw.get_boolean("active").to_signed().tensor().float()
 
 ### `CategoricalColumn`
 
-**`value(self) -> Tensor`** — the indices as a 1-D int64 tensor; `0`=UNK, `1`=NULL, `2+`=known categories.
+**`tensor(self) -> Tensor`** — the indices with their original `[N, ...]` shape; `0`=UNK, `1`=NULL, `2+`=known categories.
 
 ```python
 idx = raw.get_categorical("group").tensor()
@@ -125,13 +127,21 @@ String columns are not tensors and can't go into the training dict directly. Use
 n = raw.get_string("lang").len()
 ```
 
-**`get(self, i: int) -> str`** — the string at row `i`.
+**`get(self, i: int) -> Optional[str]`** — the string at row `i`, or `None` for a null/missing value. A valid empty string returns `""`.
 
 - `i` — the row index.
 
 ```python
 first = raw.get_string("lang").get(0)
+if first is not None:
+    length = len(first)
 ```
+
+**`is_null(self) -> Tensor`** — `[N]` bool row mask, true for null/missing strings.
+String columns retain this mask through dataset access, selection, filtering and
+joins. Unmatched outer-join rows are null. All four string predicates below return
+false for null rows, including comparisons with `""` and patterns that match empty
+strings.
 
 **`eq(self, value: str) -> Tensor`** — bool mask, true where the string equals `value`.
 
@@ -165,7 +175,7 @@ api = raw.get_string("path").starts_with("/api/")
 corp = raw.get_string("email").match(r"@company\.com$")
 ```
 
-**`unique(self, min_count: int = 1) -> List[str]`** — distinct non-empty values, returned **sorted lexicographically ascending** (sorted internally — you don't sort the result yourself). Build vocabularies with this; the lexicographic order makes the vocabulary deterministic across agents.
+**`unique(self, min_count: int = 1) -> List[str]`** — distinct non-null values (including `""`), returned **sorted lexicographically ascending** (sorted internally — you don't sort the result yourself). Build vocabularies with this; the lexicographic order makes the vocabulary deterministic across agents.
 
 - `min_count` — drop values occurring fewer than this many times.
 - **Returns** — the deterministic vocabulary list; pass it straight to `to_categorical`.
@@ -174,7 +184,7 @@ corp = raw.get_string("email").match(r"@company\.com$")
 vocab = raw.get_string("lang").unique(10)
 ```
 
-**`hash(self) -> IntegerColumn`** — FNV-1a int64 hash; use for join keys.
+**`hash(self) -> IntegerColumn`** — FNV-1a int64 hash, retaining the input null mask. Null rows have zero as their placeholder value; use `is_null()` to distinguish them. Collisions are possible; join on the original string column to preserve equality.
 
 ```python
 key = raw.get_string("request_id").hash()
@@ -182,7 +192,7 @@ key = raw.get_string("request_id").hash()
 
 **`to_categorical(self, vocab: List[str]) -> CategoricalColumn`** — encode to indices (`0`=UNK, `1`=NULL, `2+`=vocab).
 
-- `vocab` — the ordered list of known category strings.
+- `vocab` — the ordered list of known category strings. An empty string is a valid category if included; otherwise it becomes UNK. Only null/missing values become NULL.
 
 ```python
 cat = raw.get_string("lang").to_categorical(["Python", "Java", "Go"])
@@ -192,7 +202,7 @@ cat = raw.get_string("lang").to_categorical(["Python", "Java", "Go"])
 
 - `tok` — an `ifed.Tokenizer` (loaded in `__init__`).
 - `add_special_tokens` — `True` (default) applies the tokenizer.json post-processor (e.g. adds `[CLS]`/`[SEP]`); `False` omits them.
-- **Returns** — `(input_ids, attention_mask)`, both `[N, max_len]` int64. `input_ids` is pad-filled with `tok.pad_id()`; `attention_mask` is `1` for real tokens, `0` for padding. Sequences longer than `max_len` are right-truncated.
+- **Returns** — `(input_ids, attention_mask)`, both `[N, max_len]` int64. `input_ids` is pad-filled with `tok.pad_id()`; `attention_mask` is `1` for real tokens, `0` for padding. Truncation preserves enabled special tokens and follows the configured direction (right by default). Null rows are entirely padding with zero attention and no special tokens. Valid empty strings are encoded normally, including special tokens when enabled. Use the column’s `is_null()` mask if downstream code needs to distinguish nulls from empty inputs that produce no tokens.
 
 ```python
 input_ids, attention_mask = raw.get_string("text").tokenize(self.tok)
@@ -215,15 +225,19 @@ raw.get_string("lang").show()
 
 ### Plural column types
 
-`FloatColumns`, `IntegerColumns`, `BooleanColumns`, `CategoricalColumns` — multiple same-type columns stacked as `[N, K]`. Shared methods (`self` is the plural column object):
+`FloatColumns`, `IntegerColumns`, `BooleanColumns`, `CategoricalColumns` hold ordered fields of the same type. Each field retains its shape `[N, ...]` and its `[N]` row null mask. Selection, filtering, concatenation, and type conversions preserve field boundaries.
 
-**`values(self) -> Tensor`** — `[N, K]` stacked tensor (the common way to build a feature matrix).
+Shared methods (`self` is the plural column object):
+
+**`tensors(self) -> Tensor`** — materialize a new `[N, K]` feature matrix by flattening each field's dimensions after the row dimension and concatenating in field order. `K` is the total number of components, not the number of named fields. For example, a `[N, 2, 3]` field contributes six components and a scalar `[N]` field contributes one. Empty collections return `[N, 0]`; zero-row fields retain their component widths.
+
+Each call allocates a matrix. Mutating it does not change the fields. `get()` accesses the retained tensor without building that matrix; tensors can share storage with the source dataset when no dtype conversion was needed.
 
 ```python
 features = raw.floats().tensors()   # [N, K]
 ```
 
-**`names(self) -> List[str]`** — the column names (alphabetical).
+**`names(self) -> List[str]`** — field names in collection order. Dataset accessors start in alphabetical order; selection uses the requested order and concatenation appends right-hand fields.
 
 ```python
 cols = raw.floats().names()
@@ -235,7 +249,7 @@ cols = raw.floats().names()
 n = raw.floats().len()
 ```
 
-**`is_null(self) -> Tensor`** — `[N, K]` bool mask, true where each value is null/missing.
+**`is_null(self) -> Tensor`** — `[N, K]` bool mask matching `tensors()`, with each field’s row null mask repeated across its components.
 
 ```python
 missing = raw.floats().is_null()
@@ -247,7 +261,7 @@ missing = raw.floats().is_null()
 raw.floats().show()
 ```
 
-**`get(self, name: str) -> <single column>`** — extract one column by name.
+**`get(self, name: str) -> <single column>`** — extract the complete field by name. Its `tensor()` retains the original `[N, ...]` shape and `is_null()` returns `[N]`.
 
 - `name` — the column name to extract.
 
@@ -257,7 +271,7 @@ score = raw.floats().get("score")
 
 **`select(self, names: List[str]) -> <same plural type>`** — subset to the named columns, **in the given order**.
 
-- `names` — the column names to keep, in the desired output order.
+- `names` — unique field names to keep, in the desired output order. Duplicate names are rejected. An empty selection preserves the row count.
 
 ```python
 raw.floats().select(["latency", "speed"]).tensors()   # [N, 2]
@@ -275,7 +289,7 @@ Type-specific:
 
 **`concat(self, other: FloatColumns) -> FloatColumns`** (`FloatColumns` only) — append another `FloatColumns`.
 
-- `other` — another `FloatColumns` with the same row count.
+- `other` — another `FloatColumns` with the same row count. Right-hand names that also occur on the left receive `_right`. If the resulting names still collide, concatenation fails.
 
 ```python
 allf = raw.floats().concat(raw.integers().to_floats())
@@ -307,7 +321,7 @@ lang = raw.strings().get("lang")
 
 **`select(self, names: List[str]) -> StringColumns`** — subset to the named columns, in the given order.
 
-- `names` — the column names to keep, in the desired output order.
+- `names` — unique field names to keep, in the desired output order. Duplicate names are rejected. An empty selection preserves the row count.
 
 ```python
 subset = raw.strings().select(["lang", "editor"])
@@ -344,7 +358,7 @@ See the [text guide](../text.md) for builder usage.
 **`Tokenizer.from_file(path: str, max_len: int) -> Tokenizer`** — load a HuggingFace `tokenizer.json`. Call it in `__init__` and store it on the object that owns the source: the `source=` object under [`build_train`](../text.md), the model itself in a hand-written plan.
 
 - `path` — path to a `tokenizer.json`. The file is read when `from_file` is called. Prefer an absolute path or `Path(__file__).with_name("tokenizer.json")`.
-- `max_len` — fixed sequence length. `tokenize()` pads shorter sequences and right-truncates longer ones to this length.
+- `max_len` — fixed sequence length, including special tokens (1–65536). It overrides serialized length and padding-multiple settings. Truncation and padding follow their configured directions (right by default); truncation uses no overlapping windows. Configured padding uses its token and ID; otherwise `[PAD]` must exist in the vocabulary. A length too small for the enabled special tokens raises `TOKENIZER_CONFIG_INVALID` when encoding.
 - **Returns** — a native `torch.classes.ifed.Tokenizer`. The vocabulary is frozen at load time.
 
 ```python

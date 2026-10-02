@@ -76,9 +76,9 @@ Terms are listed in roughly conceptual order, not alphabetical.
 
 ## Errors
 
-**`ErrorCategory`** — Closed enum used for error reporting (`DATASET_UNAVAILABLE`, `ENGINE_CRASH`, `NETWORK`, `TIMEOUT`, `OUT_OF_MEMORY`, `SANDBOX_FAILURE`, `CHECKSUM_FAILED`, `INVALID_CONFIG`, `UNKNOWN`). See [error reporting](dev/error-reporting.md) and [troubleshooting](tasks/troubleshooting.md).
+**`ErrorCategory`** — Closed enum used for error reporting (`ARTIFACT_STORAGE`, `DATASET_UNAVAILABLE`, `ENGINE_CRASH`, `NETWORK`, `TIMEOUT`, `OUT_OF_MEMORY`, `SANDBOX_FAILURE`, `CHECKSUM_FAILED`, `INVALID_CONFIG`, `UNKNOWN`). See [error reporting](dev/error-reporting.md) and [troubleshooting](tasks/troubleshooting.md).
 
-**Phase** — Where the failure occurred: `FEDERATE`, `PROPOSE`, `UPLOAD`, `SUBMIT`.
+**Phase** — Where the failure occurred: `DOWNLOAD`, `FEDERATE`, `PROPOSE`, `UPLOAD`, `SUBMIT`.
 
 ## See also
 

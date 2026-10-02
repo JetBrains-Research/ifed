@@ -1,9 +1,11 @@
 package org.jetbrains.ifed.engine.pytorch.common
 
+import org.jetbrains.ifed.engine.api.common.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.dataset.api.DatasetReader
 import org.jetbrains.ifed.dataset.api.DatasetRecord
+import org.jetbrains.ifed.dataset.api.DatasetEnumValue
 import java.io.BufferedOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -29,6 +31,7 @@ data class FieldDescriptor(
   val dtype: DataType,
   val elementsPerRecord: Int = 1,
   val categorical: Boolean = false,
+  val shape: List<Int>? = null,
 ) {
   init {
     require(elementsPerRecord >= 1) { "elementsPerRecord must be >= 1" }
@@ -53,6 +56,10 @@ data class FieldDescriptor(
  */
 object DatasetMaterializer {
 
+  fun defaultLimitBytes(): Long = System.getProperty("ifed.worker.materializationLimitBytes")?.let {
+    requireNotNull(it.toLongOrNull()?.takeIf { bytes -> bytes > 0 }) { "Invalid materialization memory budget" }
+  } ?: (Runtime.getRuntime().maxMemory() / 2)
+
   /**
    * Materialize a DatasetReader into a safetensors file.
    * Returns the number of records written.
@@ -61,17 +68,19 @@ object DatasetMaterializer {
     reader: DatasetReader,
     schema: Map<String, FieldDescriptor>,
     outputPath: Path,
+    maxMemoryBytes: Long = defaultLimitBytes(),
+    datasetName: String? = null,
   ): Long = withContext(Dispatchers.IO) {
     require(schema.isNotEmpty()) { "schema must not be empty" }
-    val count = reader.count()
-    require(count <= Int.MAX_VALUE) { "Dataset too large: $count records exceeds Int.MAX_VALUE" }
-    val estimatedRecords = count.toInt()
+    val memory = MaterializationMemory(schema, maxMemoryBytes)
+    val estimatedRecords = memory.capacity(reader.count())
+    memory.checkAllocation(estimatedRecords)
     val sortedFields = schema.entries.sortedBy { it.key }
     Files.createDirectories(outputPath.parent)
 
     // Pre-allocate column arrays
     var columns = sortedFields.map { (_, desc) ->
-      val totalElements = estimatedRecords * desc.elementsPerRecord
+      val totalElements = memory.elements(estimatedRecords, desc)
       allocateColumn(desc.dtype, totalElements)
     }
     var capacity = estimatedRecords
@@ -82,42 +91,49 @@ object DatasetMaterializer {
     val indices = IntArray(sortedFields.size)
     var numRecords = 0L
     for (record in reader.iterate()) {
-      // Grow if iterate() yields more records than count() estimated
-      if (numRecords.toInt() >= capacity) {
-        capacity = maxOf(capacity * 2, 16)
+      if (numRecords >= memory.maxRecords) throw DatasetSizeLimitException()
+      // Growth accounts for old and new arrays being live together.
+      if (numRecords >= capacity) {
+        val nextCapacity = minOf(memory.maxRecords.toLong(), maxOf(capacity.toLong() * 2, 16)).toInt()
+        memory.checkAllocation(nextCapacity, growing = true)
+        capacity = nextCapacity
         columns = columns.mapIndexed { colIdx, col ->
-          resizeColumn(col, sortedFields[colIdx].value, capacity)
+          resizeColumn(col, memory.elements(capacity, sortedFields[colIdx].value))
         }
         for (colIdx in nullMasks.indices) nullMasks[colIdx] = nullMasks[colIdx]?.copyOf(capacity)
       }
       for ((colIdx, entry) in sortedFields.withIndex()) {
         val (name, desc) = entry
-        val values = fieldValues(record, name, desc)
-        if (values == null) {
-          // the value slot keeps the zero it was allocated with; the mask is what tells the plan
-          val mask = nullMasks[colIdx] ?: ByteArray(capacity).also { nullMasks[colIdx] = it }
-          mask[numRecords.toInt()] = 1
-          indices[colIdx] += desc.elementsPerRecord
-          continue
-        }
-        for (v in values) {
-          writeToColumn(columns[colIdx], indices[colIdx], desc.dtype, v, name)
-          indices[colIdx]++
+        try {
+          val values = fieldValues(record, name, desc)
+          if (values == null) {
+            // the value slot keeps the zero it was allocated with; the mask is what tells the plan
+            val mask = nullMasks[colIdx] ?: ByteArray(capacity).also { nullMasks[colIdx] = it }
+            mask[numRecords.toInt()] = 1
+            indices[colIdx] += desc.elementsPerRecord
+            continue
+          }
+          for (v in values) {
+            if (desc.dtype == DataType.STRING) memory.retainString(asString(v, name))
+            writeToColumn(columns[colIdx], indices[colIdx], desc.dtype, v, name)
+            indices[colIdx]++
+          }
+        } catch (e: IllegalArgumentException) {
+          if (e is DiagnosedFailure) throw e
+          val expectedShape = desc.shape?.map { it.toLong() }
+            ?: if (desc.elementsPerRecord == 1) emptyList() else listOf(desc.elementsPerRecord.toLong())
+          val observation = FieldObservation(DiagnosticField(DiagnosticSubject.DATASET_FIELD, datasetName, name),
+            TensorDescription(DiagnosticType.valueOf(desc.dtype.name), expectedShape), describeDiagnosticValue(record.fields[name]))
+          val context = FailureContext(null, listOf(observation))
+          if (!context.valid()) throw e
+          throw DatasetFieldFailure(context, ExecutionStage.DATASET_MATERIALIZATION, e)
         }
       }
       numRecords++
     }
 
-    // Trim if iterate() yielded fewer records than allocated
-    if (numRecords.toInt() != capacity) {
-      columns = columns.mapIndexed { colIdx, col ->
-        resizeColumn(col, sortedFields[colIdx].value, numRecords.toInt())
-      }
-      for (colIdx in nullMasks.indices) nullMasks[colIdx] = nullMasks[colIdx]?.copyOf(numRecords.toInt())
-    }
-
     // Write safetensors using actual record count
-    writeSafetensors(outputPath, numRecords, sortedFields, columns, nullMasks)
+    writeSafetensors(outputPath, numRecords, sortedFields, columns, nullMasks, memory)
     numRecords
   }
 
@@ -128,13 +144,14 @@ object DatasetMaterializer {
     records: List<DatasetRecord>,
     schema: Map<String, FieldDescriptor>,
     outputPath: Path,
+    maxMemoryBytes: Long = defaultLimitBytes(),
   ): Long {
     val reader = object : DatasetReader {
       override suspend fun count(): Long = records.size.toLong()
       override suspend fun iterate(): Sequence<DatasetRecord> = records.asSequence()
       override fun close() {}
     }
-    return materialize(reader, schema, outputPath)
+    return materialize(reader, schema, outputPath, maxMemoryBytes)
   }
 
   private fun allocateColumn(dtype: DataType, totalElements: Int): Any = when (dtype) {
@@ -147,8 +164,7 @@ object DatasetMaterializer {
     DataType.STRING -> arrayOfNulls<String>(totalElements)
   }
 
-  private fun resizeColumn(column: Any, desc: FieldDescriptor, newCapacity: Int): Any {
-    val newSize = newCapacity * desc.elementsPerRecord
+  private fun resizeColumn(column: Any, newSize: Int): Any {
     return when (column) {
       is FloatArray -> column.copyOf(newSize)
       is DoubleArray -> column.copyOf(newSize)
@@ -186,6 +202,7 @@ object DatasetMaterializer {
     sortedFields: List<Map.Entry<String, FieldDescriptor>>,
     columns: List<Any>,
     nullMasks: Array<ByteArray?>,
+    memory: MaterializationMemory,
   ) {
     val n = numRecords.toInt()
     val outputs = mutableListOf<OutputTensor>()
@@ -200,35 +217,34 @@ object DatasetMaterializer {
         stringColumns.add(name)
         @Suppress("UNCHECKED_CAST")
         val strings = column as Array<String?>
-        val encoded = ArrayList<ByteArray>(n)
         var totalBytes = 0L
         for (i in 0 until n) {
-          val bytes = (strings[i] ?: "").toByteArray(Charsets.UTF_8)
-          encoded.add(bytes)
-          totalBytes += bytes.size
+          val value = strings[i] ?: ""
+          memory.checkEncoding(value.length)
+          totalBytes = checkedSizeAdd(totalBytes, utf8Size(value))
         }
         outputs.add(
           OutputTensor("$name.__offsets__", DataType.INT64.safetensorsName, "[${numRecords + 1}]", (numRecords + 1) * DataType.INT64.byteSize) { out, scratch ->
             var offset = 0L
             scratch.clear(); scratch.putLong(offset); out.write(scratch.array(), 0, 8)
-            for (bytes in encoded) {
-              offset += bytes.size
+            for (i in 0 until n) {
+              offset = checkedSizeAdd(offset, utf8Size(strings[i] ?: ""))
               scratch.clear(); scratch.putLong(offset); out.write(scratch.array(), 0, 8)
             }
           },
         )
         outputs.add(
           OutputTensor("$name.__data__", DataType.UINT8.safetensorsName, "[$totalBytes]", totalBytes) { out, _ ->
-            for (bytes in encoded) out.write(bytes)
+            for (i in 0 until n) out.write((strings[i] ?: "").toByteArray(Charsets.UTF_8))
           },
         )
       } else {
         if (desc.categorical) categoricalColumns.add(name)
-        val nbytes = numRecords * desc.elementsPerRecord * desc.dtype.byteSize
+        val nbytes = checkedSizeMultiply(checkedSizeMultiply(numRecords, desc.elementsPerRecord.toLong()), desc.dtype.byteSize.toLong())
         val shape = if (desc.elementsPerRecord == 1) "[$numRecords]" else "[$numRecords,${desc.elementsPerRecord}]"
         outputs.add(
           OutputTensor(name, desc.dtype.safetensorsName, shape, nbytes) { out, scratch ->
-            writeNumericColumn(out, column, desc.dtype, scratch)
+            writeNumericColumn(out, column, desc.dtype, memory.elements(n, desc), scratch)
           },
         )
       }
@@ -262,9 +278,9 @@ object DatasetMaterializer {
       var dataOffset = 0L
       for (t in ordered) {
         headerEntries.add(
-          "\"${t.name}\":{\"dtype\":\"${t.safetensorsName}\",\"shape\":${t.shape},\"data_offsets\":[$dataOffset,${dataOffset + t.byteCount}]}",
+          "\"${t.name}\":{\"dtype\":\"${t.safetensorsName}\",\"shape\":${t.shape},\"data_offsets\":[$dataOffset,${checkedSizeAdd(dataOffset, t.byteCount)}]}",
         )
-        dataOffset += t.byteCount
+        dataOffset = checkedSizeAdd(dataOffset, t.byteCount)
       }
       val headerBytes = "{${headerEntries.joinToString(",")}}".toByteArray(Charsets.UTF_8)
 
@@ -316,29 +332,51 @@ object DatasetMaterializer {
     return list
   }
 
-  private fun writeNumericColumn(out: BufferedOutputStream, column: Any, dtype: DataType, scratch: ByteBuffer) {
+  private fun utf8Size(value: String): Long {
+    var bytes = 0L
+    var i = 0
+    while (i < value.length) {
+      val ch = value[i++]
+      bytes += when {
+        ch.code < 0x80 -> 1
+        ch.code < 0x800 -> 2
+        ch.isHighSurrogate() && i < value.length && value[i].isLowSurrogate() -> { i++; 4 }
+        ch.isSurrogate() -> 1
+        else -> 3
+      }
+    }
+    return bytes
+  }
+
+  private fun writeNumericColumn(out: BufferedOutputStream, column: Any, dtype: DataType, elements: Int, scratch: ByteBuffer) {
     when (dtype) {
-      DataType.FLOAT32 -> for (v in column as FloatArray) {
+      DataType.FLOAT32 -> for (i in 0 until elements) {
+        val v = (column as FloatArray)[i]
         scratch.clear(); scratch.putFloat(v); out.write(scratch.array(), 0, 4)
       }
 
-      DataType.FLOAT64 -> for (v in column as DoubleArray) {
+      DataType.FLOAT64 -> for (i in 0 until elements) {
+        val v = (column as DoubleArray)[i]
         scratch.clear(); scratch.putDouble(v); out.write(scratch.array(), 0, 8)
       }
 
-      DataType.FLOAT16, DataType.BFLOAT16, DataType.INT16 -> for (v in column as ShortArray) {
+      DataType.FLOAT16, DataType.BFLOAT16, DataType.INT16 -> for (i in 0 until elements) {
+        val v = (column as ShortArray)[i]
         scratch.clear(); scratch.putShort(v); out.write(scratch.array(), 0, 2)
       }
 
-      DataType.INT8, DataType.UINT8, DataType.BOOL -> for (v in column as ByteArray) {
+      DataType.INT8, DataType.UINT8, DataType.BOOL -> for (i in 0 until elements) {
+        val v = (column as ByteArray)[i]
         out.write(v.toInt())
       }
 
-      DataType.INT32 -> for (v in column as IntArray) {
+      DataType.INT32 -> for (i in 0 until elements) {
+        val v = (column as IntArray)[i]
         scratch.clear(); scratch.putInt(v); out.write(scratch.array(), 0, 4)
       }
 
-      DataType.INT64 -> for (v in column as LongArray) {
+      DataType.INT64 -> for (i in 0 until elements) {
+        val v = (column as LongArray)[i]
         scratch.clear(); scratch.putLong(v); out.write(scratch.array(), 0, 8)
       }
 
@@ -346,10 +384,18 @@ object DatasetMaterializer {
     }
   }
 
-  private fun asNumber(v: Any?, field: String): Number = v as? Number
-    ?: throw IllegalArgumentException(
+  private fun asNumber(v: Any?, field: String): Number = when (v) {
+    is Number -> v
+    is UByte -> v.toInt()
+    is UShort -> v.toInt()
+    is UInt -> v.toLong()
+    is Char -> v.code
+    is Enum<*> -> v.ordinal
+    is DatasetEnumValue -> v.ordinal
+    else -> throw IllegalArgumentException(
       "Field '$field': expected numeric, got ${v?.let { it::class.simpleName } ?: "null"}",
     )
+  }
 
   private fun asBoolean(v: Any?, field: String): Boolean = when (v) {
     is Boolean -> v

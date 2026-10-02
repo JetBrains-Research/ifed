@@ -35,6 +35,27 @@ Frozen parameters stay in the network supplied to agents, but are excluded from 
 
 [The custom-state example](../../../examples/pytorch-custom-state/README.md) demonstrates trainable policies and frozen references together.
 
+## Share weights between layers
+
+Tie weights before building the plan:
+
+```python
+net.decoder.weight = net.encoder.weight
+```
+
+IFED updates and transfers the shared parameter once, under the first name returned
+by `net.named_parameters()`. Both layers retain the same parameter across rounds.
+This works with FedAvg weights and FedSGD gradients, including shared submodules.
+Separate parameter objects remain separate, even when their values are equal or
+they share tensor storage.
+
+Returned parameters contain only canonical names. To restore them into the same
+tied network, use `load_state_dict(params, strict=False)` and check that missing
+keys are only the expected aliases or frozen parameters.
+
+The [text-session example](../../../examples/pytorch-text-session/README.md)
+shares a query-projection weight between two BERT encoder layers.
+
 ## Locate assets explicitly
 
 Use `Path(__file__).with_name(...)` in scripts, or an explicit asset directory in notebooks. Files loaded while constructing the network are read immediately, relative to the current working directory. Passing `input_dir=` later cannot change an earlier `torch.load` call.

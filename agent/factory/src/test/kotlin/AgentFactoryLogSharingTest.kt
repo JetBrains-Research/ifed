@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.agent.factory
 
 import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.Level
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -27,6 +28,7 @@ import java.nio.file.Path
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.test.assertFalse
 import kotlin.time.Duration.Companion.seconds
 
 /** Startup is the one window an operator cannot reach on a fleet host, so its logs must be shared too. */
@@ -63,6 +65,9 @@ class AgentFactoryLogSharingTest {
   private fun installedAppenders() =
     root().iteratorForAppenders().asSequence().filterIsInstance<LogbackRemoteAppender>().toList()
 
+  private val ifedLogger = LoggerFactory.getLogger("org.jetbrains.ifed") as Logger
+  private val previousLevel = ifedLogger.level
+
   @AfterEach
   fun tearDown() {
     MDC.clear()
@@ -70,6 +75,7 @@ class AgentFactoryLogSharingTest {
       it.stop()
       root().detachAppender(it)
     }
+    ifedLogger.level = previousLevel
   }
 
   @Test
@@ -92,6 +98,31 @@ class AgentFactoryLogSharingTest {
     } finally {
       agent.close()
     }
+    assertTrue(installedAppenders().isEmpty())
+  }
+
+  @Test
+  fun `closing and recreating an agent releases its log sharing`(@TempDir tempDir: Path) {
+    ifedLogger.level = Level.INFO
+    repeat(3) { generation ->
+      val agent = runBlocking {
+        AgentFactory.create(config(tempDir.resolve("cache")).copy(shareLogLevel = "DEBUG"))
+      }
+      val appender = installedAppenders().single()
+      try {
+        assertEquals(Level.DEBUG, ifedLogger.level)
+        MDC.put(RemoteLogSink.MDC_STAGE, RemoteLogSink.STAGE_BOOTSTRAP)
+        ifedLogger.debug("generation-$generation")
+      } finally {
+        MDC.clear()
+        agent.close()
+      }
+      assertTrue(installedAppenders().isEmpty())
+      assertFalse(appender.isStarted)
+      assertEquals(Level.INFO, ifedLogger.level)
+    }
+    val entries = batches.flatMap { it.entries }.map { it.message }.filter { it.startsWith("generation-") }
+    assertEquals(listOf("generation-0", "generation-1", "generation-2"), entries)
   }
 
   @Test
@@ -101,8 +132,10 @@ class AgentFactoryLogSharingTest {
     Files.createDirectories(cacheDir)
     Files.createFile(cacheDir.resolve("worker-logs"))
 
-    assertThrows<Exception> { runBlocking { AgentFactory.create(config(cacheDir)) } }
+    ifedLogger.level = Level.INFO
+    assertThrows<Exception> { runBlocking { AgentFactory.create(config(cacheDir).copy(shareLogLevel = "DEBUG")) } }
 
     assertEquals(emptyList(), installedAppenders(), "log sharing survived a failed create()")
+    assertEquals(Level.INFO, ifedLogger.level)
   }
 }

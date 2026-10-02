@@ -23,6 +23,7 @@ import kotlin.io.path.deleteRecursively
 import kotlin.io.path.exists
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.seconds
 
 @TestInstance(Lifecycle.PER_CLASS)
@@ -118,10 +119,16 @@ class SandboxAgentEngineDiagnosticTest {
   }
 
   @Test
-  fun `sandboxHeapMb is reported`() = runTest(timeout = 30.seconds) {
+  fun `sandbox memory budgets and enforcement are reported`() = runTest(timeout = 30.seconds) {
     val response = factory.diagnoseAll(diagDatasetName, diagDatasetVersion)
     assertNotNull(response.sandboxHeapMb)
     assertTrue(response.sandboxHeapMb!! > 0)
+    assertTrue(response.sandboxHeapMb!! <= 128)
+    assertEquals(512, response.sandboxMemoryLimitMb)
+    assertEquals(32, response.sandboxDirectMemoryMb)
+    assertEquals(64, response.sandboxMaterializationMb)
+    assertNotNull(response.sandboxMemoryLimitEnforced)
+    if (System.getProperty("os.name").startsWith("Mac")) assertEquals(false, response.sandboxMemoryLimitEnforced)
   }
 
   @Test

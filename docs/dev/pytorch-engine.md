@@ -32,19 +32,158 @@ Agent input/output state is distinct from server-only intermediate state. See th
 [PytorchAgentEngine](../../engine/pytorch/agent/src/main/kotlin/PytorchAgentEngine.kt) materializes datasets, extracts the agent bundle and invokes the [LibtorchBridge](../../engine/pytorch/agent/src/main/kotlin/LibtorchBridge.kt). The C++ [training loop](../../engine/pytorch/agent/src/main/cpp/training_loop.cpp):
 
 1. Loads the scripted model, selects the device and loads incoming agent state.
-2. Opens CPU dataset views and calls `source` once, then releases dataset resources when possible.
-3. Validates source row counts. Training/evaluation slice named tensors into batches and transfer batches to the execution device; collect flow proceeds to the contribution without forward/backward training.
+2. Opens CPU dataset views and calls `source` once, then releases the engine's dataset references. Unused columns and null masks can be freed before training; source outputs and model attributes retain any shared storage they still reference.
+3. Validates source row dimensions, counts and training/evaluation partition sizes. Training/evaluation slice named tensors into batches and transfer batches to the execution device; collect flow proceeds to the contribution without forward/backward training.
 4. Calls `dump` and serializes the outgoing state, excluding frozen parameters from parameter updates.
 
-Model parameters and registered buffers move to the execution device before source processing. Dataset views remain CPU-backed, so ordinary CPU attributes are required for preprocessing tensor state that interacts with those views. Network layers belong in the network, not a trainable source module.
+Training and evaluation require a nonempty source dictionary of tensors with a
+leading row dimension, equal row counts, and at least one row. Violations report
+`SOURCE_EMPTY`, `SOURCE_RANK_INVALID`, or `SOURCE_ROW_COUNT_MISMATCH` at
+`SOURCE_PREPARATION`, before optimizer creation. Configured holdout evaluation
+requires nonempty training and holdout partitions; otherwise the agent reports
+`INSUFFICIENT_ROWS_FOR_HOLDOUT`. These reports include bounded public source-field
+names, types and shapes, without tensor values. Empty collection output remains
+valid and proceeds to `dump()`.
+
+The native configuration reader accepts only positive integer batch sizes or `-1`
+(the SDK's `batch_size=None`), and training epochs in `1..INT_MAX`. Gradient-only
+training requires exactly one epoch. Invalid settings report
+`INVALID_CONFIGURATION`. Batch indexes use 64-bit arithmetic and advance to the
+clipped batch end, preventing overflow with large batch sizes.
+
+Evaluation and training with shuffling disabled copy non-contiguous dense tensors
+and device transfers directly from a row slice. Dense batch fields retain independent
+contiguous storage, preserving source data and other fields when model code modifies
+a batch in place. Contiguous CPU tensors, non-strided layouts such as sparse tensors,
+and shuffled training retain indexed gathers.
+
+An agent with an empty source reports a failed attempt and does not contribute or
+retry that iteration. The iteration continues accepting other eligible agents
+until it has enough contributions; an empty source does not by itself terminate
+the task or guarantee that a replacement agent is available.
+
+Models load on CPU and run source preprocessing there, including registered buffers and frozen layers. Training and evaluation then move the model to the selected execution device before creating the optimizer; dataset outputs remain on CPU and transfer per batch. Collection-only execution stays on CPU. Local loss scoring resets its cached model to CPU before every source call and follows the same device order.
+
+Native training progress is selected per call: JVM agents retain heartbeat and epoch logs, while the Python SDK disables these lines and uses its own progress renderer. Neither the SDK nor the native library redirects process stdout or changes its buffering; explicit user-code prints and unrelated thread/process output remain visible. Structured failure diagnostics are independent of progress output.
 
 The local Python player uses the same native agent ABI. It is not an eager Python approximation of the training loop. Its orchestration and server phases run locally, without remote service assignment or artifact transport.
 
+On the JVM agent, `TaskExecutor.execute` returns an owned `TaskResult`. Callers must
+use `execute(...).use { result -> ... }` and keep that scope open through proposal,
+upload and submission. Each execution owns a unique attempt directory; closing
+the result removes the entire directory without following symlinks. Execution
+failure and cancellation clean the directory before propagating the error.
+Cleanup errors are suppressed behind an existing failure; after a completed
+submission they are logged without reporting a new task failure. Forced agent
+termination bypasses these scopes and requires separate recovery.
+
+Both JVM engines register each dataset reader in a `ResourceScope` immediately
+after acquisition. The scope closes readers in reverse order, including when a
+later version fails to open, and attempts every close even if one throws.
+
+The ABI manifest `engine/pytorch/agent/native-api.json` is authoritative.
+After changing it, run `python3 engine/pytorch/agent/generate_bindings.py` to generate
+both the C header (`training_loop.h`) and ctypes declarations. The generator reads
+JSON, without parsing C/C++ source. Native and wheel builds reject stale generated
+files. JNI declarations
+live in `NativeBridge.java`; CMake generates their JNI header with `javac -h` and
+compiles the implementation against it.
+
+Both loaders check a contract fingerprint and the native PyTorch version before
+training or device detection. The JVM fingerprint covers both the C interface and
+Java declarations. Python selects the exact supported OS/architecture filename
+under `IFED_BRIDGE_PATH` or the wheel's `_native` directory. Old libraries without
+the discovery exports and incompatible contracts fail at loading. Rebuild the
+native libraries and agent ABI wheel together when the interface changes.
+
+The exact `torch` dependency in `engine/pytorch/python/abi/agent/pyproject.toml`
+owns the PyTorch build version. Gradle derives libtorch downloads and native
+compatibility metadata from it; Docker builders install that same version.
+Update the SDK and executor pyprojects to match when upgrading PyTorch.
+Gradle configuration and wheel build targets reject conflicting pins before
+building. Run `make -C engine/pytorch/python check-torch-versions` to check them
+independently. Examples inherit Torch through the SDK rather than pinning it again.
+
+JNI entry points preserve pending Java exceptions and release UTF buffers and
+stage observers on every exit. Unexpected C++ allocation failures become
+`OutOfMemoryError`; other C++ failures become `IllegalStateException` with fixed
+messages. Run `./gradlew :engine:pytorch:agent:testJniBoundary` for injected JNI
+failure checks; these also run with the agent module's native test tier.
+
+The low-level Python `agent.train` accepts six arguments; the unused `cache_dir`
+parameter has been removed.
+
+Tokenization uses an [IFED-owned Rust FFI wrapper](../../engine/pytorch/agent/src/main/rust/src/lib.rs) around Hugging Face's `tokenizers` crate, pinned by Cargo. Invalid configuration, invalid UTF-8 and encoding failures return fixed status codes that C++ converts into exceptions without dependency error text or input values. Rust unwind panics are caught at the FFI boundary; allocator aborts and segmentation faults still require process isolation. Rust's standard panic hook remains active, so caught unexpected panics can still write diagnostic text to local stderr.
+
+Run the wrapper tests with `make -C engine/pytorch/python test-tokenizers`. The SDK tokenizer tests also exercise malformed inputs in subprocesses and verify that subsequent tokenization succeeds.
+
+Native datasets require dense CPU tensors with a row dimension and equal row counts across numeric and string columns. Numeric dtypes match the safetensors reader; categorical metadata requires `int64` columns, including vector-valued columns. Column names cannot overlap between numeric and string storage. Null masks and filter masks must be one-dimensional CPU boolean tensors matching the row count. Construction makes non-contiguous inputs contiguous; integer join keys must be one-dimensional `int64` tensors.
+
+String columns carry their row null masks independently of the dataset. Dataset
+construction attaches supplied string masks to new views of the byte storage and
+retains masks from existing string views when none are supplied. Materializers
+continue to encode nulls and empty strings as zero bytes; the mask distinguishes
+them. Python in-memory string columns accept `None` and emit the same null masks
+as Parquet and JVM materialization. `StringColumn.get()` now returns `Optional[str]`, so task code must check for
+`None` before using string operations, and existing TorchScript plans using this
+method must be recompiled. Null masks survive hashing and categorical conversion;
+null tokenization rows skip encoding and remain padding with zero attention.
+
+Join and filter boundaries recheck shared tensor metadata and storage bounds. String reads also verify that the shared byte buffer still covers its original extent. Concurrent mutation during an operation remains unsupported. These checks produce fixed validation messages without field names or data values. Run `make -C engine/pytorch/python test-dataset-sanitizers` for the native boundary harness under ASan/UBSan; prebuilt libtorch and Rust dependencies are not instrumented by this target.
+
 ## GPU detection
 
-Libtorch device detection selects CUDA, MPS or CPU. The agent diagnostic uses an actual forward/backward computation to check execution capability. Requirements select the permitted execution mode; see the [task device guide](../tasks/pytorch/gpu.md).
+Startup diagnostics first run Kotlin and an explicitly CPU-bound PyTorch probe.
+If CPU PyTorch works, a fresh worker detects CUDA or MPS and trains explicitly on
+that device. The probes run sequentially in a one-worker diagnostic pool; both
+processes are stopped after probing. Each probe has its own 120-second deadline.
+A GPU detection error, allocation failure, timeout, or worker crash leaves the
+CPU result intact and advertises GPU as unavailable. Caller cancellation still
+cancels diagnostics.
+
+The PyTorch diagnostic trains a fixed one-record dataset (`x=1`, `y=2`) for one
+SGD step at learning rate 0.01. Before exporting state, its scripted `dump()`
+checks weight 1.02 and bias 0.02 within floating-point tolerance. Unchanged,
+incorrect, and non-finite values fail the probe. Diagnostics therefore exercise
+forward, backward, optimizer update, and state export on the selected device.
+
+The reported PyTorch engine capability represents CPU availability; GPU fields
+represent the independently tested accelerator. Automatic tasks use CPU when no
+verified GPU device is available. Requirements select the permitted execution
+mode; see the [task device guide](../tasks/pytorch/gpu.md).
 
 Apple Silicon's standard native distribution supports MPS. Linux CUDA requires an appropriate CUDA libtorch build and the agent's `IFED_ALLOW_PYTORCH_CUDA=true` configuration. Sandbox GPU access also needs device/library permissions; see [sandbox](sandbox.md) and [agent CLI](../cli/agent.md).
+
+## Agent dependency bootstrap
+
+The agent requests the native dependency version bundled in `bridge-version.txt`.
+A missing requested artifact or transient download failure leaves bootstrap pending;
+local dataset collection continues and the runtime retries with backoff. Each attempt
+fetches a fresh manifest so expired download access can be renewed. Invalid manifests,
+checksum mismatches, and invalid packages fail initial creation with a typed dependency
+reason. Cancellation propagates without marking the engine ready. Engine diagnostics
+run only after dependency installation succeeds.
+
+`DependencyResolver.resolveAll()` returns a `DependencyInstallation` with the worker's
+dependency and library directories. Under `<cacheDir>/dependencies-v2`, packages live
+at `packages/<name>/<sha256>`. Downloads and extraction use unique staging directories;
+the storage layer verifies the archive checksum, and the resolver checks required
+platform bridge/libtorch files before atomically publishing the package. Installers
+coordinate through an OS file lock and a JVM mutex. A subsequent installer removes
+abandoned staging directories while holding that lock.
+
+Each agent gets a separate `views/<id>/{deps,lib}` tree of links to its selected packages.
+The complete view is published atomically and stays fixed for that agent's lifetime;
+workers also have read-only access to the package directory. New installations never
+replace files beneath existing workers. Closing the agent removes its view after
+closing the worker pool. Completed packages remain cached; views left by a killed agent
+are not automatically reclaimed. Do not remove cached packages while agents are using them.
+The old `<cacheDir>/deps` and `<cacheDir>/lib` layout is left untouched and is not used as
+a fallback for the requested build.
+
+`IFED_BRIDGE_PATH` uses a private view pointing at the developer's existing build directory
+and skips remote resolution. That source directory remains developer-managed rather than
+immutable; stop agents before rebuilding or removing its libraries.
 
 ## Build variants
 

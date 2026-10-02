@@ -7,7 +7,6 @@ dataset class name.
 
 import json
 import os
-import re
 import sys
 import tempfile
 
@@ -75,24 +74,13 @@ def test_source_entry_takes_one_raw_handle_per_dataset(compiled):
 
 
 def test_reordering_does_not_misbind_the_call(compiled):
-  """The entry is sorted; the call into source() is not. Each handle must still reach
-  the view of its own class, in the order source() declares them."""
   model = torch.jit.load(os.path.join(compiled, "agent", "model.pt"))
-  src = model.source_entry.code
-  declared = _declared_classes()
-
-  temp_of_param = {}
-  for param, cls in declared.items():
-    m = re.search(
-      rf"_(\d+) = [^\n]*\.{cls}\.__new__[^\n]*\n\s*_\d+ = \(_\1\)\.__init__\({param},",
-      src,
-    )
-    assert m, f"{param} is not wrapped by its own {cls} view:\n{src}"
-    temp_of_param[f"_{m.group(1)}"] = param
-
-  call = re.search(r"\(self\)\.source\(([^)]*)\)", src)
-  assert call, src
-  passed = [temp_of_param[t.strip()] for t in call.group(1).split(",") if t.strip()]
-  assert passed == list(declared), (
-    f"source() received {passed} but declares {list(declared)}"
+  iris = torch.classes.ifed.Dataset.create(
+    {"sepal_length": torch.tensor([1.0, 2.0]), "species": torch.tensor([0, 1])}, {}, {}, [],
   )
+  counts = torch.classes.ifed.Dataset.create({"count": torch.tensor([7, 9])}, {}, {}, [],)
+  result = model.source_entry(counts, iris)
+  assert set(result) == {"features", "label", "weight"}
+  torch.testing.assert_close(result["features"], torch.tensor([[1.0], [2.0]]))
+  torch.testing.assert_close(result["label"], torch.tensor([0, 1]))
+  torch.testing.assert_close(result["weight"], torch.tensor([7.0, 9.0]))

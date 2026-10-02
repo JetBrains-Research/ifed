@@ -63,7 +63,7 @@ This is an execution check with two examples, not a useful sentiment model. Use 
 
 ## Match the network inputs
 
-Tokenization returns `[N, max_len]` int64 tensors. Short sequences are padded; long ones are right-truncated. The mask is 1 for real tokens and 0 for padding. Special tokens follow the tokenizer's post-processor unless `add_special_tokens=False` is passed to `tokenize`.
+Tokenization returns `[N, max_len]` int64 tensors. Short sequences are padded; long ones are truncated while preserving enabled special tokens. Padding and truncation follow the configured directions (right by default), with `max_len` setting the exact output width. The mask is 1 for real tokens and 0 for padding. Special tokens follow the tokenizer's post-processor unless `add_special_tokens=False` is passed to `tokenize`.
 
 The source's output keys must match `net.forward` argument names. Tokenizer state is fixed; the embedding belongs to the trainable network. See the [tokenizer and column reference](reference/columns.md#tokenizer) for vocabulary and string operations.
 

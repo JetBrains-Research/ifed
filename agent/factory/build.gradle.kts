@@ -44,7 +44,12 @@ dependencies {
   testImplementation(project(":assigner:api:http"))
 }
 
+val nativeBridgeDir = project(":engine:pytorch:agent").layout.buildDirectory.dir("native-libs")
+val tierNeedsNative = extra["ifedTierNeedsNative"] as Boolean
+
 tasks.test {
+  if (tierNeedsNative) dependsOn(":engine:pytorch:agent:copyLibtorchDeps")
+  systemProperty("pytorch.agent.bridge.path", nativeBridgeDir.get().asFile.absolutePath)
   // ChronicleQueue runs in-process here (AgentFactory opens the datastore).
   jvmArgs(
     "--add-exports=java.base/jdk.internal.ref=ALL-UNNAMED",

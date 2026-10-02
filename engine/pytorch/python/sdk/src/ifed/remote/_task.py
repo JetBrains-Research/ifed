@@ -76,6 +76,10 @@ class Task:
     """TaskErrorStats from the status, or ``None`` when no agent reported a failure."""
     return self.status().get("errors")
 
+  def warnings(self) -> list:
+    """Aggregated warnings from accepted agent contributions."""
+    return self.status().get("warnings") or []
+
   @show_progress
   def wait(self, timeout: Optional[float] = None, poll: float = 2.0) -> "Task":
     """Block until the task finishes, updating this handle's progress display."""
@@ -140,11 +144,14 @@ class Task:
       message = "Computation completed"
     else:
       message = str(progress.get("phase") or "Waiting").capitalize()
+    from ifed._warnings import warning_counts
+    warnings = status.get("warnings") or []
     errors = status.get("errors") or {}
     if not is_finished(status):
       current = progress.get("currentIteration", iteration)
       errors = next((entry for entry in errors.get("perIteration", [])
                      if entry.get("iteration") == current), {})
+      warnings = errors.get("warnings") or []
     self._progress.update(
       message, iteration=progress.get("currentIteration", iteration),
       total=progress.get("totalIterations"),
@@ -152,7 +159,9 @@ class Task:
       expected=progress.get("submissionsExpected"),
       percentage=progress.get("percentage") if (progress.get("totalIterations") or 0) > 0 else None,
       finished=is_finished(status),
-      warnings=errors.get("countsByCategory") or {},
+      errors=errors.get("countsByCategory") or {},
+      warnings=warning_counts(warnings),
+      diagnostics=errors.get("diagnostics") or [],
     )
 
   @show_progress

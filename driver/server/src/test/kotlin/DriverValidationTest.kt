@@ -169,6 +169,21 @@ class DriverValidationTest {
     }
 
     @Test
+    fun `GPU backend requirements reject unknown and contradictory settings`() = runTest {
+        val task = validTask()
+        for ((backend, gpu, status) in listOf(
+            Triple("cuda", true, HttpStatusCode.OK),
+            Triple("mps", null, HttpStatusCode.OK),
+            Triple("metal", true, HttpStatusCode.BadRequest),
+            Triple("cuda", false, HttpStatusCode.BadRequest),
+        )) {
+            val policy = task.computation.policy.copy(require = task.computation.policy.require.copy(gpuDevice = backend, gpu = gpu))
+            val response = postTask(task.copy(computation = task.computation.copy(policy = policy)))
+            assertEquals(status, response.status)
+        }
+    }
+
+    @Test
     fun `POST task-id colon cancel route is matched by Ktor not 404`() = runTest {
         // Asserts the colon-suffix param route actually binds — locks the Ktor routing question.
         val response = postCancel("some-known-id", force = false)

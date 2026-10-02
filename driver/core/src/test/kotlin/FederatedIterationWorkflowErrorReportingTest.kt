@@ -5,6 +5,7 @@ import io.temporal.client.WorkflowClient
 import io.temporal.testing.TestWorkflowEnvironment
 import io.temporal.testing.TestWorkflowExtension
 import kotlinx.coroutines.test.runTest
+import org.jetbrains.ifed.engine.api.common.*
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.AgentAbort
@@ -98,6 +99,9 @@ class FederatedIterationWorkflowErrorReportingTest {
         phase = phase,
         category = category,
         timestamp = System.currentTimeMillis(),
+        reason = FailureReason.UNKNOWN,
+        stage = ExecutionStage.UNKNOWN,
+      context = null,
     )
 
     // ---- Test 1: single report accumulated in child workflow --------------
@@ -123,10 +127,14 @@ class FederatedIterationWorkflowErrorReportingTest {
         testEnv.sleep(Duration.ofSeconds(2))
 
         val childStub = findIterationWorkflow(testEnv)
-        childStub.abort(makeReport(agentId = "agent-a"))
+        val context = FailureContext(SourceLocation("plan.py", "source", 12), listOf(FieldObservation(
+            DiagnosticField(DiagnosticSubject.SOURCE_OUTPUT, null, "x"), null, TensorDescription(DiagnosticType.FLOAT32, listOf(123, 4)))))
+        childStub.abort(makeReport(agentId = "agent-a").copy(context = context))
         testEnv.sleep(Duration.ofSeconds(1))
 
         val iterStats = childStub.getAbortStats()
+        assertEquals(context.location, iterStats.diagnostics!!.single().location)
+        assertEquals(context.fields, iterStats.diagnostics!!.single().examples!!.single().fields)
         assertEquals(1, iterStats.totalReports)
         assertEquals(1, iterStats.distinctFailedAgents)
         assertTrue(iterStats.countsByPhase.containsKey(ErrorPhase.FEDERATE))
@@ -161,6 +169,7 @@ class FederatedIterationWorkflowErrorReportingTest {
         testEnv.sleep(Duration.ofSeconds(1))
 
         val iterStats = childStub.getAbortStats()
+        assertEquals(5, iterStats.diagnostics.orEmpty().sumOf { it.count })
         assertEquals(5, iterStats.totalReports)
         assertEquals(3, iterStats.distinctFailedAgents)
         assertEquals(3, iterStats.countsByPhase[ErrorPhase.PROPOSE])
@@ -191,7 +200,8 @@ class FederatedIterationWorkflowErrorReportingTest {
             makeReport(agentId = "agent-1", category = ErrorCategory.NETWORK),
             makeReport(agentId = "agent-2", category = ErrorCategory.NETWORK),
             makeReport(agentId = "agent-3", category = ErrorCategory.NETWORK),
-            makeReport(agentId = "agent-4", category = ErrorCategory.ENGINE_CRASH),
+            makeReport(agentId = "agent-4", category = ErrorCategory.ENGINE_CRASH)
+                .copy(reason = FailureReason.WORKER_EXIT_UNKNOWN, stage = ExecutionStage.TRAINING),
             makeReport(agentId = "agent-5", category = ErrorCategory.TIMEOUT),
             makeReport(agentId = "agent-6", category = ErrorCategory.TIMEOUT),
             makeReport(agentId = "agent-7", category = ErrorCategory.OUT_OF_MEMORY),
@@ -202,6 +212,9 @@ class FederatedIterationWorkflowErrorReportingTest {
         val iterStats = childStub.getAbortStats()
         assertEquals(3, iterStats.countsByCategory[ErrorCategory.NETWORK])
         assertEquals(1, iterStats.countsByCategory[ErrorCategory.ENGINE_CRASH])
+        assertTrue(iterStats.diagnostics.orEmpty().any {
+            it.reason == FailureReason.WORKER_EXIT_UNKNOWN && it.stage == ExecutionStage.TRAINING && it.count == 1
+        })
         assertEquals(2, iterStats.countsByCategory[ErrorCategory.TIMEOUT])
         assertEquals(1, iterStats.countsByCategory[ErrorCategory.OUT_OF_MEMORY])
         assertTrue(ErrorCategory.CHECKSUM_FAILED !in iterStats.countsByCategory)

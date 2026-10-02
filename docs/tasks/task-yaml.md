@@ -86,13 +86,17 @@ Constraints:
 
 ### Automatic version resolution
 
-When `version` is omitted from a `datasets` entry (or `datasets` is omitted entirely), IFED resolves compatible dataset versions by **field-set matching**:
+When `version` is omitted from a `datasets` entry (or `datasets` is omitted entirely), IFED resolves compatible dataset versions by **schema matching**:
 
-1. The plan declares typed record classes — Kotlin `data class XRecord(...)`. Fields and types are extracted.
+1. The plan declares typed records or PyTorch datasets. Required fields, types, and declared dimensions are extracted.
 2. Each stored dataset version records its schema in metadata.
-3. At runtime, the agent finds all versions whose schema is a **superset** of the plan's required fields. Extras are ignored.
+3. At runtime, the agent selects versions containing every required field with a matching type and known shape. Type aliases such as `float32` and `kotlin.Float` are equivalent. Additional fields are ignored.
 4. Records from all matching versions are concatenated into a single sequence.
-5. `minCount` is checked against the **total** record count.
+5. `minCount` is checked against the **total compatible** record count.
+
+Numeric widths must match (`float64` does not satisfy `float32`). Categorical requirements accept integer codes. Kotlin primitive-array metadata lacks dimensions, so its element type is checked during selection and each record's length remains a runtime check.
+
+An empty field requirement matches all versions of the named dataset. An explicit `version` must exist and satisfy the same requirements; another version is never substituted. If no versions match, the agent skips the task.
 
 If `datasets` is omitted entirely, it is inferred from the plan: each record class becomes a policy with `version: null` and `minCount: 1`.
 

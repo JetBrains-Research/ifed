@@ -66,6 +66,37 @@ class JulRemoteHandlerTest {
   }
 
   @Test
+  fun `recreation does not retain a handler or let an old close change the new level`() {
+    handler.close()
+    for (previous in listOf(null, Level.WARNING, Level.FINEST)) {
+      logger.level = previous
+      val installed = JulRemoteHandler.install(logger.name, RemoteLogSink(fakeAssigner), "DEBUG")
+      installed.close()
+      assertEquals(previous, logger.level)
+      assertTrue(logger.handlers.none { it === installed })
+      val replacement = JulRemoteHandler.install(logger.name, RemoteLogSink(fakeAssigner), "DEBUG")
+      try {
+        installed.close()
+        assertEquals(if (previous == Level.FINEST) Level.FINEST else Level.FINE, logger.level)
+      } finally {
+        replacement.close()
+      }
+      assertEquals(previous, logger.level)
+    }
+  }
+
+  @Test
+  fun `close preserves a later host level change and rejects late records`() {
+    setTaskMdc()
+    logger.level = Level.SEVERE
+    handler.close()
+    handler.publish(LogRecord(Level.SEVERE, "after close"))
+    handler.close()
+    assertEquals(Level.SEVERE, logger.level)
+    assertTrue(capturedBatches.isEmpty())
+  }
+
+  @Test
   fun `records with MDC are forwarded`() {
     setTaskMdc()
     logger.info("hello from agent")

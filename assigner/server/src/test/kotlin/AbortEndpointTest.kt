@@ -1,5 +1,7 @@
 package org.jetbrains.ifed.assigner.service
 
+import org.jetbrains.ifed.engine.api.common.*
+import org.jetbrains.ifed.engine.api.common.FailureReason
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import io.ktor.client.*
@@ -12,6 +14,9 @@ import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import io.ktor.server.netty.NettyApplicationEngine
 import io.ktor.server.routing.routing
+import io.ktor.server.application.install
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.serialization.jackson.jackson
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.assigner.api.http.*
@@ -38,12 +43,14 @@ class AbortEndpointTest {
     private var serverPort: Int = 0
     private lateinit var client: HttpClient
 
+    private val submissions = java.util.concurrent.CopyOnWriteArrayList<AgentSubmission>()
+
     private val stubAssigner = object : AssignerApi {
         override suspend fun abort(batch: AgentAbortBatch) {}
         override suspend fun ingestLogs(batch: AgentLogBatch) {}
         override suspend fun assign(request: AgentTaskRequest): AgentAssignment = error("unused")
         override suspend fun propose(proposal: AgentProposal): AgentProposalDecision = error("unused")
-        override suspend fun submit(result: AgentSubmission): Boolean = error("unused")
+        override suspend fun submit(result: AgentSubmission): Boolean { submissions.add(result); return true }
         override suspend fun resolveDependencies(request: DependencyResolveRequest): DependencyResolveResponse =
             error("unused")
 
@@ -53,6 +60,7 @@ class AbortEndpointTest {
     @BeforeAll
     fun setUp() {
         server = embeddedServer(Netty, port = 0) {
+            install(ContentNegotiation) { jackson { registerKotlinModule() } }
             routing { assignerRoutes(stubAssigner) }
         }.start(wait = false)
         serverPort = runBlocking { server.engine.resolvedConnectors().first().port }
@@ -63,6 +71,23 @@ class AbortEndpointTest {
     fun tearDown() {
         client.close()
         server.stop(gracePeriodMillis = 0, timeoutMillis = 0)
+    }
+
+    @Test
+    fun `submission accepts bounded warnings and rejects invalid fields`() = runTest {
+        val warning = ExecutionWarning(WarningReason.MPS_PRECISION_REDUCED, ExecutionStage.TRAINING,
+            DiagnosticField(DiagnosticSubject.SOURCE_OUTPUT, null, "features"))
+        suspend fun submit(warnings: List<ExecutionWarning>): HttpStatusCode = client.post("${baseUrl()}/assigner/v2/task:submit") {
+            contentType(ContentType.Application.Json)
+            setBody(mapper.writeValueAsString(AgentSubmission("agent", "iteration", "checksum", warnings)))
+        }.status
+        assertEquals(HttpStatusCode.OK, submit(listOf(warning)))
+        val accepted = submissions.size
+        assertEquals(listOf(warning), submissions.last().warnings)
+        assertEquals(HttpStatusCode.BadRequest, submit(List(65) { warning }))
+        assertEquals(HttpStatusCode.BadRequest, submit(listOf(warning.copy(
+            field = DiagnosticField(DiagnosticSubject.SOURCE_OUTPUT, null, "private value /path")))))
+        assertEquals(accepted, submissions.size)
     }
 
     // ---- helpers -----------------------------------------------------------
@@ -95,6 +120,9 @@ class AbortEndpointTest {
         phase = phase,
         category = category,
         timestamp = timestamp,
+        reason = FailureReason.UNKNOWN,
+        stage = ExecutionStage.UNKNOWN,
+      context = null,
     )
 
     private suspend fun postGzipBatch(batch: AgentAbortBatch): HttpResponse {
@@ -112,6 +140,61 @@ class AbortEndpointTest {
         return client.post("${baseUrl()}/assigner/v2/task:abort") {
             contentType(ContentType.Application.Json)
             setBody(json)
+        }
+    }
+
+    @Test
+    fun `transfer diagnostic with observed retries is accepted`() = runTest {
+        val report = makeReport(phase = ErrorPhase.DOWNLOAD, category = ErrorCategory.NETWORK).copy(
+            reason = FailureReason.ARTIFACT_STORAGE_UNAVAILABLE,
+            stage = ExecutionStage.INPUT_STATE_DOWNLOAD,
+            context = FailureContext(null, emptyList(), true),
+        )
+        assertEquals(HttpStatusCode.NoContent, postRawJsonBatch(AgentAbortBatch(listOf(report))).status)
+    }
+
+    @Test
+    fun `accepts public context and rejects unsafe or unknown context fields`() = runTest {
+        val context = FailureContext(SourceLocation("plan.py", "source", 12), listOf(FieldObservation(
+            DiagnosticField(DiagnosticSubject.DATASET_FIELD, "Iris", "features"),
+            TensorDescription(DiagnosticType.FLOAT32, listOf(4)), TensorDescription(DiagnosticType.INT64, listOf(3)))))
+        assertEquals(HttpStatusCode.NoContent, postRawJsonBatch(AgentAbortBatch(listOf(makeReport().copy(context = context)))).status)
+        val base = mapper.valueToTree<com.fasterxml.jackson.databind.node.ObjectNode>(makeReport().copy(context = context))
+        val variants = listOf(
+            base.deepCopy().also { (it.path("context").path("location") as com.fasterxml.jackson.databind.node.ObjectNode).put("file", "/private/SECRET") },
+            base.deepCopy().also { (it.path("context") as com.fasterxml.jackson.databind.node.ObjectNode).put("message", "SECRET") },
+            base.deepCopy().also { (it.path("context").path("fields")[0].path("actual") as com.fasterxml.jackson.databind.node.ObjectNode).putArray("shape").add(-1) },
+            base.deepCopy().also { (it.path("context").path("fields")[0].path("actual") as com.fasterxml.jackson.databind.node.ObjectNode).put("dtype", 1) },
+        )
+        for (variant in variants) {
+            val response = client.post("${baseUrl()}/assigner/v2/task:abort") {
+                contentType(ContentType.Application.Json)
+                setBody("{\"entries\":[$variant]}")
+            }
+            assertEquals(HttpStatusCode.BadRequest, response.status)
+            assertTrue(!response.bodyAsText().contains("SECRET"))
+        }
+    }
+
+    @Test
+    fun `rejects malformed diagnostics without echoing private values`() = runTest {
+        val base = mapper.valueToTree<com.fasterxml.jackson.databind.node.ObjectNode>(makeReport())
+        val variants = listOf(
+            base.deepCopy().put("reason", "PRIVATE_SENTINEL"),
+            base.deepCopy().put("stage", "PRIVATE_SENTINEL"),
+            base.deepCopy().put("reason", 1),
+            base.deepCopy().putNull("stage"),
+            base.deepCopy().also { it.remove("reason") },
+            base.deepCopy().put("description", "PRIVATE_SENTINEL"),
+            base.deepCopy().put("reason", "SOURCE_ROW_COUNT_MISMATCH"),
+        )
+        for (variant in variants) {
+            val response = client.post("${baseUrl()}/assigner/v2/task:abort") {
+                contentType(ContentType.Application.Json)
+                setBody("{\"entries\":[$variant]}")
+            }
+            assertEquals(HttpStatusCode.BadRequest, response.status)
+            assertTrue(!response.bodyAsText().contains("PRIVATE_SENTINEL"))
         }
     }
 

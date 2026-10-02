@@ -1,5 +1,7 @@
 package org.jetbrains.ifed.assigner.api.http
 
+import org.jetbrains.ifed.engine.api.common.ExecutionWarning
+
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.common.std.NoArg
@@ -75,7 +77,10 @@ data class AgentSubmission(
   val agentId: String,
   val iterationId: String,
   val checksum: String,
-)
+  val warnings: List<ExecutionWarning>?,
+) {
+  constructor(agentId: String, iterationId: String, checksum: String) : this(agentId, iterationId, checksum, null)
+}
 
 @NoArg
 data class DependencyResolveRequest(

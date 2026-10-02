@@ -7,6 +7,18 @@ from ifed.task import FederatedDataset
 MAX = 2147483647
 
 
+@pytest.mark.parametrize("backend", ["cuda", "mps"])
+def test_explicit_backend_requires_gpu(backend):
+  assert _spec.requirements(gpu_device=backend) == {"gpu": True, "gpuDevice": backend}
+
+
+@pytest.mark.parametrize("options", [{"gpu_device": "cpu"}, {"gpu_device": "metal"},
+                                     {"gpu_device": "mps", "gpu": False}])
+def test_invalid_backend_requirements_fail(options):
+  with pytest.raises(ValueError, match="gpu_device"):
+    _spec.requirements(**options)
+
+
 def _v(major, minor, patch):
   return {"major": major, "minor": minor, "patch": patch}
 
@@ -159,9 +171,10 @@ def test_dataset_fields_flattens_name_and_type():
   assert _spec.dataset_fields(config) == {"Iris": {"sepal_length": "float32", "species": "int64"}}
 
 
-def test_dataset_fields_ignores_the_shape_key():
+def test_dataset_fields_preserves_shape_in_availability_policy():
   config = {"datasets": {"Extra": {"fields": [{"name": "weight", "type": "float32", "shape": [3]}]}}}
-  assert _spec.dataset_fields(config) == {"Extra": {"weight": "float32"}}
+  assert _spec.dataset_fields(config) == {"Extra": {"weight": "float32[3]"}}
+  assert _spec.data_availability_policies(_spec.dataset_fields(config))[0]["fields"] == {"weight": "float32[3]"}
 
 
 def test_dataset_fields_covers_every_declared_dataset():
@@ -430,3 +443,14 @@ def test_task_source_state_may_be_none_for_a_client_driven_task():
   body = _task(source_state=None, iterations=0)
   assert body["computation"]["sourceState"] is None
   assert body["iterationCount"] == 0
+
+
+def test_dataset_fields_preserves_scalar_and_multidimensional_shapes():
+  config = {"datasets": {"Images": {"fields": [
+    {"name": "image", "type": "float32", "shape": [3, 32, 32]},
+    {"name": "label", "type": "categorical", "shape": []},
+    {"name": "weight", "type": "float64", "shape": None},
+  ]}}}
+  assert _spec.dataset_fields(config) == {"Images": {
+    "image": "float32[3,32,32]", "label": "categorical", "weight": "float64",
+  }}

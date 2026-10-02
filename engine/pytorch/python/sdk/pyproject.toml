@@ -9,7 +9,7 @@ description = "IFED federated learning SDK for PyTorch: plan authoring, compiler
 readme = "README.md"
 requires-python = ">=3.10,<3.14"  # torch 2.14 warns TorchScript "may break" on 3.14+
 dependencies = [
-    "ifed-agent-abi==3.0.1",
+    "ifed-agent-abi==3.0.2",
     "ifed-server-abi==2.0.1",
     "torch==2.14.0",
     "safetensors>=0.4",

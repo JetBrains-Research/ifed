@@ -300,8 +300,9 @@ class FederatedModel(nn.Module):
 
   Required methods to implement:
     - ``source(self, data: MyDataset) -> Dict[str, Tensor]`` — transform raw data to training tensors
-    - ``forward(self, data: Dict[str, Tensor]) -> Tensor`` — forward pass
-    - ``loss(self, output: Tensor, data: Dict[str, Tensor]) -> Tensor`` — compute loss
+    - ``forward(self, data: Dict[str, Tensor]) -> Tensor`` — required for training and evaluation
+    - ``loss(self, output: Tensor, data: Dict[str, Tensor]) -> Tensor`` — required for training
+    - ``evaluate(self, output, data, ctx: EvalContext) -> None`` — required when evaluation is configured
     - ``load(self, state: AgentState) -> None`` — load state from server
     - ``dump(self) -> AgentState`` — dump state to send back to server
 

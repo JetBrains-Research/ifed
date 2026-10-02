@@ -1,8 +1,11 @@
 #pragma once
 
 #include <torch/script.h>
+#include <vector>
 
 namespace ifed {
+
+std::vector<torch::jit::NameTensor> trainable_parameters(const torch::jit::Module& model);
 
 // The ifed::load_params / ifed::dump_params ops take no module argument — TorchScript
 // has no module type for a function parameter — so the caller publishes it here first.

@@ -46,7 +46,10 @@ def combine(states: List[Totals]) -> Totals:
 def main(argv=None):
   parser = argparse.ArgumentParser(description="Collect from two datasets")
   parser.set_defaults(population="/hive")
-  args = ifed.cli.parse_args(parser, argv)
+  return ifed.cli.run(execute, parser=parser, argv=argv)
+
+
+def execute(args):
   plan = ifed.build_collect(map=summarize, reduce=combine)
   if args.ifed.datastore.server is None:
     datasets = [
@@ -65,4 +68,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-  main(sys.argv[1:])
+  raise SystemExit(main(sys.argv[1:]))

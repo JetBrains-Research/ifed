@@ -101,13 +101,16 @@ def main(argv: list) -> int:
   parser.set_defaults(population="/hive", iterations=ITERATIONS)
   parser.add_argument("--state", type=Path, metavar="PATH",
                       default=Path(__file__).with_name("client-state.pt"), help="client state file")
-  args = ifed.cli.parse_args(parser, argv[1:])
+  return ifed.cli.run(execute, parser=parser, argv=argv[1:])
+
+
+def execute(args):
   net = IrisNet()
   client_state = None
   if args.ifed.session.attach_to:
     client_state = torch.load(args.state, map_location="cpu", weights_only=True)
     if client_state["task_id"] != args.ifed.session.attach_to:
-      parser.error("the saved state belongs to another task; pass its --state path")
+      raise ValueError("the saved state belongs to another task; pass its --state path")
     net.load_state_dict(client_state["weights"])
   optimizer = ClientOptimizer(net, lr=LR)
   applied_round = 0

@@ -34,7 +34,12 @@ data class FederateConfigJson(
 @JsonInclude(JsonInclude.Include.NON_EMPTY)
 data class DatasetJson(
   val fields: List<FieldJson> = emptyList(),
-)
+) {
+  fun availabilityFields(): Map<String, String> = fields.associate { field ->
+    field.name to (field.dtype + field.dims.orEmpty().takeIf { it.isNotEmpty() }
+      ?.joinToString(",", "[", "]").orEmpty())
+  }
+}
 
 data class FieldJson(
   val name: String = "",
@@ -57,7 +62,12 @@ data class FieldJson(
       "string" -> DataType.STRING to false
       else -> error("Unsupported dtype: $dtype")
     }
-    val totalElements = if (dims.isNullOrEmpty()) 1 else dims.reduce { a, b -> a * b }
-    return FieldDescriptor(dataType, totalElements, categorical)
+    val totalElements = dims.orEmpty().fold(1L) { size, dimension ->
+      if (dimension <= 0) throw DatasetSizeLimitException()
+      val next = checkedSizeMultiply(size, dimension.toLong())
+      if (next > MaterializationMemory.MAX_ARRAY_ELEMENTS) throw DatasetSizeLimitException()
+      next
+    }
+    return FieldDescriptor(dataType, totalElements.toInt(), categorical, dims)
   }
 }

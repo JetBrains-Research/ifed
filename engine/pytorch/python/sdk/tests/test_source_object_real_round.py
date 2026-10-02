@@ -45,7 +45,7 @@ class WireNet(nn.Module):
 
 
 class FrozenAndBufferedSource(ifed.Source):
-  """A frozen Linear and a buffer, held but never read in forward -- CPU-only per #321."""
+  """A frozen Linear and a buffer excluded from the wire state."""
 
   def __init__(self):
     super().__init__()

@@ -180,8 +180,12 @@ def test_a_source_whose_columns_disagree_on_row_count_is_rejected():
 
   plan = ifed.build_train(net=MyNet(), source=ragged, target="species",
                           loss=Loss.cross_entropy, evaluate=accuracy, metrics=_avg("acc"))
-  with pytest.raises(Exception, match="inconsistent row counts"):
+  with pytest.raises(ifed.AgentExecutionError, match="inconsistent row counts") as caught:
     _run(plan, iterations=1)
+  assert caught.value.reason == "SOURCE_ROW_COUNT_MISMATCH"
+  assert caught.value.stage == "SOURCE_PREPARATION"
+  fields = {item['field']['name']: item['actual'] for item in caught.value.context['fields']}
+  assert fields == {'species': {'dtype': 'INT64', 'shape': [149]}, 'x': {'dtype': 'FLOAT32', 'shape': [150, 4]}}
 
 
 def test_a_bare_callable_evaluate_reports_its_metric_after_training():
@@ -347,7 +351,7 @@ def test_mse_trains_through_the_agent():
 def test_cross_entropy_on_a_one_logit_head_raises_instead_of_reporting_zero_loss():
   plan = ifed.build_train(net=OneLogit(), source=source, target="species",
                           loss=Loss.cross_entropy)
-  with pytest.raises(Exception, match="one column"):
+  with pytest.raises(ifed.AgentExecutionError, match="Last confirmed stage: Training"):
     _run(plan, iterations=1)
 
 
@@ -368,7 +372,7 @@ def binary_store(tmp_path_factory):
 def test_bce_on_a_multi_class_target_raises_instead_of_training_the_loss_below_zero():
   # at logit 0 every label gives 0.6931, so the first batch looks normal and then label 2 runs to -inf
   plan = ifed.build_train(net=OneLogit(), source=source, target="species", loss=Loss.bce)
-  with pytest.raises(Exception, match="unbounded below"):
+  with pytest.raises(ifed.AgentExecutionError, match="Last confirmed stage: Training"):
     _run(plan, iterations=1)
 
 

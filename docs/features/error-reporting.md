@@ -6,14 +6,19 @@ Three operability features: closed-enum error categorization (no PII, no stack t
 
 ## How to use
 
-**Categorized errors.** Automatic. Every agent failure during `FEDERATE`, `PROPOSE`, `UPLOAD`, `SUBMIT` is classified into one of nine categories and reported once per iteration:
+**Categorized errors.** Automatic. Every agent failure during `DOWNLOAD`, `FEDERATE`, `PROPOSE`, `UPLOAD`, `SUBMIT` is classified into one of ten categories and reported once per iteration:
 
 ```
 DATASET_UNAVAILABLE  ENGINE_CRASH  NETWORK  TIMEOUT  OUT_OF_MEMORY
-SANDBOX_FAILURE  CHECKSUM_FAILED  INVALID_CONFIG  UNKNOWN
+SANDBOX_FAILURE  CHECKSUM_FAILED  INVALID_CONFIG  ARTIFACT_STORAGE  UNKNOWN
 ```
 
 Counts surface in `ifed task status`, Kotlin `ifed task run`, and the Python remote task handle's `errors()` method.
+
+Artifact failures distinguish plan download, input-state download, and result upload.
+The display states the cause (for example, denied access, missing artifact, timeout,
+or unavailable storage) and marks exhausted retries only when observed. Reports
+omit URLs, credentials, paths, response bodies, and exception messages.
 
 **Live progress.** `task run` (including `task run --resume`) renders a Mordant-framed live panel by default — iteration progress, agent counts, error counts. Force single-line carriage-return output with `--plain` (also automatic when stdout is not a TTY):
 

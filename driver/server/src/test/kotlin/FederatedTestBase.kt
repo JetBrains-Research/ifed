@@ -7,6 +7,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.agent.hive.AgentHiveControl
+import org.jetbrains.ifed.agent.hive.parseAgents
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.gcp.server.StorageEmulator
@@ -15,7 +16,6 @@ import org.jetbrains.ifed.assigner.core.DependencyConfig
 import org.jetbrains.ifed.assigner.service.AssignerContext
 import org.jetbrains.ifed.assigner.service.AssignerService
 import org.jetbrains.ifed.common.serialize.durationModule
-import org.jetbrains.ifed.common.std.Platform
 import org.jetbrains.ifed.common.worker.TlsContext
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.service.DriverContext
@@ -108,7 +108,7 @@ abstract class FederatedTestBase {
           contributionSizeLimitMb = 1,
           accessTtl = Duration.ofMinutes(15),
         ),
-        dependencies = stubDependencyConfig(tempDir),
+        dependencies = DependencyConfig(ArtifactStorageSpec.Fs(rootDir = Files.createDirectories(tempDir.resolve("dep-storage")))),
       )
     ).also { it.start() }
 
@@ -134,36 +134,14 @@ abstract class FederatedTestBase {
   suspend fun pause(millis: Long) = withContext(Dispatchers.Default) { delay(millis) }
 
   suspend fun runAgents(): AgentHiveControl {
-    val populationDir = resource("input")
     val assignerPort = assigner.port()
     val assignerEndpoint = "http://localhost:$assignerPort"
+    val bridgeDir = Path.of(requireNotNull(System.getProperty("pytorch.native.libs")))
     return AgentHiveControl().apply {
-      val agents = prepareRuntimes(serverEndpoint = assignerEndpoint, agentsDir = populationDir, tmpDir = tempDir)
+      val agents = parseAgents(resource("input/simulation.yaml").toFile()).mapIndexed { index, config ->
+        createAgentRuntime(config, assignerEndpoint, tempDir.resolve("agents-$index"), localBridgeDir = bridgeDir)
+      }
       runAll(agents)
-    }
-  }
-
-  companion object {
-    fun stubDependencyConfig(tmpDir: Path): DependencyConfig {
-      val np = Platform.native ?: error("Unsupported platform")
-      val depsRoot = tmpDir.resolve("dep-storage")
-      val version = "stub"
-      val name = "pytorch-agent-bridge"
-
-      val tarDir = depsRoot.resolve("deps/$name/$version")
-      Files.createDirectories(tarDir)
-      val tarPath = tarDir.resolve("${np.id}-cpu.tar.gz")
-      org.jetbrains.ifed.common.std.TarGz.create(tarPath, mapOf("stub.txt" to "stub".toByteArray()))
-
-      val digest = java.security.MessageDigest.getInstance("SHA-256")
-      val dis = java.security.DigestInputStream(Files.newInputStream(tarPath), digest)
-      dis.use { it.readBytes() }
-      val checksum = digest.digest().toHexString()
-      tarDir.resolve("${np.id}-cpu.tar.gz.sha256").toFile().writeText(checksum)
-
-      return DependencyConfig(
-        ArtifactStorageSpec.Fs(rootDir = depsRoot),
-      )
     }
   }
 }

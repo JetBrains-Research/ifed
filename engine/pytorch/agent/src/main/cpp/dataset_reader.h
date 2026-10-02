@@ -25,9 +25,6 @@ public:
 
   const std::unordered_set<std::string>& categorical_columns() const { return categorical_columns_; }
 
-  // Releases string buffers once source() has consumed them.
-  void clear_strings() { string_fields_.clear(); }
-
 private:
   std::unordered_map<std::string, torch::Tensor> fields_;
   std::unordered_map<std::string, c10::intrusive_ptr<StringColumn>> string_fields_;
@@ -38,5 +35,12 @@ private:
 DictTensor build_batch_dict(
     const DictTensor& columns,
     const torch::Tensor& indices,
+    torch::Device device
+);
+
+DictTensor build_batch_dict(
+    const DictTensor& columns,
+    int64_t start,
+    int64_t end,
     torch::Device device
 );

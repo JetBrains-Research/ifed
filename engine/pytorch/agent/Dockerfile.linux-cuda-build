@@ -6,7 +6,7 @@
 FROM --platform=linux/amd64 nvidia/cuda:12.6.3-devel-ubuntu24.04
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    cmake g++ curl ca-certificates unzip openjdk-17-jdk-headless \
+    cmake g++ python3 curl ca-certificates unzip openjdk-17-jdk-headless \
     && rm -rf /var/lib/apt/lists/*
 
 # Rust toolchain — the tokenizers FFI staticlib is built via cargo during the cmake build.

@@ -283,6 +283,7 @@ class TaskRunningScreen(
       addAll(buildActivityBlock(final).split('\n'))
       if (hasErrors) {
         addAll(buildCategoryLines(errors!!.countsByCategory).split('\n'))
+        addAll(diagnosticLines(errors.diagnostics.orEmpty()))
       }
     }
     val padded = rawLines.joinToString("\n") { padToWidth(it) }

@@ -21,6 +21,10 @@ data class HardwareCapabilities(
   val gpuDevice: String? = null,
   val gpuMemoryMb: Long? = null,
   val sandboxHeapMb: Int? = null,
+  val sandboxMemoryLimitMb: Int? = null,
+  val sandboxDirectMemoryMb: Int? = null,
+  val sandboxMaterializationMb: Int? = null,
+  val sandboxMemoryLimitEnforced: Boolean? = null,
 )
 
 @NoArg
@@ -57,6 +61,8 @@ data class Requirements(
 
   @field:JsonFormat(with = [JsonFormat.Feature.ACCEPT_SINGLE_VALUE_AS_ARRAY])
   val gpuName: List<String>? = null,
+
+  val gpuDevice: String? = null,
 
   // raw VersionRange spec for the IFED agent runtime version (agent/VERSION)
   val runtimeVersion: String? = null,

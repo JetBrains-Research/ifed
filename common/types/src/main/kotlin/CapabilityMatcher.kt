@@ -49,6 +49,7 @@ object CapabilityMatcher {
     // String list: agent's value must be in the required set
     requirements.os?.let { if (sys.os !in it) return false }
     requirements.arch?.let { if (sys.arch !in it) return false }
+    requirements.gpuDevice?.let { if (hw.gpu != true || hw.gpuDevice != it) return false }
     requirements.gpuName?.let { if (hw.gpuName !in it) return false }
     requirements.engineVersion?.let { if (!engineAbiMatches(eng.pytorchAbi, it)) return false }
 

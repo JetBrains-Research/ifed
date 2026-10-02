@@ -11,6 +11,7 @@ data class FederateContext(
   // Task identity the sandbox proxy routes/recycles workers by (WorkerPool); required, no default, so isolation can't be silently disabled.
   val taskId: String,
   val device: String? = null,
+  val allowCpuFallback: Boolean = false,
   val datasetSlice: Map<String, Int> = emptyMap(),
 )
 

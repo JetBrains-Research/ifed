@@ -22,6 +22,7 @@ class JulRemoteHandler(
   private var previousLoggerLevel: Level? = null
   private var levelRaised = false
 
+  @Synchronized
   override fun publish(record: LogRecord) {
     if (!isLoggable(record)) return
     sink.submit(
@@ -38,13 +39,15 @@ class JulRemoteHandler(
     // Sending is asynchronous and best-effort; there is nothing to push synchronously.
   }
 
+  @Synchronized
   override fun close() {
     attachedTo?.let { logger ->
       logger.removeHandler(this)
-      if (levelRaised) logger.level = previousLoggerLevel
+      if (levelRaised && logger.level == level) logger.level = previousLoggerLevel
     }
     attachedTo = null
     levelRaised = false
+    level = Level.OFF
     sink.stop()
   }
 

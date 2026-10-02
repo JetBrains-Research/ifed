@@ -37,14 +37,13 @@ def datastore(args):
   return ifed.FederatedDatastore(**options)
 
 
-def parse_args(argv=None):
+def main(argv=None):
   parser = argparse.ArgumentParser(description="Train an Iris classifier locally or on federated agents.")
   parser.set_defaults(iterations=3)
-  return ifed.cli.parse_args(parser, argv)
+  return ifed.cli.run(execute, parser=parser, argv=argv)
 
 
-def main(argv=None):
-  args = parse_args(argv)
+def execute(args):
   store = datastore(args)
   with ifed.submit(build(), store, **args.ifed.submit) as task:
     state = task.result()
@@ -54,4 +53,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-  main()
+  raise SystemExit(main())

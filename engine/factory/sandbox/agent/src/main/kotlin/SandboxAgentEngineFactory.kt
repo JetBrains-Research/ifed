@@ -1,26 +1,19 @@
 package org.jetbrains.ifed.engine.factory.sandbox.agent
 
-import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.protobuf.ProtoBuf
-import kotlinx.serialization.serializer
 import org.jetbrains.ifed.engine.api.agent.AgentEngine
 import org.jetbrains.ifed.engine.api.agent.AgentEngineFactory
-import org.jetbrains.ifed.engine.api.agent.DiagnoseRequest
 import org.jetbrains.ifed.engine.api.agent.DiagnoseResponse
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
-import org.jetbrains.ifed.engine.api.server.NoopTaskEnvironment
 import org.jetbrains.ifed.engine.sandbox.agent.proxy.AgentEngineProxy
 import org.jetbrains.ifed.engine.sandbox.common.OsPlatform
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.isolation.linux.LinuxProcessIsolationFactory
 import org.jetbrains.ifed.engine.sandbox.isolation.macos.MacOsProcessIsolationFactory
-import org.jetbrains.ifed.engine.sandbox.pool.CommandExecutor
 import org.jetbrains.ifed.engine.sandbox.pool.ProcessWorkerRuntimeConfig
 import org.jetbrains.ifed.engine.sandbox.pool.ProcessWorkerRuntimeFactory
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPool
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.jetbrains.ifed.engine.sandbox.pool.WorkloadPidObserver
-import org.jetbrains.ifed.sandbox.CommandType
 import java.nio.file.Path
 
 data class SandboxAgentEngineConfig(
@@ -81,6 +74,7 @@ class SandboxAgentEngineFactory(
     workloadPidObserver = pidObserver,
   )
   private val workers = WorkerPool(config.pool, runtimes)
+  private val diagnosticPoolConfig = config.pool.copy(workerCount = 1, tenantIsolation = true)
 
   override suspend fun start() {
     workers.start()
@@ -93,17 +87,10 @@ class SandboxAgentEngineFactory(
     return AgentEngineProxy(type, workers)
   }
 
-  @OptIn(ExperimentalSerializationApi::class)
   suspend fun diagnoseAll(datasetName: String, datasetVersion: String): DiagnoseResponse {
-    val executor = CommandExecutor(workers, ExecutionEngineType.KOTLIN)
-    // Diagnostics run no tenant plan — no task affinity.
-    val responseBytes = executor.runWithResponse(CommandType.CT_DIAGNOSE, NoopTaskEnvironment, affinityKey = "") {
-      DiagnoseRequest(datasetName = datasetName, datasetVersion = datasetVersion)
-    }
-    return if (responseBytes.isEmpty()) {
-      DiagnoseResponse()
-    } else {
-      ProtoBuf.decodeFromByteArray(serializer<DiagnoseResponse>(), responseBytes)
+    return WorkerPool(diagnosticPoolConfig, runtimes).use { diagnostics ->
+      diagnostics.start()
+      AgentDiagnostics(diagnostics).run(datasetName, datasetVersion)
     }
   }
 

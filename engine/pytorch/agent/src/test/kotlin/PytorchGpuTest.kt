@@ -3,6 +3,10 @@ package org.jetbrains.ifed.engine.pytorch.agent
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
+import kotlinx.coroutines.withContext
+import org.jetbrains.ifed.engine.api.common.ExecutionWarnings
+import org.jetbrains.ifed.engine.api.common.WarningCollector
+import org.jetbrains.ifed.engine.api.common.WarningReason
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
@@ -21,6 +25,10 @@ import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.test.assertFailsWith
+import org.jetbrains.ifed.engine.api.common.ExecutionFailure
+import org.jetbrains.ifed.engine.api.common.FailureReason
+import org.jetbrains.ifed.engine.api.common.DiagnosticType
 
 @Tag("pytorch")
 class PytorchGpuTest {
@@ -149,14 +157,39 @@ def init() -> AgentState:
     assertTrue(Files.exists(Path.of(ctx.context.output)), "Output state should exist")
   }
 
+  @Test
+  fun `MPS precision conversion reports warnings across JNI`() = runTest {
+    assumeTrue(bridge.detectDevice() == "mps", "MPS unavailable")
+    val source = PLAN_PY.replace("nn.Linear(2, 1)", "nn.Linear(2, 1).double()")
+      .replace("return self.linear(x)", "return self.linear(x.to(self.linear.weight.dtype)).float()")
+    val (ctx, _) = prepareFederateContext("mps", source)
+    val warnings = WarningCollector()
+    withContext(ExecutionWarnings.context(warnings)) { PytorchAgentEngine(ctx.storage, bridge).federate(ctx.context) }
+    assertEquals(setOf("linear.weight", "linear.bias"), warnings.snapshot().map { it.field!!.name }.toSet())
+    assertTrue(warnings.snapshot().all { it.reason == WarningReason.MPS_PRECISION_REDUCED })
+    verifyOutputState(ctx.context.output)
+  }
+
+  @Test
+  fun `dynamic MPS double precision still respects fallback policy`() = runTest {
+    assumeTrue(bridge.detectDevice() == "mps", "MPS unavailable")
+    val source = PLAN_PY.replace("return self.linear(x)", "return self.linear(x.double().float())")
+    val (ctx, _) = prepareFederateContext("mps", source)
+    val engine = PytorchAgentEngine(ctx.storage, bridge)
+    val error = assertFailsWith<ExecutionFailure> { engine.federate(ctx.context) }
+    assertEquals(FailureReason.MPS_DTYPE_UNSUPPORTED, error.reason)
+    engine.federate(ctx.context.copy(allowCpuFallback = true))
+    verifyOutputState(ctx.context.output)
+  }
+
   private data class FederateFixture(
     val context: FederateContext,
     val storage: DatasetStorageView,
   )
 
-  private fun prepareFederateContext(device: String): Pair<FederateFixture, Path> {
+  private fun prepareFederateContext(device: String, source: String = PLAN_PY): Pair<FederateFixture, Path> {
     val planPy = tmpDir.resolve("plan.py")
-    Files.writeString(planPy, PLAN_PY)
+    Files.writeString(planPy, source)
 
     val fixtureDir = tmpDir.resolve("fixtures")
     val compileResult = PytorchCompiler.compile(venvDir, planPy, fixtureDir)

@@ -1,6 +1,5 @@
 package org.jetbrains.ifed.agent.factory
 
-import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.ifed.agent.api.AgentApi
 import org.jetbrains.ifed.agent.api.CpuStatsSource
 import org.jetbrains.ifed.agent.api.HardwareProbe
@@ -9,9 +8,12 @@ import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.jetbrains.ifed.common.std.resourceOrNull
 import org.jetbrains.ifed.common.types.EngineCapabilities
 import org.jetbrains.ifed.common.types.HardwareCapabilities
+import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetStorage
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.dataset.common.TypedDatasetWriterImpl
+import org.jetbrains.ifed.dataset.common.of
+import org.jetbrains.ifed.engine.api.agent.AgentEngineFactory
 import org.jetbrains.ifed.engine.api.agent.DiagnosticRecord
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.AssignerAgentApi
@@ -32,7 +34,6 @@ import java.nio.file.Path
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.days
-import kotlin.time.Duration.Companion.seconds
 
 // todo: remove all optional values from AgentConfig
 data class AgentConfig(
@@ -41,7 +42,7 @@ data class AgentConfig(
   val version: Version,
   val cacheDir: Path,
   val retryDelay: Duration = Duration.ofSeconds(1),
-  val memoryLimitMb: Int = 512,
+  val memoryLimitMb: Int = 1024,
   val cpuLimit: Int = 1,
   val pidsLimit: Int = 128,
   val workerCount: Int = 1,
@@ -90,7 +91,6 @@ data class AgentConfig(
 
 object AgentFactory {
   private val log = LoggerFactory.getLogger(AgentFactory::class.java)
-  private val DIAGNOSTIC_TIMEOUT = 120.seconds
 
   suspend fun create(config: AgentConfig): AgentApi {
     // Nothing else can reach the datastore or the worker pool if we fail before returning an AgentApi.
@@ -121,16 +121,17 @@ object AgentFactory {
       tokenProvider = jbaTokenProvider ?: config.accessToken?.let { token -> suspend { token } },
     )
     // Before anything is logged: startup is the window an operator cannot reach on a fleet host.
-    if (config.shareLog) {
+    val logSharing = if (config.shareLog) {
       RemoteLogSharing.install(assigner, config.shareLogLevel)?.also { opened += it }
-    }
-    return RemoteLogSharing.withBootstrapMdc(config.population) { buildAgent(config, assigner, opened) }
+    } else null
+    return RemoteLogSharing.withBootstrapMdc(config.population) { buildAgent(config, assigner, opened, logSharing) }
   }
 
   private suspend fun buildAgent(
     config: AgentConfig,
     assigner: AssignerAgentApi,
     opened: MutableList<AutoCloseable>,
+    logSharing: AutoCloseable?,
   ): AgentApi {
     // Stage 1: System capabilities (needed for dependency resolution)
     val system = CapabilityCollector.collectSystem()
@@ -153,7 +154,7 @@ object AgentFactory {
     ).also { opened += it }
 
     // Resolve dependencies using system capabilities
-    val resolver = DependencyResolver(config.cacheDir, assigner, system, allowGpu = config.allowPytorchCuda, resourceClassLoader = config.resourceClassLoader, localBridgeDir = config.localBridgeDir)
+    val resolver = DependencyResolver(config.cacheDir, assigner, system, allowGpu = config.allowPytorchCuda, resourceClassLoader = config.resourceClassLoader, localBridgeDir = config.localBridgeDir).also { opened += it }
 
     val pidCollector = WorkloadPidCollector()
     // Persistent (survives worker recycling) + sandbox-writable dir for durable worker logs.
@@ -171,7 +172,7 @@ object AgentFactory {
           memoryLimitMb = config.memoryLimitMb,
           cpuLimit = config.cpuLimit,
           pidsLimit = config.pidsLimit,
-          readablePaths = listOfNotNull(datastoreDir, resolver.dependencyDir, resolver.libraryDir, config.localBridgeDir),
+          readablePaths = listOfNotNull(datastoreDir, resolver.dependencyDir, resolver.libraryDir, resolver.packageDir, config.localBridgeDir),
           writablePaths = listOf(workerLogDir),
         ),
         gpuEnabled = config.allowPytorchCuda,
@@ -180,8 +181,7 @@ object AgentFactory {
       pidObserver = pidCollector
     ).also { opened += it }
 
-    // Stage 3: dependencies and engine capabilities. Retried in the background because the manifest comes
-    // from the assigner, and collection must not wait on a server it never needs.
+    // Dependencies must be installed before diagnostics can prove engine capabilities.
     val gpuDevice = AtomicReference<String?>()
     val bootstrap: suspend () -> Capabilities = {
       resolver.resolveAll()
@@ -199,10 +199,13 @@ object AgentFactory {
       Capabilities(system, updatedHardware, engineWithBridge).also { log.info("Final capabilities: {}", it) }
     }
 
-    // A retried outage arrives typed and without a useful stack, so it is reported as a plain warning.
-    // Anything else (an unreadable cache dir, a sandbox that cannot spawn) is a real defect and still fails.
+    // Collection remains available while dependency bootstrap retries.
     val capabilities = try {
       bootstrap()
+    } catch (e: DependencyResolutionException) {
+      if (!e.transient) throw e
+      log.warn("Dependency bootstrap pending [{}]; datasets keep collecting and bootstrap will retry.", e.reason)
+      null
     } catch (e: AssignerUnavailableException) {
       log.warn(
         "The assigner is unreachable, so no dependency or engine is resolved yet: {}. Datasets keep " +
@@ -211,7 +214,12 @@ object AgentFactory {
       null
     }
 
-    val executor = TaskExecutor(config.cacheDir.resolve("executor"), engines, config.storageOverride) { gpuDevice.get() }
+    val ownedEngines = object : AgentEngineFactory by engines {
+      override fun close() {
+        try { engines.close() } finally { resolver.close() }
+      }
+    }
+    val executor = TaskExecutor(config.cacheDir.resolve("executor"), ownedEngines, config.storageOverride) { gpuDevice.get() }
     val historyRetention = RetentionPolicy(
       maxSizeBytes = config.historyMaxSizeBytes,
       maxAge = config.historyMaxAgeDays.days,
@@ -244,6 +252,7 @@ object AgentFactory {
     return AgentRuntime(
       ctx, assigner, executor, history, datasets, supervisor,
       bootstrap = if (capabilities == null) bootstrap else null,
+      logSharing = logSharing,
     )
   }
 
@@ -254,9 +263,7 @@ object AgentFactory {
     datasetVersion: String,
   ): Pair<EngineCapabilities, HardwareCapabilities> {
     val response = try {
-      withTimeoutOrNull(DIAGNOSTIC_TIMEOUT) {
-        engines.diagnoseAll(datasetName, datasetVersion)
-      }
+      engines.diagnoseAll(datasetName, datasetVersion)
     } catch (e: kotlinx.coroutines.CancellationException) {
       throw e
     } catch (e: Exception) {
@@ -265,14 +272,24 @@ object AgentFactory {
     }
 
     if (response == null) {
-      log.warn("Engine diagnostics timed out")
       return EngineCapabilities() to hardware
     }
 
     log.info("Sandbox diagnostics: engines={}, sandboxHeapMb={}, gpu={}, gpuName={}", response.engines, response.sandboxHeapMb, response.gpuAvailable, response.gpuName)
+    response.gpuError?.let { log.warn("GPU unavailable: {}", it) }
+    log.info(
+      "Sandbox memory: totalMb={}, heapMb={}, directMb={}, materializationMb={}, totalLimitEnforced={}",
+      response.sandboxMemoryLimitMb, response.sandboxHeapMb, response.sandboxDirectMemoryMb,
+      response.sandboxMaterializationMb, response.sandboxMemoryLimitEnforced,
+    )
 
-    var updatedHardware = hardware
-    response.sandboxHeapMb?.let { updatedHardware = updatedHardware.copy(sandboxHeapMb = it) }
+    var updatedHardware = hardware.copy(
+      sandboxHeapMb = response.sandboxHeapMb,
+      sandboxMemoryLimitMb = response.sandboxMemoryLimitMb,
+      sandboxDirectMemoryMb = response.sandboxDirectMemoryMb,
+      sandboxMaterializationMb = response.sandboxMaterializationMb,
+      sandboxMemoryLimitEnforced = response.sandboxMemoryLimitEnforced,
+    )
     // Override oshi-based GPU detection with real GPU availability from sandbox diagnostics
     response.gpuAvailable?.let { gpuAvail ->
       updatedHardware = updatedHardware.copy(
@@ -299,16 +316,14 @@ object AgentFactory {
     return EngineCapabilities(kotlin = kotlinAvailable, pytorch = pytorchAvailable) to updatedHardware
   }
 
-  private suspend fun writeDiagnosticDataset(datastoreDir: Path, datasets: DatasetStorage): String {
-    val writer = TypedDatasetWriterImpl(DiagnosticRecord::class, datasets, RetentionPolicy())
-    // Delete stale diagnostic data from previous runs to ensure exactly 1 record.
-    // The Kotlin diagnostic expects diag.count()==1; leftover ChronicleQueue records cause mismatches.
-    val diagDir = datastoreDir.resolve("Diag").resolve(writer.version)
-    if (diagDir.toFile().exists()) {
-      deleteRecursivelyNoFollow(diagDir)
+  internal suspend fun writeDiagnosticDataset(datastoreDir: Path, datasets: DatasetStorage): String {
+    val id = DatasetIdentity.of(DiagnosticRecord::class)
+    val diagDir = datastoreDir.resolve(id.name).resolve(id.version)
+    if (Files.exists(diagDir)) deleteRecursivelyNoFollow(diagDir)
+    TypedDatasetWriterImpl(DiagnosticRecord::class, datasets, RetentionPolicy()).use {
+      it.write(DiagnosticRecord(x = 1, y = 2.0f))
     }
-    writer.use { it.write(DiagnosticRecord(x = 1, y = 2.0f)) }
-    return writer.version
+    return id.version
   }
 
 }

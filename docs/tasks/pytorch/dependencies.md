@@ -13,7 +13,7 @@ The scaffold pins the SDK version and configures its package index:
 name = "my-task"
 version = "1.0.0"
 requires-python = ">=3.10,<3.14"
-dependencies = ["ifed-sdk==6.0.0"]
+dependencies = ["ifed-sdk==6.0.2"]
 
 [[tool.uv.index]]
 name = "jetbrains_fed"

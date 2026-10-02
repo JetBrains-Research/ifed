@@ -22,6 +22,7 @@ tasks.processResources {
 
 dependencies {
   implementation(project(":common:std"))
+  implementation(project(":engine:sandbox:api"))
   api(project(":engine:api:agent"))
   api(project(":agent:api"))
   api(project(":population"))
@@ -35,6 +36,7 @@ dependencies {
   implementation(project(":artifactStorage:factory"))
 
   testImplementation(project(":dataset:chronicleQueue"))
+  testImplementation(project(":common:serialize"))
   testImplementation(libs.bundles.logging)
   testImplementation(platform(libs.junitBom))
   testImplementation(libs.junitJupiter)

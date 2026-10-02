@@ -45,7 +45,7 @@ Here `plan` is the result of your builder. `state` is the final iteration's resu
 
 ## Share command-line options
 
-Use `ifed.cli.parse_args()` to add SDK options alongside your script's own arguments:
+Use `ifed.cli.run()` to add SDK options and shared error handling to your script:
 
 ```python
 import argparse
@@ -54,18 +54,21 @@ import ifed
 parser = argparse.ArgumentParser()
 parser.add_argument("--optimizer", default="adamw")
 parser.set_defaults(server="stgn", iterations=3, population="/hive")
-args = ifed.cli.parse_args(parser)
 
-store = ifed.FederatedDatastore(**args.ifed.datastore)
-with ifed.submit(build(args.optimizer), store, **args.ifed.submit) as task:
-    state = task.result()
+def main(args):
+    store = ifed.FederatedDatastore(**args.ifed.datastore)
+    with ifed.submit(build(args.optimizer), store, **args.ifed.submit) as task:
+        state = task.result()
+
+if __name__ == "__main__":
+    raise SystemExit(ifed.cli.run(main, parser=parser))
 ```
 
 Here `build(optimizer)` is your plan builder. Your arguments remain at `args.optimizer`;
 SDK arguments are mappings under `args.ifed.datastore`, `args.ifed.submit`, and
 `args.ifed.session`. Read or change individual values as attributes, such as
 `args.ifed.datastore.server`; each group also supports `**kwargs` unpacking.
-The SDK includes type stubs for editor completion. The name `ifed` is reserved.
+The SDK includes type stubs for editor completion. The names `ifed` and `debug` are reserved.
 Use `parser.set_defaults()` to change an
 SDK option's default, rather than registering it yourself.
 
@@ -90,6 +93,18 @@ the parser never changes local dataset assignments.
 Sessions accept `**args.ifed.session`. Their iteration loop stays in your script, which
 can read `args.ifed.submit.iterations` as its limit. Result saving and decisions such
 as whether to wait also remain in your script.
+
+`run` calls your function with parsed arguments and returns its exit code (`None` means
+success). Failures print a red `Error:` message on stderr and return 1; interruption
+returns 130, and argument errors exit with 2. Redirected output is plain text.
+Connection errors identify the inaccessible server, including the artifact server when
+applicable, without printing URL credentials or query parameters.
+
+Pass `--debug` to preserve the original exception and full traceback. Its value is
+`args.ifed.debug`; it is never forwarded to `submit`, `session`, or the datastore.
+For errors your script catches itself, use `ifed.cli.print_error(error,
+debug=args.ifed.debug)`. Parsing alone with `ifed.cli.parse_args()` does not install
+error handling. Direct SDK calls still raise exceptions normally.
 
 ## Progress
 

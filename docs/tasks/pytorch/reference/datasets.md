@@ -113,6 +113,14 @@ merged = events.join(labels, "request_id", "inner")
 merged = events.join_on(labels, "request_id", "id", "left")
 ```
 
+Both methods perform **many-to-one** joins. Left keys may repeat; non-null right keys must be unique, even if they would not match a left row. Duplicates fail with `DATASET_JOIN_DUPLICATE_KEY`. Null keys never match, including other nulls. Empty strings and zero are ordinary keys when their null mask is false.
+
+Keys must have compatible types: both strings, both scalar `int64` integers, or both scalar categorical columns. Categorical keys must use the same category encoding. String keys compare their complete contents. Join modes are `inner`, `left`, `right`, and `outer`.
+
+For `join`, the output contains one key column, taking the right key for right-only rows. For `join_on` with different names, both keys remain; a missing side has a null key. Overlapping right column names receive `_right`; if this still conflicts with another output name, the operation fails with `DATASET_JOIN_COLUMN_COLLISION`. Tensor shapes, null masks, and categorical metadata are preserved.
+
+Rows follow left input order for matches and retained left-only rows, followed by retained right-only rows in right input order. For example, joining left keys `[1]` with right keys `[1, 1]` raises a duplicate-key error; an outer join of `[1]` with `[2]` produces keys `[1, 2]`.
+
 Single-column getters — each takes one argument, `name` (`str`), the column name:
 
 | Method | Returns |

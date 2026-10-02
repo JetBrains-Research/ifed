@@ -1,10 +1,4 @@
-"""``submit_to_driver()``: validate, compile, upload, create — the order `ifed task run` uses.
-
-Three deliberate divergences from the CLI:
-- ``datasets=`` merges onto the inferred schemas; the CLI replaces them.
-- an unresolvable dataset name raises; the CLI drops it silently.
-- it logs the resolved requirements and dataset policies at debug level.
-"""
+"""Remote task submission: validate, compile, upload, create."""
 
 import json
 import logging
@@ -46,9 +40,8 @@ def submit_to_driver(
   ``iterations=0`` creates a client-driven task and returns a ``Session``, whose ``step()`` runs
   the iterations; anything higher is a managed task and returns a ``Task``.
 
-  ``store.runtime_version`` defaults to ``"*"`` — any agent runtime. ``ifed task run`` pins the
-  agent-build major instead; pass ``runtime_version="2.*"`` to reproduce that. The bridge ABI is
-  the real compatibility axis and ``store.engine_version`` pins it automatically.
+  ``store.runtime_version`` defaults to ``"*"`` — any agent runtime.
+  ``store.engine_version`` pins the compatible agent bridge ABI automatically.
   """
   progress = progress_for(progress, title=plan.name)
   with progress.operation(handoff=True):
@@ -66,6 +59,7 @@ def submit_to_driver(
       platform=store.platform,
       arch=store.arch,
       gpu_name=store.gpu_name,
+      gpu_device=store.gpu_device,
       runtime_version=store.runtime_version,
       engine_version=(
         store.engine_version if store.engine_version is not None else _auto_pin_engine_version()
@@ -107,7 +101,10 @@ def submit_to_driver(
       progress.update("Compiling")
       compiled = _compile(plan, work_dir)
       with open(compiled.config_json, encoding="utf-8") as handle:
-        inferred = _spec.dataset_fields(json.load(handle))
+        config = json.load(handle)
+      from ifed.compiler.device_compatibility import validate
+      validate(config, store.gpu_device or ("cpu" if store.gpu is False else "gpu"))
+      inferred = _spec.dataset_fields(config)
       policies = _spec.data_availability_policies(inferred, store.datasets)
       for policy in policies:
         _LOG.debug("Dataset policy: %s", policy)

@@ -34,6 +34,10 @@ dependencies {
   implementation(libs.bundles.logging)
   implementation(libs.kotlinxCli)
   implementation(libs.kotlinxSerializationProto)
+  testImplementation(kotlin("test"))
+  testImplementation(platform(libs.junitBom))
+  testImplementation(libs.junitJupiter)
+  testImplementation(libs.kotlinCoroutinesTest)
   kotlinCompilerForDiag(kotlin("compiler-embeddable"))
   kotlinStdlibForDiag(kotlin("stdlib"))
 }

@@ -3,6 +3,7 @@ package org.jetbrains.ifed.artifactStorage.gcp.client
 import com.google.auth.oauth2.ServiceAccountCredentials
 import com.google.cloud.NoCredentials
 import com.google.cloud.storage.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.artifactStorage.api.ArtifactPaths
@@ -10,12 +11,14 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.api.StorageStatus
+import org.jetbrains.ifed.artifactStorage.api.RemoteStorageFailure
 import org.jetbrains.ifed.artifactStorage.factory.GOOGLE_CLOUD_STORAGE_URL
 import org.jetbrains.ifed.artifactStorage.factory.StorageProvider
 import org.jetbrains.ifed.artifactStorage.factory.StorageRegistry
 import org.jetbrains.ifed.common.std.RetryableFailure
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
+import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.URI
@@ -23,8 +26,8 @@ import java.nio.channels.Channels
 import java.time.Duration
 import java.util.concurrent.TimeUnit
 
-class GcsStorageException(val statusCode: Int?, message: String, cause: Throwable?)
-  : IOException(message, cause), RetryableFailure {
+class GcsStorageException(override val statusCode: Int?, message: String, cause: Throwable?)
+  : IOException(message, cause), RetryableFailure, RemoteStorageFailure {
   // no status means the call never reached GCS
   override val transient get() = statusCode == null || statusCode in StorageStatus.RETRIABLE
 }
@@ -80,8 +83,10 @@ class GcsBucket(private val spec: ArtifactStorageSpec.Gcs) : ArtifactStorage {
       return withContext(Dispatchers.IO) {
         val blob = storage.get(blobId)
           ?: throw NoSuchElementException("Artifact not found: gs://${spec.bucketName}/$blobName")
-        Channels.newInputStream(blob.reader())
+        GcsArtifactInputStream(Channels.newInputStream(blob.reader()))
       }
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: StorageException) {
       throw GcsStorageException(
         e.code,
@@ -106,6 +111,8 @@ class GcsBucket(private val spec: ArtifactStorageSpec.Gcs) : ArtifactStorage {
       }
     }
     ArtifactReference(path = path, checksum = "")
+  } catch (e: CancellationException) {
+    throw e
   } catch (e: IllegalArgumentException) {
     // resolveAbsolute rejects unsafe paths from inside this try; that verdict is permanent
     throw e
@@ -151,4 +158,18 @@ class GcsBucket(private val spec: ArtifactStorageSpec.Gcs) : ArtifactStorage {
       log.warn("Failed to close GCS storage client", e)
     }
   }
+}
+
+internal class GcsArtifactInputStream(source: InputStream) : FilterInputStream(source) {
+  private inline fun <T> readRemote(block: () -> T): T = try {
+    block()
+  } catch (error: StorageException) {
+    throw GcsStorageException(error.code, "Artifact response stream failed.", error)
+  } catch (error: IOException) {
+    throw GcsStorageException(null, "Artifact response stream failed.", error)
+  }
+
+  override fun read(): Int = readRemote { `in`.read() }
+  override fun read(buffer: ByteArray, offset: Int, length: Int): Int = readRemote { `in`.read(buffer, offset, length) }
+  override fun close() = readRemote { `in`.close() }
 }

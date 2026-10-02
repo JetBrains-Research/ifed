@@ -79,6 +79,17 @@ overrides, and checks the resulting model parameters. Only the host platform is 
 the smoke set is `kotlin-counter` and `pytorch-text-session`, one example per engine, which is
 also what `stgn` and `prod` run. A plain `./examples/test.sh` runs all of them.
 
+The huge tier also tests recovery from a real Linux cgroup OOM kill. It runs on Linux or
+macOS through Docker, using a privileged container with a private cgroup namespace and
+the production agent entrypoint. The worker allocates native memory beyond its 512 MiB
+limit; the test checks kernel OOM evidence, failure diagnostics, cleanup, and a successful
+request in a replacement worker. Missing cgroup v2 enforcement fails the test.
+
+```bash
+./gradlew :engine:sandbox:isolation:linux:test \
+  --tests '*LinuxWorkerOomRecoveryTest' -Pifed.tier=huge
+```
+
 ## Local prerequisites
 
 For docker-based integration tests:

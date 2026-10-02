@@ -91,10 +91,13 @@ def main(argv: list) -> int:
   parser.set_defaults(population="/hive", iterations=3)
   parser.add_argument("--no-wait", action="store_true", help="leave the remote task running")
   parser.add_argument("--optimizer", choices=["sgd", "adam", "adamw"], default="adamw")
-  args = ifed.cli.parse_args(parser, argv[1:])
+  return ifed.cli.run(execute, parser=parser, argv=argv[1:])
+
+
+def execute(args):
   if args.no_wait:
     if args.ifed.datastore.server is None:
-      parser.error("--no-wait requires a remote server")
+      raise ValueError("--no-wait requires a remote server")
     args.ifed.submit.cancel_on_exit = False
   with ifed.submit(build(args.optimizer), datastore(args.ifed.datastore), **args.ifed.submit) as task:
     print(f"task: {task.task_id}")

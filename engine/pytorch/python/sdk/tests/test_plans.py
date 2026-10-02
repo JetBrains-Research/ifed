@@ -113,7 +113,8 @@ def test_string_column_to_categorical_unknown():
 
 
 def test_string_column_to_categorical_null():
-  sc = _sc(["cat", "", "dog"])
+  sc = _ds(strings={"s": _sc(["cat", "", "dog"])},
+           null_masks={"s": torch.tensor([False, True, False])}).get_string("s")
   col = sc.to_categorical(["cat", "dog"])
   assert torch.equal(col.tensor(), torch.tensor([2, 1, 3]))
   assert col.is_null().any()
@@ -347,13 +348,13 @@ def test_individual_get_float():
 
 
 def test_individual_get_integer():
-  ds = _ds({"x": torch.tensor([1.0]), "i": torch.tensor([3, 4], dtype=torch.int64)})
+  ds = _ds({"x": torch.tensor([1.0, 2.0]), "i": torch.tensor([3, 4], dtype=torch.int64)})
   col = ds.get_integer("i")
   assert torch.equal(col.tensor(), torch.tensor([3, 4], dtype=torch.int64))
 
 
 def test_individual_get_boolean():
-  ds = _ds({"x": torch.tensor([1.0]), "flag": torch.tensor([True, False])})
+  ds = _ds({"x": torch.tensor([1.0, 2.0]), "flag": torch.tensor([True, False])})
   col = ds.get_boolean("flag")
   assert torch.equal(col.tensor(), torch.tensor([True, False]))
 
@@ -639,15 +640,15 @@ def test_join_different_key_names():
   assert "b" in merged.tensors()
 
 
-def test_join_outer_string_columns_unmatched_empty():
+def test_join_outer_string_columns_unmatched_null():
   left = _ds({"key": torch.tensor([1, 2], dtype=torch.int64)}, {"s": _sc(["a", "b"])})
   right = _ds({"key": torch.tensor([2, 3], dtype=torch.int64)}, {"t": _sc(["y", "z"])})
   merged = left.join(right, "key", "outer")
   assert merged.len() == 3
   s = merged.get_string("s")
   t = merged.get_string("t")
-  assert [s.get(i) for i in range(3)] == ["a", "b", ""]
-  assert [t.get(i) for i in range(3)] == ["", "y", "z"]
+  assert [s.get(i) for i in range(3)] == ["a", "b", None]
+  assert [t.get(i) for i in range(3)] == [None, "y", "z"]
 
 
 # --- error / edge cases ---
@@ -1488,7 +1489,9 @@ def test_evaluate_reserved_name_collision_fails_at_runtime():
     assert r.returncode != 0, f"Expected agent training to fail, stdout:\n{r.stdout}"
     assert os.path.isfile(os.path.join(tmp_dir, "work", "agent_state.pt"))
     assert r.stdout == ""
-    assert "'tp'" in r.stderr, r.stderr
+    assert "AgentExecutionError:" in r.stderr, r.stderr
+    assert "Last confirmed stage: Evaluation" in r.stderr, r.stderr
+    assert "'tp'" not in r.stderr.strip().splitlines()[-1]
   finally:
     import shutil
     shutil.rmtree(tmp_dir, ignore_errors=True)

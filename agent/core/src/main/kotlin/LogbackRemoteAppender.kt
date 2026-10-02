@@ -29,9 +29,11 @@ class LogbackRemoteAppender(
     )
   }
 
+  @Synchronized
   override fun stop() {
-    sink.stop()
+    if (!isStarted) return
     super.stop()
+    sink.stop()
   }
 
   companion object {
@@ -47,17 +49,21 @@ class LogbackRemoteAppender(
       // Lower org.jetbrains.ifed logger to match forwarding level, cap its console appenders
       val context = rootLogger.loggerContext
       val ifedLogger = context.getLogger("org.jetbrains.ifed")
-      val currentLevel = ifedLogger.level ?: ifedLogger.effectiveLevel
-      if (!logbackLevel.isGreaterOrEqual(currentLevel)) {
-        ifedLogger.iteratorForAppenders().forEach { existingAppender ->
+      val previousLevel = ifedLogger.level
+      val currentLevel = ifedLogger.effectiveLevel
+      val lowered = !logbackLevel.isGreaterOrEqual(currentLevel)
+      val consoleFilters = if (lowered) {
+        val filters = ifedLogger.iteratorForAppenders().asSequence().map { existingAppender ->
           val consoleFilter = ch.qos.logback.classic.filter.ThresholdFilter()
           consoleFilter.setLevel(currentLevel.toString())
           consoleFilter.context = context
           consoleFilter.start()
           existingAppender.addFilter(consoleFilter)
-        }
+          existingAppender to consoleFilter
+        }.toList()
         ifedLogger.level = logbackLevel
-      }
+        filters
+      } else emptyList()
 
       val appender = LogbackRemoteAppender(sink)
       appender.context = context
@@ -69,8 +75,19 @@ class LogbackRemoteAppender(
       appender.start()
       rootLogger.addAppender(appender)
       return AutoCloseable {
-        rootLogger.detachAppender(appender)
-        appender.stop()
+        if (rootLogger.detachAppender(appender)) {
+          try {
+            appender.stop()
+          } finally {
+            consoleFilters.forEach { (target, ownedFilter) ->
+              val remaining = target.copyOfAttachedFiltersList.filter { it !== ownedFilter }
+              target.clearAllFilters()
+              remaining.forEach(target::addFilter)
+              ownedFilter.stop()
+            }
+            if (lowered && ifedLogger.level == logbackLevel) ifedLogger.level = previousLevel
+          }
+        }
       }
     }
   }

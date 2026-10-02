@@ -23,6 +23,12 @@ def main():
   for package in (ifed, ifed_agent_abi, ifed_server_abi):
     assert Path(package.__file__).is_relative_to(sys.prefix), package.__file__
 
+  from ifed_agent_abi._bindings import ABI
+  library = ifed_agent_abi.get_library()
+  assert library.pytorch_agent_abi() == ABI.encode("ascii")
+  assert library.pytorch_agent_torch_version().decode() == torch.__version__.split("+")[0]
+  assert len(library.pytorch_train.argtypes) == 6
+
   net = torch.nn.Linear(1, 1, bias=False)
   with torch.no_grad():
     net.weight.zero_()

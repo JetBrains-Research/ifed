@@ -11,6 +11,7 @@ import org.jetbrains.ifed.engine.pytorch.common.*
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.jetbrains.ifed.engine.api.common.*
 import org.junit.jupiter.api.io.TempDir
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -22,6 +23,63 @@ import kotlin.test.assertTrue
 
 @Tag("pytorch")
 class PytorchAgentEngineTest {
+  // Extra fields prevent coroutine debug recovery from copying these injected failures.
+  private class ReaderFailure(val scenario: String) : IllegalStateException("reader failed")
+  private class ReaderCancellation(val scenario: String) : java.util.concurrent.CancellationException("cancelled")
+
+  @Test
+  fun `cumulative native inputs are rejected before loading the model`() = runTest {
+    val model = Files.createFile(tmpDir.resolve("invalid-model.pt"))
+    val dataset = DatasetJson(listOf(FieldJson("x", "int64")))
+    val schemas = listOf("First", "Second", "Third").associateWith { dataset }
+    val plan = tmpDir.resolve("budget.ptplan")
+    PytorchAgentPlanBundle(model, FederateConfigJson(datasets = schemas)).save(plan)
+    val record = DatasetRecord(mapOf("x" to 1L))
+    val records = List(100_000) { record }
+    val storage = ListDatasetStorageView(schemas.keys.associate { "$it:v1" to records })
+    val output = tmpDir.resolve("output")
+    val ctx = FederateContext(
+      plan = plan.toString(), input = tmpDir.resolve("missing-input").toString(), output = output.toString(),
+      datasets = schemas.keys.associateWith { listOf("v1") }, taskId = "", device = "cpu",
+    )
+    assertThrows<MaterializationLimitException> {
+      PytorchAgentEngine(storage, bridge, materializationLimitBytes = 2L * 1024 * 1024).federate(ctx)
+    }
+    assertFalse(Files.exists(output))
+  }
+
+  @Test
+  fun `reader failures release earlier versions and preserve the original exception`() = runTest {
+    val model = Files.createFile(tmpDir.resolve("unused-model.pt"))
+    val schema = DatasetJson(listOf(FieldJson("x", "int64")))
+    val plan = tmpDir.resolve("readers.ptplan")
+    PytorchAgentPlanBundle(model, FederateConfigJson(datasets = mapOf("Data" to schema))).save(plan)
+    for (scenario in listOf("open", "cancel", "iterate")) {
+      val closed = mutableListOf<String>()
+      val failure = if (scenario == "cancel") ReaderCancellation(scenario) else ReaderFailure(scenario)
+      val cleanup = IllegalArgumentException("close failed")
+      val storage = object : DatasetStorageView {
+        override fun openToRead(id: DatasetIdentity): DatasetReader {
+          if (id.version == "v2" && scenario != "iterate") throw failure
+          return object : DatasetReader {
+            override suspend fun count() = 1L
+            override suspend fun iterate(): Sequence<DatasetRecord> = throw failure
+            override fun close() {
+              closed.add(id.version)
+              if (id.version == "v1") throw cleanup
+            }
+          }
+        }
+      }
+      val context = FederateContext(plan = plan.toString(), input = "unused", output = tmpDir.resolve("out").toString(),
+        datasets = mapOf("Data" to listOf("v1", "v2")), taskId = "task", device = "cpu")
+      val caught = kotlin.test.assertFailsWith<Exception> { PytorchAgentEngine(storage, bridge).federate(context) }
+      kotlin.test.assertSame(failure, caught)
+      assertEquals(if (scenario == "iterate") listOf("v2", "v1") else listOf("v1"), closed)
+      assertEquals(listOf(cleanup), caught.suppressed.toList())
+    }
+  }
+
   companion object {
     val venvDir: Path = Path.of(requireNotNull(System.getProperty("pytorch.test.venv")))
 
@@ -225,6 +283,141 @@ def init() -> AgentState:
   }
 
   @Test
+  fun `source bounds failures cross JNI with typed field context`() = runTest {
+    val cases = listOf(
+      """return {"x": train.x0.tensor()[:0]}""" to FailureReason.SOURCE_EMPTY,
+      """return {"x": train.x0.tensor().sum()}""" to FailureReason.SOURCE_RANK_INVALID,
+      """return {"x": train.x0.tensor()}""" to FailureReason.INSUFFICIENT_ROWS_FOR_HOLDOUT,
+    )
+    for ((source, reason) in cases) {
+      var code = PLAN_PY.replace("return train.tensors()", source)
+      if (reason == FailureReason.INSUFFICIENT_ROWS_FOR_HOLDOUT) {
+        code = code.replace("Dataset, Float,", "Dataset, Float, TrainEvaluate, EvalStage, EvalContext,")
+          .replace("local_epochs=1)", "local_epochs=1, evaluate=TrainEvaluate(EvalStage.AFTER_TRAIN, 0.2))")
+          .replace("    def load(self, state:", """
+    def evaluate(self, output: torch.Tensor, data: Dict[str, torch.Tensor], ctx: EvalContext) -> None:
+        pass
+
+    def load(self, state:""".trimStart('\n'))
+      }
+      val planPy = tmpDir.resolve("plan_" + reason.name + ".py")
+      Files.writeString(planPy, code)
+      val compiled = PytorchCompiler.compile(venvDir, planPy, tmpDir.resolve(reason.name))
+      val bundle = tmpDir.resolve(reason.name + ".ptplan")
+      PytorchAgentPlanBundle(compiled.modelPt, compiled.configJson).save(bundle)
+      val output = tmpDir.resolve(reason.name + ".state")
+      val records = listOf(DatasetRecord(mapOf("x0" to 1f, "x1" to 2f, "y" to 3f)))
+      val error = kotlin.test.assertFailsWith<ExecutionFailure> {
+        PytorchAgentEngine(ListDatasetStorageView(mapOf("Train:v1" to records)), bridge).federate(
+          FederateContext(plan = bundle.toString(), input = requireNotNull(compiled.initState).toString(),
+            output = output.toString(), datasets = mapOf("Train" to listOf("v1")), taskId = "", device = "cpu")
+        )
+      }
+      assertEquals(reason, error.reason)
+      assertEquals(ExecutionStage.SOURCE_PREPARATION, error.stage)
+      val field = requireNotNull(error.context).fields.single()
+      assertEquals("x", field.field.name)
+      assertEquals(DiagnosticType.FLOAT32, field.actual?.dtype)
+      val shape = when (reason) {
+        FailureReason.SOURCE_EMPTY -> listOf(0L)
+        FailureReason.SOURCE_RANK_INVALID -> emptyList()
+        else -> listOf(1L)
+      }
+      assertEquals(shape, field.actual?.shape)
+      assertFalse(Files.exists(output))
+    }
+  }
+
+  enum class ScalarCategory { FIRST, SECOND }
+  @org.jetbrains.ifed.dataset.api.Dataset("Train")
+  data class ScalarRecord(val tiny: Byte, val small: Short, val byte: UByte, val short: UShort,
+    val wide: UInt, val code: Char, val category: ScalarCategory, val x0: Float = 1f, val x1: Float = 1f, val y: Float = 0f)
+
+  @Test
+  fun `typed scalar storage reaches scripted source without loss`() = runTest {
+    val code = PLAN_PY.replace("Dataset, Float,", "Dataset, Float, Integer, Categorical,")
+      .replace("class Train(Dataset):", """
+class Train(Dataset):
+    tiny = Integer(bits=8)
+    small = Integer(bits=16)
+    byte = Integer(bits=8, signed=False)
+    short = Integer(bits=32)
+    wide = Integer()
+    code = Integer(bits=32)
+    category = Categorical()
+""".trimEnd())
+      .replace("        return train.tensors()", """
+        assert train.tiny.tensor().dtype == torch.int8
+        assert train.small.tensor().dtype == torch.int16
+        assert train.byte.tensor().dtype == torch.uint8
+        assert train.short.tensor().dtype == torch.int32
+        assert train.wide.tensor().dtype == torch.int64
+        assert int(train.tiny.tensor()[0].item()) == -128
+        assert int(train.small.tensor()[0].item()) == -32768
+        assert int(train.byte.tensor()[0].item()) == 255
+        assert int(train.short.tensor()[0].item()) == 65535
+        assert int(train.wide.tensor()[0].item()) == 4294967295
+        assert int(train.code.tensor()[0].item()) == 55296
+        assert int(train.category.tensor()[0].item()) == 1
+        assert train.integers().get("tiny").tensor().numel() == 4
+        return train.tensors()
+""".trimEnd())
+    val planPy = tmpDir.resolve("plan_scalars.py")
+    Files.writeString(planPy, code)
+    val compiled = PytorchCompiler.compile(venvDir, planPy, tmpDir.resolve("scalars-compiled"))
+    val bundle = tmpDir.resolve("scalars.ptplan")
+    PytorchAgentPlanBundle(compiled.modelPt, compiled.configJson).save(bundle)
+    val storageDir = tmpDir.resolve("scalar-data")
+    org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage(
+      org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorageContext(storageDir)).use { storage ->
+      org.jetbrains.ifed.dataset.common.TypedDatasetWriterImpl(ScalarRecord::class, storage,
+        org.jetbrains.ifed.dataset.api.RetentionPolicy()).use { writer ->
+        repeat(4) { writer.write(ScalarRecord(Byte.MIN_VALUE, Short.MIN_VALUE, UByte.MAX_VALUE,
+          UShort.MAX_VALUE, UInt.MAX_VALUE, '\uD800', ScalarCategory.SECOND)) }
+      }
+      val metadata = storage.list().single()
+      val output = tmpDir.resolve("scalars.state")
+      PytorchAgentEngine(storage, bridge).federate(FederateContext(plan = bundle.toString(),
+        input = requireNotNull(compiled.initState).toString(), output = output.toString(),
+        datasets = mapOf("Train" to listOf(metadata.id.version)), taskId = "scalars", device = "cpu"))
+      assertTrue(Files.size(output) > 0)
+    }
+  }
+
+  @Test
+  fun `JVM materialized strings retain null semantics in scripted source`() = runTest {
+    val code = PLAN_PY
+      .replace("Dataset, Float,", "Dataset, Float, String,")
+      .replace("class Train(Dataset):", "class Train(Dataset):\n    label = String()")
+      .replace("        return train.tensors()", """
+        label = train.label
+        assert label.get(0) is None
+        empty = label.get(1)
+        assert empty is not None and empty == ""
+        assert torch.equal(label.is_null(), torch.tensor([True, False, False, False]))
+        assert torch.equal(label.to_categorical(["", "cat"]).tensor(), torch.tensor([1, 2, 3, 0]))
+        assert torch.equal(label.hash().is_null(), label.is_null())
+        assert torch.equal(label.eq(""), torch.tensor([False, True, False, False]))
+        assert label.unique(1) == ["", "cat", "dog"]
+        return train.tensors()
+""".trimEnd())
+    val planPy = tmpDir.resolve("plan_strings.py")
+    Files.writeString(planPy, code)
+    val compiled = PytorchCompiler.compile(venvDir, planPy, tmpDir.resolve("strings-compiled"))
+    val bundle = tmpDir.resolve("strings.ptplan")
+    PytorchAgentPlanBundle(compiled.modelPt, compiled.configJson).save(bundle)
+    val records = listOf(null, "", "cat", "dog").mapIndexed { i, label ->
+      DatasetRecord(mapOf("label" to label, "x0" to i.toFloat(), "x1" to 1f, "y" to 0f))
+    }
+    val output = tmpDir.resolve("strings.state")
+    PytorchAgentEngine(ListDatasetStorageView(mapOf("Train:v1" to records)), bridge).federate(
+      FederateContext(plan = bundle.toString(), input = requireNotNull(compiled.initState).toString(),
+        output = output.toString(), datasets = mapOf("Train" to listOf("v1")), taskId = "", device = "cpu")
+    )
+    assertTrue(Files.size(output) > 0)
+  }
+
+  @Test
   fun `federate runs generator source with no input datasets`() = runTest {
     val planPy = tmpDir.resolve("plan_gen.py")
     Files.writeString(
@@ -339,7 +532,8 @@ def init() -> AgentState:
       )
     }.exceptionOrNull()
     assertTrue(
-      ex is RuntimeException && ex.message?.contains("inconsistent row counts") == true,
+      ex is ExecutionFailure && ex.reason == FailureReason.SOURCE_ROW_COUNT_MISMATCH &&
+        ex.stage == ExecutionStage.SOURCE_PREPARATION,
       "Expected a row-count mismatch error, got: $ex",
     )
   }
@@ -630,8 +824,7 @@ torch.jit.save(scripted, sys.argv[1])
       PytorchAgentEngine(storage, bridge).federate(ctx)
     }
     assertTrue(
-      ex.message?.contains("loss", ignoreCase = true) == true ||
-        ex.message?.contains("source", ignoreCase = true) == true,
+      ex is ExecutionFailure && ex.reason == FailureReason.MODEL_CONTRACT_INVALID,
       "Exception message should mention 'loss' or 'source', but was: ${ex.message}"
     )
   }

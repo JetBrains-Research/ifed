@@ -10,10 +10,13 @@ from preferences import run_preferences
 def main(argv=None):
   parser = argparse.ArgumentParser(description="Custom task state and preference objectives")
   parser.set_defaults(population="/hive", iterations=2)
-  args = ifed.cli.parse_args(parser, argv)
+  return ifed.cli.run(execute, parser=parser, argv=argv)
+
+
+def execute(args):
   local = args.ifed.datastore.server is None
   if local and args.ifed.datastore.cardinality != 1:
-    parser.error("this generated-data local example uses one agent")
+    raise ValueError("this generated-data local example uses one agent")
   store = ifed.LocalDatastore() if local else ifed.FederatedDatastore(**args.ifed.datastore)
   plan = ifed.Plan(model=state.KTOModel, init=state.init, prepare=state.prepare,
                    aggregate=state.aggregate, finalize=state.finalize)
@@ -31,4 +34,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-  main(sys.argv[1:])
+  raise SystemExit(main(sys.argv[1:]))

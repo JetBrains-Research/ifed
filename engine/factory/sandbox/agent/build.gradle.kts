@@ -20,6 +20,7 @@ dependencies {
   implementation(project(":engine:sandbox:common"))
   implementation(project(":engine:sandbox:agent:proxy"))
   implementation(libs.kotlinxSerializationProto)
+  implementation(libs.kotlinxCoroutines)
   implementation(libs.protobuf)
 
   testImplementation(kotlin("test"))
@@ -31,6 +32,8 @@ dependencies {
   testImplementation(testFixtures(project(":engine:kotlin:common")))
   testImplementation(project(":dataset:common"))
   testImplementation(project(":dataset:chronicleQueue"))
+  testImplementation(project(":engine:sandbox:worker"))
+  testImplementation(libs.grpcKotlinStub)
 }
 
 val pytorchNativeDir = project(":engine:pytorch:agent")

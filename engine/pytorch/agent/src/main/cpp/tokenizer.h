@@ -2,7 +2,8 @@
 
 #include <torch/torch.h>
 #include <torch/custom_class.h>
-#include "tokenizers_c.h"
+#include "ifed_tokenizers.h"
+#include <memory>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -11,7 +12,6 @@
 class Tokenizer : public torch::CustomClassHolder {
 public:
   Tokenizer(std::string blob, int64_t max_len);
-  ~Tokenizer() override;
 
   int64_t vocab_size() const;
   int64_t token_to_id(std::string token) const;
@@ -21,11 +21,14 @@ public:
   std::tuple<torch::Tensor, torch::Tensor> tokenize(
       std::vector<std::string> texts, bool add_special_tokens) const;
 
+  std::tuple<torch::Tensor, torch::Tensor> tokenize_with_nulls(
+      std::vector<std::string> texts, bool add_special_tokens, const torch::Tensor& null_mask) const;
+
   const std::string& blob() const { return blob_; }
   int64_t max_len() const { return max_len_; }
 
 private:
   std::string blob_;
   int64_t max_len_;
-  TokenizerHandle h_;
+  std::unique_ptr<IfedTokenizer, decltype(&ifed_tokenizer_free)> h_{nullptr, ifed_tokenizer_free};
 };

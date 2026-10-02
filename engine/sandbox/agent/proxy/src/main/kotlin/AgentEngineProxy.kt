@@ -13,14 +13,10 @@ class AgentEngineProxy(private val engineType: ExecutionEngineType, workers: Wor
 
   // Only PyTorch (pure TorchScript, no host-JVM access) may reuse workers across tasks; other engines run host-reachable code, so keep per-task recycle (affinity=taskId) to block cross-tenant leaks.
   override suspend fun federate(ctx: FederateContext) = executor.run(CommandType.CT_FEDERATE, NoopTaskEnvironment, if (engineType == ExecutionEngineType.PYTORCH) "" else ctx.taskId) {
-    FederateContext(
+    ctx.copy(
       plan = it.source(ctx.plan),
       input = it.source(ctx.input),
       output = it.target(ctx.output),
-      datasets = ctx.datasets,
-      taskId = ctx.taskId,
-      device = ctx.device,
-      datasetSlice = ctx.datasetSlice,
     )
   }
 }

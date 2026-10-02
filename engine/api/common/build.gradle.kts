@@ -5,6 +5,8 @@ plugins {
 dependencies {
   implementation(libs.bundles.kotlinxEcosystem)
   api(project(":dataset:api"))
+  implementation(project(":common:std"))
+  implementation(project(":common:serialize"))
 
   testImplementation(kotlin("test"))
   testImplementation(platform(libs.junitBom))

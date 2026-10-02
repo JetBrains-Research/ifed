@@ -6,9 +6,12 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import net.logstash.logback.marker.Markers
 import org.jetbrains.ifed.engine.api.server.LaunchConfig
+import org.jetbrains.ifed.engine.sandbox.api.WorkerMemoryLimitException
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntime
+import org.jetbrains.ifed.engine.sandbox.api.WorkerCleanupException
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntimeFactory
 import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
+import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolation
 import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolationFactory
 import org.slf4j.LoggerFactory
 import java.nio.file.FileSystemException
@@ -20,7 +23,6 @@ import java.time.Duration
 import java.time.Instant
 import java.util.*
 import java.util.concurrent.ConcurrentLinkedDeque
-import java.util.concurrent.TimeUnit
 
 data class ProcessWorkerRuntimeConfig(
   val jvmArgs: List<String> = emptyList(),
@@ -138,6 +140,12 @@ class ProcessWorkerRuntime(
 
   @Volatile
   private var pid: Long? = null
+  private enum class Lifecycle { STOPPED, STARTING, RUNNING, STOPPING }
+  private var lifecycle = Lifecycle.STOPPED
+  private val descendants = mutableSetOf<ProcessHandle>()
+  private var pendingIsolation: ProcessIsolation? = null
+  private var initialOomKills: Long? = null
+  private var memoryFailure: WorkerMemoryLimitException? = null
 
   // Heartbeat for progress-based readiness: bumped whenever the worker emits any output.
   @Volatile
@@ -148,28 +156,44 @@ class ProcessWorkerRuntime(
   private val recentOutput = ConcurrentLinkedDeque<String>()
 
   override suspend fun start(launch: LaunchConfig): Path {
-    if (process != null) return paths.socketPath
-    // Fresh scope per start so a recycled runtime (stop -> start) can relaunch its stdout reader.
+    if (lifecycle == Lifecycle.RUNNING) return paths.socketPath
+    if (lifecycle != Lifecycle.STOPPED) stop()
+    lifecycle = Lifecycle.STARTING
+    scope.cancel()
     scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     lastWorkerOutputNanos = System.nanoTime()
     recentOutput.clear()
-    paths.create()
-    val workerJarPath = linkJar()
-    isolation.setup()
-    val mergedArgs = config.args + launch.args
-    val args = config.jvmArgs + listOf(
-      "-DSIMULATION_MODE=$simulationMode",
-      "-jar", workerJarPath.toString(),
-      "--socket", paths.socketPath.toString(),
-      "--ready", paths.readyPath.toString(),
-      "--id", workerId,
-    ) + mergedArgs.flatMap { (k, v) -> listOf(k, v) }
+    initialOomKills = null
+    memoryFailure = null
+    try {
+      paths.create()
+      val workerJarPath = linkJar()
+      pendingIsolation = isolation
+      isolation.setup()
+      initialOomKills = isolation.oomKillCount()
+      val mergedArgs = config.args + launch.args
+      val args = config.jvmArgs + listOf(
+        "-DSIMULATION_MODE=$simulationMode",
+        "-jar", workerJarPath.toString(),
+        "--socket", paths.socketPath.toString(),
+        "--ready", paths.readyPath.toString(),
+        "--id", workerId,
+      ) + mergedArgs.flatMap { (k, v) -> listOf(k, v) }
 
-    val command = isolation.java(args)
-    spawnProcess(command, config.extraEnv + launch.env)
-    log.info("Worker $workerId is ready")
-    workloadPidObserver?.addPid(pid!!)
-    return paths.socketPath
+      val command = isolation.java(args)
+      spawnProcess(command, config.extraEnv + launch.env)
+      log.info("Worker $workerId is ready")
+      workloadPidObserver?.addPid(pid!!)
+      lifecycle = Lifecycle.RUNNING
+      return paths.socketPath
+    } catch (error: Throwable) {
+      try {
+        stop()
+      } catch (cleanup: Throwable) {
+        if (cleanup !== error) error.addSuppressed(cleanup)
+      }
+      throw error
+    }
   }
 
   private fun linkJar(): Path {
@@ -182,55 +206,61 @@ class ProcessWorkerRuntime(
     return target
   }
 
-  override suspend fun stop() = withContext(Dispatchers.IO) {
+  override suspend fun stop() = withContext(NonCancellable + Dispatchers.IO) {
+    scope.cancel()
+    if (lifecycle == Lifecycle.STOPPED) return@withContext
+    lifecycle = Lifecycle.STOPPING
     val running = process
-    process = null
-    if (running == null) return@withContext
 
     log.info("Stopping worker $workerId")
-    try {
-      // Snapshot descendants before killing the wrapper. Once it dies we can no longer
-      // walk down from it; on Linux the JVM child runs in its own PID namespace as a
-      // direct fork-child of `unshare`, so killing the wrapper alone does NOT terminate
-      // it on every kernel — `unshare --kill-child` is best-effort but PR_SET_PDEATHSIG
-      // can be cleared by exec chains involving capability changes (seccomp-exec) or
-      // pivot_root in the sandbox script. We capture PIDs now and force-kill them after.
-      val descendants = running.descendants().toList()
-
-      running.destroy()
-      val waitResult = running.waitFor(5, TimeUnit.SECONDS)
-      if (!waitResult) {
-        running.destroyForcibly()
-      }
-      running.waitFor(2, TimeUnit.SECONDS)
-
-      // Belt-and-suspenders: SIGKILL any captured descendants that survived the wrapper.
-      for (handle in descendants) {
-        if (handle.isAlive) {
-          log.warn("Worker $workerId: descendant pid={} survived wrapper kill, sending SIGKILL", handle.pid())
-          handle.destroyForcibly()
-        }
-      }
-    } catch (e: Exception) {
-      log.warn("Error stopping process for worker $workerId: ${e.message}")
+    if (running != null) {
+      terminateWorkerProcess(running, descendants, workerId)
+      process = null
     }
 
-    scope.cancel()
-    isolation.close()
-    paths.delete()
+    var failure: Throwable? = null
+    suspend fun cleanup(action: suspend () -> Unit) {
+      try {
+        action()
+      } catch (error: Throwable) {
+        val first = failure
+        if (first == null) failure = error
+        else if (first !== error) first.addSuppressed(error)
+      }
+    }
+    pendingIsolation?.let { ownedIsolation ->
+      cleanup { memoryFailure() }
+      cleanup {
+        ownedIsolation.close()
+        pendingIsolation = null
+      }
+    }
+    cleanup { paths.delete() }
+    pid?.let { stoppedPid ->
+      cleanup {
+        workloadPidObserver?.removePid(stoppedPid)
+        pid = null
+      }
+    }
+    failure?.let { throw WorkerCleanupException(it) }
+    lifecycle = Lifecycle.STOPPED
     log.info("Worker $workerId stopped")
-    workloadPidObserver?.removePid(pid!!)
   }
 
   override suspend fun wait(): Unit = withContext(Dispatchers.IO) {
     process?.waitFor() ?: throw IllegalStateException("Worker $workerId not started")
   }
 
-  override fun alive(): Boolean {
-    val alive = process?.isAlive == true
-    if (!alive) workloadPidObserver?.let { runBlocking { it.removePid(pid ?: 0) } }
-    return alive
+  override fun memoryFailure(): WorkerMemoryLimitException? {
+    val baseline = initialOomKills
+    val current = isolation.oomKillCount()
+    if (baseline != null && current != null && current > baseline) {
+      if (memoryFailure == null) memoryFailure = WorkerMemoryLimitException()
+    }
+    return memoryFailure
   }
+
+  override fun alive(): Boolean = process?.isAlive == true
 
   private suspend fun spawnProcess(command: List<String>, launchEnv: Map<String, String> = emptyMap()) {
     log.debug("Starting worker process: ${command.joinToString(" ")}")
@@ -238,18 +268,16 @@ class ProcessWorkerRuntime(
       val pb = ProcessBuilder(command)
         .directory(paths.tmpDir.toFile())
         .redirectErrorStream(true)
-      // Clear inherited environment to prevent secret leakage (VULN-2).
-      // Only preserve variables essential for JVM and locale operation.
+      // Preserve only essential JVM and locale variables to avoid leaking host secrets.
       val keepVars = setOf("PATH", "HOME", "JAVA_HOME", "LANG", "LC_ALL", "TZ")
       pb.environment().keys.retainAll(keepVars)
       pb.environment().putAll(launchEnv)
       pb.environment()["TMPDIR"] = paths.tmpDir.toString()
-      pb.start()
+      pb.start().also {
+        process = it
+        pid = it.pid()
+      }
     }
-
-    // Publish before readiness: only stop() kills sandboxed descendants and releases isolation + paths.
-    process = running
-    pid = running.pid()
 
     scope.launch {
       running.inputStream.bufferedReader().useLines { lines ->
@@ -271,16 +299,7 @@ class ProcessWorkerRuntime(
     }
 
     log.info("Started worker process $workerId (PID: ${running.pid()}, workDir: ${paths.workDir})")
-    try {
-      waitForReady(running)
-    } catch (e: Exception) {
-      try {
-        stop()
-      } catch (ce: Exception) {
-        log.warn("Failed to clean up worker $workerId after failed start: ${ce.message}")
-      }
-      throw e
-    }
+    waitForReady(running)
   }
 
   // Wait on real startup progress rather than a flat deadline: a slow cold-start under load keeps
@@ -290,21 +309,26 @@ class ProcessWorkerRuntime(
     val monitor = StartupProgressMonitor(config.readyStallTimeout, config.readyMaxWait, System.nanoTime())
     while (!Files.exists(paths.readyPath)) {
       if (!process.isAlive) {
+        memoryFailure()?.let { throw it }
         val tail = recentOutput.joinToString("\n")
         throw IllegalStateException(
           "Worker $workerId exited with code ${process.exitValue()} before becoming ready" +
             if (tail.isNotBlank()) "; recent output:\n$tail" else ""
         )
       }
-      val reason = monitor.poll(System.nanoTime(), Duration.between(startInstant, Instant.now()), cpuNanosOf(process), lastWorkerOutputNanos)
+      val reason = monitor.poll(System.nanoTime(), Duration.between(startInstant, Instant.now()), cpuNanosOf(process.toHandle()), lastWorkerOutputNanos)
       if (reason != null) {
         throw IllegalStateException("Worker $workerId failed to become ready: $reason")
       }
       delay(100)
     }
   }
+}
 
-  // Total CPU time consumed by the worker process, or null if the platform doesn't report it.
-  private fun cpuNanosOf(process: Process): Long? =
-    process.toHandle().info().totalCpuDuration().orElse(null)?.toNanos()
+// Process telemetry may disappear while the OS is starting or reaping a worker.
+internal fun cpuNanosOf(process: ProcessHandle): Long? = try {
+  process.info().totalCpuDuration().orElse(null)?.toNanos()
+} catch (e: RuntimeException) {
+  if (e is CancellationException) throw e
+  null
 }

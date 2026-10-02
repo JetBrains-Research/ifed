@@ -5,10 +5,18 @@ import dataclasses
 import inspect
 import json
 import os
+import socket
+import ssl
+import sys
+import traceback
+import urllib.error
+import urllib.parse
 import types
 from typing import Literal, Union, get_args, get_origin
 
 from ifed import task
+from ifed.errors import DriverError, TaskFailed
+from ifed._failures import AgentExecutionError
 
 
 class _Options(dict):
@@ -43,6 +51,7 @@ _HELP = {
   "gpu": "require GPU agents; --no-gpu requires CPU execution",
   "gpu_memory_mb": "minimum GPU memory in MB",
   "gpu_name": "allowed GPU names",
+  "gpu_device": "required GPU backend: cuda or mps",
   "sandbox_heap_mb": "minimum sandbox heap in MB",
   "platform": "allowed operating systems",
   "arch": "allowed architectures",
@@ -139,7 +148,8 @@ def parse_args(parser: argparse.ArgumentParser | None = None, argv: list[str] | 
   The CLI server default is None for local execution.
   SDK defaults can be overridden with parser.set_defaults(). IFED_SERVER and
   IFED_POPULATION override those defaults; explicit CLI options take precedence.
-  User arguments must not use the reserved destination or option name 'ifed'.
+  args.ifed.debug controls CLI traceback reporting.
+  The destinations and option names 'ifed' and 'debug' are reserved.
   """
   if parser is None:
     parser = argparse.ArgumentParser()
@@ -160,6 +170,8 @@ def parse_args(parser: argparse.ArgumentParser | None = None, argv: list[str] | 
   flags.update("--no-" + name.replace("_", "-") for name, parameter in parameters.items()
                if _argument_options(parameter.annotation).get("action") is argparse.BooleanOptionalAction)
   for action in parser._actions:
+    if action.dest == "debug" or "--debug" in action.option_strings:
+      raise ValueError("'debug' is reserved for SDK CLI diagnostics")
     if action.dest == "ifed" or "--ifed" in action.option_strings:
       raise ValueError("'ifed' is reserved for SDK arguments")
     if action.dest in parameters:
@@ -170,6 +182,8 @@ def parse_args(parser: argparse.ArgumentParser | None = None, argv: list[str] | 
     raise ValueError("'ifed' is reserved for SDK arguments")
 
   sdk = parser.add_argument_group("IFED options")
+  sdk.add_argument("--debug", action="store_true", default=parser._defaults.get("debug", False),
+                   help="show full tracebacks for CLI errors")
   defaults = {}
   for name, parameter in parameters.items():
     flag = "--" + name.replace("_", "-")
@@ -203,7 +217,7 @@ def parse_args(parser: argparse.ArgumentParser | None = None, argv: list[str] | 
   if options["server"] == "local":
     options["server"] = None
   _validate(parser, options, supplied)
-  parsed.ifed = argparse.Namespace(**{
+  parsed.ifed = argparse.Namespace(debug=values.pop("debug"), **{
     name: _Options({key: options[key] for key in group}) for name, group in groups.items()
   })
   return parsed
@@ -222,9 +236,103 @@ def _validate(parser, options, supplied):
       if name in supplied:
         parser.error(f"--{name.replace('_', '-')} requires a remote --server")
     for name in ("attach_to", "metrics", "gpu", "datasets", "version", "cpu_count", "memory_mb",
-                 "disk_available_mb", "gpu_memory_mb", "gpu_name", "sandbox_heap_mb", "platform",
+                 "disk_available_mb", "gpu_memory_mb", "gpu_name", "gpu_device", "sandbox_heap_mb", "platform",
                  "arch", "engine_version"):
       if options[name] is not None:
         parser.error(f"--{name.replace('_', '-')} requires a remote --server")
   elif options["device"] != "auto":
     parser.error("--device selects local execution; use --gpu/--no-gpu for remote agents")
+
+
+def _server_address(server):
+  if not server:
+    return "the server"
+  try:
+    if "://" not in server:
+      from ifed.remote._client import resolve_server
+      server = resolve_server(server)
+    endpoint = urllib.parse.urlsplit(server)
+    return urllib.parse.urlunsplit((endpoint.scheme, endpoint.netloc.rsplit("@", 1)[-1], "", "", ""))
+  except ValueError:
+    return "the configured server"
+
+
+def _error_message(error, server):
+  if isinstance(error, KeyboardInterrupt):
+    return "Interrupted."
+  if isinstance(error, DriverError):
+    from ifed.remote._auth import AuthError
+    address = _server_address(error.url or server)
+    if error.status == 401 or isinstance(error, AuthError):
+      return f"Authentication failed: {address}"
+    if error.status == 403:
+      return f"Access denied: {address}"
+    if error.status is not None:
+      return f"Server request failed: {address} (HTTP {error.status})"
+    cause = error.__cause__
+    if isinstance(cause, urllib.error.URLError):
+      cause = cause.reason
+    if isinstance(cause, ssl.SSLError):
+      return f"TLS connection failed: {address}"
+    if isinstance(cause, (ConnectionError, TimeoutError, socket.gaierror)):
+      return f"Server is inaccessible: {address}"
+    return f"Request failed: {address}. Use --debug for details."
+  if isinstance(error, AgentExecutionError):
+    return str(error)
+  if isinstance(error, TaskFailed):
+    return "Task failed. Use --debug for details."
+  if isinstance(error, TimeoutError):
+    return "The operation timed out."
+  if isinstance(error, (ValueError, OSError)):
+    message = str(error)
+    if server:
+      message = message.replace(server, _server_address(server))
+    lines = message.splitlines()
+    return (lines[0][:500] if lines else type(error).__name__) + " Use --debug for details."
+  return f"Unexpected error ({type(error).__name__}). Use --debug for details."
+
+
+def print_error(error: str | BaseException, *, server: str | None = None, debug: bool = False) -> None:
+  """Print a CLI error on stderr, with optional exception details."""
+  from rich.console import Console
+  from rich.text import Text
+
+  console = Console(stderr=True, markup=False, highlight=False)
+  message = error if isinstance(error, str) else _error_message(error, server)
+  line = Text(f"Error: {message}", style="red")
+  line.stylize("bold", 0, len("Error"))
+  console.print(line)
+  task_id = getattr(error, "task_id", None)
+  if task_id:
+    console.print(f"Task created: {task_id}. Use --attach-to {task_id} to resume.", style="red")
+  if debug and isinstance(error, BaseException):
+    traceback.print_exception(type(error), error, error.__traceback__, file=sys.stderr)
+
+
+def run(main, *, parser: argparse.ArgumentParser | None = None, argv: list[str] | None = None) -> int:
+  """Run main(parsed_args) with shared CLI diagnostics and exit codes."""
+  parser = parser if parser is not None else argparse.ArgumentParser()
+  previous_error = parser.__dict__.get("error")
+  had_error = "error" in parser.__dict__
+
+  def argument_error(message):
+    parser.print_usage(sys.stderr)
+    print_error(message)
+    parser.exit(2)
+
+  parser.error = argument_error
+  args = None
+  try:
+    args = parse_args(parser, argv)
+    result = main(args)
+    return 0 if result is None else result
+  except (Exception, KeyboardInterrupt) as error:
+    print_error(error, server=args.ifed.datastore.server if args is not None else None)
+    if args is not None and args.ifed.debug:
+      raise
+    return 130 if isinstance(error, KeyboardInterrupt) else 1
+  finally:
+    if had_error:
+      parser.error = previous_error
+    else:
+      del parser.error

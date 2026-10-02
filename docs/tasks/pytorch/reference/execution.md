@@ -104,6 +104,7 @@ Keyword-only fields:
 | `version` | `None` | Agent version requirement. |
 | `cpu_count`, `memory_mb`, `disk_available_mb` | `None` | Minimum resources. |
 | `gpu`, `gpu_memory_mb`, `gpu_name` | `None` | GPU policy and requirements. |
+| `gpu_device` | `None` | Require `"cuda"` or `"mps"`; implies GPU execution and conflicts with `gpu=False`. |
 | `sandbox_heap_mb` | `None` | Minimum sandbox heap. |
 | `platform`, `arch` | `None` | Platform/architecture filters. |
 | `engine_version` | `None` | Agent ABI version ranges; auto-pinned from the installed ABI when omitted. |

@@ -19,7 +19,7 @@ def device(request):
 ])
 @pytest.mark.parametrize("layout", ["scalar", "matrix", "transposed", "expanded", "empty"])
 def test_average_matches_high_precision_reference(device, dtype, layout):
-  if device == "mps" and dtype in (torch.float64, torch.complex64, torch.complex128):
+  if device == "mps" and dtype in (torch.float64, torch.complex128):
     pytest.skip("MPS does not support this dtype")
   generator = torch.Generator().manual_seed(42)
   tensors = []

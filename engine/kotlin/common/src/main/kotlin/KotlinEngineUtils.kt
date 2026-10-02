@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.engine.kotlin.common
 
 import org.apache.commons.text.similarity.LevenshteinDistance
+import org.jetbrains.ifed.dataset.api.DatasetEnumValue
 import kotlin.reflect.KClass
 import kotlin.reflect.KType
 
@@ -11,7 +12,17 @@ fun isTypeCompatible(value: Any?, type: KType): Boolean {
 
   val cls = type.classifier as? KClass<*> ?: return false
   if (cls.isInstance(value)) return true
-  return value is Number && cls in numericTypes
+  if (value is DatasetEnumValue && cls.java.isEnum) return cls.java.enumConstants.any { (it as Enum<*>).name == value.name }
+  return numericValue(value) != null && cls in numericTypes
+}
+
+fun numericValue(value: Any): Number? = when (value) {
+  is Number -> value
+  is UByte -> value.toInt()
+  is UShort -> value.toInt()
+  is UInt -> value.toLong()
+  is Char -> value.code
+  else -> null
 }
 
 private val numericTypes = setOf(

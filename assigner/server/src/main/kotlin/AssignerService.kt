@@ -1,6 +1,12 @@
 package org.jetbrains.ifed.assigner.service
 
+import org.jetbrains.ifed.engine.api.common.ExecutionWarning
+
 import com.fasterxml.jackson.module.kotlin.readValue
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.DeserializationFeature
+import kotlinx.coroutines.CancellationException
+import org.jetbrains.ifed.assigner.api.http.category
 import org.jetbrains.ifed.common.serialize.jsonMapper
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -24,6 +30,9 @@ import org.slf4j.LoggerFactory
 import java.io.InputStream
 
 private val logMapper = jsonMapper()
+private val abortMapper = jsonMapper()
+  .enable(DeserializationFeature.FAIL_ON_NUMBERS_FOR_ENUMS)
+  .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
 
 private const val LOG_INGEST_MAX_DECOMPRESSED_BYTES: Long = 8L * 1024 * 1024
 private const val REPORT_ERROR_MAX_DECOMPRESSED_BYTES: Long = 2L * 1024 * 1024
@@ -108,17 +117,16 @@ private class LimitingInputStream(
  *   - Attempts gzip first (the hot path — the agent client always sends gzipped bodies).
  *   - Falls back to plain JSON on [java.util.zip.ZipException] (also the behaviour
  *     expected by existing clients that predate the gzip upgrade).
- *   - Caps decompressed size at [maxBytes] to prevent gzip-bomb OOM — see
- *     [LimitingInputStream]. Plain JSON is not size-checked here; Ktor's upstream
- *     request-size limits apply to the wire bytes.
+ *   - Caps decompressed and plain-JSON size at [maxBytes].
  */
-private inline fun <reified T> readMaybeGzip(bytes: ByteArray, maxBytes: Long): T =
+private inline fun <reified T> readMaybeGzip(bytes: ByteArray, maxBytes: Long, mapper: ObjectMapper = logMapper): T =
   try {
     val gz = java.util.zip.GZIPInputStream(bytes.inputStream())
     val limited = LimitingInputStream(gz, maxBytes)
-    limited.use { logMapper.readValue(it) }
+    limited.use { mapper.readValue(it) }
   } catch (_: java.util.zip.ZipException) {
-    logMapper.readValue(bytes)
+    if (bytes.size > maxBytes) throw BadRequestException("Request body too large")
+    mapper.readValue(bytes)
   }
 
 fun Routing.assignerRoutes(assigner: AssignerApi) {
@@ -146,6 +154,11 @@ fun Routing.assignerRoutes(assigner: AssignerApi) {
 
     post("/task:submit") {
       val submission = call.receive<AgentSubmission>()
+      if (submission.warnings.orEmpty().size > ExecutionWarning.MAX_WARNINGS ||
+          submission.warnings.orEmpty().any { !it.valid() }) {
+        call.respond(HttpStatusCode.BadRequest, "Invalid warnings")
+        return@post
+      }
       val submitted = assigner.submit(submission)
       val code = if (submitted) HttpStatusCode.OK else HttpStatusCode.Gone
       call.respond(code)
@@ -187,9 +200,16 @@ fun Routing.assignerRoutes(assigner: AssignerApi) {
     post("/task:abort") {
       val bytes = call.receive<ByteArray>()
       val batch: AgentAbortBatch = try {
-        readMaybeGzip(bytes, REPORT_ERROR_MAX_DECOMPRESSED_BYTES)
-      } catch (e: BadRequestException) {
-        call.respond(HttpStatusCode.BadRequest, e.message ?: "bad request")
+        readMaybeGzip(bytes, REPORT_ERROR_MAX_DECOMPRESSED_BYTES, abortMapper)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        call.respond(HttpStatusCode.BadRequest, "Invalid failure report")
+        return@post
+      }
+      if (batch.entries.any { it.reason == null || it.stage == null || it.context?.valid() == false ||
+          it.reason?.category()?.let { category -> category != it.category } == true }) {
+        call.respond(HttpStatusCode.BadRequest, "Inconsistent failure category and reason")
         return@post
       }
       val maxEntries = AgentAbort.MAX_ENTRIES_PER_BATCH
