@@ -387,8 +387,8 @@ extern "C" int pytorch_train(
       ifed_failure::report_stage(config.flow_kind == FlowKind::EVALUATE ? "EVALUATION" : "TRAINING");
       model.to(dev);
       std::vector<torch::Tensor> params;
-      for (const auto& p : model.parameters()) {
-        if (p.requires_grad()) params.push_back(p);
+      for (const auto& p : ifed::trainable_parameters(model)) {
+        params.push_back(p.value);
       }
 
       std::unique_ptr<torch::optim::Optimizer> optimizer;

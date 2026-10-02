@@ -3,6 +3,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <unordered_set>
 
 #include <torch/library.h>
 
@@ -11,6 +12,20 @@ namespace {
 // thread_local like last_error in training_loop.cpp: several JVM threads call in.
 thread_local torch::jit::Module* g_model = nullptr;
 thread_local bool g_dump_grads = false;
+
+void collect_parameters(const torch::jit::Module& model, const std::string& prefix,
+                        std::unordered_set<const c10::TensorImpl*>& seen,
+                        std::vector<torch::jit::NameTensor>& parameters) {
+  // Python named_parameters visits a module's own parameters before its children.
+  for (const auto& p : model.named_parameters(false)) {
+    if (p.value.requires_grad() && seen.insert(p.value.unsafeGetTensorImpl()).second) {
+      parameters.push_back({prefix + p.name, p.value});
+    }
+  }
+  for (const auto& child : model.named_children()) {
+    collect_parameters(child.value, prefix + child.name + ".", seen, parameters);
+  }
+}
 
 torch::jit::Module& current_model(const char* op) {
   if (g_model == nullptr) {
@@ -23,8 +38,7 @@ torch::jit::Module& current_model(const char* op) {
 
 c10::Dict<std::string, torch::Tensor> dump_params() {
   c10::Dict<std::string, torch::Tensor> out;
-  for (const auto& p : current_model("dump_params").named_parameters()) {
-    if (!p.value.requires_grad()) continue;  // frozen params stay local
+  for (const auto& p : ifed::trainable_parameters(current_model("dump_params"))) {
     const torch::Tensor& source = g_dump_grads ? p.value.grad() : p.value;
     out.insert(p.name, source.defined() ? source.detach().clone()
                                       : torch::zeros_like(p.value));
@@ -36,8 +50,7 @@ void load_params(const std::optional<c10::Dict<std::string, torch::Tensor>>& may
   if (!maybe.has_value()) return;  // absent params leave the local weights untouched
   const auto& params = *maybe;
   torch::NoGradGuard guard;
-  for (const auto& p : current_model("load_params").named_parameters()) {
-    if (!p.value.requires_grad()) continue;
+  for (const auto& p : ifed::trainable_parameters(current_model("load_params"))) {
     auto entry = params.find(p.name);
     if (entry == params.end()) {
       throw std::runtime_error("state carries no parameter '" + p.name + "'");
@@ -49,6 +62,13 @@ void load_params(const std::optional<c10::Dict<std::string, torch::Tensor>>& may
 }  // namespace
 
 namespace ifed {
+
+std::vector<torch::jit::NameTensor> trainable_parameters(const torch::jit::Module& model) {
+  std::unordered_set<const c10::TensorImpl*> seen;
+  std::vector<torch::jit::NameTensor> parameters;
+  collect_parameters(model, "", seen, parameters);
+  return parameters;
+}
 
 CurrentModel::CurrentModel(torch::jit::Module& model, bool dump_grads) {
   g_model = &model;
