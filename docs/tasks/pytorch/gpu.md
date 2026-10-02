@@ -35,6 +35,41 @@ store = ifed.FederatedDatastore(
 
 The agent platform determines CUDA or MPS. `gpu_memory_mb` and other [datastore requirements](reference/execution.md#federateddatastore) further restrict eligible agents. Do not pass a non-default `device=` for remote submission.
 
+Set `gpu_device="cuda"` or `gpu_device="mps"` on `FederatedDatastore` to require
+that backend. This implies GPU execution, excludes agents with a different or
+unknown backend, and conflicts with `gpu=False`. SDK argument parsing exposes
+the same setting as `--gpu-device`.
+
+## Dtype compatibility and CPU fallback
+
+Before uploading or creating a remote task, the SDK validates compiled model
+parameters and registered buffers against the requested backend. With GPU
+execution enabled and no backend specified, validation uses the common CUDA/MPS
+dtype set. It never silently narrows a task to CUDA.
+
+That common set includes `float16`, `bfloat16`, `float32`, `complex64`, `int8`,
+`int16`, `int32`, `int64`, `uint8`, and `bool`. In particular, MPS cannot represent
+`float64` or `complex128`. A task containing those model dtypes must explicitly
+request CPU (`gpu=False`) or CUDA (`gpu_device="cuda"`) before remote submission.
+Collection-only plans keep computation on CPU and do not need GPU dtype checks.
+
+Local `device="auto"` and remote `gpu=None` permit CPU fallback. The agent checks
+actual model and source tensors before moving computation to MPS. Unsupported
+dtypes select CPU without reducing precision. A known MPS double-precision error
+arising during training or evaluation triggers one fresh CPU attempt using the
+original model and input state; partially updated weights are discarded. Other
+execution failures retain their normal failure behavior.
+
+Explicit local `device="mps"` or `device="cuda"`, remote `gpu=True`, and an
+explicit remote `gpu_device` prohibit CPU fallback. A missing required GPU fails
+instead of silently selecting CPU. MPS dtype failures report the reason and,
+when known, public parameter, buffer, or source names with dtype and shape.
+
+Pre-publication checks cover known model tensor dtypes. They cannot prove
+compatibility of every operation or tensor constructed from private data at
+runtime, so runtime checks still apply. No parameter values or raw native error
+messages are included in remote diagnostics.
+
 ## Preprocessing stays on CPU
 
 `Source` and `Mapper` run on CPU dataset views, with model parameters and registered buffers on CPU during preprocessing. Put trainable layers in `net=`. Fixed preprocessing tensors can be registered buffers:

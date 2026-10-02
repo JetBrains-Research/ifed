@@ -24,6 +24,7 @@ class _DatastoreOptions(_Options):
   gpu: bool | None
   gpu_memory_mb: int | None
   gpu_name: str | list[str] | None
+  gpu_device: str | None
   sandbox_heap_mb: int | None
   platform: str | list[str] | None
   arch: str | list[str] | None

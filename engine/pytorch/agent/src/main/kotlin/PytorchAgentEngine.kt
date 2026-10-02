@@ -96,6 +96,7 @@ class PytorchAgentEngine(
             datasetDir = datasetsDir.toString(),
             outputStatePath = ctx.output,
             device = device,
+            allowCpuFallback = ctx.allowCpuFallback,
           )
           log.info("Training completed in {} ms", (System.nanoTime() - trainStartNanos) / 1_000_000)
         }

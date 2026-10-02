@@ -358,6 +358,7 @@ class FederatedDatastore:
   gpu: Optional[bool] = None
   gpu_memory_mb: Optional[int] = None
   gpu_name: Optional[Union[str, list[str]]] = None
+  gpu_device: Optional[str] = None
   sandbox_heap_mb: Optional[int] = None
   platform: Optional[Union[str, list[str]]] = None
   arch: Optional[Union[str, list[str]]] = None
@@ -374,6 +375,7 @@ class FederatedDatastore:
         f"assign_delta is how many iterations an agent sits out after contributing, so it "
         f"cannot be negative; got {self.assign_delta}."
       )
+    _spec.requirements(gpu=self.gpu, gpu_device=self.gpu_device)
     _spec.validate_datasets(self.datasets)
 
 

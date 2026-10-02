@@ -9,6 +9,8 @@ import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.AgentTask
 import org.jetbrains.ifed.engine.api.agent.AgentEngineFactory
 import org.jetbrains.ifed.engine.api.agent.FederateContext
+import org.jetbrains.ifed.engine.api.common.ExecutionFailure
+import org.jetbrains.ifed.engine.api.common.FailureReason
 import org.jetbrains.ifed.engine.api.common.ExecutionStage
 import java.nio.file.Files
 import java.nio.file.Path
@@ -54,7 +56,16 @@ class TaskExecutor(
         }
         planDeferred.await() to inputDeferred.await()
       }
-      val device = if (task.policy.require.gpu == false) "cpu" else gpuDevice() ?: "cpu"
+      val required = task.policy.require
+      val detected = gpuDevice()
+      require(required.gpuDevice == null || required.gpuDevice in setOf("cuda", "mps")) { "Invalid GPU backend requirement" }
+      require(required.gpuDevice == null || required.gpu != false) { "GPU backend conflicts with CPU execution" }
+      val gpuRequired = required.gpu == true || required.gpuDevice != null
+      if ((gpuRequired && detected !in setOf("cuda", "mps")) ||
+          (required.gpuDevice != null && detected != required.gpuDevice)) {
+        throw ExecutionFailure(FailureReason.GPU_UNAVAILABLE, ExecutionStage.PLAN_LOADING)
+      }
+      val device = if (required.gpu == false) "cpu" else detected ?: "cpu"
       engine.federate(
         FederateContext(
           plan = plan.toString(),
@@ -62,6 +73,7 @@ class TaskExecutor(
           output = outputPath.toString(),
           datasets = datasetVersions,
           device = device,
+          allowCpuFallback = !gpuRequired && required.gpu != false,
           datasetSlice = datasetSlice,
           taskId = task.taskId,
         )

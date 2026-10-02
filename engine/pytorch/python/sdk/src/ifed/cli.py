@@ -51,6 +51,7 @@ _HELP = {
   "gpu": "require GPU agents; --no-gpu requires CPU execution",
   "gpu_memory_mb": "minimum GPU memory in MB",
   "gpu_name": "allowed GPU names",
+  "gpu_device": "required GPU backend: cuda or mps",
   "sandbox_heap_mb": "minimum sandbox heap in MB",
   "platform": "allowed operating systems",
   "arch": "allowed architectures",
@@ -235,7 +236,7 @@ def _validate(parser, options, supplied):
       if name in supplied:
         parser.error(f"--{name.replace('_', '-')} requires a remote --server")
     for name in ("attach_to", "metrics", "gpu", "datasets", "version", "cpu_count", "memory_mb",
-                 "disk_available_mb", "gpu_memory_mb", "gpu_name", "sandbox_heap_mb", "platform",
+                 "disk_available_mb", "gpu_memory_mb", "gpu_name", "gpu_device", "sandbox_heap_mb", "platform",
                  "arch", "engine_version"):
       if options[name] is not None:
         parser.error(f"--{name.replace('_', '-')} requires a remote --server")

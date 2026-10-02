@@ -154,6 +154,13 @@ private suspend fun RoutingContext.validateTask(
   task: FederatedTask,
   engineRuntime: EngineRuntimeSource,
 ): Unit? {
+  val required = task.computation.policy.require
+  validateThat("policy.require.gpuDevice", "must be cuda or mps") {
+    required.gpuDevice == null || required.gpuDevice in setOf("cuda", "mps")
+  } ?: return null
+  validateThat("policy.require.gpuDevice", "conflicts with CPU execution") {
+    required.gpuDevice == null || required.gpu != false
+  } ?: return null
   validateGe("iterationCount", task.iterationCount, 0) ?: return null
   task.population.apply {
     validateNe("population.name", name, "") ?: return null

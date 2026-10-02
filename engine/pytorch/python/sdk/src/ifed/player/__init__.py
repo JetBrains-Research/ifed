@@ -397,7 +397,7 @@ def _local_progress(progress, phase, iteration, total, agents, received=0):
 
 
 def _run_agents(model_pt, config_json, agent_state_path, agent_dirs, work_dir, device,
-                progress, iteration, total):
+                progress, iteration, total, allow_cpu_fallback=False):
   agent_result_paths = []
   for a, ds_dir in enumerate(agent_dirs):
     _local_progress(progress, "Federate", iteration, total, len(agent_dirs), a)
@@ -409,6 +409,7 @@ def _run_agents(model_pt, config_json, agent_state_path, agent_dirs, work_dir, d
       dataset_dir=ds_dir,
       output_state_path=result_path,
       device=device,
+      allow_cpu_fallback=allow_cpu_fallback,
     )
     agent_result_paths.append(result_path)
     _local_progress(progress, "Federate", iteration, total, len(agent_dirs), a + 1)
@@ -437,11 +438,15 @@ def play_agent(task_dir: str, agent_state, dataset: tuple[str, list], *, device:
   with progress.operation():
     try:
       progress.update("Compiling")
+      allow_cpu_fallback = device == "auto"
       device = _resolve_device(device)
       plan_path = os.path.abspath(task_dir)
       work_dir = tempfile.mkdtemp(prefix="ifed-play-agent-")
 
       model_pt, config_json, server_dir, _ = _compile(plan_path, work_dir)
+      if not allow_cpu_fallback:
+        from ifed.compiler.device_compatibility import validate_local
+        validate_local(config_json, device)
 
       # the codec types the write from its own schema, so the caller's class identity is irrelevant
       agent_state_cls = type(agent_state)
@@ -462,6 +467,7 @@ def play_agent(task_dir: str, agent_state, dataset: tuple[str, list], *, device:
         dataset_dir=ds_dir,
         output_state_path=result_path,
         device=device,
+        allow_cpu_fallback=allow_cpu_fallback,
       )
 
       result = load_state(result_path, type(agent_state))
@@ -572,12 +578,16 @@ class Run:
     self._progress = progress_for(progress, title="Local task")
     self._iterations = iterations
     held_by = _agent_specs(agents)
+    self._allow_cpu_fallback = device == "auto"
     self.device = _resolve_device(device)
     os.makedirs(work_dir, exist_ok=True)
     self.work_dir = work_dir
     self.iteration = 0
     self._progress.update("Compiling")
     model_pt, config_json, server_dir, init_state = compile_fn(work_dir)
+    if not self._allow_cpu_fallback:
+      from ifed.compiler.device_compatibility import validate_local
+      validate_local(config_json, self.device)
     self._progress.update("Preparing datasets")
     self._model_pt = model_pt
     self._config_json = config_json
@@ -621,7 +631,7 @@ class Run:
 
     agent_result_paths = _run_agents(
       self._model_pt, self._config_json, agent_state_path, self._agent_dirs, self.work_dir,
-      self.device, self._progress, self.iteration + 1, self._iterations,
+      self.device, self._progress, self.iteration + 1, self._iterations, self._allow_cpu_fallback,
     )
 
     _local_progress(self._progress, "Aggregate", self.iteration + 1, self._iterations, self.agents, self.agents)

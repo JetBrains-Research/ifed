@@ -192,7 +192,7 @@ try:
     args = [value.encode('utf-8') for value in (model, config, state, directory, output, 'cpu')]
     for enabled in json.loads(progress):
       print('BEGIN', enabled, flush=True)
-      assert lib.pytorch_train(*args, enabled) == 0
+      assert lib.pytorch_train(*args, enabled, 0) == 0
       print('END', enabled, flush=True)
 except AgentExecutionError as error:
   assert not Path(output).exists()

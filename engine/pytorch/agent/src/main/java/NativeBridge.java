@@ -9,7 +9,7 @@ final class NativeBridge {
   static native String torchVersion();
   static native String train(String modelPath, String configPath, String inputStatePath,
                              String datasetDir, String outputStatePath, String device,
-                             Consumer<String> observer);
+                             boolean allowCpuFallback, Consumer<String> observer);
   static native String failureContext();
   static native String gpuDevice();
   static native String gpuDeviceName();

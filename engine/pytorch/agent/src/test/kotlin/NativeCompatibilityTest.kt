@@ -66,7 +66,7 @@ class NativeCompatibilityTest {
     val failure = IllegalStateException("callback failed")
     var callbacks = 0
     val caught = assertFailsWith<IllegalStateException> {
-      NativeBridge.train(path, path, path, path, path, "cpu", Consumer {
+      NativeBridge.train(path, path, path, path, path, "cpu", false, Consumer {
         callbacks++
         throw failure
       })
@@ -76,7 +76,7 @@ class NativeCompatibilityTest {
     assertFailsWith<ExecutionFailure> { bridge.train(path, path, path, path, path) }
     assertEquals(1, callbacks)
     assertFailsWith<IllegalArgumentException> {
-      NativeBridge.train(null, path, path, path, path, "cpu", Consumer {})
+      NativeBridge.train(null, path, path, path, path, "cpu", false, Consumer {})
     }
   }
 }

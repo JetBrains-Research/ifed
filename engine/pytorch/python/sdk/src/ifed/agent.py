@@ -14,11 +14,11 @@ def _b(s: str) -> bytes:
 
 def train(model_path: str, config_path: str, input_state_path: str,
           dataset_dir: str, output_state_path: str,
-          device: str = "cpu"):
+          device: str = "cpu", *, allow_cpu_fallback: bool = False):
   lib = get_library()
   rc = lib.pytorch_train(
     _b(model_path), _b(config_path), _b(input_state_path),
-    _b(dataset_dir), _b(output_state_path), _b(device), 0,
+    _b(dataset_dir), _b(output_state_path), _b(device), 0, int(allow_cpu_fallback),
   )
   if rc != 0:
     raise AgentExecutionError(lib.get_last_training_reason().decode("utf-8", errors="replace"),

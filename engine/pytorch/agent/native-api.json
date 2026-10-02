@@ -19,7 +19,8 @@
         ["dataset_dir", "string"],
         ["output_state_path", "string"],
         ["device", "string"],
-        ["progress", "int"]
+        ["progress", "int"],
+        ["allow_cpu_fallback", "int"]
       ]
     },
     {"name": "get_last_training_error", "returns": "string", "args": []},

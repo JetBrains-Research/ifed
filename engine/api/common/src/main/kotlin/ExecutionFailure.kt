@@ -32,6 +32,8 @@ enum class FailureReason(val description: String, val hint: String) {
   ARTIFACT_LOCAL_IO_FAILED("A local artifact file could not be read or written.", ""),
   ARTIFACT_TRANSFER_FAILED("The artifact transfer failed for an unclassified reason.", ""),
   MODEL_CONTRACT_INVALID("The model is missing a required execution method.", "Recompile the plan with a compatible SDK."),
+  MPS_DTYPE_UNSUPPORTED("A tensor dtype is unsupported on MPS.", ""),
+  GPU_UNAVAILABLE("The required GPU backend is unavailable.", ""),
   INVALID_CONFIGURATION("Task configuration is invalid.", "Check the task configuration and input contract."),
   SOURCE_EMPTY("Source output has no records.", "Check source filtering and dataset availability on this agent."),
   SOURCE_RANK_INVALID("A source output tensor has no row dimension.", "Return tensors with a leading row dimension from source()."),

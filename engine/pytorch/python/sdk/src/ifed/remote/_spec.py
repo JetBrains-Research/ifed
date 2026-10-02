@@ -62,10 +62,17 @@ def requirements(
   platform=None,
   arch=None,
   gpu_name=None,
+  gpu_device=None,
   runtime_version=None,
   engine_version=None,
 ) -> dict:
   """The Requirements block: CLI flag names snake_cased, ``None`` values omitted."""
+  if gpu_device is not None:
+    if gpu_device not in ("cuda", "mps"):
+      raise ValueError("gpu_device must be 'cuda' or 'mps'.")
+    if gpu is False:
+      raise ValueError("gpu_device conflicts with gpu=False.")
+    gpu = True
   values = {
     "cpuCount": cpu_count,
     "memoryMb": memory_mb,
@@ -76,6 +83,7 @@ def requirements(
     "os": _as_list(platform),
     "arch": _as_list(arch),
     "gpuName": _as_list(gpu_name),
+    "gpuDevice": gpu_device,
     "runtimeVersion": runtime_version,
     "engineVersion": _as_list(engine_version),
   }

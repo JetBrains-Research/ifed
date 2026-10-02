@@ -9,6 +9,7 @@ namespace ifed_failure {
 namespace {
 thread_local nlohmann::json locations;
 thread_local std::set<std::string> outputs;
+thread_local std::set<std::pair<std::string, std::string>> model_fields;
 thread_local nlohmann::json context;
 thread_local std::string encoded;
 
@@ -31,6 +32,9 @@ const char* diagnostic_dtype(at::ScalarType type) {
     case at::kBFloat16: return "BFLOAT16";
     case at::kFloat: return "FLOAT32";
     case at::kDouble: return "FLOAT64";
+    case at::kComplexHalf: return "COMPLEX32";
+    case at::kComplexFloat: return "COMPLEX64";
+    case at::kComplexDouble: return "COMPLEX128";
     case at::kChar: return "INT8";
     case at::kShort: return "INT16";
     case at::kInt: return "INT32";
@@ -47,6 +51,7 @@ void reset_context(const char* config_path) {
   context = nullptr;
   locations = nullptr;
   outputs.clear();
+  model_fields.clear();
   capture_location = nullptr;
   locations = nlohmann::json::object();
   context = {{"location", nullptr}, {"fields", nlohmann::json::array()}};
@@ -54,6 +59,9 @@ void reset_context(const char* config_path) {
   try {
     std::ifstream stream(config_path);
     auto config = nlohmann::json::parse(stream);
+    for (const auto& field : config.value("deviceCompatibility", nlohmann::json::array())) {
+      model_fields.emplace(field.at("kind").get<std::string>(), field.at("name").get<std::string>());
+    }
     if (config.contains("diagnostics")) {
       const auto& metadata = config.at("diagnostics");
       if (metadata.contains("locations") && metadata["locations"].is_object()) locations = metadata["locations"];
@@ -61,20 +69,28 @@ void reset_context(const char* config_path) {
         if (name.is_string()) outputs.insert(name.get<std::string>());
       }
     }
-  } catch (...) { locations = nlohmann::json::object(); outputs.clear(); }
+  } catch (...) { locations = nlohmann::json::object(); outputs.clear(); model_fields.clear(); }
 }
 
 void record_location(const std::string& token) {
   if (locations.contains(token)) context["location"] = locations[token];
 }
 
-void source_tensor(const std::string& name, const at::Tensor& tensor) {
-  if (!outputs.count(name) || !tensor.defined() || context["fields"].size() >= 8) return;
+static void tensor_field(const char* kind, const std::string& name, const at::Tensor& tensor) {
+  if (!tensor.defined() || context["fields"].size() >= 8) return;
   const auto shape = tensor.dim() <= 16 ? nlohmann::json(tensor.sizes().vec()) : nlohmann::json(nullptr);
   context["fields"].push_back({
-    {"field", {{"kind", "SOURCE_OUTPUT"}, {"dataset", nullptr}, {"name", name}}},
+    {"field", {{"kind", kind}, {"dataset", nullptr}, {"name", name}}},
     {"expected", nullptr}, {"actual", {{"dtype", diagnostic_dtype(tensor.scalar_type())}, {"shape", shape}}}
   });
+}
+
+void source_tensor(const std::string& name, const at::Tensor& tensor) {
+  if (outputs.count(name)) tensor_field("SOURCE_OUTPUT", name, tensor);
+}
+
+void model_tensor(const char* kind, const std::string& name, const at::Tensor& tensor) {
+  if (model_fields.count({kind, name})) tensor_field(kind, name, tensor);
 }
 
 const char* context_json() {

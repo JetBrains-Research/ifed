@@ -151,7 +151,7 @@ jstring train(int null_argument = -1, bool null_observer = false) {
     std::array<jstring, 6> args;
     for (size_t i = 0; i < args.size(); ++i) args[i] = static_cast<int>(i) == null_argument ? nullptr : &inputs[i];
     return Java_org_jetbrains_ifed_engine_pytorch_agent_NativeBridge_train(
-        &env, nullptr, args[0], args[1], args[2], args[3], args[4], args[5], null_observer ? nullptr : &observer);
+        &env, nullptr, args[0], args[1], args[2], args[3], args[4], args[5], false, null_observer ? nullptr : &observer);
 }
 
 void clean() {
@@ -263,7 +263,7 @@ void test_exports() {
 
 extern "C" {
 int pytorch_train(const char* model, const char* config, const char* input, const char* dataset,
-                  const char* result, const char* device, int progress) {
+                  const char* result, const char* device, int progress, int allow_cpu_fallback) {
     ++state.trained;
     const std::array<const char*, 6> args{model, config, input, dataset, result, device};
     for (size_t i = 0; i < args.size(); ++i) require(args[i] == values[i], "UTF buffer was copied or released early");

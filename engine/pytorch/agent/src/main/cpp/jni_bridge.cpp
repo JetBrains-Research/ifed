@@ -99,14 +99,14 @@ Java_org_jetbrains_ifed_engine_pytorch_agent_NativeBridge_train(
     JNIEnv* env, jclass cls,
     jstring modelPath, jstring configPath,
     jstring inputStatePath, jstring datasetDir,
-    jstring outputStatePath, jstring device, jobject observer
+    jstring outputStatePath, jstring device, jboolean allowCpuFallback, jobject observer
 ) {
     return jni_call(env, [&]() -> jstring {
         const UtfChars model(env, modelPath), config(env, configPath), input(env, inputStatePath),
                        ds_dir(env, datasetDir), output(env, outputStatePath), dev(env, device);
         const StageObserver callback(env, observer);
         const int result = pytorch_train(model.get(), config.get(), input.get(), ds_dir.get(),
-                                         output.get(), dev.get(), 1);
+                                         output.get(), dev.get(), 1, allowCpuFallback);
         if (env->ExceptionCheck()) return nullptr;
         return result == 0 ? nullptr : env->NewStringUTF(get_last_training_reason());
     });

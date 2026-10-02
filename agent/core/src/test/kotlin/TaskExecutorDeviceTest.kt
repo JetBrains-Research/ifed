@@ -19,6 +19,9 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import org.jetbrains.ifed.engine.api.common.ExecutionFailure
+import org.jetbrains.ifed.engine.api.common.FailureReason
 
 class TaskExecutorDeviceTest {
   @Test
@@ -33,11 +36,15 @@ class TaskExecutorDeviceTest {
       plan = artifact, state = artifact, storage = storage,
     )
     val devices = mutableListOf<String?>()
+    val fallback = mutableListOf<Boolean>()
     val engines = object : AgentEngineFactory {
       override suspend fun start() {}
       override fun close() {}
       override fun create(type: ExecutionEngineType) = object : AgentEngine {
-        override suspend fun federate(ctx: FederateContext) { devices.add(ctx.device) }
+        override suspend fun federate(ctx: FederateContext) {
+          devices.add(ctx.device)
+          fallback.add(ctx.allowCpuFallback)
+        }
       }
     }
     var gpuDevice: String? = "mps"
@@ -45,9 +52,20 @@ class TaskExecutorDeviceTest {
       executor.execute(task).use {}
       gpuDevice = null
       executor.execute(task).use {}
+      val missing = assertFailsWith<ExecutionFailure> {
+        executor.execute(task.copy(policy = task.policy.copy(require = Requirements(gpu = true))))
+      }
+      assertEquals(FailureReason.GPU_UNAVAILABLE, missing.reason)
       gpuDevice = "mps"
       executor.execute(task.copy(policy = task.policy.copy(require = Requirements(gpu = false)))).use {}
+      executor.execute(task.copy(policy = task.policy.copy(require = Requirements(gpu = true)))).use {}
+      val incompatible = assertFailsWith<ExecutionFailure> {
+        executor.execute(task.copy(policy = task.policy.copy(require = Requirements(gpuDevice = "cuda"))))
+      }
+      assertEquals(FailureReason.GPU_UNAVAILABLE, incompatible.reason)
+      executor.execute(task.copy(policy = task.policy.copy(require = Requirements(gpuDevice = "mps")))).use {}
     }
-    assertEquals(listOf<String?>("mps", "cpu", "cpu"), devices)
+    assertEquals(listOf<String?>("mps", "cpu", "cpu", "mps", "mps"), devices)
+    assertEquals(listOf(true, true, false, false, false), fallback)
   }
 }

@@ -7,6 +7,18 @@ from ifed.task import FederatedDataset
 MAX = 2147483647
 
 
+@pytest.mark.parametrize("backend", ["cuda", "mps"])
+def test_explicit_backend_requires_gpu(backend):
+  assert _spec.requirements(gpu_device=backend) == {"gpu": True, "gpuDevice": backend}
+
+
+@pytest.mark.parametrize("options", [{"gpu_device": "cpu"}, {"gpu_device": "metal"},
+                                     {"gpu_device": "mps", "gpu": False}])
+def test_invalid_backend_requirements_fail(options):
+  with pytest.raises(ValueError, match="gpu_device"):
+    _spec.requirements(**options)
+
+
 def _v(major, minor, patch):
   return {"major": major, "minor": minor, "patch": patch}
 

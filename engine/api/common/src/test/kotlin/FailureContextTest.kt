@@ -4,6 +4,18 @@ import org.junit.jupiter.api.Test
 import kotlin.test.*
 
 class FailureContextTest {
+  @Test
+  fun `model subjects and complex types roundtrip without dataset names`() {
+    for (subject in listOf(DiagnosticSubject.MODEL_PARAMETER, DiagnosticSubject.MODEL_BUFFER)) {
+      val field = DiagnosticField(subject, null, "net.weight")
+      val context = FailureContext(null, listOf(FieldObservation(field, null,
+        TensorDescription(DiagnosticType.COMPLEX128, listOf(2, 4)))))
+      assertEquals(context, decodeFailureContext(encodeFailureContext(context)))
+      assertFalse(field.copy(dataset = "Private").valid())
+      assertTrue(field.label().endsWith("[\"net.weight\"]"))
+    }
+  }
+
   private val field = FieldObservation(DiagnosticField(DiagnosticSubject.DATASET_FIELD, "Iris", "features"),
     TensorDescription(DiagnosticType.FLOAT32, listOf(4)), TensorDescription(DiagnosticType.STRING, emptyList()))
 

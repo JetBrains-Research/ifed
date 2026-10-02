@@ -58,9 +58,10 @@ class LibtorchBridge private constructor() {
     datasetDir: String,
     outputStatePath: String,
     device: String = "cpu",
+    allowCpuFallback: Boolean = false,
   ) {
     var stage = ExecutionStage.UNKNOWN
-    val reason = NativeBridge.train(modelPath, configPath, inputStatePath, datasetDir, outputStatePath, device, Consumer {
+    val reason = NativeBridge.train(modelPath, configPath, inputStatePath, datasetDir, outputStatePath, device, allowCpuFallback, Consumer {
       stage = ExecutionStage.entries.find { stage -> stage.name == it } ?: ExecutionStage.UNKNOWN
       ExecutionProgress.report(stage)
     })

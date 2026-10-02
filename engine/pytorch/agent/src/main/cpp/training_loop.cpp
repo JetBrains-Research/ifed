@@ -326,16 +326,50 @@ namespace {
       ifed_failure::fail("MODEL_CONTRACT_INVALID", "Training requires a loss() method.");
     }
   }
+
+  bool mps_dtype(at::ScalarType type) {
+    switch (type) {
+      case at::kHalf: case at::kBFloat16: case at::kFloat: case at::kComplexFloat:
+      case at::kChar: case at::kShort: case at::kInt: case at::kLong: case at::kByte: case at::kBool:
+        return true;
+      default: return false;
+    }
+  }
+
+  bool mps_compatible(const torch::jit::Module& model, const DictTensor& output, bool describe) {
+    bool compatible = true;
+    for (const auto& parameter : model.named_parameters()) {
+      if (mps_dtype(parameter.value.scalar_type())) continue;
+      compatible = false;
+      if (describe) ifed_failure::model_tensor("MODEL_PARAMETER", parameter.name, parameter.value);
+    }
+    for (const auto& buffer : model.named_buffers()) {
+      if (mps_dtype(buffer.value.scalar_type())) continue;
+      compatible = false;
+      if (describe) ifed_failure::model_tensor("MODEL_BUFFER", buffer.name, buffer.value);
+    }
+    for (const auto& entry : output) {
+      if (mps_dtype(entry.value().scalar_type())) continue;
+      compatible = false;
+      if (describe) ifed_failure::source_tensor(entry.key(), entry.value());
+    }
+    return compatible;
+  }
+
+  bool mps_double_error(const std::string& message) {
+    return message.find("Cannot convert a MPS Tensor to float64 dtype as the MPS framework doesn't support float64.") != std::string::npos;
+  }
 }
 
-extern "C" int pytorch_train(
+static int train_once(
   const char* model_path,
   const char* config_path,
   const char* input_state_path,
   const char* dataset_dir,
   const char* output_state_path,
   const char* device_str,
-  int progress
+  int progress,
+  bool allow_cpu_fallback
 ) {
   last_error.clear();
   ifed_failure::reason = "UNKNOWN";
@@ -346,7 +380,7 @@ extern "C" int pytorch_train(
     // runs ~10-100x slower, which can push a single iteration's training past the worker deadline.
     // (No-op on non-x86; returns false there.)
     at::globalContext().setFlushDenormal(true);
-    const torch::Device dev(device_str);
+    torch::Device dev(device_str);
     auto model = torch::jit::load(model_path, torch::kCPU);
     model.train();
 
@@ -385,6 +419,11 @@ extern "C" int pytorch_train(
                  "MODEL_CONTRACT_INVALID", "Requested evaluation requires an evaluate() method.");
 
       ifed_failure::report_stage(config.flow_kind == FlowKind::EVALUATE ? "EVALUATION" : "TRAINING");
+      if (dev.is_mps() && !mps_compatible(model, source_output, !allow_cpu_fallback)) {
+        IFED_CHECK(allow_cpu_fallback, "MPS_DTYPE_UNSUPPORTED", "A tensor dtype is unsupported on MPS.");
+        dev = torch::Device(torch::kCPU);
+        if (progress) std::clog << "[ifed] MPS dtype is unsupported; executing on CPU\n";
+      }
       model.to(dev);
       std::vector<torch::Tensor> params;
       for (const auto& p : ifed::trainable_parameters(model)) {
@@ -428,9 +467,30 @@ extern "C" int pytorch_train(
     last_error.clear();
     return -1;
   } catch (const std::exception& e) {
+    const std::string stage(ifed_failure::stage);
+    if (std::string(device_str) == "mps" && (stage == "TRAINING" || stage == "EVALUATION") && mps_double_error(e.what())) {
+      ifed_failure::reason = "MPS_DTYPE_UNSUPPORTED";
+      last_error.clear();
+      return -1;
+    }
     last_error = e.what();
     return -1;
   }
+}
+
+extern "C" int pytorch_train(
+    const char* model_path, const char* config_path, const char* input_state_path,
+    const char* dataset_dir, const char* output_state_path, const char* device,
+    int progress, int allow_cpu_fallback) {
+  const int result = train_once(model_path, config_path, input_state_path, dataset_dir,
+                               output_state_path, device, progress, allow_cpu_fallback != 0);
+  if (result != 0 && allow_cpu_fallback && std::string(device) == "mps" &&
+      std::string(ifed_failure::reason) == "MPS_DTYPE_UNSUPPORTED") {
+    if (progress) std::clog << "[ifed] MPS dtype is unsupported; restarting on CPU\n";
+    return train_once(model_path, config_path, input_state_path, dataset_dir,
+                      output_state_path, "cpu", progress, false);
+  }
+  return result;
 }
 
 extern "C" const char* get_last_training_error() {

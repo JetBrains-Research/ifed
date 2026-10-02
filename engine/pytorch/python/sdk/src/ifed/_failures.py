@@ -15,6 +15,8 @@ REASONS = {
   'ARTIFACT_TRANSFER_FAILED': ('The artifact transfer failed for an unclassified reason.', ''),
   'UNKNOWN': ('The failure cause is unknown.', 'Inspect local agent diagnostics.'),
   'MODEL_CONTRACT_INVALID': ('The model is missing a required execution method.', 'Recompile the plan with a compatible SDK.'),
+  'MPS_DTYPE_UNSUPPORTED': ('A tensor dtype is unsupported on MPS.', ''),
+  'GPU_UNAVAILABLE': ('The required GPU backend is unavailable.', ''),
   'INVALID_CONFIGURATION': ('Task configuration is invalid.', 'Check the task configuration and input contract.'),
   'SOURCE_EMPTY': ('Source output has no records.', 'Check source filtering and dataset availability on this agent.'),
   'SOURCE_RANK_INVALID': ('A source output tensor has no row dimension.', 'Return tensors with a leading row dimension from source().'),
@@ -58,7 +60,7 @@ STAGES = {
 
 
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]{0,127}\Z")
-_TYPES = {"FLOAT16", "BFLOAT16", "FLOAT32", "FLOAT64", "INT8", "INT16", "INT32", "INT64", "UINT8", "BOOL", "STRING", "UNKNOWN"}
+_TYPES = {"FLOAT16", "BFLOAT16", "FLOAT32", "FLOAT64", "COMPLEX32", "COMPLEX64", "COMPLEX128", "INT8", "INT16", "INT32", "INT64", "UINT8", "BOOL", "STRING", "UNKNOWN"}
 
 
 def _tensor(value):
@@ -92,9 +94,9 @@ def safe_context(value):
     for item in fields:
       field = item["field"]
       kind, dataset, name = field["kind"], field.get("dataset"), field["name"]
-      if kind not in ("DATASET_FIELD", "SOURCE_OUTPUT") or not isinstance(name, str) or not _NAME.fullmatch(name):
+      if kind not in ("DATASET_FIELD", "SOURCE_OUTPUT", "MODEL_PARAMETER", "MODEL_BUFFER") or not isinstance(name, str) or not _NAME.fullmatch(name):
         return None
-      if dataset is not None and (not isinstance(dataset, str) or not _NAME.fullmatch(dataset) or kind == "SOURCE_OUTPUT"):
+      if dataset is not None and (not isinstance(dataset, str) or not _NAME.fullmatch(dataset) or kind != "DATASET_FIELD"):
         return None
       cleaned.append({"field": {"kind": kind, "dataset": dataset, "name": name},
                       "expected": _tensor(item.get("expected")), "actual": _tensor(item.get("actual"))})
@@ -124,7 +126,8 @@ def _field_key(field):
 
 
 def _field_label(field):
-  return (f'source["{field["name"]}"]' if field["kind"] == "SOURCE_OUTPUT"
+  subject = {"SOURCE_OUTPUT": "source", "MODEL_PARAMETER": "parameter", "MODEL_BUFFER": "buffer"}.get(field["kind"])
+  return (f'{subject}["{field["name"]}"]' if subject
           else ".".join(filter(None, (field.get("dataset"), field["name"]))))
 
 

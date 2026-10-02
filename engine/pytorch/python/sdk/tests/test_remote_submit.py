@@ -68,6 +68,12 @@ class TinyModel(FederatedModel):
     return AgentState(params=dump_params())
 
 
+class DoubleModel(TinyModel):
+  def __init__(self):
+    super().__init__()
+    self.double()
+
+
 # no load()/dump(): analyze() rejects this before the expensive torch.jit.script step
 class BrokenModel(FederatedModel):
   def __init__(self):
@@ -442,6 +448,32 @@ def test_submit_rejects_an_unknown_dataset_name_after_compiling_but_uploads_noth
   assert stub.artifacts == {}
   assert stub.create_bodies == []
   assert len(stub.validate_bodies) == 1
+
+
+@pytest.mark.parametrize("gpu,backend", [(None, None), (True, None), (True, "mps")])
+def test_incompatible_gpu_dtype_is_rejected_before_upload_and_creation(plan, stub, gpu, backend):
+  with pytest.raises(ValueError, match="fc.weight.*float64"):
+    _submit(plan, stub, model=plan.DoubleModel, gpu=gpu, gpu_device=backend)
+  assert stub.artifacts == {}
+  assert stub.create_bodies == []
+
+
+@pytest.mark.parametrize("options,required", [
+  ({"gpu": False}, {"gpu": False}),
+  ({"gpu_device": "cuda"}, {"gpu": True, "gpuDevice": "cuda"}),
+])
+def test_explicit_compatible_backend_preserves_requirements(plan, stub, options, required):
+  with _submit(plan, stub, model=plan.DoubleModel, **options):
+    actual = stub.create_bodies[0]["computation"]["policy"]["require"]
+    for key, value in required.items():
+      assert actual[key] == value
+
+
+def test_generic_gpu_submission_does_not_silently_narrow_backend(plan, stub):
+  with _submit(plan, stub, gpu=True):
+    required = stub.create_bodies[0]["computation"]["policy"]["require"]
+    assert required["gpu"] is True
+    assert "gpuDevice" not in required
 
 
 # --- submission failure recovery and scratch cleanup ---

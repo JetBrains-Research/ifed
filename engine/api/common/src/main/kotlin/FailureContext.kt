@@ -4,8 +4,8 @@ import com.fasterxml.jackson.databind.DeserializationFeature
 import org.jetbrains.ifed.common.serialize.jsonMapper
 import org.jetbrains.ifed.common.std.NoArg
 
-enum class DiagnosticSubject { DATASET_FIELD, SOURCE_OUTPUT }
-enum class DiagnosticType { FLOAT16, BFLOAT16, FLOAT32, FLOAT64, INT8, INT16, INT32, INT64, UINT8, BOOL, STRING, UNKNOWN }
+enum class DiagnosticSubject { DATASET_FIELD, SOURCE_OUTPUT, MODEL_PARAMETER, MODEL_BUFFER }
+enum class DiagnosticType { FLOAT16, BFLOAT16, FLOAT32, FLOAT64, COMPLEX32, COMPLEX64, COMPLEX128, INT8, INT16, INT32, INT64, UINT8, BOOL, STRING, UNKNOWN }
 
 @NoArg
 data class SourceLocation(val file: String, val function: String, val line: Int) {
@@ -17,10 +17,14 @@ data class SourceLocation(val file: String, val function: String, val line: Int)
 @NoArg
 data class DiagnosticField(val kind: DiagnosticSubject, val dataset: String?, val name: String) {
   fun valid(): Boolean = diagnosticName(name) && (dataset == null || diagnosticName(dataset)) &&
-    (kind != DiagnosticSubject.SOURCE_OUTPUT || dataset == null)
+    (kind == DiagnosticSubject.DATASET_FIELD || dataset == null)
   fun key(): String = "${kind.name}:${dataset.orEmpty()}:$name"
-  fun label(): String = if (kind == DiagnosticSubject.SOURCE_OUTPUT) "source[\"$name\"]"
-    else listOfNotNull(dataset, name).joinToString(".")
+  fun label(): String = when (kind) {
+    DiagnosticSubject.SOURCE_OUTPUT -> "source[\"$name\"]"
+    DiagnosticSubject.MODEL_PARAMETER -> "parameter[\"$name\"]"
+    DiagnosticSubject.MODEL_BUFFER -> "buffer[\"$name\"]"
+    DiagnosticSubject.DATASET_FIELD -> listOfNotNull(dataset, name).joinToString(".")
+  }
 }
 
 @NoArg
