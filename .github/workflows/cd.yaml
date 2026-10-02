@@ -192,7 +192,7 @@ jobs:
       - name: Resolve libtorch version
         id: libtorch
         run: |
-          version=$(sed -n -E 's/^val libtorchVersion = "([^"]+)".*/\1/p' engine/pytorch/agent/build.gradle.kts)
+          version=$(python3 engine/pytorch/python/check_torch_versions.py)
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Cache libtorch
@@ -314,7 +314,7 @@ jobs:
       - name: Resolve libtorch version
         id: libtorch
         run: |
-          version=$(sed -n -E 's/^val libtorchVersion = "([^"]+)".*/\1/p' engine/pytorch/agent/build.gradle.kts)
+          version=$(python3 engine/pytorch/python/check_torch_versions.py)
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Cache libtorch

@@ -60,6 +60,29 @@ class NativeBridgeTest(unittest.TestCase):
                     self.verify()
                 target.write_bytes(original)
 
+    def test_tokenizer_and_abi_inputs_are_fingerprinted(self):
+        for name in (
+            "engine/pytorch/agent/src/main/java/NativeBridge.java",
+            "engine/pytorch/agent/src/main/rust/Cargo.toml",
+            "engine/pytorch/agent/src/main/rust/Cargo.lock",
+            "engine/pytorch/agent/src/main/rust/src/lib.rs",
+            "engine/pytorch/agent/native-api.json",
+            "engine/pytorch/agent/generate_bindings.py",
+            "engine/pytorch/python/abi/agent/pyproject.toml",
+            "engine/pytorch/python/abi/agent/src/ifed_agent_abi/_bindings.py",
+        ):
+            with self.subTest(name=name):
+                path = self.root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                original = path.read_bytes() if path.exists() else None
+                path.write_bytes(b"changed")
+                with self.assertRaisesRegex(ValueError, "sources"):
+                    self.verify()
+                if original is None:
+                    path.unlink()
+                else:
+                    path.write_bytes(original)
+
     def test_added_and_removed_sources_invalidate(self):
         path = self.root / "engine/pytorch/agent/src/main/cpp/new.cpp"
         path.write_text("new source")

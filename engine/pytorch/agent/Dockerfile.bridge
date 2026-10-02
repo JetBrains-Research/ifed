@@ -14,7 +14,8 @@ WORKDIR /workspace
 COPY . .
 
 RUN --mount=type=cache,target=/root/.cache/pip,id=pip-cache \
-    pip install --break-system-packages --extra-index-url https://download.pytorch.org/whl/cpu torch==2.14.0
+    TORCH_VERSION="$(python3 engine/pytorch/python/check_torch_versions.py)" && \
+    pip install --break-system-packages --extra-index-url https://download.pytorch.org/whl/cpu "torch==$TORCH_VERSION"
 
 RUN --mount=type=cache,id=gradle-bridge,target=/root/.gradle,sharing=locked \
     gradle :engine:pytorch:agent:computeBridgeVersion --no-daemon --no-configuration-cache

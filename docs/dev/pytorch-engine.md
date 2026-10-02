@@ -96,6 +96,14 @@ under `IFED_BRIDGE_PATH` or the wheel's `_native` directory. Old libraries witho
 the discovery exports and incompatible contracts fail at loading. Rebuild the
 native libraries and agent ABI wheel together when the interface changes.
 
+The exact `torch` dependency in `engine/pytorch/python/abi/agent/pyproject.toml`
+owns the PyTorch build version. Gradle derives libtorch downloads and native
+compatibility metadata from it; Docker builders install that same version.
+Update the SDK and executor pyprojects to match when upgrading PyTorch.
+Gradle configuration and wheel build targets reject conflicting pins before
+building. Run `make -C engine/pytorch/python check-torch-versions` to check them
+independently. Examples inherit Torch through the SDK rather than pinning it again.
+
 JNI entry points preserve pending Java exceptions and release UTF buffers and
 stage observers on every exit. Unexpected C++ allocation failures become
 `OutOfMemoryError`; other C++ failures become `IllegalStateException` with fixed

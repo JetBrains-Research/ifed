@@ -248,6 +248,7 @@ val deployables = listOf(
     extraPaths = listOf(
       "engine/pytorch/python/abi/agent",
       "engine/pytorch/python/Dockerfile.native-wheel",
+      "engine/pytorch/python/check_torch_versions.py",
     ),
     versionFile = "engine/pytorch/python/abi/agent/pyproject.toml",
     versionFormat = "pyproject",
@@ -260,6 +261,8 @@ val deployables = listOf(
       "engine/pytorch/agent/src/main/rust",
       "engine/pytorch/agent/CMakeLists.txt",
       "engine/pytorch/agent/build.gradle.kts",
+      "engine/pytorch/python/abi/agent/pyproject.toml",
+      "engine/pytorch/python/check_torch_versions.py",
       "engine/pytorch/agent/bridge-abi.lock",
       "engine/pytorch/agent/deploy.sh",
       "engine/pytorch/agent/seed-bridge.sh",

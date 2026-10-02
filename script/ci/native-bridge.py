@@ -13,6 +13,14 @@ ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = "native-manifest.json"
 INPUTS = (
     "engine/pytorch/agent/src/main/cpp",
+    "engine/pytorch/agent/src/main/java/NativeBridge.java",
+    "engine/pytorch/agent/src/main/rust/Cargo.toml",
+    "engine/pytorch/agent/src/main/rust/Cargo.lock",
+    "engine/pytorch/agent/src/main/rust/src",
+    "engine/pytorch/agent/native-api.json",
+    "engine/pytorch/agent/generate_bindings.py",
+    "engine/pytorch/python/abi/agent/pyproject.toml",
+    "engine/pytorch/python/abi/agent/src/ifed_agent_abi/_bindings.py",
     "engine/pytorch/agent/CMakeLists.txt",
     "engine/pytorch/agent/build.gradle.kts",
     "buildSrc/src",

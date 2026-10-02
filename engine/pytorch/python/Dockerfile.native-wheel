@@ -18,13 +18,19 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --pr
 ENV PATH="/root/.cargo/bin:${PATH}"
 COPY --from=ghcr.io/astral-sh/uv:0.11.31 /uv /uvx /bin/
 WORKDIR /workspace
-RUN pip install --no-cache-dir --break-system-packages --extra-index-url https://download.pytorch.org/whl/cpu torch==2.14.0
+COPY engine/pytorch/python/check_torch_versions.py engine/pytorch/python/check_torch_versions.py
+COPY engine/pytorch/python/abi/agent/pyproject.toml engine/pytorch/python/abi/agent/pyproject.toml
+COPY engine/pytorch/python/sdk/pyproject.toml engine/pytorch/python/sdk/pyproject.toml
+COPY engine/pytorch/server/src/main/resources/pyproject.toml engine/pytorch/server/src/main/resources/pyproject.toml
+RUN TORCH_VERSION="$(python3 engine/pytorch/python/check_torch_versions.py)" && \
+    pip install --no-cache-dir --break-system-packages --extra-index-url https://download.pytorch.org/whl/cpu "torch==$TORCH_VERSION"
 
 # Native sources are cached separately from Python packaging.
 COPY engine/pytorch/agent/CMakeLists.txt engine/pytorch/agent/CMakeLists.txt
 COPY engine/pytorch/agent/src/main/cpp engine/pytorch/agent/src/main/cpp
 COPY engine/pytorch/agent/src/main/rust engine/pytorch/agent/src/main/rust
 COPY engine/pytorch/agent/src/main/java engine/pytorch/agent/src/main/java
+COPY engine/pytorch/agent/src/test/cpp engine/pytorch/agent/src/test/cpp
 COPY engine/pytorch/agent/generate_bindings.py engine/pytorch/agent/native-api.json engine/pytorch/agent/
 COPY engine/pytorch/python/abi/agent/src/ifed_agent_abi/_bindings.py engine/pytorch/python/abi/agent/src/ifed_agent_abi/_bindings.py
 # No -j on the build: under buildkit the make jobserver's fds aren't valid pipes, corrupting recipes (exit 127); cargo parallelizes internally regardless.

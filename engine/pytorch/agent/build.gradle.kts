@@ -1,4 +1,5 @@
 import org.gradle.internal.os.OperatingSystem
+import buildsrc.convention.PytorchDependencies
 import java.security.MessageDigest
 
 plugins {
@@ -22,7 +23,7 @@ val libtorchVariant: String = (findProperty("libtorchVariant") as? String)
   ?: System.getenv("LIBTORCH_VARIANT")
   ?: "cpu"
 
-val libtorchVersion = "2.14.0"
+val libtorchVersion = PytorchDependencies.version(rootDir)
 
 // Outside build/, so `clean` keeps it and CI can cache it; version-scoped so a bump re-downloads.
 val libtorchHome: String = System.getenv("IFED_LIBTORCH_DIR")?.takeIf { it.isNotBlank() }
