@@ -497,8 +497,7 @@ check_git "a non-ASCII path is not C-quoted" \
 assert_bridge_implies_tool() {
   local manifest paths p probe out
   manifest="$ROOT/build/ci/deployables.json"
-  [ -f "$manifest" ] ||
-    (cd "$ROOT" && ./gradlew -q dumpDeployables --no-configuration-cache >&2)
+  (cd "$ROOT" && ./gradlew -q dumpDeployables --no-configuration-cache >&2)
   paths=$(jq -r '.deployables[] | select(.kind == "native-dep") | .extraPaths[]?' "$manifest")
   if [ -z "$paths" ]; then
     echo "no native-dep declares an extraPath - this check would be vacuous"

@@ -216,7 +216,12 @@ val deployables = listOf(
     name = "tool",
     kind = "cli",
     entry = listOf(":tool"),
-    extraPaths = listOf("engine/pytorch/python/scaffold-task", "engine/pytorch/python/diag-task"),
+    extraPaths = listOf(
+      "engine/pytorch/python/scaffold-task",
+      "engine/pytorch/python/diag-task",
+      "engine/pytorch/python/abi/agent/pyproject.toml",
+      "engine/pytorch/python/check_torch_versions.py",
+    ),
     stgn = "tool/stgn/upgrade.sh",
     prod = "tool/prod/upgrade.sh",
   ),
