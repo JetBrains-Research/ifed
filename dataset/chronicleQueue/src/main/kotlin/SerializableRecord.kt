@@ -2,9 +2,18 @@ package org.jetbrains.ifed.dataset.chronicleQueue
 
 import kotlinx.serialization.Serializable
 import org.jetbrains.ifed.dataset.api.DatasetRecord
+import org.jetbrains.ifed.dataset.api.DatasetEnumValue
 
 @Serializable
 sealed class DatasetValue {
+  @Serializable data class ByteValue(val value: Byte) : DatasetValue()
+  @Serializable data class ShortValue(val value: Short) : DatasetValue()
+  @Serializable data class UByteValue(val value: UByte) : DatasetValue()
+  @Serializable data class UShortValue(val value: UShort) : DatasetValue()
+  @Serializable data class UIntValue(val value: UInt) : DatasetValue()
+  @Serializable data class CharValue(val code: Int) : DatasetValue()
+  @Serializable data class EnumValue(val name: String, val ordinal: Int) : DatasetValue()
+
   @Serializable
   data class StringValue(val value: String) : DatasetValue()
 
@@ -33,6 +42,13 @@ sealed class DatasetValue {
   data object NullValue : DatasetValue()
 
   fun toAny(): Any? = when (this) {
+    is ByteValue -> value
+    is ShortValue -> value
+    is UByteValue -> value
+    is UShortValue -> value
+    is UIntValue -> value
+    is CharValue -> code.toChar()
+    is EnumValue -> DatasetEnumValue(name, ordinal)
     is StringValue -> value
     is IntValue -> value
     is LongValue -> value
@@ -55,7 +71,14 @@ sealed class DatasetValue {
       is Boolean -> BooleanValue(value)
       is List<*> -> ListValue(value.map { fromAny(it) })
       is Map<*, *> -> MapValue(value.entries.associate { (k, v) -> k.toString() to fromAny(v) })
-      is Enum<*> -> StringValue(value.name)
+      is Byte -> ByteValue(value)
+      is Short -> ShortValue(value)
+      is UByte -> UByteValue(value)
+      is UShort -> UShortValue(value)
+      is UInt -> UIntValue(value)
+      is Char -> CharValue(value.code)
+      is Enum<*> -> EnumValue(value.name, value.ordinal)
+      is DatasetEnumValue -> EnumValue(value.name, value.ordinal)
       else -> throw IllegalArgumentException("Unsupported type: ${value::class}")
     }
   }

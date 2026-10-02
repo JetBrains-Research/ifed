@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <string>
 #include <unordered_set>
+#include <unordered_map>
 
 #include <torch/library.h>
 
@@ -12,6 +13,7 @@ namespace {
 // thread_local like last_error in training_loop.cpp: several JVM threads call in.
 thread_local torch::jit::Module* g_model = nullptr;
 thread_local bool g_dump_grads = false;
+thread_local std::unordered_map<std::string, at::ScalarType> g_parameter_types;
 
 void collect_parameters(const torch::jit::Module& model, const std::string& prefix,
                         std::unordered_set<const c10::TensorImpl*>& seen,
@@ -40,8 +42,13 @@ c10::Dict<std::string, torch::Tensor> dump_params() {
   c10::Dict<std::string, torch::Tensor> out;
   for (const auto& p : ifed::trainable_parameters(current_model("dump_params"))) {
     const torch::Tensor& source = g_dump_grads ? p.value.grad() : p.value;
-    out.insert(p.name, source.defined() ? source.detach().clone()
-                                      : torch::zeros_like(p.value));
+    auto value = source.defined() ? source.detach().clone() : torch::zeros_like(p.value);
+    const auto original = g_parameter_types.find(p.name);
+    // Keep the wire schema stable when MPS computes at reduced precision.
+    if (original != g_parameter_types.end() && value.scalar_type() != original->second) {
+      value = value.cpu().to(original->second);
+    }
+    out.insert(p.name, value);
   }
   return out;
 }
@@ -71,12 +78,16 @@ std::vector<torch::jit::NameTensor> trainable_parameters(const torch::jit::Modul
 }
 
 CurrentModel::CurrentModel(torch::jit::Module& model, bool dump_grads) {
+  std::unordered_map<std::string, at::ScalarType> types;
+  for (const auto& p : trainable_parameters(model)) types.emplace(p.name, p.value.scalar_type());
+  g_parameter_types = std::move(types);
   g_model = &model;
   g_dump_grads = dump_grads;
 }
 
 CurrentModel::~CurrentModel() {
   g_model = nullptr;
+  g_parameter_types.clear();
   g_dump_grads = false;
 }
 

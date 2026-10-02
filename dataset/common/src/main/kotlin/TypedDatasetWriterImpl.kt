@@ -5,11 +5,9 @@ import kotlinx.coroutines.sync.withLock
 import org.jetbrains.ifed.dataset.api.*
 import java.lang.reflect.Modifier
 import kotlin.reflect.KClass
-import kotlin.reflect.KType
 import kotlin.reflect.full.findAnnotation
 import kotlin.reflect.full.memberProperties
 import kotlin.reflect.jvm.isAccessible
-import kotlin.reflect.jvm.javaType
 import kotlin.time.Duration.Companion.hours
 
 class TypedDatasetWriterImpl<T : Any>(
@@ -110,34 +108,21 @@ fun <T : Any> getDatasetAnnotation(clazz: KClass<T>) = clazz.findAnnotation<Data
   ?: error("Class ${clazz.qualifiedName} must be annotated with @Dataset")
 
 private fun extractFields(clazz: KClass<*>): Map<String, String> {
-  // Try Kotlin reflection first (works for normal Kotlin classes)
-  val props = try {
-    clazz.memberProperties.associate { it.name to canonicalTypeName(it.returnType) }
-  } catch (_: Exception) {
-    null
+  val props = try { clazz.memberProperties.toList() } catch (_: Exception) { emptyList() }
+  if (props.isNotEmpty()) return props.associate { prop ->
+    prop.name to supportedType(clazz, prop.name, prop.returnType.classifier as? KClass<*>)
   }
-  if (!props.isNullOrEmpty()) return props
-
-  // Fallback to Java reflection when Kotlin reflection exposes no properties
-  return clazz.java.declaredFields
-    .filter { !Modifier.isStatic(it.modifiers) }
-    .associate { it.name to canonicalTypeName(it.type) }
-}
-
-private fun canonicalTypeName(type: KType): String {
-  return when (val javaType = type.javaType) {
-    is Class<*> -> canonicalTypeName(javaType)
-    else -> javaType.typeName
+  return clazz.java.declaredFields.filter { !Modifier.isStatic(it.modifiers) }.associate {
+    it.name to supportedType(clazz, it.name, it.type.kotlin)
   }
 }
 
-@Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
-private fun canonicalTypeName(type: Class<*>): String = when (type) {
-  Integer::class.java, Int::class.java, Int::class.javaPrimitiveType -> "kotlin.Int"
-  java.lang.Long::class.java, Long::class.java, Long::class.javaPrimitiveType -> "kotlin.Long"
-  java.lang.Double::class.java, Double::class.java, Double::class.javaPrimitiveType -> "kotlin.Double"
-  java.lang.Float::class.java, Float::class.java, Float::class.javaPrimitiveType -> "kotlin.Float"
-  java.lang.Boolean::class.java, Boolean::class.java, Boolean::class.javaPrimitiveType -> "kotlin.Boolean"
-  java.lang.String::class.java -> "kotlin.String"
-  else -> type.kotlin.qualifiedName ?: type.name
+private fun supportedType(dataset: KClass<*>, field: String, type: KClass<*>?): String {
+  if (type?.java?.isEnum == true) return "categorical"
+  require(type in setOf(Byte::class, Short::class, Int::class, Long::class,
+    UByte::class, UShort::class, UInt::class, Char::class, Float::class, Double::class,
+    Boolean::class, String::class)) {
+    "Dataset '${getDatasetAnnotation(dataset).name}' field '$field' has unsupported type '${type?.qualifiedName ?: "unknown"}'"
+  }
+  return requireNotNull(type?.qualifiedName)
 }

@@ -43,22 +43,28 @@ the same setting as `--gpu-device`.
 ## Dtype compatibility and CPU fallback
 
 Before uploading or creating a remote task, the SDK validates compiled model
-parameters and registered buffers against the requested backend. With GPU
-execution enabled and no backend specified, validation uses the common CUDA/MPS
-dtype set. It never silently narrows a task to CUDA.
+parameter and buffer dtypes against the requested backend. Generic GPU tasks use
+the common CUDA/MPS contract; IFED does not silently narrow them to CUDA.
+`complex128` requires CPU or CUDA. Collection-only plans stay on CPU.
 
-That common set includes `float16`, `bfloat16`, `float32`, `complex64`, `int8`,
-`int16`, `int32`, `int64`, `uint8`, and `bool`. In particular, MPS cannot represent
-`float64` or `complex128`. A task containing those model dtypes must explicitly
-request CPU (`gpu=False`) or CUDA (`gpu_device="cuda"`) before remote submission.
-Collection-only plans keep computation on CPU and do not need GPU dtype checks.
+MPS execution converts `float64` model parameters, buffers, and source outputs to
+`float32` by default, after CPU preprocessing. CPU/CUDA execution and stored data
+retain their original precision. Parameter and gradient exports retain the plan's
+declared dtype so mixed-device aggregation stays compatible; widening the exported
+values does not recover lost precision. To avoid conversion, use `gpu=False` or
+`gpu_device="cuda"` remotely, or `device="cpu"` / `device="cuda"` locally.
 
-Local `device="auto"` and remote `gpu=None` permit CPU fallback. The agent checks
-actual model and source tensors before moving computation to MPS. Unsupported
-dtypes select CPU without reducing precision. A known MPS double-precision error
-arising during training or evaluation triggers one fresh CPU attempt using the
-original model and input state; partially updated weights are discarded. Other
-execution failures retain their normal failure behavior.
+Successful agent submissions carry structured conversion warnings. The server
+aggregates warnings from accepted contributions, and the SDK displays them in
+yellow with affected public fields and an avoidance hint. Failed or declined
+contributions do not report warnings. Agent failures appear separately in red.
+`task.warnings()` returns aggregated warnings for a remote task.
+
+Local `device="auto"` and remote `gpu=None` permit CPU fallback for remaining
+unsupported MPS dtypes. A known MPS double-precision error arising from tensors
+created dynamically during training or evaluation triggers one fresh CPU attempt
+using the original model and input state. Other execution failures retain their
+normal failure behavior.
 
 Explicit local `device="mps"` or `device="cuda"`, remote `gpu=True`, and an
 explicit remote `gpu_device` prohibit CPU fallback. A missing required GPU fails

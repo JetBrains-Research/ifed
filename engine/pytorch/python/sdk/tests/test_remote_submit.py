@@ -68,6 +68,12 @@ class TinyModel(FederatedModel):
     return AgentState(params=dump_params())
 
 
+class ComplexModel(TinyModel):
+  def __init__(self):
+    super().__init__()
+    self.register_buffer("extra", torch.ones(1, dtype=torch.complex128))
+
+
 class DoubleModel(TinyModel):
   def __init__(self):
     super().__init__()
@@ -452,13 +458,15 @@ def test_submit_rejects_an_unknown_dataset_name_after_compiling_but_uploads_noth
 
 @pytest.mark.parametrize("gpu,backend", [(None, None), (True, None), (True, "mps")])
 def test_incompatible_gpu_dtype_is_rejected_before_upload_and_creation(plan, stub, gpu, backend):
-  with pytest.raises(ValueError, match="fc.weight.*float64"):
-    _submit(plan, stub, model=plan.DoubleModel, gpu=gpu, gpu_device=backend)
+  with pytest.raises(ValueError, match="extra.*complex128"):
+    _submit(plan, stub, model=plan.ComplexModel, gpu=gpu, gpu_device=backend)
   assert stub.artifacts == {}
   assert stub.create_bodies == []
 
 
 @pytest.mark.parametrize("options,required", [
+  ({"gpu": True}, {"gpu": True}),
+  ({"gpu_device": "mps"}, {"gpu": True, "gpuDevice": "mps"}),
   ({"gpu": False}, {"gpu": False}),
   ({"gpu_device": "cuda"}, {"gpu": True, "gpuDevice": "cuda"}),
 ])
@@ -1671,3 +1679,21 @@ def test_session_progress_uses_requested_iteration_warnings(tmp_path, notebook):
                        {"iteration": 2, "countsByCategory": {"ENGINE_CRASH": 2}}]}}, iteration=1)
   assert 'NETWORK: 1' in notebook.calls[-1][1]
   assert 'ENGINE_CRASH' not in notebook.calls[-1][1]
+
+
+def test_remote_progress_keeps_actual_warnings_separate_from_errors(tmp_path, notebook):
+  task = Task(task_id="progress", driver=None, work_dir=str(tmp_path), prepare=_dummy_prepare, keep=True)
+  report = {"warning": {"reason": "MPS_PRECISION_REDUCED", "stage": "TRAINING",
+                        "field": {"kind": "SOURCE_OUTPUT", "name": "x", "dataset": None}}, "count": 2}
+  status = {"progress": {"currentIteration": 1, "phase": "FEDERATE"},
+            "errors": {"perIteration": [{"iteration": 1, "countsByCategory": {"NETWORK": 1},
+                                         "warnings": [report]}]}}
+  task._show_status(status)
+  rendered = notebook.calls[-1][1]
+  assert '<summary><strong>Errors</strong> (1)</summary>' in rendered
+  assert '<summary><strong>Warnings</strong> (2)</summary>' in rendered
+  assert "float64 was converted to float32" in rendered
+  assert "CUDA" in rendered
+  status.update(result=True, warnings=[report])
+  task._show_status(status)
+  assert '<summary><strong>Warnings</strong> (2)</summary>' in notebook.calls[-1][1]

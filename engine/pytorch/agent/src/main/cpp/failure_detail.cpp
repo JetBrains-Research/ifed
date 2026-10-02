@@ -85,6 +85,10 @@ static void tensor_field(const char* kind, const std::string& name, const at::Te
   });
 }
 
+bool public_field(const char* kind, const std::string& name) {
+  return std::string(kind) == "SOURCE_OUTPUT" ? outputs.count(name) != 0 : model_fields.count({kind, name}) != 0;
+}
+
 void source_tensor(const std::string& name, const at::Tensor& tensor) {
   if (outputs.count(name)) tensor_field("SOURCE_OUTPUT", name, tensor);
 }

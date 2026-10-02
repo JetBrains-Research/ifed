@@ -1,5 +1,7 @@
 package org.jetbrains.ifed.engine.kotlin.agent
 
+import org.jetbrains.ifed.dataset.api.DatasetEnumValue
+
 import org.jetbrains.ifed.engine.api.common.*
 import kotlinx.coroutines.CancellationException
 import org.jetbrains.ifed.engine.api.common.ExecutionStage
@@ -149,12 +151,19 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
     }
 
     val targetClass = targetField.type.classifier as KClass<*>
+    if (sourceValue is DatasetEnumValue) {
+      val enumType = targetField.type.classifier as? KClass<*>
+      if (enumType?.java?.isEnum == true) return enumType.java.enumConstants.firstOrNull {
+        (it as Enum<*>).name == sourceValue.name
+      } ?: throw fieldFailure(targetStruct, targetField, sourceValue)
+    }
     if (!isTypeCompatible(sourceValue, targetField.type)) {
       throw fieldFailure(targetStruct, targetField, sourceValue)
     }
 
-    if (sourceValue is Number && !targetClass.isInstance(sourceValue)) {
-      return coerceNumber(sourceValue, targetClass)
+    val number = numericValue(sourceValue)
+    if (number != null && !targetClass.isInstance(sourceValue)) {
+      return coerceNumber(number, targetClass)
     }
     return sourceValue
   }

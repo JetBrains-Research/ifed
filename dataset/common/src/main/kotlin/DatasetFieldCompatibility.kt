@@ -1,7 +1,8 @@
 package org.jetbrains.ifed.dataset.common
 
 private val FIELD_TYPE = Regex("^([a-zA-Z][a-zA-Z0-9.]*)(?:\\[([0-9]+(?:,[0-9]+)*)\\])?$")
-private val INTEGER_TYPES = setOf("int8", "int16", "int32", "int64", "uint8")
+private val INTEGER_TYPES = setOf("int8", "int16", "int32", "int64", "uint8", "uint16", "uint32")
+private val PYTORCH_WIDENING = mapOf("uint16" to "int32", "uint32" to "int64", "char" to "int32")
 private val ARRAY_TYPES = mapOf(
   "kotlin.ByteArray" to "int8", "kotlin.ShortArray" to "int16",
   "kotlin.IntArray" to "int32", "kotlin.LongArray" to "int64",
@@ -29,7 +30,7 @@ fun datasetFieldTypesMatch(required: String, actual: String): Boolean {
   if (required == actual) return true
   val expected = fieldType(required) ?: return false
   val stored = fieldType(actual) ?: return false
-  val sameType = expected.dtype == stored.dtype ||
+  val sameType = expected.dtype == stored.dtype || expected.dtype == PYTORCH_WIDENING[stored.dtype] ||
     (expected.dtype == "categorical" && stored.dtype in INTEGER_TYPES)
   if (!sameType) return false
   // Primitive-array metadata omits dimensions; materialization validates each record's length.

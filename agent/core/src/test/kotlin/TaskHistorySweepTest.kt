@@ -11,9 +11,27 @@ import java.nio.file.Path
 import kotlin.io.path.exists
 import kotlin.io.path.listDirectoryEntries
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class TaskHistorySweepTest {
+
+  @Test
+  fun `reopened history preserves iteration numbers and distinguishes event types`(@TempDir dir: Path) = runTest {
+    ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(dir)).use { storage ->
+      TaskHistoryStorage(storage, RetentionPolicy()).use { history ->
+        history.append(TaskEvent("task", 7, "failed-iteration", TaskEventType.FAILURE))
+        history.append(TaskEvent("task", 8, "successful-iteration", TaskEventType.SUCCESS))
+      }
+    }
+    ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(dir)).use { storage ->
+      TaskHistoryStorage(storage, RetentionPolicy()).use { history ->
+        assertTrue(history.hasFailure("failed-iteration"))
+        assertFalse(history.hasFailure("successful-iteration"))
+        assertEquals(8L, history.findIteration("task"))
+      }
+    }
+  }
 
   // mirrors AgentRuntime.start()'s retention sweep (agent/core/.../AgentRuntime.kt:106)
   private fun sweep(storage: DatasetStorage) {

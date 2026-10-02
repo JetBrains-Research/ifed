@@ -411,7 +411,7 @@ c10::intrusive_ptr<IntegerColumns> DatasetClass::integers_fn() const {
   validate();
   auto names = select_columns(*storage_, [this](const std::string& name, const torch::Tensor& t) {
     auto st = t.scalar_type();
-    return (st == torch::kInt64 || st == torch::kInt32)
+    return (st == torch::kInt64 || st == torch::kInt32 || st == torch::kInt16 || st == torch::kInt8 || st == torch::kUInt8)
         && storage_->categoricals.find(name) == storage_->categoricals.end();
   });
   return IntegerColumns::create(collect_fields(*storage_, names, torch::kLong), len(), torch::kLong);

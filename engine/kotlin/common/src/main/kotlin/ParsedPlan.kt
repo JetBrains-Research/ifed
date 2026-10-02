@@ -199,7 +199,8 @@ class ParsedPlan private constructor(private val classes: Map<String, Class<*>>)
       ?: error("${klass.qualifiedName ?: klass.simpleName} has no primary constructor")
     return ctor.parameters.associate { p ->
       val fieldName = p.name ?: error("Record field has no name")
-      val typeName = (p.type.classifier as? KClass<*>)?.qualifiedName ?: p.type.toString()
+      val type = p.type.classifier as? KClass<*>
+      val typeName = if (type?.java?.isEnum == true) "categorical" else type?.qualifiedName ?: p.type.toString()
       fieldName to typeName
     }
   }

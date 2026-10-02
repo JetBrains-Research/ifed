@@ -1,5 +1,8 @@
 package org.jetbrains.ifed.agent.core
 
+import kotlinx.coroutines.withContext
+import org.jetbrains.ifed.engine.api.common.WarningCollector
+import org.jetbrains.ifed.engine.api.common.ExecutionWarnings
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
@@ -66,18 +69,18 @@ class TaskExecutor(
         throw ExecutionFailure(FailureReason.GPU_UNAVAILABLE, ExecutionStage.PLAN_LOADING)
       }
       val device = if (required.gpu == false) "cpu" else detected ?: "cpu"
-      engine.federate(
-        FederateContext(
-          plan = plan.toString(),
-          input = input.toString(),
-          output = outputPath.toString(),
-          datasets = datasetVersions,
-          device = device,
-          allowCpuFallback = !gpuRequired && required.gpu != false,
-          datasetSlice = datasetSlice,
-          taskId = task.taskId,
-        )
-      )
+      val warnings = WarningCollector()
+      withContext(ExecutionWarnings.context(warnings)) {
+        runCatching {
+          engine.federate(FederateContext(
+            plan = plan.toString(), input = input.toString(), output = outputPath.toString(),
+            datasets = datasetVersions, device = device,
+            allowCpuFallback = !gpuRequired && required.gpu != false,
+            datasetSlice = datasetSlice, taskId = task.taskId,
+          ))
+        }
+      }.getOrThrow()
+      result.warnings = warnings.snapshot()
       Files.deleteIfExists(inputStatePath)
       Files.deleteIfExists(planPath)
       return result

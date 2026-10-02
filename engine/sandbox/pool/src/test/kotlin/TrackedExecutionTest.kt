@@ -46,6 +46,31 @@ object TrackedCrashWorker {
 
 class TrackedExecutionTest {
   @Test
+  fun `successful execution warnings cross sandbox and do not leak`(@TempDir dir: Path) = runBlocking {
+    val warning = ExecutionWarning(WarningReason.MPS_PRECISION_REDUCED, ExecutionStage.TRAINING,
+      DiagnosticField(DiagnosticSubject.MODEL_PARAMETER, null, "weight"))
+    var calls = 0
+    val service = object : AbstractEngineService() {
+      override suspend fun handle(request: ExecuteRequest): ByteArray = withContext(Dispatchers.IO) {
+        calls++
+        if (calls <= 2) ExecutionWarnings.report(warning)
+        if (calls == 2) error("private failure")
+        byteArrayOf(42)
+      }
+    }
+    withPool(dir, service) { pool ->
+      repeat(3) { index ->
+        val collector = WarningCollector()
+        withContext(ExecutionWarnings.context(collector)) {
+          if (index == 1) assertFailsWith<ExecutionFailure> { pool.post(TrackedCommand(), affinityKey = "") }
+          else assertContentEquals(byteArrayOf(42), pool.post(TrackedCommand(), affinityKey = ""))
+        }
+        assertEquals(if (index == 0) listOf(warning) else emptyList(), collector.snapshot())
+      }
+    }
+  }
+
+  @Test
   fun `typed failure survives dispatch and never includes private exception data`(@TempDir dir: Path) = runBlocking {
     val context = FailureContext(SourceLocation("plan.py", "source", 42), listOf(FieldObservation(
       DiagnosticField(DiagnosticSubject.SOURCE_OUTPUT, null, "x"), null, TensorDescription(DiagnosticType.FLOAT32, listOf(123, 4)))))

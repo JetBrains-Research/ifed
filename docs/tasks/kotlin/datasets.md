@@ -28,8 +28,15 @@ Standard Kotlin types are mapped automatically:
 | `Float`          | `float32`  |
 | `Double`         | `float64`  |
 | `String`         | `string`   |
-| `List<Double>`   | repeated `float64` |
-| `List<Float>`    | repeated `float32` |
+| `Byte`, `Short`   | `int8`, `int16` |
+| `UByte`, `UShort`, `UInt` | unsigned values with their original widths |
+| `Char`           | UTF-16 code unit |
+| `Boolean`        | `bool` |
+| Enum             | categorical ID in declaration order |
+
+Public dataset writers accept scalar fields and nullable forms only. `ULong`,
+containers, and arbitrary objects are rejected when constructing the writer.
+See the [agent SDK](../../dev/agent-sdk.md) for PyTorch representations.
 
 ## Schema and version matching
 

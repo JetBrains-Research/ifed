@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.dataset.api.DatasetReader
 import org.jetbrains.ifed.dataset.api.DatasetRecord
+import org.jetbrains.ifed.dataset.api.DatasetEnumValue
 import java.io.BufferedOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -383,10 +384,18 @@ object DatasetMaterializer {
     }
   }
 
-  private fun asNumber(v: Any?, field: String): Number = v as? Number
-    ?: throw IllegalArgumentException(
+  private fun asNumber(v: Any?, field: String): Number = when (v) {
+    is Number -> v
+    is UByte -> v.toInt()
+    is UShort -> v.toInt()
+    is UInt -> v.toLong()
+    is Char -> v.code
+    is Enum<*> -> v.ordinal
+    is DatasetEnumValue -> v.ordinal
+    else -> throw IllegalArgumentException(
       "Field '$field': expected numeric, got ${v?.let { it::class.simpleName } ?: "null"}",
     )
+  }
 
   private fun asBoolean(v: Any?, field: String): Boolean = when (v) {
     is Boolean -> v

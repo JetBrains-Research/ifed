@@ -17,6 +17,7 @@ class Integer(_FieldDescriptor):
   Args:
     *shape: Dimensions per record. No args = scalar. ``Integer(128)`` = vector of 128.
     bits: 8, 16, 32, or 64 (default 64).
+    signed: False selects uint8 and requires bits=8.
 
   Example::
 
@@ -25,10 +26,12 @@ class Integer(_FieldDescriptor):
       small_id = Integer(bits=32)
       token_ids = Integer(64)
   """
-  def __init__(self, *shape: int, bits: int = 64, tags: list[str] | None = None):
+  def __init__(self, *shape: int, bits: int = 64, signed: bool = True, tags: list[str] | None = None):
     if bits not in (8, 16, 32, 64):
       raise ValueError(f"Integer bits must be 8, 16, 32, or 64, got {bits}")
-    super().__init__(f"int{bits}", shape=shape, bits=bits, tags=tags)
+    if not signed and bits != 8:
+      raise ValueError("Only unsigned 8-bit tensors are supported; use signed int32/int64 for widened values")
+    super().__init__(f"{'int' if signed else 'uint'}{bits}", shape=shape, bits=bits, tags=tags)
 
 class Float(_FieldDescriptor):
   """Float field descriptor. Stored as float32. Optional shape for vectors/matrices.

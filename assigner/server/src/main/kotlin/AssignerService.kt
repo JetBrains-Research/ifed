@@ -1,5 +1,7 @@
 package org.jetbrains.ifed.assigner.service
 
+import org.jetbrains.ifed.engine.api.common.ExecutionWarning
+
 import com.fasterxml.jackson.module.kotlin.readValue
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.DeserializationFeature
@@ -152,6 +154,11 @@ fun Routing.assignerRoutes(assigner: AssignerApi) {
 
     post("/task:submit") {
       val submission = call.receive<AgentSubmission>()
+      if (submission.warnings.orEmpty().size > ExecutionWarning.MAX_WARNINGS ||
+          submission.warnings.orEmpty().any { !it.valid() }) {
+        call.respond(HttpStatusCode.BadRequest, "Invalid warnings")
+        return@post
+      }
       val submitted = assigner.submit(submission)
       val code = if (submitted) HttpStatusCode.OK else HttpStatusCode.Gone
       call.respond(code)

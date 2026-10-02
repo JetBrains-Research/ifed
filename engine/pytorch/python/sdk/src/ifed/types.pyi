@@ -560,7 +560,7 @@ class _FieldDescriptor:
   name: str
 
 class Integer(_FieldDescriptor):
-  def __init__(self, *shape: int, bits: int = 64, tags: List[str] | None = None) -> None:
+  def __init__(self, *shape: int, bits: int = 64, signed: bool = True, tags: List[str] | None = None) -> None:
     """Integer field. bits: 8, 16, 32, or 64. shape: per-record dimensions. tags: user-defined labels.
 
     Example::

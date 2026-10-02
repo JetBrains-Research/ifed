@@ -39,5 +39,17 @@
       ]
     }
   },
-  "model_class": "IrisModel"
+  "model_class": "IrisModel",
+  "deviceCompatibility": [
+    {
+      "kind": "MODEL_PARAMETER",
+      "name": "fc.weight",
+      "dtype": "float32"
+    },
+    {
+      "kind": "MODEL_PARAMETER",
+      "name": "fc.bias",
+      "dtype": "float32"
+    }
+  ]
 }

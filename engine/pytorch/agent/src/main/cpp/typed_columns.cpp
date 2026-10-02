@@ -8,7 +8,7 @@
 std::string fmt_scalar(const torch::Tensor& s) {
   if (s.scalar_type() == torch::kBool) return s.item<bool>() ? "True" : "False";
   if (s.scalar_type() == torch::kInt64) return std::to_string(s.item<int64_t>());
-  if (s.scalar_type() == torch::kInt32) return std::to_string(s.item<int32_t>());
+  if (c10::isIntegralType(s.scalar_type(), false)) return std::to_string(s.item<int64_t>());
   std::ostringstream v;
   v << std::fixed << std::setprecision(6) << s.item<double>();
   auto str = v.str();

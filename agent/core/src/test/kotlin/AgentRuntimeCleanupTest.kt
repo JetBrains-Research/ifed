@@ -101,6 +101,8 @@ class AgentRuntimeCleanupTest {
       every { TaskResult.create(any()) } answers {
         val attempt = Files.createTempDirectory(Files.createDirectories(work), "attempt-")
         mockk<TaskResult> {
+          every { warnings } returns emptyList()
+          every { warnings = any() } just Runs
           every { directory } returns attempt
           every { path } returns attempt.resolve("output.state")
           every { close() } answers { deleteRecursivelyNoFollow(attempt); throw IllegalStateException("cleanup failed") }

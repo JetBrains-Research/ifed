@@ -24,9 +24,11 @@ abstract class AbstractEngineService : SandboxEngineGrpcKt.SandboxEngineCoroutin
       trySend(ExecutionEvent.newBuilder().setStage(it.name).build())
     }
     send(ExecutionEvent.newBuilder().setStage(stage.name).build())
+    val warnings = WarningCollector()
     val result = try {
-      withContext(context) {
-        ExecuteResponse.newBuilder().setPayload(ByteString.copyFrom(handle(request))).build()
+      withContext(context + ExecutionWarnings.context(warnings)) {
+        ExecuteResponse.newBuilder().setPayload(ByteString.copyFrom(handle(request)))
+          .setWarningsJson(encodeWarnings(warnings.snapshot())).build()
       }
     } catch (e: CancellationException) {
       throw e

@@ -64,7 +64,7 @@ def run(net, device, rows=source):
 @pytest.mark.parametrize("device,accepted", [("gpu", False), ("mps", False), ("cuda", True), ("cpu", True)])
 def test_target_dtype_validation(kind, dtype, device, accepted):
   config = {"deviceCompatibility": [{"kind": kind, "name": "net.weight", "dtype": dtype}]}
-  if accepted:
+  if accepted or dtype == "float64":
     validate(config, device)
   else:
     with pytest.raises(ValueError, match=f"net.weight.*{dtype}"):
@@ -91,7 +91,7 @@ MPS = pytest.mark.skipif(not torch.backends.mps.is_available(), reason="MPS unav
 
 
 @MPS
-@pytest.mark.parametrize("kind", ["parameter", "buffer", "complex_buffer", "source", "dynamic", "dynamic_complex"])
+@pytest.mark.parametrize("kind", ["complex_buffer", "dynamic", "dynamic_complex"])
 def test_auto_fallback_matches_cpu_without_casts_or_duplicate_updates(kind):
   kwargs = {"dtype": torch.float64} if kind == "parameter" else {}
   if kind in ("buffer", "complex_buffer"):
@@ -111,15 +111,13 @@ def test_explicit_mps_rejects_known_dtype_before_materializing(monkeypatch):
   def unexpected(*args, **kwargs):
     pytest.fail("incompatible model must fail before dataset materialization")
   monkeypatch.setattr(player, "_materialize_agent", unexpected)
-  with pytest.raises(ValueError, match="MPS.*net.weight.*float64"):
-    run(Net(dtype=torch.float64), "mps")
+  with pytest.raises(ValueError, match="MPS.*net.scale.*complex128"):
+    run(Net(buffer_dtype=torch.complex128), "mps")
 
 
 @MPS
 @pytest.mark.parametrize("kind,subject,name,dtype", [
-  ("parameter", "MODEL_PARAMETER", "net.weight", "FLOAT64"),
   ("buffer", "MODEL_BUFFER", "net.scale", "COMPLEX128"),
-  ("source", "SOURCE_OUTPUT", "x", "FLOAT64"),
 ])
 def test_native_strict_diagnostic_contains_only_public_tensor_metadata(monkeypatch, kind, subject, name, dtype):
   native_train = player.agent_train
@@ -159,7 +157,7 @@ def test_undeclared_model_names_are_omitted_from_native_diagnostics(monkeypatch)
     return native_train(**kwargs)
   monkeypatch.setattr(player, "agent_train", without_public_names)
   with pytest.raises(AgentExecutionError) as caught:
-    run(Net(dtype=torch.float64), "auto")
+    run(Net(buffer_dtype=torch.complex128), "auto")
   assert caught.value.reason == "MPS_DTYPE_UNSUPPORTED"
   assert caught.value.context["fields"] == []
 
@@ -170,3 +168,68 @@ def test_user_error_is_not_retried_on_cpu():
     run(Net(failure=True), "auto")
   assert caught.value.reason == "UNKNOWN"
   assert "private value" not in str(caught.value)
+
+
+@MPS
+@pytest.mark.parametrize("kind", ["parameter", "buffer", "source"])
+def test_mps_converts_double_by_default_and_reports_safe_warning(monkeypatch, kind):
+  native_train = player.agent_train
+  reports = []
+  def capture(**kwargs):
+    warnings = native_train(**kwargs)
+    reports.append(warnings)
+    return warnings
+  monkeypatch.setattr(player, "agent_train", capture)
+  def net():
+    return Net(dtype=torch.float64) if kind == "parameter" else Net(buffer_dtype=torch.float64) if kind == "buffer" else Net()
+  rows = double_source if kind == "source" else source
+  expected = run(net(), "cpu", rows)
+  assert all(not warning for warning in reports)
+  reports.clear()
+  actual = run(net(), "mps", rows)
+  torch.testing.assert_close(actual.params["weight"].float(), expected.params["weight"].float(), rtol=1e-5, atol=1e-6)
+  assert len(reports) == 2
+  subject, name = {"parameter": ("MODEL_PARAMETER", "net.weight"),
+                   "buffer": ("MODEL_BUFFER", "net.scale"),
+                   "source": ("SOURCE_OUTPUT", "x")}[kind]
+  for warnings in reports:
+    assert any(w == {"reason": "MPS_PRECISION_REDUCED", "stage": "TRAINING",
+                     "field": {"kind": subject, "dataset": None, "name": name}} for w in warnings)
+    assert all(set(w) == {"reason", "stage", "field"} for w in warnings)
+  reports.clear()
+  run(Net(), "mps")
+  assert reports == [[], []]
+
+
+@MPS
+@pytest.mark.parametrize("strategy", [ifed.FedSgd(lr=0.01), ifed.FedAvg(optimizer=ifed.Optimizer.Adam(lr=0.01))])
+def test_mps_double_exports_preserve_parameter_and_gradient_schema(strategy):
+  data = Samples.from_columns(x=[1.0, 2.0, 3.0], y=[0.0, 0.0, 0.0])
+  def execute(device):
+    built = ifed.build_train(net=Net(dtype=torch.float64), source=source, target="y", loss=ifed.Loss.mse,
+                             shuffle=False, batch_size=None, strategy=strategy)
+    with ifed.submit(built, ifed.LocalDatastore(datasets=[data]), device=device, iterations=2, progress=False) as task:
+      return task.result()
+  expected = execute("cpu")
+  actual = execute("mps")
+  assert actual.params["weight"].dtype == torch.float64
+  torch.testing.assert_close(actual.params["weight"], expected.params["weight"], rtol=1e-5, atol=1e-6)
+
+
+@MPS
+def test_precision_warnings_omit_undeclared_names(monkeypatch):
+  native_train = player.agent_train
+  reports = []
+  def capture(**kwargs):
+    with open(kwargs["config_path"]) as handle:
+      config = json.load(handle)
+    config["deviceCompatibility"] = []
+    with open(kwargs["config_path"], "w") as handle:
+      json.dump(config, handle)
+    warnings = native_train(**kwargs)
+    reports.extend(warnings)
+    return warnings
+  monkeypatch.setattr(player, "agent_train", capture)
+  run(Net(dtype=torch.float64), "mps")
+  assert reports
+  assert all(w["field"] is None for w in reports)

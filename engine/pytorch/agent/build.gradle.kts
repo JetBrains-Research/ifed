@@ -426,6 +426,9 @@ tasks.test {
   if (tierNeedsNative && testJniBoundary != null) dependsOn(testJniBoundary)
   if (tierNeedsVenv) dependsOn(rootProject.tasks.named("setupPytorchVenv"))
   maxHeapSize = "4g"
+  jvmArgs("--add-opens", "java.base/java.lang=ALL-UNNAMED", "--add-opens", "java.base/java.lang.reflect=ALL-UNNAMED",
+    "--add-opens", "java.base/java.io=ALL-UNNAMED", "--add-opens", "java.base/java.nio=ALL-UNNAMED",
+    "--add-opens", "java.base/sun.nio.ch=ALL-UNNAMED", "--add-opens", "java.base/java.util=ALL-UNNAMED")
   jvmArgs("-Dpytorch.agent.bridge.path=${nativeLibDir.absolutePath}")
   systemProperty("pytorch.test.venv", rootProject.layout.buildDirectory.dir("pytorch-test-venv").get().asFile.absolutePath)
 }
@@ -444,4 +447,5 @@ dependencies {
   testImplementation(libs.junitJupiter)
   testImplementation(libs.kotlinCoroutinesTest)
   testImplementation(project(":common:safetensors"))
+  testImplementation(project(":dataset:chronicleQueue"))
 }

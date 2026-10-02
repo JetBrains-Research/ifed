@@ -9,6 +9,15 @@ import kotlin.reflect.typeOf
 class SerializerTest {
   @OptIn(ExperimentalSerializationApi::class)
   @Test
+  fun `unsigned scalar state preserves exact ranges`() {
+    data class Unsigned(val byte: UByte, val short: UShort, val int: UInt)
+    val serializer = createSerializer<Unsigned>(typeOf<Unsigned>())
+    val original = Unsigned(UByte.MAX_VALUE, UShort.MAX_VALUE, UInt.MAX_VALUE)
+    Assertions.assertEquals(original, ProtoBuf.decodeFromByteArray(serializer, ProtoBuf.encodeToByteArray(serializer, original)))
+  }
+
+  @OptIn(ExperimentalSerializationApi::class)
+  @Test
   fun `serialize and deserialize primitive types`() {
     data class PrimitiveData(
       val intVal: Int,

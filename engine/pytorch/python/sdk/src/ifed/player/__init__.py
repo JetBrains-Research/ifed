@@ -23,6 +23,7 @@ _LOG = logging.getLogger(__name__)
 
 
 _SCHEMA_DTYPE_MAP = {
+  "uint8": torch.uint8,
   "float16": torch.float16, "float32": torch.float32, "float64": torch.float64,
   "int8": torch.int8, "int16": torch.int16, "int32": torch.int32, "int64": torch.int64,
   "bool": torch.bool, "categorical": torch.int64,
@@ -115,13 +116,14 @@ def _read_table(ds_name: str, parquet_path: str, transform):
   return table
 
 
-_INT_MAP = {'int8': torch.int8, 'int16': torch.int16, 'int32': torch.int32, 'int64': torch.int64}
+_INT_MAP = {'uint8': torch.uint8, 'uint16': torch.int32, 'uint32': torch.int64, 'int8': torch.int8, 'int16': torch.int16, 'int32': torch.int32, 'int64': torch.int64}
 _FLOAT_MAP = {'float': torch.float32, 'float16': torch.float16, 'halffloat': torch.float16,
               'double': torch.float64, 'float32': torch.float32, 'float64': torch.float64}
 
 # the field descriptor that declares a column at the width the file already carries
 _DECLARE = {
   torch.float16: "Float(bits=16)", torch.float32: "Float()", torch.float64: "Float(bits=64)",
+  torch.uint8: "Integer(bits=8, signed=False)",
   torch.int8: "Integer(bits=8)", torch.int16: "Integer(bits=16)",
   torch.int32: "Integer(bits=32)", torch.int64: "Integer()",
 }
@@ -173,6 +175,8 @@ def _parquet_tensors(ds_name: str, table, schema_dtypes: dict[str, torch.dtype])
     elif str(col.type) == 'bool':
       tensors[col_name] = _column_tensor(col, torch.bool, lambda v: bool(v) if v is not None else False)
     elif 'int' in str(col.type):
+      if str(col.type) == "uint64":
+        raise TypeError(f"dataset '{ds_name}' column '{col_name}': uint64 is unsupported")
       dtype = _INT_MAP.get(str(col.type), torch.int64)
       _check_dtype(ds_name, col_name, col.type, schema_dtypes.get(col_name), dtype)
       tensors[col_name] = _column_tensor(col, dtype, lambda v: int(v) if v is not None else 0)
@@ -399,10 +403,12 @@ def _local_progress(progress, phase, iteration, total, agents, received=0):
 def _run_agents(model_pt, config_json, agent_state_path, agent_dirs, work_dir, device,
                 progress, iteration, total, allow_cpu_fallback=False):
   agent_result_paths = []
+  warning_reports = []
+  from ifed._warnings import warning_counts
   for a, ds_dir in enumerate(agent_dirs):
     _local_progress(progress, "Federate", iteration, total, len(agent_dirs), a)
     result_path = os.path.join(work_dir, f"agent_result_{a}.pt")
-    agent_train(
+    execution_warnings = agent_train(
       model_path=model_pt,
       config_path=config_json,
       input_state_path=agent_state_path,
@@ -411,6 +417,8 @@ def _run_agents(model_pt, config_json, agent_state_path, agent_dirs, work_dir, d
       device=device,
       allow_cpu_fallback=allow_cpu_fallback,
     )
+    warning_reports.extend({"warning": warning, "count": 1} for warning in execution_warnings or [])
+    progress.update("Federate", warnings=warning_counts(warning_reports))
     agent_result_paths.append(result_path)
     _local_progress(progress, "Federate", iteration, total, len(agent_dirs), a + 1)
   return agent_result_paths
@@ -460,7 +468,7 @@ def play_agent(task_dir: str, agent_state, dataset: tuple[str, list], *, device:
 
       result_path = os.path.join(work_dir, "agent_result.pt")
       progress.update("Federate")
-      agent_train(
+      execution_warnings = agent_train(
         model_path=model_pt,
         config_path=config_json,
         input_state_path=agent_state_path,
@@ -470,6 +478,9 @@ def play_agent(task_dir: str, agent_state, dataset: tuple[str, list], *, device:
         allow_cpu_fallback=allow_cpu_fallback,
       )
 
+      from ifed._warnings import warning_counts
+      progress.update("Federate", warnings=warning_counts([
+        {"warning": warning, "count": 1} for warning in execution_warnings or []]))
       result = load_state(result_path, type(agent_state))
       if (type(result) is not agent_state_cls
           and isinstance(agent_state_cls, type)

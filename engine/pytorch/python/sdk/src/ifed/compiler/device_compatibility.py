@@ -17,7 +17,7 @@ def describe(model):
 def validate(config, device):
   if device == "cpu" or config.get("flow", {}).get("kind") == "collect":
     return
-  supported = CUDA_DTYPES if device == "cuda" else MPS_DTYPES
+  supported = CUDA_DTYPES if device == "cuda" else MPS_DTYPES | {"float64"}
   incompatible = [field for field in config.get("deviceCompatibility", []) if field["dtype"] not in supported]
   if incompatible:
     target = "the common CUDA/MPS dtype set" if device == "gpu" else device.upper()

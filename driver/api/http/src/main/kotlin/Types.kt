@@ -1,5 +1,8 @@
 package org.jetbrains.ifed.driver.api.http
 
+import org.jetbrains.ifed.assigner.api.http.WarningCount
+import org.jetbrains.ifed.assigner.api.http.mergeWarningCounts
+
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.TaskErrorStats
@@ -52,7 +55,10 @@ data class FederatedTaskStatus(
   val errors: TaskErrorStats? = null,
   val cancelled: Boolean = false, // why: wire-compat with older drivers that omit the field
   val iteration: FederatedIterationStatus? = null,
-)
+) {
+  val warnings: List<WarningCount>
+    get() = mergeWarningCounts(errors?.perIteration.orEmpty().flatMap { it.warnings.orEmpty() })
+}
 
 @NoArg
 data class FederatedIterationSpec(

@@ -5,7 +5,7 @@ import org.jetbrains.ifed.common.serialize.jsonMapper
 import org.jetbrains.ifed.common.std.NoArg
 
 enum class DiagnosticSubject { DATASET_FIELD, SOURCE_OUTPUT, MODEL_PARAMETER, MODEL_BUFFER }
-enum class DiagnosticType { FLOAT16, BFLOAT16, FLOAT32, FLOAT64, COMPLEX32, COMPLEX64, COMPLEX128, INT8, INT16, INT32, INT64, UINT8, BOOL, STRING, UNKNOWN }
+enum class DiagnosticType { FLOAT16, BFLOAT16, FLOAT32, FLOAT64, COMPLEX32, COMPLEX64, COMPLEX128, INT8, INT16, INT32, INT64, UINT8, UINT16, UINT32, CHAR, BOOL, STRING, UNKNOWN }
 
 @NoArg
 data class SourceLocation(val file: String, val function: String, val line: Int) {
@@ -83,6 +83,11 @@ private fun describeDiagnosticValue(value: Any?, depth: Int, budget: IntArray): 
     is Short -> DiagnosticType.INT16
     is Int -> DiagnosticType.INT32
     is Long -> DiagnosticType.INT64
+    is UByte -> DiagnosticType.UINT8
+    is UShort -> DiagnosticType.UINT16
+    is UInt -> DiagnosticType.UINT32
+    is Char -> DiagnosticType.CHAR
+    is Enum<*>, is org.jetbrains.ifed.dataset.api.DatasetEnumValue -> DiagnosticType.INT64
     is Boolean -> DiagnosticType.BOOL
     is String -> DiagnosticType.STRING
     else -> null

@@ -1,5 +1,7 @@
 package org.jetbrains.ifed.agent.core
 
+import org.jetbrains.ifed.engine.api.common.ExecutionWarning
+
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.selects.select
@@ -286,7 +288,7 @@ class AgentRuntime(
                   phase = ErrorPhase.PROPOSE
                   val reviewed = proposeResult(executed, assignment.agentId)
                   phase = ErrorPhase.SUBMIT
-                  val submitted = submitResult(reviewed, assignment.agentId)
+                  val submitted = submitResult(reviewed, assignment.agentId, result.warnings)
                   submitted?.let { updateHistory(it) }
                   completed = true
                 }
@@ -519,7 +521,7 @@ class AgentRuntime(
     return TaskReviewedResult(proposedResult.task, proposedResult.agentId, decision.upload, proposedResult.path)
   }
 
-  private suspend fun submitResult(reviewedResult: TaskReviewedResult, sessionId: String): TaskSubmittedResult? {
+  private suspend fun submitResult(reviewedResult: TaskReviewedResult, sessionId: String, warnings: List<ExecutionWarning>): TaskSubmittedResult? {
     if (reviewedResult.upload == null) {
       log.info("Agent result declined: task=${reviewedResult.task.taskId}, session=$sessionId")
       return null
@@ -539,6 +541,7 @@ class AgentRuntime(
         agentId = reviewedResult.agentId,
         iterationId = reviewedResult.task.iterationId,
         checksum = uploaded.checksum,
+        warnings = warnings,
       )
     )
 

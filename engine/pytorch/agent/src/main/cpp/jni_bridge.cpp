@@ -118,6 +118,11 @@ Java_org_jetbrains_ifed_engine_pytorch_agent_NativeBridge_failureContext(JNIEnv*
 }
 
 JNIEXPORT jstring JNICALL
+Java_org_jetbrains_ifed_engine_pytorch_agent_NativeBridge_warnings(JNIEnv* env, jclass cls) {
+    return jni_call(env, [&] { return env->NewStringUTF(get_last_training_warnings()); });
+}
+
+JNIEXPORT jstring JNICALL
 Java_org_jetbrains_ifed_engine_pytorch_agent_NativeBridge_gpuDevice(JNIEnv* env, jclass cls) {
     return jni_call(env, [&] { return env->NewStringUTF(pytorch_gpu_device()); });
 }

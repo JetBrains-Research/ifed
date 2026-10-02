@@ -89,7 +89,12 @@ data class IterationErrorStats(
   val countsByCategory: Map<ErrorCategory, Int>,
   val distinctAgentIds: List<String>,
   val diagnostics: List<FailureCount>?,
-)
+  val warnings: List<WarningCount>?,
+) {
+  constructor(iteration: Long, totalReports: Int, distinctFailedAgents: Int, countsByPhase: Map<ErrorPhase, Int>,
+              countsByCategory: Map<ErrorCategory, Int>, distinctAgentIds: List<String>, diagnostics: List<FailureCount>?) :
+    this(iteration, totalReports, distinctFailedAgents, countsByPhase, countsByCategory, distinctAgentIds, diagnostics, null)
+}
 
 /**
  * Task-level aggregation: union of all [perIteration] stats.

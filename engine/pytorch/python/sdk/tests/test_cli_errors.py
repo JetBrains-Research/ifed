@@ -1,5 +1,6 @@
 import argparse
 import io
+import re
 import socket
 import ssl
 import sys
@@ -129,7 +130,8 @@ def test_red_terminal_errors_and_plain_redirects(monkeypatch):
     monkeypatch.setattr(sys, 'stderr', stream)
     cli.print_error('[literal text]')
     assert ('\x1b[31m' in stream.getvalue()) is color
-    assert 'Error: [literal text]' in stream.getvalue()
+    assert ('\x1b[1;31mError' in stream.getvalue()) is color
+    assert 'Error: [literal text]' in re.sub(r'\x1b\[[0-9;]*m', '', stream.getvalue())
 
 
 @pytest.mark.parametrize('argv', [['--unknown'], ['--iterations', '0'], ['--cardinality', 'bad']])

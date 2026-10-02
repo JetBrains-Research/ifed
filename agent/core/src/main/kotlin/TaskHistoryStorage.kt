@@ -4,6 +4,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
+import org.jetbrains.ifed.dataset.api.DatasetEnumValue
 import org.jetbrains.ifed.dataset.api.DatasetStorage
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.dataset.common.TypedDatasetWriterImpl
@@ -35,8 +36,8 @@ class TaskHistoryStorage(
         if (iterationNumber != null) {
           lastIterationByTask[taskId] = iterationNumber
         }
-        val type = record.fields[TaskEvent::type.name] as? String
-        if (type == TaskEventType.FAILURE.name) {
+        val type = record.fields[TaskEvent::type.name] as? DatasetEnumValue
+        if (type?.name == TaskEventType.FAILURE.name) {
           val iterId = record.fields[TaskEvent::iterationId.name] as? String
           if (iterId != null) {
             failedIterations.add(iterId)

@@ -11,6 +11,7 @@ final class NativeBridge {
                              String datasetDir, String outputStatePath, String device,
                              boolean allowCpuFallback, Consumer<String> observer);
   static native String failureContext();
+  static native String warnings();
   static native String gpuDevice();
   static native String gpuDeviceName();
 }

@@ -35,7 +35,8 @@ def test_training_preserves_process_output_and_errors(monkeypatch, capfd, failur
 
   library = SimpleNamespace(pytorch_train=train, get_last_training_reason=lambda: b"ALLOCATION_FAILED",
                             get_last_training_stage=lambda: b"TRAINING",
-                            get_last_training_context=lambda: b"null")
+                            get_last_training_context=lambda: b"null",
+                            get_last_training_warnings=lambda: b"[]")
   monkeypatch.setattr(agent, "get_library", lambda: library)
   with ThreadPoolExecutor(max_workers=1) as pool:
     writer = pool.submit(unrelated_writer)
@@ -62,7 +63,7 @@ def test_training_calls_are_not_serialized(monkeypatch):
     entered.wait()
     return 0
 
-  monkeypatch.setattr(agent, "get_library", lambda: SimpleNamespace(pytorch_train=train))
+  monkeypatch.setattr(agent, "get_library", lambda: SimpleNamespace(pytorch_train=train, get_last_training_warnings=lambda: b"[]"))
   with ThreadPoolExecutor(max_workers=2) as pool:
     calls = [pool.submit(agent.train, "model", "config", "input", "dataset", f"output-{i}") for i in range(2)]
     for call in calls:

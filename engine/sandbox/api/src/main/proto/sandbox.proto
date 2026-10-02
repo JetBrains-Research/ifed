@@ -27,6 +27,7 @@ message ExecuteResponse {
   string error = 1;
   bytes payload = 2;
   FailureDetail failure = 3;
+  string warnings_json = 4;
 }
 
 message FailureDetail {

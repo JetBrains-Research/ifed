@@ -1,5 +1,8 @@
 package org.jetbrains.ifed.engine.sandbox.pool
 
+import org.jetbrains.ifed.engine.api.common.decodeWarnings
+import org.jetbrains.ifed.engine.api.common.ExecutionWarnings
+
 import io.grpc.ManagedChannel
 import io.grpc.netty.NettyChannelBuilder
 import io.netty.channel.unix.DomainSocketAddress
@@ -84,7 +87,10 @@ internal class WorkerEntry(factory: WorkerRuntimeFactory) {
         else -> error("Invalid worker event")
       }
     }
-    return checkNotNull(result) { "Worker response missing" }
+    return checkNotNull(result) { "Worker response missing" }.also { response ->
+      decodeWarnings(response.warningsJson)
+        .forEach(ExecutionWarnings::report)
+    }
   }
 
   suspend fun retire(): RetirementResult {

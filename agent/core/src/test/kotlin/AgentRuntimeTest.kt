@@ -158,7 +158,10 @@ class AgentRuntimeTest {
     }
 
     coEvery { executor.start() } just Runs
-    coEvery { executor.execute(task, any(), any()) } returns resultOwner(resultPath)
+    val warning = org.jetbrains.ifed.engine.api.common.ExecutionWarning(
+      org.jetbrains.ifed.engine.api.common.WarningReason.MPS_PRECISION_REDUCED,
+      org.jetbrains.ifed.engine.api.common.ExecutionStage.TRAINING, null)
+    coEvery { executor.execute(task, any(), any()) } returns resultOwner(resultPath).also { it.warnings = listOf(warning) }
 
     coEvery { assigner.propose(any()) } returns AgentProposalDecision(
       agentId = "agent-1",
@@ -182,7 +185,7 @@ class AgentRuntimeTest {
 
     coVerify { executor.execute(task, any(), any()) }
     coVerify { assigner.propose(match { it.iterationId == task.iterationId }) }
-    coVerify { assigner.submit(match { it.iterationId == task.iterationId }) }
+    coVerify { assigner.submit(match { it.iterationId == task.iterationId && it.warnings == listOf(warning) }) }
     coVerify { history.append(match { it.taskId == "task-1" && it.iterationNumber == 1L && it.type == TaskEventType.SUCCESS }) }
   }
 

@@ -26,6 +26,7 @@
     {"name": "get_last_training_error", "returns": "string", "args": []},
     {"name": "get_last_training_reason", "returns": "string", "args": []},
     {"name": "get_last_training_context", "returns": "string", "args": []},
+    {"name": "get_last_training_warnings", "returns": "string", "args": []},
     {"name": "get_last_training_stage", "returns": "string", "args": []},
     {
       "name": "pytorch_set_stage_observer",

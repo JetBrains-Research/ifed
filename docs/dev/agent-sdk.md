@@ -172,6 +172,33 @@ Parameters:
 
 Schema version is computed automatically from the field names and types — no manual versioning.
 
+Supported record fields are `Byte`, `Short`, `Int`, `Long`, `UByte`, `UShort`,
+`UInt`, `Char`, `Float`, `Double`, `Boolean`, `String`, enums, and nullable forms.
+Unsupported declarations (`ULong`, containers, arbitrary objects) fail when
+`agent.dataset<T>()` constructs the writer, before opening dataset storage.
+
+Storage preserves scalar widths and character code units. PyTorch uses the
+following representations:
+
+| Kotlin | PyTorch field |
+|---|---|
+| `Byte`, `Short`, `Int`, `Long` | `Integer(bits=8/16/32/64)` respectively |
+| `UByte` | `Integer(bits=8, signed=False)` |
+| `UShort`, `Char` | `Integer(bits=32)` |
+| `UInt` | `Integer(bits=64)` |
+| `Float`, `Double` | `Float(bits=32/64)` respectively |
+| `Boolean`, `String` | `Boolean()`, `String()` |
+| Enum | `Categorical()` |
+
+`Char` becomes its UTF-16 code unit, not a Unicode code point. Enum IDs start at
+zero in declaration order. Keep that order consistent across agents and task
+code; no SDK vocabulary is required or checked. Nullable fields retain a separate
+null mask, so null differs from zero, false, and an empty string.
+
+Deploy updated readers before writing the new scalar variants. Existing supported
+records remain readable. Correct unsigned schemas and categorical enum schemas
+produce new dataset versions; existing records are not reinterpreted.
+
 ## Writing records
 
 Open a writer via `agent.dataset<T>()`:

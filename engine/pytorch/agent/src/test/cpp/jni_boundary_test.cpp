@@ -277,6 +277,7 @@ void pytorch_set_stage_observer(pytorch_stage_observer callback, void* context) 
     stage_observer = callback;
     stage_context = context;
 }
+const char* get_last_training_warnings() { return "[]"; }
 const char* get_last_training_reason() { return "UNKNOWN"; }
 const char* get_last_training_context() { inject(Site::CONTEXT); return "null"; }
 const char* pytorch_gpu_device() { inject(Site::DEVICE); return "cpu"; }

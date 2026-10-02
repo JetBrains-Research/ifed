@@ -24,6 +24,7 @@ inline void report_stage(const char* value) {
 void reset_context(const char* config_path);
 void record_location(const std::string& token);
 void model_tensor(const char* kind, const std::string& name, const at::Tensor& tensor);
+bool public_field(const char* kind, const std::string& name);
 void source_tensor(const std::string& name, const at::Tensor& tensor);
 const char* context_json();
 }

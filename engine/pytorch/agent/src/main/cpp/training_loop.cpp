@@ -1,4 +1,5 @@
 #include "failure_detail.h"
+#include <nlohmann/json.hpp>
 #include "training_loop.h"
 #include "safetensors.h"
 #include "config.h"
@@ -31,6 +32,39 @@ namespace {
   using namespace ifed::pytorch;
 
   thread_local std::string last_error;
+  thread_local nlohmann::json training_warnings = nlohmann::json::array();
+  thread_local std::string warnings_json;
+
+  void precision_warning(const char* kind, const std::string& name) {
+    nlohmann::json field = nullptr;
+    if (ifed_failure::public_field(kind, name)) field = {{"kind", kind}, {"dataset", nullptr}, {"name", name}};
+    const nlohmann::json warning = {{"reason", "MPS_PRECISION_REDUCED"}, {"stage", ifed_failure::stage}, {"field", field}};
+    for (const auto& existing : training_warnings) if (existing == warning) return;
+    if (training_warnings.size() >= 64) return;
+    if (training_warnings.size() == 63) {
+      training_warnings.push_back({{"reason", "DIAGNOSTICS_TRUNCATED"}, {"stage", "UNKNOWN"}, {"field", nullptr}});
+      return;
+    }
+    training_warnings.push_back(warning);
+  }
+
+  void prepare_mps(torch::jit::Module& model, c10::Dict<std::string, torch::Tensor>& output) {
+    for (auto parameter : model.named_parameters()) {
+      if (parameter.value.scalar_type() != at::kDouble) continue;
+      precision_warning("MODEL_PARAMETER", parameter.name);
+      parameter.value.set_data(parameter.value.to(at::kFloat));
+    }
+    for (auto buffer : model.named_buffers()) {
+      if (buffer.value.scalar_type() != at::kDouble) continue;
+      precision_warning("MODEL_BUFFER", buffer.name);
+      buffer.value.set_data(buffer.value.to(at::kFloat));
+    }
+    for (const auto& entry : output) {
+      if (entry.value().scalar_type() != at::kDouble) continue;
+      precision_warning("SOURCE_OUTPUT", entry.key());
+      entry.setValue(entry.value().to(at::kFloat));
+    }
+  }
   thread_local std::string gpu_device_cache;
   thread_local std::string gpu_device_name_cache;
 
@@ -329,6 +363,7 @@ namespace {
 
   bool mps_dtype(at::ScalarType type) {
     switch (type) {
+      case at::kDouble: return true; // Converted to float32 before MPS transfer.
       case at::kHalf: case at::kBFloat16: case at::kFloat: case at::kComplexFloat:
       case at::kChar: case at::kShort: case at::kInt: case at::kLong: case at::kByte: case at::kBool:
         return true;
@@ -371,6 +406,7 @@ static int train_once(
   int progress,
   bool allow_cpu_fallback
 ) {
+  training_warnings.clear();
   last_error.clear();
   ifed_failure::reason = "UNKNOWN";
   ifed_failure::report_stage("MODEL_LOADING");
@@ -424,6 +460,7 @@ static int train_once(
         dev = torch::Device(torch::kCPU);
         if (progress) std::clog << "[ifed] MPS dtype is unsupported; executing on CPU\n";
       }
+      if (dev.is_mps()) prepare_mps(model, source_output);
       model.to(dev);
       std::vector<torch::Tensor> params;
       for (const auto& p : ifed::trainable_parameters(model)) {
@@ -491,6 +528,13 @@ extern "C" int pytorch_train(
                       output_state_path, "cpu", progress, false);
   }
   return result;
+}
+
+extern "C" const char* get_last_training_warnings() {
+  try {
+    warnings_json = training_warnings.dump();
+    return warnings_json.c_str();
+  } catch (...) { return "[]"; }
 }
 
 extern "C" const char* get_last_training_error() {

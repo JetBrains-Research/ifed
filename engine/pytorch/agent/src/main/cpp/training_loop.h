@@ -28,6 +28,8 @@ const char* get_last_training_reason(void);
 
 const char* get_last_training_context(void);
 
+const char* get_last_training_warnings(void);
+
 const char* get_last_training_stage(void);
 
 void pytorch_set_stage_observer(

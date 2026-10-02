@@ -328,6 +328,62 @@ def init() -> AgentState:
     }
   }
 
+  enum class ScalarCategory { FIRST, SECOND }
+  @org.jetbrains.ifed.dataset.api.Dataset("Train")
+  data class ScalarRecord(val tiny: Byte, val small: Short, val byte: UByte, val short: UShort,
+    val wide: UInt, val code: Char, val category: ScalarCategory, val x0: Float = 1f, val x1: Float = 1f, val y: Float = 0f)
+
+  @Test
+  fun `typed scalar storage reaches scripted source without loss`() = runTest {
+    val code = PLAN_PY.replace("Dataset, Float,", "Dataset, Float, Integer, Categorical,")
+      .replace("class Train(Dataset):", """
+class Train(Dataset):
+    tiny = Integer(bits=8)
+    small = Integer(bits=16)
+    byte = Integer(bits=8, signed=False)
+    short = Integer(bits=32)
+    wide = Integer()
+    code = Integer(bits=32)
+    category = Categorical()
+""".trimEnd())
+      .replace("        return train.tensors()", """
+        assert train.tiny.tensor().dtype == torch.int8
+        assert train.small.tensor().dtype == torch.int16
+        assert train.byte.tensor().dtype == torch.uint8
+        assert train.short.tensor().dtype == torch.int32
+        assert train.wide.tensor().dtype == torch.int64
+        assert int(train.tiny.tensor()[0].item()) == -128
+        assert int(train.small.tensor()[0].item()) == -32768
+        assert int(train.byte.tensor()[0].item()) == 255
+        assert int(train.short.tensor()[0].item()) == 65535
+        assert int(train.wide.tensor()[0].item()) == 4294967295
+        assert int(train.code.tensor()[0].item()) == 55296
+        assert int(train.category.tensor()[0].item()) == 1
+        assert train.integers().get("tiny").tensor().numel() == 4
+        return train.tensors()
+""".trimEnd())
+    val planPy = tmpDir.resolve("plan_scalars.py")
+    Files.writeString(planPy, code)
+    val compiled = PytorchCompiler.compile(venvDir, planPy, tmpDir.resolve("scalars-compiled"))
+    val bundle = tmpDir.resolve("scalars.ptplan")
+    PytorchAgentPlanBundle(compiled.modelPt, compiled.configJson).save(bundle)
+    val storageDir = tmpDir.resolve("scalar-data")
+    org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage(
+      org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorageContext(storageDir)).use { storage ->
+      org.jetbrains.ifed.dataset.common.TypedDatasetWriterImpl(ScalarRecord::class, storage,
+        org.jetbrains.ifed.dataset.api.RetentionPolicy()).use { writer ->
+        repeat(4) { writer.write(ScalarRecord(Byte.MIN_VALUE, Short.MIN_VALUE, UByte.MAX_VALUE,
+          UShort.MAX_VALUE, UInt.MAX_VALUE, '\uD800', ScalarCategory.SECOND)) }
+      }
+      val metadata = storage.list().single()
+      val output = tmpDir.resolve("scalars.state")
+      PytorchAgentEngine(storage, bridge).federate(FederateContext(plan = bundle.toString(),
+        input = requireNotNull(compiled.initState).toString(), output = output.toString(),
+        datasets = mapOf("Train" to listOf(metadata.id.version)), taskId = "scalars", device = "cpu"))
+      assertTrue(Files.size(output) > 0)
+    }
+  }
+
   @Test
   fun `JVM materialized strings retain null semantics in scripted source`() = runTest {
     val code = PLAN_PY

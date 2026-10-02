@@ -4,6 +4,8 @@ ctypes bridge to the C++ libtorch training loop. The native library is
 resolved from IFED_BRIDGE_PATH or ~/.ifed/pytorch/native-libs/.
 """
 
+import json
+
 from ifed_agent_abi import get_library
 from ._failures import AgentExecutionError, decode_context
 
@@ -24,6 +26,8 @@ def train(model_path: str, config_path: str, input_state_path: str,
     raise AgentExecutionError(lib.get_last_training_reason().decode("utf-8", errors="replace"),
                               lib.get_last_training_stage().decode("utf-8", errors="replace"),
                               context=decode_context(lib.get_last_training_context().decode("utf-8", errors="replace")))
+
+  return json.loads(lib.get_last_training_warnings().decode("utf-8"))
 
 
 def detect_device() -> str:

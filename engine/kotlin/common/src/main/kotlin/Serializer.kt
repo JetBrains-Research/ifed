@@ -19,7 +19,7 @@ private fun isPrimitive(kClass: kotlin.reflect.KClass<*>) =
   kClass.javaPrimitiveType != null || kClass.java.isPrimitive ||
     kClass in listOf(
     String::class, Boolean::class, Byte::class, Short::class,
-    Int::class, Long::class, Float::class, Double::class, Char::class
+    Int::class, Long::class, Float::class, Double::class, Char::class, UByte::class, UShort::class, UInt::class
   )
 
 @OptIn(ExperimentalSerializationApi::class)

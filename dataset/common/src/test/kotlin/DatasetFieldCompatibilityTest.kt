@@ -5,6 +5,16 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class DatasetFieldCompatibilityTest {
+  @org.junit.jupiter.api.Test
+  fun `unsigned and character types widen exactly for pytorch`() {
+    kotlin.test.assertTrue(datasetFieldTypesMatch("int32", "kotlin.UShort"))
+    kotlin.test.assertTrue(datasetFieldTypesMatch("int64", "kotlin.UInt"))
+    kotlin.test.assertTrue(datasetFieldTypesMatch("int32", "kotlin.Char"))
+    kotlin.test.assertTrue(datasetFieldTypesMatch("uint8", "kotlin.UByte"))
+    kotlin.test.assertTrue(datasetFieldTypesMatch("categorical", "categorical"))
+    kotlin.test.assertFalse(datasetFieldTypesMatch("int64", "kotlin.ULong"))
+  }
+
   @Test
   fun `scalar and shaped aliases match without weakening dtype checks`() {
     for ((short, canonical) in listOf(

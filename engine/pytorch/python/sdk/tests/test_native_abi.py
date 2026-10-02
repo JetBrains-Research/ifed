@@ -164,8 +164,8 @@ def test_python_training_passes_exact_native_arguments(monkeypatch):
   def train(model, config, state, dataset, output, device, progress, fallback):
     received.append((model, config, state, dataset, output, device, progress, fallback))
     return 0
-  monkeypatch.setattr(agent, 'get_library', lambda: SimpleNamespace(pytorch_train=train))
-  agent.train('model', 'config', 'input', 'dataset', 'output', device='cpu')
+  monkeypatch.setattr(agent, 'get_library', lambda: SimpleNamespace(pytorch_train=train, get_last_training_warnings=lambda: b"[]"))
+  assert agent.train('model', 'config', 'input', 'dataset', 'output', device='cpu') == []
   assert received == [(b'model', b'config', b'input', b'dataset', b'output', b'cpu', 0, 0)]
   with pytest.raises(TypeError, match='cache_dir'):
     agent.train('model', 'config', 'input', 'dataset', 'output', cache_dir='/unused')

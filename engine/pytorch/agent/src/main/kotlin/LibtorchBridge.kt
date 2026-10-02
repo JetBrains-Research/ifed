@@ -65,6 +65,7 @@ class LibtorchBridge private constructor() {
       stage = ExecutionStage.entries.find { stage -> stage.name == it } ?: ExecutionStage.UNKNOWN
       ExecutionProgress.report(stage)
     })
+    if (reason == null) decodeWarnings(NativeBridge.warnings()).forEach(ExecutionWarnings::report)
     if (reason != null) {
       throw ExecutionFailure(FailureReason.entries.find { it.name == reason } ?: FailureReason.UNKNOWN, stage,
         context = decodeFailureContext(NativeBridge.failureContext()))

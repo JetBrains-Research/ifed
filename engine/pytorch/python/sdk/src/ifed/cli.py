@@ -295,10 +295,13 @@ def _error_message(error, server):
 def print_error(error: str | BaseException, *, server: str | None = None, debug: bool = False) -> None:
   """Print a CLI error on stderr, with optional exception details."""
   from rich.console import Console
+  from rich.text import Text
 
   console = Console(stderr=True, markup=False, highlight=False)
   message = error if isinstance(error, str) else _error_message(error, server)
-  console.print(f"Error: {message}", style="red")
+  line = Text(f"Error: {message}", style="red")
+  line.stylize("bold", 0, len("Error"))
+  console.print(line)
   task_id = getattr(error, "task_id", None)
   if task_id:
     console.print(f"Task created: {task_id}. Use --attach-to {task_id} to resume.", style="red")

@@ -14,6 +14,9 @@ import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import io.ktor.server.netty.NettyApplicationEngine
 import io.ktor.server.routing.routing
+import io.ktor.server.application.install
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.serialization.jackson.jackson
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.assigner.api.http.*
@@ -40,12 +43,14 @@ class AbortEndpointTest {
     private var serverPort: Int = 0
     private lateinit var client: HttpClient
 
+    private val submissions = java.util.concurrent.CopyOnWriteArrayList<AgentSubmission>()
+
     private val stubAssigner = object : AssignerApi {
         override suspend fun abort(batch: AgentAbortBatch) {}
         override suspend fun ingestLogs(batch: AgentLogBatch) {}
         override suspend fun assign(request: AgentTaskRequest): AgentAssignment = error("unused")
         override suspend fun propose(proposal: AgentProposal): AgentProposalDecision = error("unused")
-        override suspend fun submit(result: AgentSubmission): Boolean = error("unused")
+        override suspend fun submit(result: AgentSubmission): Boolean { submissions.add(result); return true }
         override suspend fun resolveDependencies(request: DependencyResolveRequest): DependencyResolveResponse =
             error("unused")
 
@@ -55,6 +60,7 @@ class AbortEndpointTest {
     @BeforeAll
     fun setUp() {
         server = embeddedServer(Netty, port = 0) {
+            install(ContentNegotiation) { jackson { registerKotlinModule() } }
             routing { assignerRoutes(stubAssigner) }
         }.start(wait = false)
         serverPort = runBlocking { server.engine.resolvedConnectors().first().port }
@@ -65,6 +71,23 @@ class AbortEndpointTest {
     fun tearDown() {
         client.close()
         server.stop(gracePeriodMillis = 0, timeoutMillis = 0)
+    }
+
+    @Test
+    fun `submission accepts bounded warnings and rejects invalid fields`() = runTest {
+        val warning = ExecutionWarning(WarningReason.MPS_PRECISION_REDUCED, ExecutionStage.TRAINING,
+            DiagnosticField(DiagnosticSubject.SOURCE_OUTPUT, null, "features"))
+        suspend fun submit(warnings: List<ExecutionWarning>): HttpStatusCode = client.post("${baseUrl()}/assigner/v2/task:submit") {
+            contentType(ContentType.Application.Json)
+            setBody(mapper.writeValueAsString(AgentSubmission("agent", "iteration", "checksum", warnings)))
+        }.status
+        assertEquals(HttpStatusCode.OK, submit(listOf(warning)))
+        val accepted = submissions.size
+        assertEquals(listOf(warning), submissions.last().warnings)
+        assertEquals(HttpStatusCode.BadRequest, submit(List(65) { warning }))
+        assertEquals(HttpStatusCode.BadRequest, submit(listOf(warning.copy(
+            field = DiagnosticField(DiagnosticSubject.SOURCE_OUTPUT, null, "private value /path")))))
+        assertEquals(accepted, submissions.size)
     }
 
     // ---- helpers -----------------------------------------------------------
