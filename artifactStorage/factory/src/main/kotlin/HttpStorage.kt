@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.artifactStorage.factory
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -7,10 +8,15 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.api.StorageStatus
+import org.jetbrains.ifed.artifactStorage.api.RemoteStorageFailure
+import org.jetbrains.ifed.artifactStorage.api.StorageRetriesExhaustedException
+import org.jetbrains.ifed.artifactStorage.api.LocalArtifactIOException
+import org.jetbrains.ifed.artifactStorage.api.localArtifactIO
 import org.jetbrains.ifed.common.std.RetryableFailure
 import org.jetbrains.ifed.common.std.isTransientFailure
 import java.io.IOException
 import java.io.InputStream
+import java.io.FilterInputStream
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -18,8 +24,8 @@ import java.net.http.HttpResponse
 import java.nio.file.Files
 import java.time.Duration
 
-class HttpStorageException(val statusCode: Int? = null, message: String, cause: Throwable? = null)
-  : IOException(message, cause), RetryableFailure {
+class HttpStorageException(override val statusCode: Int? = null, message: String, cause: Throwable? = null)
+  : IOException(message, cause), RetryableFailure, RemoteStorageFailure {
   // no status means the request got no HTTP answer at all
   override val transient get() = statusCode == null || statusCode in StorageStatus.RETRIABLE
 }
@@ -75,8 +81,15 @@ class HttpStorage(private val spec: ArtifactStorageSpec.Http) : ArtifactStorage 
       attempt++
       try {
         return block()
+      } catch (e: CancellationException) {
+        throw e
       } catch (e: Exception) {
-        if (attempt >= MAX_ATTEMPTS || !isTransientFailure(e)) throw e
+        if (!isTransientFailure(e)) throw e
+        if (attempt >= MAX_ATTEMPTS) {
+          val failure = if (e is IOException && e !is RemoteStorageFailure)
+            HttpStorageException(message = "Artifact request failed.", cause = e) else e
+          throw StorageRetriesExhaustedException(failure)
+        }
         val backoff = (BASE_BACKOFF_MS shl (attempt - 1)).coerceAtMost(MAX_BACKOFF_MS)
         delay(backoff + (0..250).random())
       }
@@ -94,14 +107,20 @@ class HttpStorage(private val spec: ArtifactStorageSpec.Http) : ArtifactStorage 
         spec.hostHeader?.let { requestBuilder.header("Host", it) }
         val response = httpClient.send(requestBuilder.build(), HttpResponse.BodyHandlers.ofInputStream())
         if (response.statusCode() !in 200..299) {
-          throw HttpStorageException(response.statusCode(), "Download from ${safeUri(uri)} failed with code ${response.statusCode()}")
+          response.body().use {
+            throw HttpStorageException(response.statusCode(), "Download from ${safeUri(uri)} failed with code ${response.statusCode()}")
+          }
         }
-        response.body()
+        HttpArtifactInputStream(response.body())
       }
     }
+  } catch (e: CancellationException) {
+    throw e
   } catch (e: IllegalArgumentException) {
     throw e
   } catch (e: HttpStorageException) {
+    throw e
+  } catch (e: StorageRetriesExhaustedException) {
     throw e
   } catch (e: Exception) {
     throw HttpStorageException(message = "Failed to read artifact from HTTP storage: ${ref.path}", cause = e)
@@ -110,14 +129,13 @@ class HttpStorage(private val spec: ArtifactStorageSpec.Http) : ArtifactStorage 
   override suspend fun write(path: String, content: InputStream) = try {
     val uri = validateAndResolvePath(spec.endpoint, path)
     // Spool body to a temp file once so it can be replayed across retries with O(1) heap.
-    val tmp = withContext(Dispatchers.IO) {
-      val t = Files.createTempFile("ifed-upload", ".tmp")
-      content.use { input -> Files.newOutputStream(t).use { input.copyTo(it) } }
-      t
-    }
-    try {
-      withRetry {
-        withContext(Dispatchers.IO) {
+    withContext(Dispatchers.IO) {
+      val tmp = localArtifactIO { Files.createTempFile("ifed-upload", ".tmp") }
+      AutoCloseable { localArtifactIO { Files.deleteIfExists(tmp) }; Unit }.use {
+        localArtifactIO {
+          content.use { input -> Files.newOutputStream(tmp).use { input.copyTo(it) } }
+        }
+        withRetry {
           val requestBuilder = HttpRequest.newBuilder()
             .uri(uri)
             .timeout(WRITE_REQUEST_TIMEOUT)
@@ -130,13 +148,17 @@ class HttpStorage(private val spec: ArtifactStorageSpec.Http) : ArtifactStorage 
           }
         }
       }
-    } finally {
-      withContext(Dispatchers.IO) { Files.deleteIfExists(tmp) }
     }
     ArtifactReference(path, "")
+  } catch (e: CancellationException) {
+    throw e
   } catch (e: IllegalArgumentException) {
     throw e
   } catch (e: HttpStorageException) {
+    throw e
+  } catch (e: StorageRetriesExhaustedException) {
+    throw e
+  } catch (e: LocalArtifactIOException) {
     throw e
   } catch (e: Exception) {
     throw HttpStorageException(message = "Failed to write artifact to HTTP storage ($spec): $path", cause = e)
@@ -150,4 +172,16 @@ class HttpStorage(private val spec: ArtifactStorageSpec.Http) : ArtifactStorage 
     validateAndResolvePath(spec.endpoint, path) // reject here, not only when the upload runs
     return path
   }
+}
+
+private class HttpArtifactInputStream(source: InputStream) : FilterInputStream(source) {
+  private inline fun <T> readRemote(block: () -> T): T = try {
+    block()
+  } catch (error: IOException) {
+    throw HttpStorageException(message = "Artifact response stream failed.", cause = error)
+  }
+
+  override fun read(): Int = readRemote { `in`.read() }
+  override fun read(buffer: ByteArray, offset: Int, length: Int): Int = readRemote { `in`.read(buffer, offset, length) }
+  override fun close() = readRemote { `in`.close() }
 }

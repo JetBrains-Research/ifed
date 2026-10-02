@@ -121,6 +121,16 @@ class AbortEndpointTest {
     }
 
     @Test
+    fun `transfer diagnostic with observed retries is accepted`() = runTest {
+        val report = makeReport(phase = ErrorPhase.DOWNLOAD, category = ErrorCategory.NETWORK).copy(
+            reason = FailureReason.ARTIFACT_STORAGE_UNAVAILABLE,
+            stage = ExecutionStage.INPUT_STATE_DOWNLOAD,
+            context = FailureContext(null, emptyList(), true),
+        )
+        assertEquals(HttpStatusCode.NoContent, postRawJsonBatch(AgentAbortBatch(listOf(report))).status)
+    }
+
+    @Test
     fun `accepts public context and rejects unsafe or unknown context fields`() = runTest {
         val context = FailureContext(SourceLocation("plan.py", "source", 12), listOf(FieldObservation(
             DiagnosticField(DiagnosticSubject.DATASET_FIELD, "Iris", "features"),

@@ -12,6 +12,7 @@ import org.jetbrains.ifed.engine.api.common.ExecutionStage
  * orthogonal to the [ErrorCategory] taxonomy of error kinds.
  */
 enum class ErrorPhase {
+  DOWNLOAD,
   FEDERATE,
   PROPOSE,
   UPLOAD,
@@ -20,6 +21,7 @@ enum class ErrorPhase {
 
 // Remote diagnostics use only closed codes and fixed catalog text.
 enum class ErrorCategory {
+  ARTIFACT_STORAGE,
   DATASET_UNAVAILABLE,
   ENGINE_CRASH,
   NETWORK,
@@ -115,7 +117,11 @@ data class FailureCount(
   val examples: List<FailureExample>?,
   val otherCount: Int?,
   val overflow: Boolean?,
+  val retriesExhausted: Boolean?,
 ) {
+  constructor(reason: FailureReason, stage: ExecutionStage, count: Int, location: SourceLocation?,
+              fields: List<DiagnosticField>?, examples: List<FailureExample>?, otherCount: Int?, overflow: Boolean?) :
+    this(reason, stage, count, location, fields, examples, otherCount, overflow, null)
   constructor(reason: FailureReason, stage: ExecutionStage, count: Int) :
     this(reason, stage, count, null, emptyList(), emptyList(), count, false)
 
@@ -128,7 +134,7 @@ data class FailureCount(
       val observations = safe?.fields.orEmpty()
       return FailureCount(reason, stage, 1, safe?.location, observations.map { it.field },
         if (observations.isEmpty()) emptyList() else listOf(FailureExample(observations, 1)),
-        if (observations.isEmpty()) 1 else 0, false)
+        if (observations.isEmpty()) 1 else 0, false, safe?.retriesExhausted)
     }
   }
 }
@@ -138,15 +144,17 @@ private data class FailureGroupKey(
   val stage: ExecutionStage,
   val location: SourceLocation?,
   val fields: List<DiagnosticField>,
+  val retriesExhausted: Boolean,
 ) {
   fun order(): String = listOf(reason.name, stage.name, location?.file.orEmpty(), location?.function.orEmpty(),
-    location?.line?.toString().orEmpty(), fields.joinToString("|") { it.key() }).joinToString(";")
+    location?.line?.toString().orEmpty(), fields.joinToString("|") { it.key() }, retriesExhausted.toString()).joinToString(";")
 }
 
 fun mergeFailureCounts(counts: List<FailureCount>): List<FailureCount> {
   var overflow = counts.filter { it.overflow == true }.sumOf { it.count }
   val groups = counts.filter { it.overflow != true }.groupBy {
-    FailureGroupKey(it.reason, it.stage, it.location, it.fields.orEmpty().sortedBy { field -> field.key() })
+    FailureGroupKey(it.reason, it.stage, it.location, it.fields.orEmpty().sortedBy { field -> field.key() },
+      it.retriesExhausted == true)
   }.entries.sortedBy { it.key.order() }
   overflow += groups.drop(FailureCount.MAX_GROUPS).sumOf { entry -> entry.value.sumOf { it.count } }
   val retained = groups.take(FailureCount.MAX_GROUPS).map { (key, values) ->
@@ -156,13 +164,19 @@ fun mergeFailureCounts(counts: List<FailureCount>): List<FailureCount> {
       .entries.sortedBy { encodeFailureContext(FailureContext(null, it.key)) }.take(FailureCount.MAX_EXAMPLES)
       .map { FailureExample(it.key, it.value.sumOf { example -> example.count }) }
     FailureCount(key.reason, key.stage, total, key.location, key.fields, examples,
-      total - examples.sumOf { it.count }, false)
+      total - examples.sumOf { it.count }, false, true.takeIf { key.retriesExhausted })
   }.sortedWith(compareByDescending<FailureCount> { it.count }.thenBy { it.reason.name }.thenBy { it.stage.name })
   return if (overflow == 0) retained else retained +
     FailureCount(FailureReason.UNKNOWN, ExecutionStage.UNKNOWN, overflow, null, emptyList(), emptyList(), overflow, true)
 }
 
 fun FailureReason.category(): ErrorCategory? = when (this) {
+  FailureReason.ARTIFACT_CONNECTION_FAILED, FailureReason.ARTIFACT_STORAGE_UNAVAILABLE,
+  FailureReason.ARTIFACT_RATE_LIMITED -> ErrorCategory.NETWORK
+  FailureReason.ARTIFACT_TIMEOUT -> ErrorCategory.TIMEOUT
+  FailureReason.ARTIFACT_CHECKSUM_MISMATCH -> ErrorCategory.CHECKSUM_FAILED
+  FailureReason.ARTIFACT_LOCAL_IO_FAILED, FailureReason.ARTIFACT_TRANSFER_FAILED,
+  FailureReason.ARTIFACT_ACCESS_DENIED, FailureReason.ARTIFACT_NOT_FOUND -> ErrorCategory.ARTIFACT_STORAGE
   FailureReason.UNKNOWN -> null
   FailureReason.ALLOCATION_FAILED, FailureReason.WORKER_OOM_KILLED -> ErrorCategory.OUT_OF_MEMORY
   FailureReason.EXECUTION_DEADLINE_EXCEEDED -> ErrorCategory.TIMEOUT

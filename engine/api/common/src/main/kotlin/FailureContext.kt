@@ -35,7 +35,8 @@ data class FieldObservation(val field: DiagnosticField, val expected: TensorDesc
 }
 
 @NoArg
-data class FailureContext(val location: SourceLocation?, val fields: List<FieldObservation>) {
+data class FailureContext(val location: SourceLocation?, val fields: List<FieldObservation>, val retriesExhausted: Boolean?) {
+  constructor(location: SourceLocation?, fields: List<FieldObservation>) : this(location, fields, null)
   fun valid(): Boolean = location?.valid() != false && fields.size <= MAX_FIELDS && fields.all { it.valid() } &&
     fields.map { it.field }.distinct().size == fields.size
   fun canonical(): FailureContext = copy(fields = fields.sortedBy { it.field.key() })

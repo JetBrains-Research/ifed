@@ -14,8 +14,8 @@ from ifed._progress import _Snapshot
 def test_catalog_matches_jvm():
   root = next(p for p in Path(__file__).resolve().parents if (p / '.git').exists())
   source = (root / 'engine/api/common/src/main/kotlin/ExecutionFailure.kt').read_text()
-  reasons = re.findall(r'  ([A-Z_]+)\("([^"]+)", "([^"]+)"\)', source)
-  stages = re.findall(r'  ([A-Z_]+)\("([^"]+)"\)', source)
+  reasons = re.findall(r'  ([A-Z_]+)\("([^"]+)", "([^"]*)"\)', source)
+  stages = re.findall(r'  ([A-Z_]+)\("([^"]*)"\)', source)
   assert REASONS == {code: (description, hint) for code, description, hint in reasons}
   assert STAGES == dict(stages)
 
@@ -178,3 +178,29 @@ def test_public_context_rendering_and_invalid_metadata():
   assert safe_context(dict(context, location={'file': '/private/plan.py', 'function': 'source', 'line': 1})) is None
   assert safe_context(dict(context, fields=[observation] * 9)) is None
   assert decode_context('{"fields":[{"field":[]}]}') is None
+
+
+@pytest.mark.parametrize('exhausted', [True, False, None, 'true', 1])
+def test_transfer_diagnostics_render_operation_reason_only(exhausted):
+  reports = [dict(reason='ARTIFACT_STORAGE_UNAVAILABLE', stage='INPUT_STATE_DOWNLOAD', count=3,
+                  retriesExhausted=exhausted, description='PRIVATE_URL', hint='Check PRIVATE_STORAGE'),
+             dict(reason='ARTIFACT_ACCESS_DENIED', stage='RESULT_UPLOAD', count=1)]
+  counts = diagnostic_counts(reports)
+  snapshot = _Snapshot('task', 'Failed', diagnostics=counts)
+  for output in (snapshot.text(), snapshot.html(1, True)):
+    assert 'Input state download failed' in output
+    assert 'Artifact storage was unavailable' in output
+    assert 'Result upload failed' in output
+    assert 'Artifact storage denied access' in output
+    assert ('Retries exhausted' in output) == (exhausted is True)
+    assert 'PRIVATE' not in output
+    assert 'Check ' not in output
+    assert 'Last confirmed stage' not in output
+
+
+def test_retry_context_accepts_only_boolean_evidence():
+  from ifed._failures import safe_context
+  for exhausted in (True, False):
+    assert safe_context({'fields': [], 'retriesExhausted': exhausted})['retriesExhausted'] is exhausted
+  for invalid in ('true', 1, []):
+    assert safe_context({'fields': [], 'retriesExhausted': invalid}) is None

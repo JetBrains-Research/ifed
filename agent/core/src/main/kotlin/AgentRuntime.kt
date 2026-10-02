@@ -286,12 +286,7 @@ class AgentRuntime(
                   phase = ErrorPhase.PROPOSE
                   val reviewed = proposeResult(executed, assignment.agentId)
                   phase = ErrorPhase.SUBMIT
-                  val submitted = try {
-                    submitResult(reviewed, assignment.agentId)
-                  } catch (error: UploadFailedException) {
-                    phase = ErrorPhase.UPLOAD
-                    throw error
-                  }
+                  val submitted = submitResult(reviewed, assignment.agentId)
                   submitted?.let { updateHistory(it) }
                   completed = true
                 }
@@ -301,10 +296,10 @@ class AgentRuntime(
                 if (completed) {
                   log.warn("Failed to clean completed task {}", task.taskId, error)
                 } else {
-                  val cause = if (error is UploadFailedException) error.cause ?: error else error
-                  val category = ErrorClassifier.classify(cause)
+                  phase = (error as? ArtifactTransferFailure)?.phase ?: phase
+                  val category = ErrorClassifier.classify(error)
                   log.warn("Task {} failed [phase={}, category={}]", task.taskId, phase, category, error)
-                  recordFailure(task, assignment.agentId, phase, category, cause)
+                  recordFailure(task, assignment.agentId, phase, category, error)
                 }
               }
             }
@@ -531,15 +526,11 @@ class AgentRuntime(
     }
 
     log.info("Agent result accepted: task=${reviewedResult.task.taskId}, session=$sessionId")
-    val storageSpec = reviewedResult.upload.storage.withOverride(ctx.storageOverride)
-    val storage = submitStorageCache.computeIfAbsent(storageSpec) { createArtifactStorage(it) }
     log.debug("Uploading to: ${reviewedResult.upload.path}")
-    val uploaded = try {
+    val uploaded = artifactTransfer(ExecutionStage.RESULT_UPLOAD) {
+      val storageSpec = reviewedResult.upload.storage.withOverride(ctx.storageOverride)
+      val storage = submitStorageCache.computeIfAbsent(storageSpec) { createArtifactStorage(it) }
       storage.upload(reviewedResult.path, reviewedResult.upload.path)
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
-      throw UploadFailedException(e)
     }
     log.info("Agent result uploaded: task=${reviewedResult.task.taskId}, session=$sessionId")
     log.debug("Upload checksum: ${uploaded.checksum}")
@@ -554,8 +545,6 @@ class AgentRuntime(
     log.info("Agent result submitted: task=${reviewedResult.task.taskId}, session=$sessionId, ok=$submissionOk")
     return if (submissionOk) TaskSubmittedResult(reviewedResult.task) else null
   }
-
-  private class UploadFailedException(cause: Throwable) : RuntimeException(cause.message, cause)
 
   private suspend fun updateHistory(result: TaskSubmittedResult) {
     history.append(

@@ -1,6 +1,8 @@
 import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
+import org.jetbrains.ifed.artifactStorage.api.StorageRetriesExhaustedException
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.HttpStorage
 import org.jetbrains.ifed.artifactStorage.factory.HttpStorageException
@@ -8,6 +10,11 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
+import java.nio.file.Path
+import java.io.InputStream
+import org.jetbrains.ifed.artifactStorage.api.LocalArtifactIOException
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -16,9 +23,108 @@ import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicInteger
 
 class HttpStorageTest {
+  @TempDir lateinit var dir: Path
+
   private lateinit var server: HttpServer
   private var serverPort: Int = 0
   private val storedContent = mutableMapOf<String, ByteArray>()
+
+  @Test
+  fun `whole download exhausts three outer attempts of five HTTP requests`() = runTest {
+    val count = AtomicInteger()
+    server.createContext("/exhaust-download") { exchange ->
+      count.incrementAndGet()
+      exchange.sendResponseHeaders(503, -1)
+      exchange.close()
+    }
+    val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
+    val target = dir.resolve("partial")
+    val failure = assertThrows<StorageRetriesExhaustedException> {
+      storage.download(ArtifactReference("exhaust-download", ""), target)
+    }
+    assertEquals(15, count.get())
+    assertEquals(503, (failure.cause!!.cause as HttpStorageException).statusCode)
+    assertEquals(false, Files.exists(target))
+  }
+
+  @ParameterizedTest
+  @CsvSource("403", "404")
+  fun `permanent download failure has no retry exhaustion`(status: Int) = runTest {
+    val count = AtomicInteger()
+    server.createContext("/permanent") { exchange ->
+      count.incrementAndGet()
+      exchange.sendResponseHeaders(status, -1)
+      exchange.close()
+    }
+    val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
+    val failure = assertThrows<HttpStorageException> {
+      storage.download(ArtifactReference("permanent", ""), dir.resolve("partial"))
+    }
+    assertEquals(status, failure.statusCode)
+    assertEquals(1, count.get())
+  }
+
+  @Test
+  fun `truncated download body retains remote origin and exhausts outer retries`() = runTest {
+    val count = AtomicInteger()
+    server.createContext("/truncated") { exchange ->
+      count.incrementAndGet()
+      exchange.sendResponseHeaders(200, 20)
+      exchange.responseBody.write(byteArrayOf(1))
+      exchange.close()
+    }
+    val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
+    val target = dir.resolve("partial")
+    val failure = assertThrows<StorageRetriesExhaustedException> {
+      storage.download(ArtifactReference("truncated", ""), target)
+    }
+    assertEquals(3, count.get())
+    assertEquals(null, (failure.cause as HttpStorageException).statusCode)
+    assertEquals(false, Files.exists(target))
+  }
+
+  @Test
+  fun `connection failure retains remote origin after retries`() = runTest {
+    server.stop(0)
+    val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
+    val failure = assertThrows<StorageRetriesExhaustedException> {
+      storage.read(ArtifactReference("missing", ""))
+    }
+    assertEquals(null, (failure.cause as HttpStorageException).statusCode)
+  }
+
+  @Test
+  fun `upload source IO failure is local while cancellation passes through`() = runTest {
+    val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
+    val failure = assertThrows<LocalArtifactIOException> {
+      storage.write("result", object : InputStream() { override fun read(): Int = throw IOException("private") })
+    }
+    assertEquals("private", failure.cause!!.message)
+    assertThrows<LocalArtifactIOException> { storage.upload(dir.resolve("missing"), "result") }
+    val cancellation = CancellationException("cancelled")
+    val actual = assertThrows<CancellationException> {
+      storage.write("result", object : InputStream() { override fun read(): Int = throw cancellation })
+    }
+    assertEquals(cancellation.message, actual.message)
+  }
+
+  @Test
+  fun `checksum mismatch is permanent and has no exhaustion marker`() = runTest {
+    val count = AtomicInteger()
+    server.createContext("/bad-checksum") { exchange ->
+      count.incrementAndGet()
+      exchange.sendResponseHeaders(200, 4)
+      exchange.responseBody.use { it.write("data".toByteArray()) }
+    }
+    val storage = org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage(
+      ArtifactStorageSpec.Http("http://localhost:$serverPort"))
+    val target = dir.resolve("bad-checksum")
+    assertThrows<org.jetbrains.ifed.artifactStorage.factory.ChecksumMismatchException> {
+      storage.download(ArtifactReference("bad-checksum", "0".repeat(64)), target)
+    }
+    assertEquals(1, count.get())
+    assertEquals(false, Files.exists(target))
+  }
 
   @BeforeEach
   fun setup() {
@@ -79,7 +185,7 @@ class HttpStorageTest {
     assertEquals("file content", String(storedContent["/test.txt"]!!))
   }
 
-  // Persistent 500 exhausts all retries and throws HttpStorageException (not a plain RuntimeException).
+  // Persistent 500 exhausts all retries and preserves the final HTTP status in its exhaustion marker.
   @Test
   fun testWriteFailure() = runTest {
     val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
@@ -91,10 +197,10 @@ class HttpStorageTest {
       exchange.responseBody.close()
     }
 
-    val ex = assertThrows<HttpStorageException> {
+    val ex = assertThrows<StorageRetriesExhaustedException> {
       storage.write("/error", "content".toByteArray().inputStream())
     }
-    assertEquals(500, ex.statusCode)
+    assertEquals(500, (ex.cause as HttpStorageException).statusCode)
   }
 
   // Transient write succeeds: 500 on first attempt then 200 — only 2 requests issued.
@@ -184,7 +290,7 @@ class HttpStorageTest {
     assertEquals(1, requestCount.get())
   }
 
-  // Persistent 503 exhausts all 5 attempts and throws HttpStorageException with statusCode 503.
+  // Persistent 503 exhausts all 5 attempts and preserves statusCode 503.
   @Test
   fun testWriteExhaustsAllRetriesOnPersistentTransient() = runTest {
     val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
@@ -196,10 +302,10 @@ class HttpStorageTest {
       exchange.responseBody.close()
     }
 
-    val ex = assertThrows<HttpStorageException> {
+    val ex = assertThrows<StorageRetriesExhaustedException> {
       storage.write("/always-503-write", "body".toByteArray().inputStream())
     }
-    assertEquals(503, ex.statusCode)
+    assertEquals(503, (ex.cause as HttpStorageException).statusCode)
     assertEquals(5, requestCount.get())
   }
 
@@ -215,10 +321,10 @@ class HttpStorageTest {
       exchange.responseBody.close()
     }
 
-    val ex = assertThrows<HttpStorageException> {
+    val ex = assertThrows<StorageRetriesExhaustedException> {
       storage.read(ArtifactReference("/always-503-read", ""))
     }
-    assertEquals(503, ex.statusCode)
+    assertEquals(503, (ex.cause as HttpStorageException).statusCode)
     assertEquals(5, requestCount.get())
   }
 

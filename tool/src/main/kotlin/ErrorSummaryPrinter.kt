@@ -3,6 +3,7 @@ package org.jetbrains.ifed.tool
 import org.jetbrains.ifed.assigner.api.http.ErrorCategory
 import org.jetbrains.ifed.assigner.api.http.FailureCount
 import org.jetbrains.ifed.engine.api.common.FieldObservation
+import org.jetbrains.ifed.engine.api.common.ExecutionStage
 import org.jetbrains.ifed.assigner.api.http.TaskErrorStats
 
 /**
@@ -39,6 +40,11 @@ fun renderPlainErrorSummary(
 
 internal fun diagnosticLines(diagnostics: List<FailureCount>): List<String> = diagnostics.flatMap { group ->
   if (group.overflow == true) listOf("  Other diagnostic groups: ${group.count}")
+  else if (group.stage in setOf(
+      ExecutionStage.PLAN_DOWNLOAD, ExecutionStage.INPUT_STATE_DOWNLOAD, ExecutionStage.RESULT_UPLOAD)) {
+    listOf("  ${group.stage.description} failed: ${group.count}",
+      "    ${group.reason.description}" + if (group.retriesExhausted == true) " Retries exhausted." else "")
+  }
   else buildList {
     add("  ${group.reason.name}: ${group.count} — ${group.reason.description}")
     add("    Last confirmed stage: ${group.stage.description}. ${group.reason.hint}")

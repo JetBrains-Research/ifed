@@ -9,6 +9,7 @@ import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.AgentTask
 import org.jetbrains.ifed.engine.api.agent.AgentEngineFactory
 import org.jetbrains.ifed.engine.api.agent.FederateContext
+import org.jetbrains.ifed.engine.api.common.ExecutionStage
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
@@ -45,8 +46,12 @@ class TaskExecutor(
       val engine = engines.create(task.engine.type)
       val storage = getStorage(task.storage)
       val (plan, input) = coroutineScope {
-        val planDeferred = async { planCache.download(storage, task.plan, planPath) }
-        val inputDeferred = async { storage.download(task.state, inputStatePath) }
+        val planDeferred = async {
+          artifactTransfer(ExecutionStage.PLAN_DOWNLOAD) { planCache.download(storage, task.plan, planPath) }
+        }
+        val inputDeferred = async {
+          artifactTransfer(ExecutionStage.INPUT_STATE_DOWNLOAD) { storage.download(task.state, inputStatePath) }
+        }
         planDeferred.await() to inputDeferred.await()
       }
       val device = if (task.policy.require.gpu == false) "cpu" else gpuDevice() ?: "cpu"

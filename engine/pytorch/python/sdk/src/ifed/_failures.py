@@ -4,6 +4,15 @@ import json
 import re
 
 REASONS = {
+  'ARTIFACT_CONNECTION_FAILED': ('Communication with artifact storage failed.', ''),
+  'ARTIFACT_TIMEOUT': ('The artifact transfer timed out.', ''),
+  'ARTIFACT_ACCESS_DENIED': ('Artifact storage denied access.', ''),
+  'ARTIFACT_NOT_FOUND': ('The artifact was not found in storage.', ''),
+  'ARTIFACT_STORAGE_UNAVAILABLE': ('Artifact storage was unavailable.', ''),
+  'ARTIFACT_RATE_LIMITED': ('Artifact storage limited the request rate.', ''),
+  'ARTIFACT_CHECKSUM_MISMATCH': ('The artifact checksum did not match.', ''),
+  'ARTIFACT_LOCAL_IO_FAILED': ('A local artifact file could not be read or written.', ''),
+  'ARTIFACT_TRANSFER_FAILED': ('The artifact transfer failed for an unclassified reason.', ''),
   'UNKNOWN': ('The failure cause is unknown.', 'Inspect local agent diagnostics.'),
   'MODEL_CONTRACT_INVALID': ('The model is missing a required execution method.', 'Recompile the plan with a compatible SDK.'),
   'INVALID_CONFIGURATION': ('Task configuration is invalid.', 'Check the task configuration and input contract.'),
@@ -30,6 +39,9 @@ REASONS = {
 }
 
 STAGES = {
+  'PLAN_DOWNLOAD': 'Plan download',
+  'INPUT_STATE_DOWNLOAD': 'Input state download',
+  'RESULT_UPLOAD': 'Result upload',
   'UNKNOWN': 'Unknown',
   'STARTING': 'Worker startup',
   'PLAN_LOADING': 'Plan loading',
@@ -89,7 +101,13 @@ def safe_context(value):
     cleaned.sort(key=lambda item: _field_key(item["field"]))
     if len({_field_key(item["field"]) for item in cleaned}) != len(cleaned):
       return None
-    return {"location": location, "fields": cleaned}
+    result = {"location": location, "fields": cleaned}
+    exhausted = value.get("retriesExhausted")
+    if exhausted is not None:
+      if type(exhausted) is not bool:
+        return None
+      result["retriesExhausted"] = exhausted
+    return result
   except (KeyError, TypeError, ValueError):
     return None
 
@@ -157,6 +175,13 @@ def diagnostic_counts(reports):
     reason, stage = report.get("reason"), report.get("stage")
     reason = reason if isinstance(reason, str) and reason in REASONS else "UNKNOWN"
     stage = stage if isinstance(stage, str) and stage in STAGES else "UNKNOWN"
+    if stage in ("PLAN_DOWNLOAD", "INPUT_STATE_DOWNLOAD", "RESULT_UPLOAD"):
+      label = f"{STAGES[stage]} failed — {REASONS[reason][0]}"
+      if report.get("retriesExhausted") is True:
+        label += " Retries exhausted."
+      label = label.removesuffix(".")
+      counts[label] = counts.get(label, 0) + count
+      continue
     label = f"{reason}: {REASONS[reason][0]} Last confirmed stage: {STAGES[stage]}. {REASONS[reason][1]}"
     refs = report.get("fields") or []
     context = safe_context({"location": report.get("location"), "fields": [{"field": f} for f in refs]}) if isinstance(refs, list) else None

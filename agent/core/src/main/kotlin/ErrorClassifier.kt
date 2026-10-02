@@ -20,23 +20,9 @@ object ErrorClassifier {
 
   private const val MAX_CAUSE_DEPTH = 16 // cycle-safety cap; real wrapper chains are 2-4 deep
 
-  /**
-   * Unwraps known marker wrappers (e.g. `AgentRuntime.UploadFailedException`) by
-   * following [Throwable.cause] when the outer frame carries no classification
-   * signal of its own. Only unwraps one level to stay deterministic.
-   */
-  private fun unwrap(e: Throwable): Throwable {
-    // AgentRuntime wraps upload IO failures in a private UploadFailedException that
-    // re-uses the underlying cause's message — classify the cause instead so the
-    // category reflects the real failure (NETWORK etc.) rather than "RuntimeException".
-    val name = e::class.java.simpleName
-    if (name == "UploadFailedException" && e.cause != null) return e.cause!!
-    return e
-  }
-
   fun classify(e: Throwable): ErrorCategory {
     e.diagnosedFailure()?.let { return it.reason.category() ?: ErrorCategory.UNKNOWN }
-    val cause = unwrap(e)
+    val cause = e
 
     // 0. Sandbox-wrapped errors: parse the inner type+message before applying rules.
     SandboxError.parse(cause)?.let { return classifyByName(it.typeName, it.message) }

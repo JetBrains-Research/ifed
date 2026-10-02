@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.artifactStorage.factory
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
@@ -32,6 +33,8 @@ class FileStorage(val spec: ArtifactStorageSpec.Fs) : ArtifactStorage {
       if (!targetFile.isFile) throw NoSuchElementException("Artifact not found: ${ref.path}")
       targetFile.inputStream()
     }
+  } catch (e: CancellationException) {
+    throw e
   } catch (e: IllegalArgumentException) {
     // resolveSecure rejects a traversing path from inside this try; that verdict is permanent
     throw e
@@ -50,6 +53,8 @@ class FileStorage(val spec: ArtifactStorageSpec.Fs) : ArtifactStorage {
       }
       ArtifactReference(path = path, checksum = "")
     }
+  } catch (e: CancellationException) {
+    throw e
   } catch (e: IllegalArgumentException) {
     // resolveSecure rejects a traversing path from inside this try; that verdict is permanent
     throw e

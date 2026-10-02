@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.artifactStorage.api
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -28,21 +29,28 @@ interface ArtifactStorage : AutoCloseable {
       try {
         if (targetFile.exists()) targetFile.delete()
         withContext(Dispatchers.IO) {
-          targetFile.parentFile.mkdirs()
-          targetFile.createNewFile()
+          localArtifactIO {
+            targetFile.parentFile.mkdirs()
+            targetFile.createNewFile()
+          }
           read(source).use { raw ->
             val input = if (maxBytes != null) SizeLimitedInputStream(raw, maxBytes) else raw
-            targetFile.outputStream().buffered(BUFFER_SIZE).use { output ->
+            LocalArtifactOutputStream(localArtifactIO { targetFile.outputStream() }).buffered(BUFFER_SIZE).use { output ->
               input.copyTo(output, BUFFER_SIZE)
             }
           }
         }
         return targetFile.toPath()
+      } catch (e: CancellationException) {
+        targetFile.delete()
+        throw e
       } catch (e: Exception) {
         // Each attempt re-fetches from byte 0; the failure's own verdict decides if there is another.
         attempt++
-        if (attempt >= DOWNLOAD_MAX_ATTEMPTS || !isTransientFailure(e)) {
+        val transient = isTransientFailure(e)
+        if (attempt >= DOWNLOAD_MAX_ATTEMPTS || !transient) {
           targetFile.delete()
+          if (transient) throw StorageRetriesExhaustedException(e)
           throw e
         }
         delay(DOWNLOAD_RETRY_BASE_MS shl (attempt - 1))
@@ -53,8 +61,7 @@ interface ArtifactStorage : AutoCloseable {
   suspend fun upload(source: Path, target: String): ArtifactReference {
     val srcFile = source.toFile()
     return withContext(Dispatchers.IO) {
-      require(srcFile.exists()) { "Cannot upload: source file does not exist: $source" }
-      srcFile.inputStream().buffered(BUFFER_SIZE).use { write(target, it) }
+      LocalArtifactInputStream(localArtifactIO { srcFile.inputStream() }).buffered(BUFFER_SIZE).use { write(target, it) }
     }
   }
 

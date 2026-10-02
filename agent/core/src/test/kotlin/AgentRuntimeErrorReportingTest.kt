@@ -43,6 +43,40 @@ import kotlin.time.Duration.Companion.seconds
  */
 class AgentRuntimeErrorReportingTest {
 
+  @ParameterizedTest
+  @ValueSource(strings = ["PLAN_DOWNLOAD", "INPUT_STATE_DOWNLOAD"])
+  fun `download reports retain operation and retries and prevent repeating the iteration`(stageName: String) = runTest {
+    val stage = ExecutionStage.valueOf(stageName)
+    val task = createTestTask("download")
+    val assigner = mockk<AssignerClient>(relaxed = true)
+    val executor = mockk<TaskExecutor>(relaxed = true)
+    val history = mockk<TaskHistory>(relaxed = true)
+    val nextPoll = CompletableDeferred<Unit>()
+    var polls = 0
+    var failed = false
+    coEvery { assigner.assign(any()) } coAnswers {
+      if (++polls <= 2) AgentAssignment("agent", listOf(task))
+      else { nextPoll.complete(Unit); delay(1000); AgentAssignment("agent", emptyList()) }
+    }
+    coEvery { history.hasFailure(task.iterationId) } coAnswers { failed }
+    coEvery { history.append(any()) } coAnswers { failed = true }
+    val cause = org.jetbrains.ifed.artifactStorage.api.StorageRetriesExhaustedException(
+      org.jetbrains.ifed.artifactStorage.factory.HttpStorageException(503, "PRIVATE_URL PRIVATE_BODY PRIVATE_TOKEN"))
+    coEvery { executor.execute(task, any(), any()) } throws ArtifactTransferFailure(stage, cause)
+    val reports = captureReports(assigner)
+    val runtime = createRuntime(assigner, executor, history)
+    runtime.start()
+    try { nextPoll.await() } finally { runtime.stop() }
+    coVerify(exactly = 1) { executor.execute(task, any(), any()) }
+    val report = reports.single()
+    assertEquals(ErrorPhase.DOWNLOAD, report.phase)
+    assertEquals(stage, report.stage)
+    assertEquals(FailureReason.ARTIFACT_STORAGE_UNAVAILABLE, report.reason)
+    assertEquals(ErrorCategory.NETWORK, report.category)
+    assertEquals(true, report.context?.retriesExhausted)
+    assertTrue(!jsonMapper().writeValueAsString(report).contains("PRIVATE_"))
+  }
+
   @TempDir
   lateinit var tempDir: Path
 
@@ -241,6 +275,9 @@ class AgentRuntimeErrorReportingTest {
       assertTrue(capturedReports.isNotEmpty(), "Expected at least one error report")
       val report = capturedReports.first()
       assertEquals(ErrorPhase.UPLOAD, report.phase)
+      assertEquals(ExecutionStage.RESULT_UPLOAD, report.stage)
+      assertEquals(FailureReason.ARTIFACT_LOCAL_IO_FAILED, report.reason)
+      assertEquals(ErrorCategory.ARTIFACT_STORAGE, report.category)
       assertEquals("task-upload", report.taskId)
     }
 

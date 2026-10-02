@@ -12,10 +12,14 @@ import org.jetbrains.ifed.common.types.*
 import org.jetbrains.ifed.engine.api.agent.AgentEngine
 import org.jetbrains.ifed.engine.api.agent.AgentEngineFactory
 import org.jetbrains.ifed.engine.api.agent.FederateContext
+import org.jetbrains.ifed.engine.api.common.ExecutionStage
+import org.jetbrains.ifed.engine.api.common.FailureReason
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.population.Population
 import org.jetbrains.ifed.population.VersionRange
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
@@ -86,11 +90,17 @@ class TaskExecutorCleanupTest {
     assertEmptyWork()
   }
 
-  @Test
-  fun `download failure removes the entire attempt`() = runTest {
-    val task = task().copy(plan = ArtifactReference("missing", ""))
+  @ParameterizedTest
+  @EnumSource(value = ExecutionStage::class, names = ["PLAN_DOWNLOAD", "INPUT_STATE_DOWNLOAD"])
+  fun `download failure identifies artifact and removes the entire attempt`(stage: ExecutionStage) = runTest {
+    val original = task()
+    val missing = ArtifactReference("missing", "")
+    val task = if (stage == ExecutionStage.PLAN_DOWNLOAD) original.copy(plan = missing) else original.copy(state = missing)
     executor { error("must not federate") }.use { executor ->
-      assertFailsWith<Exception> { executor.execute(task) }
+      val failure = assertFailsWith<ArtifactTransferFailure> { executor.execute(task) }
+      assertEquals(stage, failure.stage)
+      assertEquals(FailureReason.ARTIFACT_NOT_FOUND, failure.reason)
+      assertEquals(false, failure.context.retriesExhausted)
     }
     assertEmptyWork()
   }

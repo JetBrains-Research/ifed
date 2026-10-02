@@ -1,3 +1,4 @@
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
@@ -6,11 +7,25 @@ import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
+import java.io.InputStream
 import org.junit.jupiter.api.assertThrows
 import java.nio.file.Files
 import kotlin.io.path.writeText
 
 class FileStorageTest {
+  @Test
+  fun `cancelled upload stays cancellation across file storage`(@TempDir dir: Path) = runTest {
+    val store = createArtifactStorage(ArtifactStorageSpec.Fs(dir))
+    val failure = assertThrows<CancellationException> {
+      store.write("partial", object : InputStream() {
+        override fun read(): Int = throw CancellationException("cancelled")
+      })
+    }
+    assertEquals("cancelled", failure.message)
+  }
+
   @Test
   fun testReadWithoutChecksum() = runTest {
     val tmpDir = Files.createTempDirectory("test-storage")

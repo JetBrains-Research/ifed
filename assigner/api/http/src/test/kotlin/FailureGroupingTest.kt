@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.assigner.api.http
 
 import org.jetbrains.ifed.engine.api.common.*
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import org.junit.jupiter.api.Test
 import kotlin.random.Random
 import kotlin.test.*
@@ -10,6 +11,26 @@ class FailureGroupingTest {
     FailureCount.report(FailureReason.SOURCE_ROW_COUNT_MISMATCH, ExecutionStage.SOURCE_PREPARATION,
       FailureContext(SourceLocation("plan.py", "source", line), listOf(FieldObservation(
         DiagnosticField(DiagnosticSubject.SOURCE_OUTPUT, null, name), null, TensorDescription(dtype, listOf(rows, 4))))))
+
+  @Test
+  fun `transfer groups preserve operation cause and observed retry exhaustion through serialization`() {
+    val reports = listOf(ExecutionStage.PLAN_DOWNLOAD, ExecutionStage.INPUT_STATE_DOWNLOAD, ExecutionStage.RESULT_UPLOAD)
+      .flatMap { stage -> listOf(null, false, true).map { exhausted ->
+        FailureCount.report(FailureReason.ARTIFACT_STORAGE_UNAVAILABLE, stage, FailureContext(null, emptyList(), exhausted))
+      } }
+    val merged = mergeFailureCounts(reports + reports)
+    assertEquals(6, merged.size)
+    assertEquals(18, merged.sumOf { it.count })
+    assertTrue(merged.filter { it.retriesExhausted == true }.all { it.count == 2 })
+    assertTrue(merged.filter { it.retriesExhausted == null }.all { it.count == 4 })
+    assertEquals(merged, mergeFailureCounts(reports.chunked(2).flatMap(::mergeFailureCounts) + reports))
+    val mapper = jacksonObjectMapper()
+    for (group in merged) {
+      assertEquals(group, mapper.readValue(mapper.writeValueAsString(group), FailureCount::class.java))
+    }
+    val historical = mapper.readValue("""{"reason":"UNKNOWN","stage":"UNKNOWN","count":3}""", FailureCount::class.java)
+    assertNull(historical.retriesExhausted)
+  }
 
   @Test
   fun `shapes and types vary within one group with exact representative counts`() {

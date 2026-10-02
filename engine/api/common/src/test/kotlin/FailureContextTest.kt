@@ -8,6 +8,15 @@ class FailureContextTest {
     TensorDescription(DiagnosticType.FLOAT32, listOf(4)), TensorDescription(DiagnosticType.STRING, emptyList()))
 
   @Test
+  fun `retry evidence roundtrips and absent historical field stays unknown`() {
+    for (exhausted in listOf(null, false, true)) {
+      val context = FailureContext(null, emptyList(), exhausted)
+      assertEquals(context, decodeFailureContext(encodeFailureContext(context)))
+    }
+    assertNull(decodeFailureContext("""{"location":null,"fields":[]}""")!!.retriesExhausted)
+  }
+
+  @Test
   fun `context roundtrip keeps public metadata only`() {
     val context = FailureContext(SourceLocation("tasks/plan.py", "source", 42), listOf(field))
     assertEquals(context, decodeFailureContext(encodeFailureContext(context)))

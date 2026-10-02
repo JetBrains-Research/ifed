@@ -82,6 +82,25 @@ class TaskStatusErrorDisplayTest {
     // ---- Test 1: printErrorSummary with populated errors ------------------
 
     @Test
+    fun `transfer diagnostics show operation cause and observed exhaustion without hints`() {
+        val details = listOf(
+            FailureCount.report(FailureReason.ARTIFACT_STORAGE_UNAVAILABLE, ExecutionStage.INPUT_STATE_DOWNLOAD,
+                FailureContext(null, emptyList(), true)).copy(count = 3),
+            FailureCount.report(FailureReason.ARTIFACT_ACCESS_DENIED, ExecutionStage.RESULT_UPLOAD, null),
+        )
+        val lines = mutableListOf<String>()
+        renderPlainErrorSummary(makeErrors().copy(diagnostics = details), lines::add)
+        val output = lines.joinToString("\n")
+        assertTrue(output.contains("Input state download failed: 3"))
+        assertTrue(output.contains("Artifact storage was unavailable. Retries exhausted."))
+        assertTrue(output.contains("Result upload failed: 1"))
+        assertTrue(output.contains("Artifact storage denied access."))
+        assertFalse(output.contains("Last confirmed stage"))
+        assertFalse(output.contains("Check "))
+        kotlin.test.assertEquals(1, Regex("Retries exhausted").findAll(output).count())
+    }
+
+    @Test
     fun `diagnostics render fixed descriptions stage and recovery hint`() {
         val details = listOf(FailureCount(FailureReason.SOURCE_ROW_COUNT_MISMATCH, ExecutionStage.SOURCE_PREPARATION, 2))
         val lines = mutableListOf<String>()

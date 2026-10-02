@@ -2,7 +2,7 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Dev](README.md) / Error reporting
 
-Agents report failures using closed category, phase, reason, and execution-stage codes plus task/agent identifiers. Reports contain no exception text or stack traces. Optional context contains task-declared field/output names, types, shapes, and original source locations. The server aggregates category counts and diagnostic groups per iteration and task; CLI and Python SDK render descriptions and recovery hints from a fixed catalog.
+Agents report failures using closed category, phase, reason, and execution-stage codes plus task/agent identifiers. Reports contain no exception text or stack traces. Optional context contains task-declared field/output names, types, shapes, original source locations, and observed artifact retry exhaustion. The server aggregates category counts and diagnostic groups per iteration and task; CLI and Python SDK render fixed catalog descriptions. Engine failures also include recovery hints.
 
 ## Categories
 
@@ -10,7 +10,7 @@ Agents report failures using closed category, phase, reason, and execution-stage
 
 ```kotlin
 enum class ErrorCategory {
-  DATASET_UNAVAILABLE, ENGINE_CRASH, NETWORK, TIMEOUT, OUT_OF_MEMORY,
+  ARTIFACT_STORAGE, DATASET_UNAVAILABLE, ENGINE_CRASH, NETWORK, TIMEOUT, OUT_OF_MEMORY,
   SANDBOX_FAILURE, CHECKSUM_FAILED, INVALID_CONFIG, UNKNOWN
 }
 ```
@@ -30,7 +30,7 @@ Categories are mutually exclusive. `UNKNOWN` is the fallback when no rule fires.
 7. `IOException`, `SecurityException` (SSRF block), `AssignerClientException` → `NETWORK`.
 8. Otherwise → `UNKNOWN`.
 
-The classifier unwraps one level of known marker wrappers (e.g., `AgentRuntime.UploadFailedException`) before deciding, so the report reflects the real cause.
+Artifact-transfer boundaries attach a typed reason and operation before classification, preserving provider status and retry exhaustion without copying exception messages.
 
 Dataset preflight rejections (`MaterializationLimitException` and
 `DatasetSizeLimitException`) classify as `INVALID_CONFIG`, including across the
@@ -77,6 +77,38 @@ exceptions retain an unknown reason. Neither exception messages nor stdout are
 parsed to assign a detailed cause. Remote reports omit values, undeclared private names,
 absolute paths, URLs, and machine measurements.
 
+## Artifact transfers
+
+Plan and input-state downloads report phase `DOWNLOAD`, with stage `PLAN_DOWNLOAD`
+or `INPUT_STATE_DOWNLOAD`. Computed-result uploads report phase `UPLOAD` and stage
+`RESULT_UPLOAD`. The agent classifies typed provider status, timeout, checksum, and
+local file I/O failures; it never parses exception messages. Reasons distinguish
+connection failure, timeout, denied access, missing artifact, unavailable storage,
+rate limiting, checksum mismatch, local file I/O, and an unclassified fallback.
+
+For example:
+
+```text
+Input state download failed: 3
+  Artifact storage was unavailable. Retries exhausted.
+Result upload failed: 1
+  Artifact storage denied access.
+```
+
+These diagnostics contain only the operation and reason, with no suggested action.
+`retriesExhausted: true` means an IFED retry loop reached its final attempt. Missing
+or false flags do not assert exhaustion; opaque provider-SDK retries are not inferred.
+Groups separate operation, reason, and exhaustion, so one exhausted transfer cannot
+label other failures as exhausted. URLs, credentials, paths, HTTP bodies, and
+exception text are excluded.
+
+Retry behavior is unchanged: HTTP requests allow five attempts for transient
+failures; downloads allow three complete attempts, potentially fifteen HTTP
+requests. Permanent HTTP failures and checksum mismatches fail immediately. Once
+execution fails, local task history excludes this agent from the same iteration;
+abort reporting itself does not blacklist the agent on the server. Upload failures
+leave the server waiting for the submission timeout before replacement proposals.
+
 ## Public failure context
 
 `DATASET_FIELD_INVALID` identifies task-declared fields rejected during materialization
@@ -94,7 +126,7 @@ in reports are relative, never absolute. An abrupt worker crash retains its last
 but cannot supply context that the worker never sent.
 
 A report contains at most eight field observations with shapes of rank at most 16.
-Reports group by reason, stage, original location, and canonical field references;
+Reports group by reason, stage, original location, canonical field references, and retry exhaustion;
 dtype and shape differences do not create new groups. Each group retains at most three
 representative examples with exact counts and an `otherCount` of remaining reports.
 Examples use the smallest canonical keys, not the most frequent variants, so merging
@@ -114,7 +146,7 @@ SOURCE_ROW_COUNT_MISMATCH: 100 — Source outputs have inconsistent row counts.
 
 ## Phases
 
-Failures carry a phase tag — `FEDERATE`, `PROPOSE`, `UPLOAD`, `SUBMIT` — indicating where in the agent's per-iteration loop the error occurred. See [`assigner/api/http/.../AgentAbort.kt`](../../assigner/api/http/src/main/kotlin/AgentAbort.kt).
+Failures carry a phase tag — `DOWNLOAD`, `FEDERATE`, `PROPOSE`, `UPLOAD`, `SUBMIT` — indicating where in the agent's per-iteration loop the error occurred. See [`assigner/api/http/.../AgentAbort.kt`](../../assigner/api/http/src/main/kotlin/AgentAbort.kt).
 
 ## Wire flow
 
@@ -139,7 +171,7 @@ Failures carry a phase tag — `FEDERATE`, `PROPOSE`, `UPLOAD`, `SUBMIT` — ind
 
 ## CLI surfacing
 
-`ifed task status` and `ifed task run` (including `--resume`) render category counts plus reason descriptions, last confirmed stages, and recovery hints. The Python SDK shows the same details in notebook, terminal, and plain progress output:
+`ifed task status` and `ifed task run` (including `--resume`) render category counts plus operation/reason descriptions for transfers, and last confirmed stages and recovery hints for engine failures. The Python SDK shows the same details in notebook, terminal, and plain progress output:
 
 - **TUI mode** — Mordant-framed live panel ([`TaskRunningScreen`](../../tool/src/main/kotlin/TaskRunningScreen.kt)). Shows iteration progress + aggregated error counts.
 - **`--plain` mode** — single-line carriage-return output plus a compact error summary at end.

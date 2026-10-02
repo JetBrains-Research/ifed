@@ -10,6 +10,7 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.api.localArtifactIO
 import org.jetbrains.ifed.artifactStorage.factory.ChecksumMismatchException
 import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import java.nio.file.Files
@@ -74,7 +75,7 @@ internal class PlanArtifactCache(
     }
   }
 
-  private suspend fun copyAndChecksum(source: Path, target: Path): String {
+  private suspend fun copyAndChecksum(source: Path, target: Path): String = localArtifactIO {
     val digest = MessageDigest.getInstance("SHA-256")
     DigestInputStream(Files.newInputStream(source), digest).use { input ->
       Files.newOutputStream(target).buffered().use { output ->
@@ -87,7 +88,7 @@ internal class PlanArtifactCache(
         }
       }
     }
-    return digest.digest().toHexString()
+    digest.digest().toHexString()
   }
 
   override fun close(): Unit = runBlocking {

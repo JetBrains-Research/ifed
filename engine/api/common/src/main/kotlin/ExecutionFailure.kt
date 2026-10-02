@@ -4,6 +4,9 @@ import kotlinx.coroutines.asContextElement
 
 enum class ExecutionStage(val description: String) {
   UNKNOWN("Unknown"),
+  PLAN_DOWNLOAD("Plan download"),
+  INPUT_STATE_DOWNLOAD("Input state download"),
+  RESULT_UPLOAD("Result upload"),
   STARTING("Worker startup"),
   PLAN_LOADING("Plan loading"),
   DATASET_MATERIALIZATION("Dataset preparation"),
@@ -19,6 +22,15 @@ enum class ExecutionStage(val description: String) {
 
 enum class FailureReason(val description: String, val hint: String) {
   UNKNOWN("The failure cause is unknown.", "Inspect local agent diagnostics."),
+  ARTIFACT_CONNECTION_FAILED("Communication with artifact storage failed.", ""),
+  ARTIFACT_TIMEOUT("The artifact transfer timed out.", ""),
+  ARTIFACT_ACCESS_DENIED("Artifact storage denied access.", ""),
+  ARTIFACT_NOT_FOUND("The artifact was not found in storage.", ""),
+  ARTIFACT_STORAGE_UNAVAILABLE("Artifact storage was unavailable.", ""),
+  ARTIFACT_RATE_LIMITED("Artifact storage limited the request rate.", ""),
+  ARTIFACT_CHECKSUM_MISMATCH("The artifact checksum did not match.", ""),
+  ARTIFACT_LOCAL_IO_FAILED("A local artifact file could not be read or written.", ""),
+  ARTIFACT_TRANSFER_FAILED("The artifact transfer failed for an unclassified reason.", ""),
   MODEL_CONTRACT_INVALID("The model is missing a required execution method.", "Recompile the plan with a compatible SDK."),
   INVALID_CONFIGURATION("Task configuration is invalid.", "Check the task configuration and input contract."),
   SOURCE_EMPTY("Source output has no records.", "Check source filtering and dataset availability on this agent."),
