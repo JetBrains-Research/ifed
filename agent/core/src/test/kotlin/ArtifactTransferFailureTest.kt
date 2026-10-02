@@ -18,6 +18,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import java.io.IOException
 import java.net.http.HttpTimeoutException
+import java.net.SocketTimeoutException
 import java.nio.file.AccessDeniedException
 import kotlin.test.*
 
@@ -49,6 +50,16 @@ class ArtifactTransferFailureTest {
     assertEquals(false, plain.context.retriesExhausted)
     assertEquals(true, retried.context.retriesExhausted)
     assertEquals(ErrorPhase.UPLOAD, retried.phase)
+  }
+
+  @Test
+  fun `download body timeout uses the existing timeout diagnostic`() {
+    val failure = ArtifactTransferFailure(ExecutionStage.INPUT_STATE_DOWNLOAD,
+      StorageRetriesExhaustedException(HttpStorageException(message = "private", cause = SocketTimeoutException("private"))))
+    assertEquals(FailureReason.ARTIFACT_TIMEOUT, failure.reason)
+    assertEquals(ErrorCategory.TIMEOUT, ErrorClassifier.classify(failure))
+    assertEquals(ErrorPhase.DOWNLOAD, failure.phase)
+    assertEquals(true, failure.context.retriesExhausted)
   }
 
   @Test

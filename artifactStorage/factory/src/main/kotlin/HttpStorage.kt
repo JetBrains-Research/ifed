@@ -16,13 +16,15 @@ import org.jetbrains.ifed.common.std.RetryableFailure
 import org.jetbrains.ifed.common.std.isTransientFailure
 import java.io.IOException
 import java.io.InputStream
-import java.io.FilterInputStream
 import java.net.URI
+import java.net.SocketTimeoutException
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.file.Files
 import java.time.Duration
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 class HttpStorageException(override val statusCode: Int? = null, message: String, cause: Throwable? = null)
   : IOException(message, cause), RetryableFailure, RemoteStorageFailure {
@@ -30,14 +32,21 @@ class HttpStorageException(override val statusCode: Int? = null, message: String
   override val transient get() = statusCode == null || statusCode in StorageStatus.RETRIABLE
 }
 
-class HttpStorage(private val spec: ArtifactStorageSpec.Http) : ArtifactStorage {
+class HttpStorage internal constructor(
+  private val spec: ArtifactStorageSpec.Http,
+  private val bodyReadTimeout: Duration,
+) : ArtifactStorage {
+  constructor(spec: ArtifactStorageSpec.Http) : this(spec, Duration.ofSeconds(60))
+
+  init {
+    require(!bodyReadTimeout.isZero && !bodyReadTimeout.isNegative)
+  }
+
   companion object {
     init {
       System.setProperty("jdk.httpclient.allowRestrictedHeaders", "host")
     }
-    // connectTimeout bounds connection setup; per-request .timeout bounds time-to-response. Without
-    // them a stuck connection blocks send() forever and never reaches withRetry (observed as agents
-    // hung on a state download). On timeout the JDK throws HttpTimeoutException (an IOException) -> retried.
+    // Request timeouts stop at response headers when the body is streamed.
     private val CONNECT_TIMEOUT = Duration.ofSeconds(30)
     private val READ_REQUEST_TIMEOUT = Duration.ofSeconds(60)
     private val WRITE_REQUEST_TIMEOUT = Duration.ofMinutes(2)
@@ -111,7 +120,7 @@ class HttpStorage(private val spec: ArtifactStorageSpec.Http) : ArtifactStorage 
             throw HttpStorageException(response.statusCode(), "Download from ${safeUri(uri)} failed with code ${response.statusCode()}")
           }
         }
-        HttpArtifactInputStream(response.body())
+        HttpArtifactInputStream(response.body(), bodyReadTimeout)
       }
     }
   } catch (e: CancellationException) {
@@ -174,14 +183,40 @@ class HttpStorage(private val spec: ArtifactStorageSpec.Http) : ArtifactStorage 
   }
 }
 
-private class HttpArtifactInputStream(source: InputStream) : FilterInputStream(source) {
-  private inline fun <T> readRemote(block: () -> T): T = try {
-    block()
-  } catch (error: IOException) {
-    throw HttpStorageException(message = "Artifact response stream failed.", cause = error)
+private class HttpArtifactInputStream(private val source: InputStream, private val timeout: Duration) : InputStream() {
+  @Volatile private var timedOut = false
+
+  private inline fun <T> readRemote(block: () -> T): T {
+    if (timedOut) throw failure(SocketTimeoutException())
+    val alarm = timeouts.schedule({
+      timedOut = true
+      runCatching { source.close() }
+    }, timeout.toNanos(), TimeUnit.NANOSECONDS)
+    try {
+      val result = block()
+      if (timedOut) throw SocketTimeoutException()
+      return result
+    } catch (error: IOException) {
+      throw failure(error)
+    } finally {
+      alarm.cancel(false)
+    }
   }
 
-  override fun read(): Int = readRemote { `in`.read() }
-  override fun read(buffer: ByteArray, offset: Int, length: Int): Int = readRemote { `in`.read(buffer, offset, length) }
-  override fun close() = readRemote { `in`.close() }
+  private fun failure(error: IOException) = HttpStorageException(message = "Artifact response stream failed.",
+    cause = if (timedOut) SocketTimeoutException("Artifact response body read timed out.") else error)
+
+  override fun read(): Int = readRemote { source.read() }
+  override fun read(buffer: ByteArray, offset: Int, length: Int): Int = readRemote { source.read(buffer, offset, length) }
+  override fun close() = try {
+    source.close()
+  } catch (error: IOException) {
+    throw failure(error)
+  }
+
+  private companion object {
+    val timeouts = ScheduledThreadPoolExecutor(1) { task ->
+      Thread(task, "ifed-artifact-read-timeout").apply { isDaemon = true }
+    }.apply { removeOnCancelPolicy = true }
+  }
 }
