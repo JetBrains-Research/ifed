@@ -9,7 +9,10 @@ State formats:
 - ``PK\\x03\\x04`` — scripted state codecs sent to agents, and legacy plan-owned archives.
 """
 
+import collections
+import io
 import os
+import pickle
 
 import torch
 
@@ -20,6 +23,34 @@ CPKL_MAGIC = b"CPKL"
 ZIP_MAGIC = b"PK\x03\x04"
 HEADER_SIZE = 8
 CODEC_NAME = "state_codec.pt"
+_TORCH_DTYPES = {name: value for name, value in vars(torch).items() if isinstance(value, torch.dtype)}
+
+
+def _load_tensor_storage(payload):
+  return torch.load(io.BytesIO(payload), map_location="cpu", weights_only=True)
+
+
+class _StateUnpickler(pickle._Unpickler):
+  def find_class(self, module, name):
+    if (module, name) == ("collections", "OrderedDict"):
+      return collections.OrderedDict
+    if (module, name) == ("torch.storage", "_load_from_bytes"):
+      return _load_tensor_storage
+    if module == "torch._utils" and name in (
+      "_rebuild_tensor", "_rebuild_tensor_v2", "_rebuild_tensor_v3",
+    ):
+      return getattr(torch._utils, name)
+    if module == "torch" and name in _TORCH_DTYPES:
+      return _TORCH_DTYPES[name]
+    raise pickle.UnpicklingError(f"Forbidden state pickle global: {module}.{name}")
+
+  def get_extension(self, code):
+    # Cached pickle extensions bypass find_class's allowlist.
+    raise pickle.UnpicklingError("State pickle extensions are forbidden")
+
+
+def load_python_state(payload):
+  return _StateUnpickler(io.BytesIO(payload)).load()
 
 
 def write_blob(path, magic: bytes, payload: bytes) -> None:
@@ -85,8 +116,6 @@ def save_python_state(state, path) -> None:
   The reader rebuilds the declared types from the callback's annotation, which travels
   in the bundle, so this needs no pickler that can embed code.
   """
-  import pickle
-
   write_blob(path, CPKL_MAGIC, pickle.dumps(as_plain_tuples(state), protocol=4))
 
 

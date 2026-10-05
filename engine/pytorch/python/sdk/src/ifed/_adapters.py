@@ -25,6 +25,7 @@ from ifed._wire import (
   CPKL_MAGIC,
   IFED_MAGIC,
   ZIP_MAGIC,
+  load_python_state,
   payload_of,
   save_agent_state,
   save_python_state,
@@ -75,10 +76,7 @@ def _load_state(path, expected_cls=None):
   elif magic == IFED_MAGIC:
     loaded = torch._C._pickle_load_obj(payload_of(path, IFED_MAGIC))
   elif magic == CPKL_MAGIC:
-    import cloudpickle
-
-    # unpickling runs plan-owner code, the same trust the callbacks already carry
-    loaded = cloudpickle.loads(payload_of(path, CPKL_MAGIC))
+    loaded = load_python_state(payload_of(path, CPKL_MAGIC))
   else:
     raise ValueError(
       f"unrecognized state file format at {path}; magic={magic!r}"
