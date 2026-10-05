@@ -27,6 +27,7 @@ set -euo pipefail
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 REPO_ROOT=$(realpath "$SCRIPT_DIR/../../..")
 source "$REPO_ROOT/script/common/gcloud-account.sh"
+source "$REPO_ROOT/script/common/publish-curl.sh"
 
 NAME="pytorch-agent-bridge"
 VARIANT="cpu"
@@ -107,13 +108,13 @@ mirror_http_to_gcs() {
   fi
 }
 mirror_gcs_to_http() {
-  [[ -n "${FEDOR_PUBLISH_TOKEN:-}" ]] || { echo "Error: FEDOR_PUBLISH_TOKEN is not set" >&2; exit 1; }
+  require_publish_token || exit 1
   echo "Promoting GCS -> HTTP repo (no rebuild) ..."
   local tmp; tmp=$(mktemp -d /tmp/dep-mirror-XXXXXX)
   if gsutil -q cp "$GCS_TARBALL_URI" "$tmp/tarball" \
     && gsutil -q cp "$GCS_SHA_URI" "$tmp/sha256" \
-    && curl -Ssf -H "Authorization: Bearer $FEDOR_PUBLISH_TOKEN" "$HTTP_TARBALL_URL" -T "$tmp/tarball" \
-    && curl -Ssf -H "Authorization: Bearer $FEDOR_PUBLISH_TOKEN" "$HTTP_SHA_URL" -T "$tmp/sha256"; then
+    && publish_curl -Ssf "$HTTP_TARBALL_URL" -T "$tmp/tarball" \
+    && publish_curl -Ssf "$HTTP_SHA_URL" -T "$tmp/sha256"; then
     rm -rf "$tmp"
     echo "Mirrored: $NAME $VERSION ($PLATFORM-$VARIANT) GCS -> HTTP"
   else

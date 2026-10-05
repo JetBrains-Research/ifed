@@ -8,8 +8,16 @@ import com.fasterxml.jackson.databind.SerializationFeature
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
-import java.nio.file.attribute.PosixFilePermission
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.nio.file.attribute.AclEntry
+import java.nio.file.attribute.AclEntryPermission
+import java.nio.file.attribute.AclEntryType
+import java.nio.file.attribute.AclFileAttributeView
+import java.nio.file.attribute.PosixFileAttributeView
+import java.nio.file.attribute.PosixFilePermissions
 import java.time.Instant
 
 data class Credentials(
@@ -43,15 +51,29 @@ data class Credentials(
   }
 
   fun save(file: File) {
-    file.parentFile?.mkdirs()
-    mapper.writerWithDefaultPrettyPrinter().writeValue(file, this)
+    val target = file.toPath().toAbsolutePath()
+    Files.createDirectories(target.parent)
+    val posix = Files.getFileAttributeView(target.parent, PosixFileAttributeView::class.java) != null
+    val temporary = if (posix) {
+      Files.createTempFile(target.parent, ".credentials-", ".tmp",
+        PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
+    } else {
+      Files.createTempFile(target.parent, ".credentials-", ".tmp")
+    }
     try {
-      Files.setPosixFilePermissions(
-        file.toPath(),
-        setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE)
-      )
-    } catch (_: UnsupportedOperationException) {
-      // POSIX permissions not supported on Windows
+      if (!posix) {
+        val acl = Files.getFileAttributeView(temporary, AclFileAttributeView::class.java)
+          ?: throw IOException("Cannot restrict credential file permissions")
+        acl.acl = listOf(AclEntry.newBuilder()
+          .setType(AclEntryType.ALLOW)
+          .setPrincipal(acl.owner)
+          .setPermissions(*AclEntryPermission.entries.toTypedArray())
+          .build())
+      }
+      mapper.writerWithDefaultPrettyPrinter().writeValue(temporary.toFile(), this)
+      Files.move(temporary, target, ATOMIC_MOVE, REPLACE_EXISTING)
+    } finally {
+      Files.deleteIfExists(temporary)
     }
   }
 

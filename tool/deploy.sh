@@ -12,6 +12,7 @@ die() { cry "$*"; exit 24; }
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 REPO_ROOT=$(realpath "$SCRIPT_DIR/..")
 DIST_DIR="tool/build/dist"
+source "$REPO_ROOT/script/common/publish-curl.sh"
 
 ensure_gradle_wrapper() {
   local wrapper_jar="$REPO_ROOT/gradle/wrapper/gradle-wrapper.jar"
@@ -32,13 +33,11 @@ ensure_gradle_wrapper() {
 publish_artifact() {
   local remote_url=$1
   local artifact_path=$2
-  if [[ -z "${FEDOR_PUBLISH_TOKEN}" ]]; then
-    die "FEDOR_PUBLISH_TOKEN is not set"
-  fi
+  require_publish_token || die "Invalid publishing credentials"
 
   local attempt
   for attempt in 1 2 3; do
-    if curl -Ssif -H "Authorization: Bearer $FEDOR_PUBLISH_TOKEN" "$remote_url" -T "$artifact_path" > /dev/null 2>&1; then
+    if publish_curl -Ssif "$remote_url" -T "$artifact_path" > /dev/null 2>&1; then
       return
     fi
     if [[ $attempt -lt 3 ]]; then
