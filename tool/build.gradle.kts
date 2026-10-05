@@ -75,22 +75,17 @@ dependencies {
 }
 
 // Lay out a test-only IFED pytorch home whose executor venv points at the build venv.
-val setupPytorchTestHome by tasks.registering {
+val preparePytorchTestHome by tasks.registering {
   dependsOn(rootProject.tasks.named("setupPytorchVenv"))
   val testVenv = rootProject.layout.buildDirectory.dir("pytorch-test-venv")
   val testHome = layout.buildDirectory.dir("pytorch-test-home")
-  val pythonPackagesDir = rootProject.file("engine/pytorch/python")
-  // Bytecode caches are excluded: tests running in parallel write them under this snapshot.
-  inputs.files(rootProject.fileTree(testVenv.get().asFile) { exclude("**/__pycache__/**", "**/*.pyc") })
-  // Only the three packages installed below, sources only: dist/ is another task's output.
-  inputs.files(
-    fileTree(pythonPackagesDir) {
-      include("sdk/**", "abi/server/**", "abi/agent/**")
-      exclude("**/.venv/**", "**/build/**", "**/dist/**", "**/__pycache__/**", "**/*.egg-info/**")
-    }
-  )
-  // The symlinked interpreter, not the home directory: an output dir would walk the venv behind it.
-  outputs.file(testHome.map { it.file("env/sim/executor/venv/bin/python") })
+  inputs.property("venvPath", testVenv.map { it.asFile.absolutePath })
+  val ready = testHome.map { it.file("ready") }
+  outputs.file(ready)
+  outputs.upToDateWhen {
+    val link = testHome.get().asFile.toPath().resolve("env/sim/executor/venv")
+    Files.isSymbolicLink(link) && Files.readSymbolicLink(link) == testVenv.get().asFile.toPath().toAbsolutePath()
+  }
   doLast {
     val homeDir = testHome.get().asFile
     homeDir.mkdirs()
@@ -104,15 +99,12 @@ val setupPytorchTestHome by tasks.registering {
       venvLink.toFile().deleteRecursively()
     }
     Files.createSymbolicLink(venvLink, target)
-    val python = target.resolve("bin/python").toString()
-    val pkgDir = pythonPackagesDir.absolutePath
-    for (pkg in listOf("sdk", "abi/server", "abi/agent")) {
-      val proc = ProcessBuilder("uv", "pip", "install", "--python", python, "--no-deps", "-q", "$pkgDir/$pkg")
-        .redirectErrorStream(true).start()
-      val out = proc.inputStream.bufferedReader().readText()
-      if (proc.waitFor() != 0) error("pip install $pkg failed:\n$out")
-    }
+    ready.get().asFile.writeText(target.toString())
   }
+}
+
+tasks.register("setupPytorchTestHome") {
+  dependsOn(preparePytorchTestHome)
 }
 
 val tierNeedsVenv = extra["ifedTierNeedsVenv"] as Boolean
@@ -121,7 +113,7 @@ tasks.withType<Test> {
   maxParallelForks = 2
   if (tierNeedsVenv) {
     dependsOn(rootProject.tasks.named("setupPytorchVenv"))
-    dependsOn(setupPytorchTestHome)
+    dependsOn(preparePytorchTestHome)
     // A scaffolded task's own venv resolves `ifed-sdk` by version, which the index may not have yet.
     dependsOn(rootProject.tasks.named("buildPytorchWheels"))
     environment("UV_FIND_LINKS", rootProject.file("engine/pytorch/python/dist").absolutePath)

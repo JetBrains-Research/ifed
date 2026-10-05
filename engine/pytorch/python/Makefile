@@ -73,14 +73,12 @@ build-native:
 wheels-pure: check-torch-versions stamp-version
 	@mkdir -p $(DIST)
 	@for pkg in $(PURE_PACKAGES); do uv build $$pkg --out-dir $(DIST); done
-	@uv cache clean $(STAMPED) ifed-server-abi >/dev/null  # a rebuilt wheel keeps its version
 
 # The wheel build alone. Gradle calls this directly: it already built the native libs, and
 # build-native would shell back into gradle and deadlock on the project lock.
 wheel-agent-abi: check-torch-versions
 	@mkdir -p $(DIST)
 	uv build abi/agent --out-dir $(DIST)
-	@uv cache clean ifed-agent-abi >/dev/null  # a bridge rebuild keeps the abi version
 
 # ifed-agent-abi wheel for the host platform (the only way to produce a macOS wheel).
 wheel-native-host: stamp-version build-native

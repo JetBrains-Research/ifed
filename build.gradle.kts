@@ -20,11 +20,9 @@ tasks.register<SetupUvVenv>("setupPytorchVenv") {
   workspaceDir = layout.projectDirectory.dir("engine/pytorch/python")
   lockFile = layout.projectDirectory.file("engine/pytorch/python/uv.lock")
   allPackages.set(true)
-  // ifed-agent-abi syncs as an editable workspace member, which carries no payload and
-  // resolves the bridge from this path at import time instead.
+  localPackages.set(listOf("sdk", "abi/server", "abi/agent"))
   extraEnv.put("IFED_BRIDGE_PATH", pytorchNativeLibs.map { it.asFile.absolutePath })
-  // Simulation syncs the executor project (`requires-python == 3.13.*`) into this venv; any other
-  // minor makes uv delete and rebuild it under the running tests.
+  // Match the executor project's Python minor.
   extraEnv.put("UV_PYTHON", "3.13")
   // extraEnv tracks the path string, not the payload behind it.
   inputs.files(pytorchNativeLibs.map { it.asFileTree.matching { include("libpytorch_agent_bridge*") } })
