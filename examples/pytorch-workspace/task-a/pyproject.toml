@@ -1,7 +1,7 @@
 [project]
 name = "iris-regression"
 version = "1.0.0"
-requires-python = ">=3.10,<3.14"
+requires-python = "==3.13.*"
 dependencies = [
     "iris-shared",
     "ifed-sdk==6.0.3",

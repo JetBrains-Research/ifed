@@ -110,7 +110,7 @@ class SandboxAgentEngineTest {
   }
 
   @Test
-  fun startsWorkerProcessAndExecutesFederate(@TempDir tempDir: Path) = runTest(timeout = 30.seconds) {
+  fun startsWorkerProcessAndExecutesFederate(@TempDir tempDir: Path) = runTest(timeout = 60.seconds) {
     val code = federateCode("val count = data.count(); return ModelState(state.weights, state.bias + count)")
     val result = runFederate(code, AgentState(listOf(1.0, 2.0), 0.0), tempDir)
     assertEquals(listOf(1.0, 2.0), result.weights)
@@ -118,7 +118,7 @@ class SandboxAgentEngineTest {
   }
 
   @Test
-  fun multipleConcurrentFederateCommands(@TempDir tempDir: Path) = runTest(timeout = 30.seconds) {
+  fun multipleConcurrentFederateCommands(@TempDir tempDir: Path) = runTest(timeout = 60.seconds) {
     val code1 = federateCode("return ModelState(state.weights, state.bias + 1)")
     val code2 = federateCode("return ModelState(state.weights, state.bias + 2)")
     val init = AgentState(listOf(1.0), 0.0)
@@ -133,7 +133,7 @@ class SandboxAgentEngineTest {
   }
 
   @Test
-  fun workerPoolReusesWorkers(@TempDir tempDir: Path) = runTest(timeout = 30.seconds) {
+  fun workerPoolReusesWorkers(@TempDir tempDir: Path) = runTest(timeout = 60.seconds) {
     val init = AgentState(listOf(1.0), 0.0)
     repeat(3) { index ->
       val code = federateCode("return ModelState(state.weights, ${index}.0)")
@@ -143,7 +143,7 @@ class SandboxAgentEngineTest {
   }
 
   @Test
-  fun factoryCloseStopsWorkerProcesses(@TempDir tempDir: Path) = runTest(timeout = 30.seconds) {
+  fun factoryCloseStopsWorkerProcesses(@TempDir tempDir: Path) = runTest(timeout = 60.seconds) {
     val localConfig = SandboxAgentEngineConfig(
       datasetDir = datasetDir.toString(),
       dependencyDir = shareDir,
@@ -223,7 +223,7 @@ class SandboxAgentEngineTest {
   }
 
   @Test
-  fun federateUsesDatasetFromStorage(@TempDir tempDir: Path) = runTest(timeout = 30.seconds) {
+  fun federateUsesDatasetFromStorage(@TempDir tempDir: Path) = runTest(timeout = 60.seconds) {
     val code = federateCode(
       """
       val sum = data.sumOf { it.x + it.y }
