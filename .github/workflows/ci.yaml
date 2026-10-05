@@ -168,6 +168,10 @@ jobs:
           IFED_SKIP_INDEX_CHECKS: ${{ needs.affected.outputs.fork == 'true' && '1' || '0' }}
         run: ./script/ci/check-versions.sh "${{ needs.affected.outputs.base }}"
 
+      - name: Drop index credentials
+        if: always()
+        run: rm -f "$HOME/.netrc"
+
   native:
     name: Prepare native bridge
     needs: affected
@@ -466,6 +470,10 @@ jobs:
           path: ${{ runner.temp }}/ifed-example-*.log
           if-no-files-found: ignore
           retention-days: 14
+
+      - name: Drop index credentials
+        if: always()
+        run: rm -f "$HOME/.netrc"
 
   ci-ok:
     name: CI OK

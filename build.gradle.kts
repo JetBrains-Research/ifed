@@ -153,7 +153,7 @@ val deployables = listOf(
       "agent/hive/helm",
       "agent/hive/stgn",
       "agent/hive/prod",
-      "engine/pytorch/python/diag-task",
+      "engine/pytorch/python/diag-task/plan.py",
     ),
     stgn = "agent/hive/stgn/upgrade.sh",
     prod = "agent/hive/prod/upgrade.sh",
@@ -231,7 +231,7 @@ val deployables = listOf(
     name = "agent-sdk",
     kind = "maven-lib",
     entry = listOf(":agent:factory"),
-    extraPaths = listOf("agent/deploy.sh", "engine/pytorch/python/diag-task"),
+    extraPaths = listOf("agent/deploy.sh", "engine/pytorch/python/diag-task/plan.py"),
     versionFile = "agent/VERSION",
     versionFormat = "plain",
     artifactUrl = "https://packages.jetbrains.team/maven/p/ij/intellij-dependencies/" +

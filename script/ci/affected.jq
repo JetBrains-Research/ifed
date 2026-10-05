@@ -79,8 +79,8 @@ split("\n") | map(select(length > 0)) as $changed
   huge_needed: (($changed | length) == 0 or any($changed[]; owesAll(.) or owesHugeOnly(.))),
   sdk_needed: (($changed | length) == 0 or any($changed[]; hits(.; $sdkRelevant))),
   bumps: rows($affected),
-  # An ignore entry wins over the Gradle graph, so one covering a shipping module is a bug.
-  shadowed: [ $changed[] | . as $f | select(hits($f; $ignored) and shipped($f; $dirs; $modules)) ],
+  # Ignoring a shipped or explicitly claimed path hides a deployment change.
+  shadowed: [ $changed[] | . as $f | select(hits($f; $ignored) and (marks($f) | length > 0)) ],
   unowned: [ $files[]
              | . as $f
              | select(

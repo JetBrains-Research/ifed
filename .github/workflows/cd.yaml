@@ -161,6 +161,10 @@ jobs:
           IFED_DEPLOYABLES_JSON: build/ci/deployables.json  # already dumped by `affected`
         run: ./script/ci/check-versions.sh "${{ needs.affected.outputs.base }}"
 
+      - name: Drop index credentials
+        if: always()
+        run: rm -f "$HOME/.netrc"
+
   bridge-macos:
     name: Bridge (macOS)
     # No status function: the default "every need succeeded" is the gate we want here.

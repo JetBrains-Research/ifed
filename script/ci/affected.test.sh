@@ -392,11 +392,11 @@ check "a README inside a module still marks it" \
   '[.affected, .unowned]' \
   '[["tool"],[]]'
 
-# A task dir outside the Gradle graph, claimed wholesale, holding a pin the stamper rewrites.
+# Only the diagnostic plan source ships; its standalone project pin does not.
 DIAG_FIXTURE="$TMP_DIR/diag.json"
 jq '.deployables["agent-sdk"] = {
       "kind": "maven-lib", "modules": [],
-      "extraPaths": ["engine/pytorch/python/diag-task"],
+      "extraPaths": ["engine/pytorch/python/diag-task/plan.py"],
       "stgn": null, "prod": null,
       "versionFile": "agent/VERSION", "versionFormat": "plain"
     }' "$FIXTURE" > "$DIAG_FIXTURE"
@@ -406,6 +406,20 @@ check "a plan source under a claimed task dir obliges a bump" \
   '[.affected, .bumps]' \
   '[["agent-sdk"],[{"name":"agent-sdk","file":"agent/VERSION","format":"plain"}]]' \
   "$DIAG_FIXTURE"
+
+jq '.deployables["agent-sdk"].extraPaths = ["engine/pytorch/python/diag-task"]' \
+  "$DIAG_FIXTURE" > "$TMP_DIR/ignored-claim.json"
+check_fails "an ignored extraPaths claim is fatal" \
+  'engine/pytorch/python/diag-task/pyproject.toml' \
+  "$TMP_DIR/ignored-claim.json" \
+  'overrules the dependency graph' 'engine/pytorch/python/diag-task/pyproject.toml'
+
+jq '.deployables["agent-sdk"].versionFile = "engine/pytorch/python/diag-task/pyproject.toml"' \
+  "$DIAG_FIXTURE" > "$TMP_DIR/ignored-version.json"
+check_fails "an ignored versionFile claim is fatal" \
+  'engine/pytorch/python/diag-task/pyproject.toml' \
+  "$TMP_DIR/ignored-version.json" \
+  'overrules the dependency graph' 'engine/pytorch/python/diag-task/pyproject.toml'
 
 check "the stamped pin beside it obliges none" \
   'engine/pytorch/python/diag-task/pyproject.toml' \

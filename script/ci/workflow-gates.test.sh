@@ -322,6 +322,15 @@ assert_required_check_name() {
 
 assert_prod_gate() { q "$1" "$TMP_DIR/prod-gate.jq"; }
 
+assert_index_credentials_dropped() {
+  jq -r '.jobs | to_entries[] | .key as $job | (.value.steps // []) as $steps
+    | range(0; $steps | length) as $writer
+    | select(($steps[$writer].run // "") | contains("> \"$HOME/.netrc\""))
+    | select(any($steps[($writer + 1):][];
+        .["if"] == "always()" and ((.run // "") | contains("rm -f \"$HOME/.netrc\""))) | not)
+    | $job + ": index credentials have no unconditional cleanup after the writer"' "$1"
+}
+
 # Prod must promote the exact version stgn published, never the channel pointer - which by then
 # may name something this run never verified. The call lives in the prod upgrade script now.
 assert_promote_names_version() {
@@ -645,6 +654,16 @@ assert_step_scripts_runnable() {
 # ---------------------------------------------------------------------------
 
 check "every prod job is gated on verify-stgn success" assert_prod_gate "$CD_JSON"
+check "ci: every index credential writer cleans up" assert_index_credentials_dropped "$CI_JSON"
+check "cd: every index credential writer cleans up" assert_index_credentials_dropped "$CD_JSON"
+jq '.jobs.versions.steps |= map(select(.name != "Drop index credentials"))' \
+  "$CI_JSON" > "$TMP_DIR/credentials-not-dropped.json"
+check_detects "missing credential cleanup is detected" \
+  assert_index_credentials_dropped "$TMP_DIR/credentials-not-dropped.json"
+jq '(.jobs.versions.steps[] | select(.name == "Drop index credentials") | .["if"]) = "success()"' \
+  "$CD_JSON" > "$TMP_DIR/credentials-success-only.json"
+check_detects "success-only credential cleanup is detected" \
+  assert_index_credentials_dropped "$TMP_DIR/credentials-success-only.json"
 check "every shipping job is gated on the version check" assert_version_gate "$CD_JSON"
 check "verify-stgn observes a failure of every stgn job" assert_verify_observes_stgn "$CD_JSON"
 check "verify-stgn lists the publish and deploy jobs in needs" assert_verify_lists_stgn "$CD_JSON"
