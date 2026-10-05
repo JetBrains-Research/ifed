@@ -4,7 +4,7 @@
 
 Run a small classifier locally, inspect its training metrics, and save the model weights. You need no account or running server.
 
-> This guide targets SDK 6.0.3, which is not yet published. For this checkout, complete the [local SDK setup](../../dev/pytorch-local-sdk.md) first, then continue at **Create and run** below.
+> This guide targets SDK 6.0.4, which is not yet published. For this checkout, complete the [local SDK setup](../../dev/pytorch-local-sdk.md) first, then continue at **Create and run** below.
 
 ## Install
 

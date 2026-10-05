@@ -3,7 +3,7 @@ name = "iris-shared"
 version = "0.1.0"
 requires-python = "==3.13.*"
 dependencies = [
-    "ifed-sdk==6.0.3",
+    "ifed-sdk==6.0.4",
 ]
 
 [tool.setuptools.packages.find]
