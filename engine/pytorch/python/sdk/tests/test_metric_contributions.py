@@ -192,6 +192,30 @@ def _agent(value, edges=(0.0, 10.0, 20.0), key="after_train_age"):
   )
 
 
+@pytest.mark.parametrize("build,strategy", [
+  ("train", ifed.FedAvg), ("train", ifed.FedSgd),
+  ("train", ifed.MetricAgg), ("evaluate", ifed.MetricAgg),
+])
+def test_built_plans_skip_inflated_metric_weights_with_the_entire_agent_result(build, strategy):
+  kwargs = dict(net=ContributionNet(), source=HistogramRows, target="label",
+                metrics=CustomHistogramMetrics().register(avg=["score"]), strategy=strategy())
+  plan = (ifed.build_train(loss=ifed.Loss.cross_entropy, **kwargs) if build == "train"
+          else ifed.build_evaluate(evaluate=scores, **kwargs))
+  good = _agent(2)
+  bad = _agent(100)
+  bad = bad._replace(metrics=bad.metrics._replace(avg_weights={"score_avg": 1e300}))
+  agents = [good, bad]
+  if build == "evaluate":
+    agents = [state._replace(params={}) for state in agents]
+  with pytest.warns(RuntimeWarning, match="1: .*avg weight.*median.*score_avg") as reported:
+    result = plan.aggregate(agents)
+  assert len(reported) == 1
+  assert result.metrics.scalars == {"n": 2.0, "score": 2.0}
+  assert result.metrics.histograms == {"after_train_age": [2.0, 4.0]}
+  if result.params:
+    assert result.params["w"].item() == 2.0
+
+
 def _scalar_agent(value, key):
   return _agent(value)._replace(metrics=ifed.MetricsBundle(
     scalars={"n_sum": float(value), key: float(value)}, histograms={},

@@ -855,8 +855,7 @@ def _require_uniform_keys(key_sets: list[set[str]], section: str) -> set[str]:
 
 def _pooled_avg(key: str, metrics_list: list[MetricsBundle]) -> float:
   # A bundle shipping no weight for the key votes with 1.0, which is the equal-weight mean.
-  total = 0.0
-  weighted = 0.0
+  weights = []
   for i, m in enumerate(metrics_list):
     weight = (m.avg_weights or {}).get(key, 1.0)
     if not math.isfinite(weight) or weight < 0.0:
@@ -864,11 +863,30 @@ def _pooled_avg(key: str, metrics_list: list[MetricsBundle]) -> float:
         f"Agent bundle {i} reported a non-finite or negative avg weight {weight} "
         f"for '{key[:_MAX_KEY_CHARS]}'"
       )
-    total += weight
-    weighted += m.scalars[key] * weight
-  if total == 0.0:
+    weights.append(weight)
+  largest = max(weights, default=0.0)
+  if largest == 0.0:
     return 0.0
-  return weighted / total
+  scaled = [weight / largest for weight in weights]
+  total = math.fsum(scaled)
+  return math.fsum(m.scalars[key] * (weight / total)
+                   for m, weight in zip(metrics_list, scaled) if weight > 0.0)
+
+
+def _metric_weight_outliers(metrics_list: list[MetricsBundle], candidates: list[int]) -> dict[int, str]:
+  keys = sorted({key for i in candidates for key in metrics_list[i].scalars if key.endswith("_avg")})
+  skipped: dict[int, str] = {}
+  for key in keys:
+    weights = {
+      i: (metrics_list[i].avg_weights or {}).get(key, 1.0)
+      for i in candidates if key in metrics_list[i].scalars
+    }
+    cap = _weight_cap([weight for weight in weights.values() if math.isfinite(weight) and weight > 0.0])
+    for i, weight in weights.items():
+      if math.isfinite(weight) and weight > cap:
+        skipped.setdefault(i, f"has an avg weight far over the round's median "
+                              f"for '{key[:_MAX_KEY_CHARS]}' ({weight} over {cap})")
+  return skipped
 
 
 def _histogram_problem(bundle: MetricsBundle, expected: Optional[dict] = None) -> Optional[str]:
@@ -930,6 +948,7 @@ def _metric_contributors(metrics_list: list[MetricsBundle], who: str, metric_sch
   """One agent's metrics must not fail the round either, so its whole result is skipped."""
   skipped: Dict[int, str] = {}
   groups: Dict[tuple, List[int]] = {}
+  candidates: list[int] = []
   for i, metrics in enumerate(metrics_list):
     weights = metrics.avg_weights or {}
     bad = {k: w for k, w in weights.items() if not math.isfinite(w) or w < 0.0}
@@ -956,7 +975,12 @@ def _metric_contributors(metrics_list: list[MetricsBundle], who: str, metric_sch
     elif schema_problem:
       skipped[i] = schema_problem
     else:
-      groups.setdefault(_bundle_keys(metrics), []).append(i)
+      candidates.append(i)
+
+  skipped.update(_metric_weight_outliers(metrics_list, candidates))
+  for i in candidates:
+    if i not in skipped:
+      groups.setdefault(_bundle_keys(metrics_list[i]), []).append(i)
 
   ranked = sorted(groups.values(), key=len, reverse=True)
   if len(ranked) > 1 and len(ranked[0]) == len(ranked[1]):
@@ -1008,6 +1032,8 @@ def aggregate_metrics(
   _require_uniform_keys([set(m.histograms.keys()) for m in metrics_list], "histogram")
   total = len(metrics_list)
   kept, skipped = _histogram_contributors(metrics_list)
+  skipped.update(_metric_weight_outliers(metrics_list, kept))
+  kept = [i for i in kept if i not in skipped]
   if skipped:
     _report_skips("aggregate_metrics", total, kept, skipped, stacklevel=3)
   bundle, weights = _reduce_metrics([metrics_list[i] for i in kept])

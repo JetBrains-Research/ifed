@@ -378,6 +378,10 @@ def aggregate_metrics(
   ``_avg`` pools as ``sum(value * weight) / sum(weight)`` over the bundles'
   ``avg_weights``; a bundle with no weight for a key counts as weight ``1.0``.
   A non-finite or negative weight raises ``ValueError`` naming the bundle index.
+  For each averaged metric, weights above a million times the lower median of
+  positive weights skip the entire bundle with a ``RuntimeWarning``; its returned
+  row weight is zero. Zero weights do not set the threshold. No survivors raises
+  ``ValueError``. Large valid weights are normalized before pooling.
   Strips suffixes from result keys. Histograms sum element-wise across agents
   (raising ``ValueError`` on mismatched lengths).
 
