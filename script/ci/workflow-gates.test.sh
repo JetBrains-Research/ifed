@@ -322,6 +322,13 @@ assert_required_check_name() {
 
 assert_prod_gate() { q "$1" "$TMP_DIR/prod-gate.jq"; }
 
+assert_actions_pinned() {
+  jq -r '.. | objects | .uses? // empty
+    | select(startswith("./") | not)
+    | select(test("^[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}$") | not)
+    | "external action is not pinned to a commit: " + .' "$1"
+}
+
 assert_index_credentials_dropped() {
   jq -r '.jobs | to_entries[] | .key as $job | (.value.steps // []) as $steps
     | range(0; $steps | length) as $writer
@@ -654,6 +661,14 @@ assert_step_scripts_runnable() {
 # ---------------------------------------------------------------------------
 
 check "every prod job is gated on verify-stgn success" assert_prod_gate "$CD_JSON"
+for workflow in "$ROOT"/.github/workflows/*.{yaml,yml} "$ROOT"/.github/actions/*/action.{yaml,yml}; do
+  [[ -f "$workflow" ]] || continue
+  to_json "$workflow" "$TMP_DIR/actions.json"
+  check "external actions are pinned: ${workflow#$ROOT/}" assert_actions_pinned "$TMP_DIR/actions.json"
+done
+jq '.jobs.versions.steps[0].uses = "actions/checkout@v4"' \
+  "$CI_JSON" > "$TMP_DIR/mutable-action.json"
+check_detects "mutable action tags are detected" assert_actions_pinned "$TMP_DIR/mutable-action.json"
 check "ci: every index credential writer cleans up" assert_index_credentials_dropped "$CI_JSON"
 check "cd: every index credential writer cleans up" assert_index_credentials_dropped "$CD_JSON"
 jq '.jobs.versions.steps |= map(select(.name != "Drop index credentials"))' \
