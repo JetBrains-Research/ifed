@@ -32,6 +32,10 @@ split("\n") | map(select(length > 0)) as $changed
       )
     | .key
   ] as $affected
+# A Maven version-file change explicitly requests publication.
+| ([ $affected[] | . as $name | $deployables[$name] as $dep
+     | select($dep.kind != "maven-lib" or ($files | index($dep.versionFile)) != null)
+   ]) as $releases
 | def kinds($of; $ks): [ $of[] | . as $n | select($deployables[$n].kind | IN($ks[])) ] | sort;
   def rows($of): [ $deployables
                    | to_entries[]
@@ -67,7 +71,7 @@ split("\n") | map(select(length > 0)) as $changed
   deploy: ([ $deployables | to_entries[] | . as $e
              | select((($affected | index($e.key)) != null) and $e.value.stgn != null)
              | $e.key ] | sort),
-  libs: kinds($affected; ["maven-lib", "py-lib"]),
+  libs: kinds($releases; ["maven-lib", "py-lib"]),
   tool: (kinds($affected; ["cli"]) | length > 0),
   bridge: (kinds($affected; ["native-dep"]) | length > 0),
   wheels: ((kinds($affected; ["py-lib"]) | length > 0) or ($affected | index("pytorch-agent-bridge") != null)),
@@ -78,7 +82,7 @@ split("\n") | map(select(length > 0)) as $changed
   tests_needed: (($changed | length) == 0 or any($changed[]; owesAll(.))),
   huge_needed: (($changed | length) == 0 or any($changed[]; owesAll(.) or owesHugeOnly(.))),
   sdk_needed: (($changed | length) == 0 or any($changed[]; hits(.; $sdkRelevant))),
-  bumps: rows($affected),
+  bumps: rows($releases),
   # Ignoring a shipped or explicitly claimed path hides a deployment change.
   shadowed: [ $changed[] | . as $f | select(hits($f; $ignored) and (marks($f) | length > 0)) ],
   unowned: [ $files[]

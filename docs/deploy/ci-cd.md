@@ -435,9 +435,8 @@ either the script or the manifest shape.
 
 `script/ci/check-versions.sh <base-sha>` fails the PR when:
 
-- a deployable with a `versionFile` (`agent/VERSION`, `engine/pytorch/python/VERSION`, both
-  `abi/*/pyproject.toml`) that a named path reached is not **strictly greater** than at the base
-  commit;
+- a release candidate's `versionFile` (`agent/VERSION`, `engine/pytorch/python/VERSION`, both
+  `abi/*/pyproject.toml`) is not **strictly greater** than at the base commit;
 - `:engine:pytorch:agent:checkBridgeAbiLock` is stale (bridge sources changed under an unchanged
   `ifed-agent-abi` version). `updateBridgeAbiLock` refuses to record a changed hash under the
   same ABI version; bump `project.version` in `abi/agent/pyproject.toml` first;
@@ -446,26 +445,26 @@ either the script or the manifest shape.
 - `make -C engine/pytorch/python stamp-version` changes tracked files (unstamped `==` pins);
 - a committed `uv.lock` no longer resolves.
 
-Reusing a published version can overwrite wheel hashes or fail Maven publication. The gate
-requires a version bump and checks Maven artifact URLs before publication. Fork PRs skip registry
-and lock-resolution checks with `IFED_SKIP_INDEX_CHECKS=1`.
+Reusing a published version can overwrite wheel hashes or fail Maven publication. Maven releases
+are requested by changing the library's version file. SDK source, build, and test edits still
+trigger their build/test gates, but do not request publication or require a version bump by
+themselves. A requested release must increase the version and pass the Maven artifact URL check.
+Fork PRs skip registry and lock-resolution checks with `IFED_SKIP_INDEX_CHECKS=1`.
 
-Every output is keyed on the same set — the deployables a **named path** reached, through a
-module in their Gradle closure, an `extraPath`, or their `versionFile`. With the fan-out gone
-there is no second, wider set to keep them apart from.
+Deployment and test outputs follow the deployables a **named path** reached through a module in
+their Gradle closure, an `extraPath`, or their `versionFile`. Publication outputs use that set
+with Maven libraries removed unless their version file changed. Python publication is unchanged.
 
 | Field | Means | Used by |
 |-------|-------|---------|
 | `.affected` | every deployable the change reaches, Gradle dependents included | `.any`, the step summary |
 | `.deploy` | those of them that declare an `upgrade.sh` pair: the services and the CLI | `deploy-stgn`, `promote-prod` |
-| `.bumps` | those of them that carry a `versionFile` | the bump gate |
-| `.libs` | the maven and py libraries in that set | `publish-libs` |
+| `.bumps` | affected versioned deployables, with Maven releases explicitly requested | the bump gate |
+| `.libs` | affected Python libraries and explicitly requested Maven releases | `publish-libs` |
 | `.wheels` | true when that set holds a py-lib | `wheels-macos`, `wheels-linux` |
 
-That a set is narrow matters most for `.libs`: a Maven publish overwrites whatever version
-`agent/VERSION` names, so a wider `.libs` would let an unrelated edit republish a different
-`agent-sdk` jar under an unchanged version while the bump gate, reading the same set, correctly
-stays silent.
+`.libs` and `.bumps` use the same release set, so an SDK edit without a version-file change cannot
+republish the existing Maven version while bypassing the bump gate.
 
 `IFED_SKIP_INDEX_CHECKS=1` drops the lock check for runs without index credentials (fork PRs).
 

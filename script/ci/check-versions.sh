@@ -42,7 +42,7 @@ affected=$("$SCRIPT_DIR/affected.sh" "$base")
 # .bumps, not .affected: a global path fans out to everything but obliges no version.
 rows=$(jq -r '.bumps[] | [.name, .file, .format, (.artifactUrl // "")] | @tsv' <<< "$affected")
 if [[ -z "$rows" ]]; then
-  echo "  no deployable a named path reached carries a version file"
+  echo "  no release candidate carries a version file"
 else
   while IFS=$'\t' read -r name file format artifact_url; do
     [[ -n "$name" ]] || continue

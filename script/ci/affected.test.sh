@@ -401,11 +401,29 @@ jq '.deployables["agent-sdk"] = {
       "versionFile": "agent/VERSION", "versionFormat": "plain"
     }' "$FIXTURE" > "$DIAG_FIXTURE"
 
-check "a plan source under a claimed task dir obliges a bump" \
+check "a plan source marks the SDK without requesting a Maven release" \
   'engine/pytorch/python/diag-task/plan.py' \
-  '[.affected, .bumps]' \
+  '[.affected, .libs, .bumps, .tests_needed]' \
+  '[["agent-sdk"],[],[],true]' \
+  "$DIAG_FIXTURE"
+
+check "changing the Maven version file requests publication and a bump" \
+  $'engine/pytorch/python/diag-task/plan.py\nagent/VERSION' \
+  '[.libs, .bumps]' \
   '[["agent-sdk"],[{"name":"agent-sdk","file":"agent/VERSION","format":"plain"}]]' \
   "$DIAG_FIXTURE"
+
+jq '.deployables["agent-sdk"].modules = ["engine/pytorch/agent"]' \
+  "$DIAG_FIXTURE" > "$TMP_DIR/maven-module.json"
+for path in src/test/kotlin/WorkerTest.kt build.gradle.kts src/main/kotlin/Worker.kt; do
+  needs_tests=true
+  if [[ "$path" == build.gradle.kts ]]; then needs_tests=false; fi
+  check "SDK module edits retain build/test gates without implicit publication: $path" \
+    "engine/pytorch/agent/$path" \
+    '[.affected, .libs, .bumps, .build_needed, .tests_needed]' \
+    "[[\"agent-sdk\",\"tool\"],[],[],true,$needs_tests]" \
+    "$TMP_DIR/maven-module.json"
+done
 
 jq '.deployables["agent-sdk"].extraPaths = ["engine/pytorch/python/diag-task"]' \
   "$DIAG_FIXTURE" > "$TMP_DIR/ignored-claim.json"
@@ -430,7 +448,7 @@ check "the stamped pin beside it obliges none" \
 jq '.deployables["agent-sdk"].artifactUrl = "https://registry.invalid/{version}/sdk.jar"' \
   "$DIAG_FIXTURE" > "$TMP_DIR/publication.json"
 check "Maven bump rows retain the publication URL template" \
-  'engine/pytorch/python/diag-task/plan.py' \
+  'agent/VERSION' \
   '.bumps[0].artifactUrl' \
   '"https://registry.invalid/{version}/sdk.jar"' \
   "$TMP_DIR/publication.json"

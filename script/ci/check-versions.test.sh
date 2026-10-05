@@ -286,23 +286,28 @@ check_gate "a bumped plain VERSION passes" \
   "$BASE" 'libplain/src.txt' 0 \
   'lib-plain: 1.0.0 -> 1.0.1'
 
+export IFED_TEST_REGISTRY_EXIT=7
+check_gate "Maven source edits without a release do not require a bump or registry access" \
+  "$BASE" 'libmaven/src.txt' 0 'no release candidate carries a version file'
+unset IFED_TEST_REGISTRY_EXIT
+
 check_gate "an unpublished Maven version passes" \
-  "$BASE" 'libmaven/src.txt' 0 'lib-maven: 1.0.0 -> 1.0.1'
+  "$BASE" $'libmaven/src.txt\nlibmaven/VERSION' 0 'lib-maven: 1.0.0 -> 1.0.1'
 
 export IFED_TEST_REGISTRY_STATUS=200
 check_gate_fails "an already-published Maven version fails despite the bump" \
-  "$BASE" 'libmaven/src.txt' 0 'already published'
+  "$BASE" $'libmaven/src.txt\nlibmaven/VERSION' 0 'already published'
 check_gate "fork checks skip registry access" \
-  "$BASE" 'libmaven/src.txt' 1 'lib-maven: 1.0.0 -> 1.0.1'
+  "$BASE" $'libmaven/src.txt\nlibmaven/VERSION' 1 'lib-maven: 1.0.0 -> 1.0.1'
 
 for status in 401 403 500; do
   export IFED_TEST_REGISTRY_STATUS=$status
   check_gate_fails "registry HTTP $status cannot count as an unpublished version" \
-    "$BASE" 'libmaven/src.txt' 0 "registry returned HTTP $status"
+    "$BASE" $'libmaven/src.txt\nlibmaven/VERSION' 0 "registry returned HTTP $status"
 done
 export IFED_TEST_REGISTRY_EXIT=7
 check_gate_fails "a registry network failure cannot count as an unpublished version" \
-  "$BASE" 'libmaven/src.txt' 0 'registry request failed'
+  "$BASE" $'libmaven/src.txt\nlibmaven/VERSION' 0 'registry request failed'
 unset IFED_TEST_REGISTRY_STATUS IFED_TEST_REGISTRY_EXIT
 
 check_gate "a bumped pyproject with a multi-digit segment passes" \
@@ -319,7 +324,7 @@ check_gate_fails "a pyproject is compared on project.version, not a decoy table"
 
 check_gate "a deployable with no version file passes" \
   "$BASE" 'svc/main.kt' 0 \
-  'no deployable a named path reached carries a version file'
+  'no release candidate carries a version file'
 
 check_gate "a version file absent at base passes as new" \
   "$BASE" 'libnew/src.txt' 0 \
