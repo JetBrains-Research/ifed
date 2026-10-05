@@ -121,5 +121,5 @@ def test_no_surviving_metric_contributions_fails_instead_of_returning_an_empty_a
     ifed.MetricsBundle({"acc_avg": 0.0, "loss_avg": 4.0}, {},
                        avg_weights={"acc_avg": 1.0, "loss_avg": 1e300}),
   ]
-  with pytest.raises(ValueError, match="all 2.*skipped.*avg weight"):
+  with pytest.raises(ValueError, match="no agent metrics.*pool.*avg weight"):
     ifed.aggregate_metrics(bundles)

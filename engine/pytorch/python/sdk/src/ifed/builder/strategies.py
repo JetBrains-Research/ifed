@@ -142,8 +142,10 @@ class FedAvg:
   An agent result the round cannot use is skipped with a warning rather than failing the
   round: no params at all or an empty params dict, a nan or inf in parameters or metric values,
   a parameter schema or metric keys the majority disagrees with, invalid or mismatched
-  histogram boundaries, a row count it cannot weight by,
-  or a row count a millionfold over the round's own median. Skipping is all or nothing -- a
+  histogram boundaries, undeclared metric names or invalid metadata references,
+  a row count it cannot weight by, or a row or metric weight a millionfold over the
+  round's own median. Equally large metric schema groups pool compatible shared metrics
+  and warn about omitted keys without skipping their agents. Skipping is all or nothing -- a
   skipped agent's metrics stay out of the round's bundle too, so the reported ``n`` counts
   the rows that shaped the model. Past ``max_skipped`` of the round, and on a round where
   nothing is usable, it fails instead.

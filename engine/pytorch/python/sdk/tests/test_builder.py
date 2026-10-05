@@ -1609,10 +1609,11 @@ def test_fedavg_skips_an_agent_reporting_an_avg_weight_that_cannot_pool():
   assert float(out.params["w"]) == pytest.approx(1.0)
 
 
-def test_fedavg_leaves_a_two_way_metric_split_to_the_bundle_check():
-  # two agents, two schemas: no majority, so the precise ragged-key error stands
-  with pytest.raises(ValueError, match="key sets differ"):
-    FedAvg().aggregate([_bundled(1.0, {"n_sum": 1.0}), _bundled(3.0, {"n_sum": 1.0, "x_sum": 1.0})], agent_schema=ifed.AgentSchema(AgentState))
+def test_fedavg_pools_shared_metrics_in_a_two_way_metric_split():
+  with pytest.warns(RuntimeWarning, match="omitted.*x_sum"):
+    result = FedAvg().aggregate([_bundled(1.0, {"n_sum": 1.0}), _bundled(3.0, {"n_sum": 1.0, "x_sum": 1.0})], agent_schema=ifed.AgentSchema(AgentState))
+  assert result.metrics.scalars == {"n": 2.0}
+  assert result.params["w"].item() == 2.0
 
 
 @pytest.mark.parametrize("strategy", [MetricAgg, FedAvg, FedSgd])
@@ -1984,9 +1985,12 @@ def test_metric_agg_invalid_counts_do_not_break_a_tie_between_valid_schemas():
     _bundled(1.0, {"n_sum": 10.0, "other_avg": 9.0}),
     _bundled(1.0, {"n_sum": float("nan"), "other_avg": 9.0}),
   ]
-  with pytest.warns(RuntimeWarning, match="not finite"):
-    with pytest.raises(ValueError, match="key sets differ"):
-      MetricAgg(max_skipped=1.0).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
+  with pytest.warns(RuntimeWarning) as reported:
+    result = MetricAgg(max_skipped=1.0).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
+  assert len(reported) == 2
+  assert "not finite" in str(reported[0].message)
+  assert "omitted" in str(reported[1].message)
+  assert result.metrics.scalars == {"n": 20.0}
 
 
 def test_metric_agg_invalid_counts_still_count_toward_the_skip_budget():

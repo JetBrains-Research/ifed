@@ -175,7 +175,7 @@ def test_builder_uses_custom_metric_schema():
 
 
 def _plan(strategy, edges=(0.0, 10.0, 20.0), metrics=None):
-  metrics = metrics if metrics is not None else ifed.Metrics().register(histogram={"age": list(edges)})
+  metrics = metrics if metrics is not None else ifed.Metrics().register(avg=["score"], histogram={"age": list(edges)})
   return ifed.build_train(net=ContributionNet(), source=HistogramRows, target="label",
                           loss=ifed.Loss.cross_entropy, metrics=metrics, strategy=strategy)
 
@@ -259,6 +259,7 @@ def test_declared_scalar_without_a_reduction_suffix_is_rejected(key):
 def test_scalar_and_histogram_cannot_replace_each_other(as_histogram):
   metrics = ifed.Metrics().register(histogram={"accuracy": [0.0, 1.0, 2.0]}) if as_histogram else ifed.Metrics().register(avg=["accuracy"])
   histogram = _agent(2, (0.0, 1.0, 2.0), "accuracy")
+  histogram = histogram._replace(metrics=histogram.metrics._replace(scalars={"n_sum": 2.0}, avg_weights={}))
   scalar = _scalar_agent(2, "accuracy_avg")
   good, bad = (histogram, scalar) if as_histogram else (scalar, histogram)
   with pytest.warns(RuntimeWarning, match="declared scalar|reduction different from the plan"):
@@ -371,7 +372,7 @@ def test_reusing_a_strategy_does_not_overwrite_an_earlier_plans_boundaries():
 def test_standalone_pooling_skips_a_boundary_outlier_without_reordering_weights(order):
   agents = [_agent(2), _agent(4), _agent(100, (0.0, 50.0, 100.0))]
   agents = [agents[i] for i in order]
-  with pytest.warns(RuntimeWarning, match="histogram boundaries.*majority"):
+  with pytest.warns(RuntimeWarning, match="majority.*histogram boundaries"):
     bundle, weights = ifed.aggregate_metrics([state.metrics for state in agents])
   assert weights == [0.0 if i == 2 else float((i + 1) * 2) for i in order]
   assert bundle.histograms == {"after_train_age": [6.0, 12.0]}
@@ -391,21 +392,29 @@ def test_strategies_without_a_plan_reference_skip_the_boundary_minority(strategy
   assert result.metrics.scalars["n"] == 4.0
 
 
-def test_without_a_plan_reference_an_even_split_is_ambiguous():
-  with pytest.raises(ValueError, match="boundaries differ.*no majority"):
-    ifed.aggregate_metrics([_agent(2).metrics, _agent(100, (0.0, 50.0, 100.0)).metrics])
+def test_without_a_plan_reference_an_even_split_omits_the_ambiguous_histogram():
+  with pytest.warns(RuntimeWarning, match="omitted.*after_train_age"):
+    bundle, weights = ifed.aggregate_metrics([_agent(2).metrics, _agent(100, (0.0, 50.0, 100.0)).metrics])
+  assert bundle.histograms == {}
+  assert bundle.histogram_edges == {}
+  assert bundle.scalars["n"] == 102.0
+  assert weights == [2.0, 100.0]
 
 
 @pytest.mark.parametrize("strategy", [ifed.FedAvg, ifed.FedSgd])
 @pytest.mark.parametrize("rejection", ["rows", "params"])
-def test_later_rejections_cannot_resolve_an_ambiguous_histogram_split(strategy, rejection):
+def test_later_rejections_leave_ambiguous_histograms_out_of_the_shared_metrics(strategy, rejection):
   invalid = _agent(0 if rejection == "rows" else 100, (0.0, 50.0, 100.0))
   if rejection == "params":
     invalid = invalid._replace(params={"w": torch.tensor([float("nan")])})
-  with pytest.raises(ValueError, match="boundaries differ.*no majority"):
-    strategy(max_skipped=1.0).aggregate([
+  with pytest.warns(RuntimeWarning) as reported:
+    result = strategy(max_skipped=1.0).aggregate([
       _agent(2), _agent(2), _agent(100, (0.0, 50.0, 100.0)), invalid,
     ], agent_schema=ifed.AgentSchema(ifed.AgentState))
+  assert any("omitted" in str(w.message) for w in reported)
+  assert result.metrics.histograms == {}
+  assert result.metrics.histogram_edges == {}
+  assert result.metrics.scalars["n"] == 104.0
 
 
 @pytest.mark.parametrize("strategy", [ifed.FedAvg, ifed.FedSgd, ifed.MetricAgg])
@@ -423,7 +432,7 @@ def test_axis_free_histograms_still_pool():
 
 def test_axis_free_registration_rejects_incoming_boundaries():
   plan = ifed.build_evaluate(net=torch.nn.Linear(1, 2), source=HistogramRows, target="label",
-                             evaluate=scores, metrics=ifed.Metrics().register(histogram=["age"]))
+                             evaluate=scores, metrics=ifed.Metrics().register(avg=["score"], histogram=["age"]))
   with pytest.warns(RuntimeWarning, match="different from the plan"):
     result = plan.aggregate([_agent(2, None)._replace(params={}), _agent(100)._replace(params={})])
   assert result.metrics.scalars["n"] == 2.0
@@ -442,7 +451,7 @@ def test_skipped_metrics_cannot_vote_in_the_parameter_schema():
   assert params["w"].item() == 2.0
 
 
-@pytest.mark.parametrize("invalid", ["scalar", "histogram", "parameter"])
+@pytest.mark.parametrize("invalid", ["scalar", "histogram", "parameter", "undeclared_scalar", "undeclared_histogram"])
 def test_compiled_server_callback_keeps_the_agent_schema(tmp_path, invalid):
   metrics = ifed.Metrics().register(avg=["score"], histogram={"age": [0.0, 10.0, 20.0]})
   plan = _plan(ifed.FedAvg(), metrics=metrics)
@@ -456,6 +465,10 @@ def test_compiled_server_callback_keeps_the_agent_schema(tmp_path, invalid):
     "scalar": bad._replace(metrics=bad.metrics._replace(scalars={"n_sum": 100.0, "score_sum": 100.0})),
     "histogram": _agent(100, (0.0, 50.0, 100.0)),
     "parameter": bad._replace(params={"wrong": torch.ones(2)}),
+    "undeclared_scalar": bad._replace(metrics=bad.metrics._replace(
+      scalars={**bad.metrics.scalars, "injected_sum": 1.0})),
+    "undeclared_histogram": bad._replace(metrics=bad.metrics._replace(
+      histograms={**bad.metrics.histograms, "injected": [1.0]})),
   }[invalid]
   for index, state in enumerate([bad, _agent(2)]):
     path = str(tmp_path / f"agent-{index}.state")
@@ -467,7 +480,7 @@ def test_compiled_server_callback_keeps_the_agent_schema(tmp_path, invalid):
   assert adapter.agent_schema is adapter.callback._ifed_agent_schema
   assert adapter.agent_schema.params == plan.agent_schema.params
   assert adapter.agent_schema.metrics == plan.agent_schema.metrics
-  with pytest.warns(RuntimeWarning, match="different from the plan"):
+  with pytest.warns(RuntimeWarning, match="not declared in the plan" if invalid.startswith("undeclared") else "different from the plan"):
     abi.aggregate(paths, result_path)
   result = load_state(result_path, ifed.AggrState)
   assert result.params["w"].item() == 2.0
@@ -476,7 +489,7 @@ def test_compiled_server_callback_keeps_the_agent_schema(tmp_path, invalid):
 
 def test_binary_metrics_uses_its_declared_auc_bins():
   plan = ifed.build_evaluate(net=torch.nn.Linear(1, 1), source=HistogramRows, target="label",
-                             evaluate=scores, metrics=ifed.BinaryMetrics(auc_bins=2))
+                             evaluate=scores, metrics=ifed.BinaryMetrics(auc_bins=2).register(avg=["score"]))
   good = _agent(2, (0.0, 0.5, 1.0), "after_train_roc_pos")._replace(params={})
   bad = _agent(100, (0.0, 50.0, 100.0), "after_train_roc_pos")._replace(params={})
   with pytest.warns(RuntimeWarning, match="roc_pos.*different from the plan"):
@@ -503,8 +516,10 @@ def test_evaluation_schema_expects_no_parameters():
                              evaluate=scores, metrics=ifed.Metrics().register(avg=["score"]))
   assert plan.agent_schema.params == {}
   assert plan.agent_schema.metrics == {"score": "avg"}
+  good = _agent(2)._replace(params={}, metrics=ifed.MetricsBundle(
+    {"n_sum": 2.0, "score_avg": 2.0}, {}, avg_weights={"score_avg": 2.0}))
   with pytest.warns(RuntimeWarning, match="parameter names different from the plan"):
-    result = plan.aggregate([_agent(100), _agent(2)._replace(params={})])
+    result = plan.aggregate([_agent(100), good])
   assert result.metrics.scalars["n"] == 2.0
 
 
