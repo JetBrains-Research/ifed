@@ -439,16 +439,16 @@ either the script or the manifest shape.
   `abi/*/pyproject.toml`) that a named path reached is not **strictly greater** than at the base
   commit;
 - `:engine:pytorch:agent:checkBridgeAbiLock` is stale (bridge sources changed under an unchanged
-  `ifed-agent-abi` version). It asks for a bump but does not force one: `updateBridgeAbiLock`
-  rewrites the lock with the new hash and the old version. Native wheels rebuild, but publication
-  skips existing artifacts, so the index keeps the old bundled bridge under the same version.
-  Bump `abi/agent/pyproject.toml` unless the change really
-  is contract-invisible;
+  `ifed-agent-abi` version). `updateBridgeAbiLock` refuses to record a changed hash under the
+  same ABI version; bump `project.version` in `abi/agent/pyproject.toml` first;
+- a changed Maven library's version already exists in its public artifact repository, or the
+  repository cannot be checked;
 - `make -C engine/pytorch/python stamp-version` changes tracked files (unstamped `==` pins);
 - a committed `uv.lock` no longer resolves.
 
-The index permits overwrite, so republishing an unchanged version re-hashes the wheels and every
-committed lock that pins it starts failing. That is what the gate prevents.
+Reusing a published version can overwrite wheel hashes or fail Maven publication. The gate
+requires a version bump and checks Maven artifact URLs before publication. Fork PRs skip registry
+and lock-resolution checks with `IFED_SKIP_INDEX_CHECKS=1`.
 
 Every output is keyed on the same set — the deployables a **named path** reached, through a
 module in their Gradle closure, an `extraPath`, or their `versionFile`. With the fan-out gone

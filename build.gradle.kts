@@ -74,6 +74,7 @@ data class Deployable(
   val prod: String? = null,
   val versionFile: String? = null,
   val versionFormat: String? = null,
+  val artifactUrl: String? = null,
   // False keeps a change that marks only this deployable off the test tiers.
   val tested: Boolean = true,
 ) : java.io.Serializable {
@@ -90,6 +91,9 @@ data class Deployable(
     }
     require(versionFormat == null || versionFormat in FORMATS) {
       "$name: unknown versionFormat '$versionFormat', expected one of $FORMATS"
+    }
+    require(kind != "maven-lib" || artifactUrl?.contains("{version}") == true) {
+      "$name: Maven libraries require an artifactUrl with a {version} placeholder"
     }
     // cd.yaml deploys one matrix entry per deployable that declares the pair.
     require((stgn == null) == (prod == null)) {
@@ -230,6 +234,8 @@ val deployables = listOf(
     extraPaths = listOf("agent/deploy.sh", "engine/pytorch/python/diag-task"),
     versionFile = "agent/VERSION",
     versionFormat = "plain",
+    artifactUrl = "https://packages.jetbrains.team/maven/p/ij/intellij-dependencies/" +
+      "org/jetbrains/ifed/agent/factory/agent-factory/{version}/agent-factory-{version}.jar",
   ),
   Deployable(
     name = "ifed-sdk",
@@ -327,6 +333,7 @@ abstract class DumpDeployablesTask : DefaultTask() {
           "prod" to d.prod,
           "versionFile" to d.versionFile,
           "versionFormat" to d.versionFormat,
+          "artifactUrl" to d.artifactUrl,
           "tested" to d.tested,
         )
       },

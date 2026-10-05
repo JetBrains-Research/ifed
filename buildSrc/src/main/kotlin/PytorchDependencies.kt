@@ -31,4 +31,11 @@ object PytorchDependencies {
       .matchEntire(torch.single())?.groupValues?.get(1)
       ?: error("$file: expected an exact torch==X.Y.Z release dependency, found '${torch.single()}'")
   }
+
+  fun readProjectVersion(file: File): String {
+    val project = Toml.parse(file.readText())
+    require(!project.hasErrors()) { "$file: invalid TOML: ${project.errors().joinToString()}" }
+    return project.getString("project.version")?.takeIf { it.isNotBlank() }
+      ?: error("$file: missing project.version")
+  }
 }

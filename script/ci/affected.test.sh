@@ -413,6 +413,14 @@ check "the stamped pin beside it obliges none" \
   '[[],[],[]]' \
   "$DIAG_FIXTURE"
 
+jq '.deployables["agent-sdk"].artifactUrl = "https://registry.invalid/{version}/sdk.jar"' \
+  "$DIAG_FIXTURE" > "$TMP_DIR/publication.json"
+check "Maven bump rows retain the publication URL template" \
+  'engine/pytorch/python/diag-task/plan.py' \
+  '.bumps[0].artifactUrl' \
+  '"https://registry.invalid/{version}/sdk.jar"' \
+  "$TMP_DIR/publication.json"
+
 # :engine is a Gradle container project: it owns the path but ships in no deployable.
 check_fails "a path under a container project is unowned" \
   'engine/notes.txt' \

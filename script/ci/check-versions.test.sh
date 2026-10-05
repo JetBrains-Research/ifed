@@ -124,6 +124,12 @@ cat > "$MANIFEST" << 'JSON'
 {
   "projects": {},
   "deployables": {
+    "lib-maven": {
+      "kind": "maven-lib", "modules": [], "extraPaths": ["libmaven"],
+      "stgn": null, "prod": null,
+      "versionFile": "libmaven/VERSION", "versionFormat": "plain",
+      "artifactUrl": "https://registry.invalid/lib/{version}/lib-{version}.jar"
+    },
     "lib-plain": {
       "kind": "py-lib", "modules": [], "extraPaths": ["libplain"],
       "stgn": null, "prod": null,
@@ -188,6 +194,14 @@ esac
 exit 0
 STUB
 chmod +x "$REPO/gradlew" "$STUB_BIN/make" "$STUB_BIN/uv"
+cat > "$STUB_BIN/curl" << 'STUB'
+#!/bin/sh
+for arg; do url=$arg; done
+[ "$url" = 'https://registry.invalid/lib/1.0.1/lib-1.0.1.jar' ] || exit 9
+printf '%s' "${IFED_TEST_REGISTRY_STATUS:-404}"
+exit "${IFED_TEST_REGISTRY_EXIT:-0}"
+STUB
+chmod +x "$STUB_BIN/curl"
 
 cp "$GATE" "$AFFECTED" "$SCRIPT_DIR/affected.jq" "$SCRIPT_DIR/lib.sh" "$REPO/script/ci/"
 chmod +x "$REPO/script/ci/check-versions.sh" "$REPO/script/ci/affected.sh"
@@ -195,6 +209,8 @@ chmod +x "$REPO/script/ci/check-versions.sh" "$REPO/script/ci/affected.sh"
 git_fix init -q
 write libplain/VERSION $'1.0.0\n'
 write libplain/src.txt 'a'
+write libmaven/VERSION $'1.0.0\n'
+write libmaven/src.txt 'a'
 write libpy/src.txt 'a'
 write libpy2/src.txt 'a'
 write libblank/VERSION ''
@@ -220,6 +236,7 @@ git_fix commit -q -m 'fixture base'
 BASE=$(git_fix rev-parse HEAD)
 
 write libplain/VERSION $'1.0.1\n'
+write libmaven/VERSION $'1.0.1\n'
 write libpy/src.txt 'b'
 write libblank/VERSION $'2.0.0\n'
 write libnew/VERSION $'0.1.0\n'
@@ -268,6 +285,25 @@ check_gate_fails() {
 check_gate "a bumped plain VERSION passes" \
   "$BASE" 'libplain/src.txt' 0 \
   'lib-plain: 1.0.0 -> 1.0.1'
+
+check_gate "an unpublished Maven version passes" \
+  "$BASE" 'libmaven/src.txt' 0 'lib-maven: 1.0.0 -> 1.0.1'
+
+export IFED_TEST_REGISTRY_STATUS=200
+check_gate_fails "an already-published Maven version fails despite the bump" \
+  "$BASE" 'libmaven/src.txt' 0 'already published'
+check_gate "fork checks skip registry access" \
+  "$BASE" 'libmaven/src.txt' 1 'lib-maven: 1.0.0 -> 1.0.1'
+
+for status in 401 403 500; do
+  export IFED_TEST_REGISTRY_STATUS=$status
+  check_gate_fails "registry HTTP $status cannot count as an unpublished version" \
+    "$BASE" 'libmaven/src.txt' 0 "registry returned HTTP $status"
+done
+export IFED_TEST_REGISTRY_EXIT=7
+check_gate_fails "a registry network failure cannot count as an unpublished version" \
+  "$BASE" 'libmaven/src.txt' 0 'registry request failed'
+unset IFED_TEST_REGISTRY_STATUS IFED_TEST_REGISTRY_EXIT
 
 check_gate "a bumped pyproject with a multi-digit segment passes" \
   "$BASE" 'libpy2/src.txt' 0 \

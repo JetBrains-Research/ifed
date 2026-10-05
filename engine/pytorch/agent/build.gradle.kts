@@ -1,5 +1,6 @@
 import org.gradle.internal.os.OperatingSystem
 import buildsrc.convention.PytorchDependencies
+import buildsrc.convention.BridgeAbiLock
 import java.security.MessageDigest
 
 plugins {
@@ -330,9 +331,7 @@ val agentAbiVersion = tasks.register("agentAbiVersion") {
   inputs.file(source)
   outputs.file(target)
   doLast {
-    val version = Regex("""(?m)^version\s*=\s*"([^"]+)"""")
-      .find(source.asFile.readText())?.groupValues?.get(1)
-      ?: throw GradleException("No version found in ${source.asFile}")
+    val version = PytorchDependencies.readProjectVersion(source.asFile)
     target.get().asFile.apply { parentFile.mkdirs() }.writeText(version)
   }
 }
@@ -354,9 +353,7 @@ val checkBridgeAbiLock = tasks.register("checkBridgeAbiLock") {
   inputs.file(pyproject)
   doLast {
     val hash = hashFile.get().asFile.readText().trim()
-    val version = Regex("""(?m)^version\s*=\s*"([^"]+)"""")
-      .find(pyproject.readText())?.groupValues?.get(1)
-      ?: throw GradleException("No version found in $pyproject")
+    val version = PytorchDependencies.readProjectVersion(pyproject)
     val locked = lockFile.takeIf { it.exists() }?.readLines()
       ?.firstOrNull { it.isNotBlank() && !it.startsWith("#") }
       ?.trim()?.split(Regex("\\s+"))?.takeIf { it.size == 2 }
@@ -371,7 +368,7 @@ val checkBridgeAbiLock = tasks.register("checkBridgeAbiLock") {
       "bridge ABI lock is stale: $why.\n" +
         "Agents advertise the ifed-agent-abi version, so a changed bridge under an unchanged " +
         "version cannot be detected at run time. Bump `version` in " +
-        "engine/pytorch/python/abi/agent/pyproject.toml if the change is contract-visible, then run:\n" +
+        "engine/pytorch/python/abi/agent/pyproject.toml when the bridge sources change, then run:\n" +
         "  ./gradlew :engine:pytorch:agent:updateBridgeAbiLock"
     )
   }
@@ -384,12 +381,8 @@ tasks.register("updateBridgeAbiLock") {
   val hashFile = bridgeHashFile
   doLast {
     val hash = hashFile.get().asFile.readText().trim()
-    val version = Regex("""(?m)^version\s*=\s*"([^"]+)"""")
-      .find(pyproject.readText())?.groupValues?.get(1)
-      ?: throw GradleException("No version found in $pyproject")
-    val header = lockFile.takeIf { it.exists() }?.readLines()
-      ?.takeWhile { it.isBlank() || it.startsWith("#") } ?: emptyList()
-    lockFile.writeText((header + "$version $hash").joinToString("\n") + "\n")
+    val version = PytorchDependencies.readProjectVersion(pyproject)
+    BridgeAbiLock.update(lockFile, version, hash)
     logger.lifecycle("bridge-abi.lock updated: $version $hash")
   }
 }

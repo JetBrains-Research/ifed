@@ -37,7 +37,8 @@ split("\n") | map(select(length > 0)) as $changed
                    | to_entries[]
                    | . as $e
                    | select((($of | index($e.key)) != null) and $e.value.versionFile != null)
-                   | { name: $e.key, file: $e.value.versionFile, format: $e.value.versionFormat } ];
+                   | { name: $e.key, file: $e.value.versionFile, format: $e.value.versionFormat }
+                     + (if $e.value.artifactUrl != null then {artifactUrl: $e.value.artifactUrl} else {} end) ];
   # Which deployables a path marks, the ignore list aside: a Gradle module, or a claimed path.
   def marks($file): [ $deployables | to_entries[] | . as $e
                       | select((($e.value.modules // []) | index(owner($file; $dirs))) != null

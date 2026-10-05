@@ -67,4 +67,19 @@ class PytorchDependenciesTest {
     val error = assertThrows(IllegalArgumentException::class.java) { PytorchDependencies.readVersion(file) }
     assertTrue(error.message!!.contains("invalid TOML"))
   }
+
+  @Test
+  fun `ABI version comes from project version regardless of earlier tables`() {
+    val file = root.resolve("pyproject.toml").apply {
+      writeText("[tool.example]\nversion = \"9.9.9\"\n[project]\nversion = \"3.0.2\"\n")
+    }
+    assertEquals("3.0.2", PytorchDependencies.readProjectVersion(file))
+  }
+
+  @Test
+  fun `another table version cannot replace a missing project version`() {
+    val file = root.resolve("pyproject.toml").apply { writeText("[tool.example]\nversion = \"9.9.9\"\n") }
+    val error = assertThrows(IllegalStateException::class.java) { PytorchDependencies.readProjectVersion(file) }
+    assertTrue(error.message!!.contains("missing project.version"))
+  }
 }

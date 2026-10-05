@@ -7,12 +7,13 @@
 #
 # Checks:
 #   1. every deployable a named path reached (affected.sh's `.bumps`) is bumped against <base-sha>
+#      and Maven versions are not already published
 #   2. the bridge ABI lock matches the bridge sources
 #   3. engine/pytorch/python version stamps are regenerated
 #   4. uv locks resolve against the committed versions
 #
 # Environment:
-#   IFED_SKIP_INDEX_CHECKS=1  — skip check 4, which needs private index credentials
+#   IFED_SKIP_INDEX_CHECKS=1  — skip registry and lock-resolution checks
 #
 set -euo pipefail
 
@@ -39,16 +40,21 @@ fail() {
 echo "==> version bumps since $base"
 affected=$("$SCRIPT_DIR/affected.sh" "$base")
 # .bumps, not .affected: a global path fans out to everything but obliges no version.
-rows=$(jq -r '.bumps[] | [.name, .file, .format] | @tsv' <<< "$affected")
+rows=$(jq -r '.bumps[] | [.name, .file, .format, (.artifactUrl // "")] | @tsv' <<< "$affected")
 if [[ -z "$rows" ]]; then
   echo "  no deployable a named path reached carries a version file"
 else
-  while IFS=$'\t' read -r name file format; do
+  while IFS=$'\t' read -r name file format artifact_url; do
     [[ -n "$name" ]] || continue
     [[ -f "$file" ]] || die "$name declares a missing versionFile: $file"
     head_version=$(read_version "$format" < "$file") ||
       die "cannot read a $format version from $file"
     [[ -n "$head_version" ]] || die "cannot read a $format version from $file"
+    if [[ "${IFED_SKIP_INDEX_CHECKS:-0}" != "1" && -n "$artifact_url" ]]; then
+      if ! check_unpublished "$name" "$head_version" "$artifact_url"; then
+        failed=1
+      fi
+    fi
     if ! git cat-file -e "$base:$file" 2> /dev/null; then
       echo "  $name: $file is new at $base ($head_version)"
       continue
@@ -61,8 +67,8 @@ else
     else
       fail "$name changed but its version did not: $file is $head_version at HEAD and \
 $base_version at $base.
-The package index permits overwrite, so republishing $head_version re-hashes the artifact and
-every committed lock pinning it starts failing. Raise the version in:
+Published versions identify immutable artifacts; reusing $head_version can overwrite wheel
+hashes or fail Maven publication. Raise the version in:
   $file"
     fi
   done <<< "$rows"

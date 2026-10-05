@@ -31,3 +31,22 @@ except (KeyError, TypeError):
 version_gt() {
   [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" == "$1" ]]
 }
+
+check_unpublished() {
+  local name=$1 version=$2 template=$3 status
+  local url="${template//\{version\}/$version}"
+  if ! status=$(curl --silent --show-error --head --location --connect-timeout 10 --max-time 20 \
+    --retry 2 --retry-max-time 30 --output /dev/null --write-out '%{http_code}' "$url"); then
+    echo "Cannot verify whether $name $version is published: registry request failed." >&2
+    return 1
+  fi
+  case "$status" in
+    404) return 0 ;;
+    200)
+      echo "$name $version is already published at $url; bump the version again." >&2
+      return 1 ;;
+    *)
+      echo "Cannot verify whether $name $version is published: registry returned HTTP $status." >&2
+      return 1 ;;
+  esac
+}
