@@ -2,6 +2,7 @@ import org.gradle.internal.os.OperatingSystem
 import buildsrc.convention.PytorchDependencies
 import buildsrc.convention.BridgeAbiLock
 import java.security.MessageDigest
+import java.io.ByteArrayOutputStream
 
 plugins {
   id("buildsrc.convention.kotlin-jvm")
@@ -166,18 +167,26 @@ abstract class CopyAndPatchLibtorchTask : DefaultTask() {
         val dest = File(outDir, src.name)
         src.copyTo(dest, overwrite = true)
         if (isMac) {
+          val loadCommands = ByteArrayOutputStream()
           execOps.exec {
-            commandLine("install_name_tool", "-add_rpath", "@loader_path", dest.absolutePath)
-            isIgnoreExitValue = true
+            commandLine("otool", "-l", dest.absolutePath)
+            standardOutput = loadCommands
           }
-          // libtorch 2.11-2.13 hardcoded PyTorch's build path for libomp; 2.14 does not.
-          execOps.exec {
-            commandLine(
-              "install_name_tool", "-change",
-              "/opt/llvm-openmp/lib/libomp.dylib", "@loader_path/libomp.dylib",
-              dest.absolutePath,
-            )
-            isIgnoreExitValue = true
+          val commands = loadCommands.toString(Charsets.UTF_8.name())
+          if (!Regex("(?m)^\\s*path @loader_path \\(offset ").containsMatchIn(commands)) {
+            execOps.exec {
+              commandLine("install_name_tool", "-add_rpath", "@loader_path", dest.absolutePath)
+            }
+          }
+          // Older libtorch releases link libomp to PyTorch's build host.
+          if (Regex("(?m)^\\s*name /opt/llvm-openmp/lib/libomp\\.dylib \\(offset ").containsMatchIn(commands)) {
+            execOps.exec {
+              commandLine(
+                "install_name_tool", "-change",
+                "/opt/llvm-openmp/lib/libomp.dylib", "@loader_path/libomp.dylib",
+                dest.absolutePath,
+              )
+            }
           }
           // macOS rejects unsigned/invalid-signed dylibs.
           execOps.exec {

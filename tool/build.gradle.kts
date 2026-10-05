@@ -220,6 +220,7 @@ val syncPytorchTemplates by tasks.registering(Copy::class) {
 
 tasks.processResources {
   dependsOn(generateBuildInfo, syncPytorchTemplates)
+  exclude("templates/pytorch/**/__pycache__/**", "templates/pytorch/**/*.pyc")
   from(generateBuildInfo)
   from(bridgeVersion)
   from(agentAbiVersion)
