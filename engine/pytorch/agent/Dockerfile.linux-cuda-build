@@ -17,8 +17,8 @@ ENV JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 
 WORKDIR /workspace
 COPY . .
-# Serial: parallel jobs under emulation thrash swap and corrupt the in-process shell
-# binary (cargo takes its slots from this jobserver too), which shows up as "Error 127".
-ENV IFED_CMAKE_JOBS=1
+# Keep emulated builds conservative; native CI forwards its job limit.
+ARG IFED_CMAKE_JOBS=1
+ENV IFED_CMAKE_JOBS=${IFED_CMAKE_JOBS}
 RUN --mount=type=cache,target=/root/.gradle,sharing=locked \
     ./gradlew :engine:pytorch:agent:copyLibtorchDeps -PlibtorchVariant=cuda --no-daemon --no-configuration-cache

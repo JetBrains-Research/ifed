@@ -10,8 +10,8 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --pr
 ENV PATH="/root/.cargo/bin:${PATH}"
 WORKDIR /workspace
 COPY . .
-# Serial: parallel jobs under emulation thrash swap and corrupt the in-process shell
-# binary (cargo takes its slots from this jobserver too), which shows up as "Error 127".
-ENV IFED_CMAKE_JOBS=1
+# Keep emulated builds conservative; native CI forwards its job limit.
+ARG IFED_CMAKE_JOBS=1
+ENV IFED_CMAKE_JOBS=${IFED_CMAKE_JOBS}
 RUN --mount=type=cache,id=gradle-bridge-linux,target=/root/.gradle,sharing=locked \
     gradle :engine:pytorch:agent:copyLibtorchDeps --no-daemon --no-configuration-cache

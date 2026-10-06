@@ -115,7 +115,7 @@ tasks.withType<Test> {
     dependsOn(rootProject.tasks.named("setupPytorchVenv"))
     dependsOn(preparePytorchTestHome)
     // A scaffolded task's own venv resolves `ifed-sdk` by version, which the index may not have yet.
-    dependsOn(rootProject.tasks.named("buildPytorchWheels"))
+    dependsOn(rootProject.tasks.named("buildPytorchWheels"), rootProject.tasks.named("buildPytorchAgentAbiWheel"))
     environment("UV_FIND_LINKS", rootProject.file("engine/pytorch/python/dist").absolutePath)
     // Resolve public dependencies before the scaffold's private index, with CPU PyTorch first.
     environment("UV_INDEX", "https://download.pytorch.org/whl/cpu https://pypi.org/simple")

@@ -53,15 +53,10 @@ RUN : > /libseccomp_lock-aarch64.so
 FROM seccomp-lock-arm-${TARGETARCH} AS seccomp-lock-arm
 
 FROM --platform=linux/amd64 ubuntu:noble AS bridge-x86-amd64
-RUN apt-get update -qq && apt-get install -y -qq g++ python3-dev openjdk-17-jdk-headless > /dev/null 2>&1
+COPY script/native/compile-python-bridge.sh /build-scripts/compile-python-bridge.sh
+RUN sh /build-scripts/compile-python-bridge.sh install
 COPY engine/pytorch/server/src/main/cpp /src
-RUN g++ -O2 -shared -fPIC -std=c++17 \
-    -I/usr/lib/jvm/java-17-openjdk-amd64/include \
-    -I/usr/lib/jvm/java-17-openjdk-amd64/include/linux \
-    $(python3-config --includes) \
-    -o /libpytorch_bridge-linux-x86_64.so \
-    /src/jni_bridge.cpp /src/python_embed.cpp \
-    -Wl,--unresolved-symbols=ignore-all
+RUN sh /build-scripts/compile-python-bridge.sh compile /src jni_bridge.cpp /libpytorch_bridge-linux-x86_64.so
 
 # empty placeholder; an arm64 image never loads the x86_64 lib
 FROM ubuntu:noble AS bridge-x86-arm64
@@ -70,15 +65,10 @@ RUN : > /libpytorch_bridge-linux-x86_64.so
 FROM bridge-x86-${TARGETARCH} AS bridge-x86
 
 FROM --platform=linux/arm64 ubuntu:noble AS bridge-arm-arm64
-RUN apt-get update -qq && apt-get install -y -qq g++ python3-dev openjdk-17-jdk-headless > /dev/null 2>&1
+COPY script/native/compile-python-bridge.sh /build-scripts/compile-python-bridge.sh
+RUN sh /build-scripts/compile-python-bridge.sh install
 COPY engine/pytorch/server/src/main/cpp /src
-RUN g++ -O2 -shared -fPIC -std=c++17 \
-    -I/usr/lib/jvm/java-17-openjdk-arm64/include \
-    -I/usr/lib/jvm/java-17-openjdk-arm64/include/linux \
-    $(python3-config --includes) \
-    -o /libpytorch_bridge-linux-aarch64.so \
-    /src/jni_bridge.cpp /src/python_embed.cpp \
-    -Wl,--unresolved-symbols=ignore-all
+RUN sh /build-scripts/compile-python-bridge.sh compile /src jni_bridge.cpp /libpytorch_bridge-linux-aarch64.so
 
 # empty placeholder; an amd64 image never loads the aarch64 lib
 FROM ubuntu:noble AS bridge-arm-amd64

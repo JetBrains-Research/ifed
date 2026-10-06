@@ -101,8 +101,19 @@ export IFED_NATIVE_FINGERPRINT=$(python3 script/ci/native-bridge.py fingerprint)
 ./gradlew :engine:pytorch:agent:copyLibtorchDeps --no-configuration-cache
 ```
 
-This reuse covers the host agent bridge and its libtorch dependencies. Docker image builds,
-the server bridge, and seccomp shims retain their own build paths and caches.
+This cache covers the host agent bridge and its libtorch dependencies. The server bridge and
+seccomp shims retain their own build paths and caches.
+
+Hive staging images reuse the published CPU bridge tarball from the dependency repository.
+The matching `ifed-agent-abi` wheel supplies the `_play` library omitted from that tarball. The staging script
+checks the tarball checksum and passes a temporary `hivebridge` build context to Docker.
+Compose uses its existing `bridge-seed` context. Both image paths set `IFED_PREBUILT_NATIVE_DIR`
+and `IFED_PREBUILT_NATIVE_VERSION_FILE`; Gradle checks the source-derived bridge version,
+architecture, and required libraries before copying them, without registering CMake or download
+tasks. The fingerprint check above still applies to host CI artifacts.
+
+`IFED_CMAKE_JOBS` is forwarded as a Docker build argument for Hive and the Linux bridge
+builders. It defaults to `1` for emulated builds; native CD runners use the workflow's `4`.
 
 ### Docker image caches
 

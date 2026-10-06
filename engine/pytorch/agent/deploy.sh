@@ -172,6 +172,7 @@ case "$TARGET" in
     max_build_attempts=2
     until docker build \
         --platform linux/amd64 \
+        --build-arg "IFED_CMAKE_JOBS=${IFED_CMAKE_JOBS:-1}" \
         -f "$DOCKERFILE" \
         -t "$IMAGE_TAG" \
         "$REPO_ROOT"; do

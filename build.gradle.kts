@@ -51,7 +51,6 @@ val buildPytorchAgentAbiWheel = tasks.register<Exec>("buildPytorchAgentAbiWheel"
 // Wheels into engine/pytorch/python/dist, for tests whose tasks resolve the ifed packages from
 // their own venv: the working tree's versions are normally ahead of the published index.
 tasks.register<Exec>("buildPytorchWheels") {
-  dependsOn(buildPytorchAgentAbiWheel)
   workingDir = layout.projectDirectory.dir("engine/pytorch/python").asFile
   commandLine("make", "wheels-pure")
 }
@@ -128,6 +127,8 @@ val deployables = listOf(
     entry = listOf(":executor:server"),
     extraPaths = listOf(
       "executor/server/Dockerfile",
+      "script/native/compile-python-bridge.sh",
+      "script/native/build-python-bridge-linux.sh",
       "executor/server/entrypoint.sh",
       "executor/helm",
       "executor/stgn",
@@ -140,7 +141,8 @@ val deployables = listOf(
     name = "meter",
     kind = "service",
     entry = listOf(":meter:server"),
-    extraPaths = listOf("meter/server/Dockerfile", "meter/helm", "meter/stgn", "meter/prod", "meter/python"),
+    extraPaths = listOf("meter/server/Dockerfile", "meter/helm", "meter/stgn", "meter/prod", "meter/python",
+      "script/native/compile-python-bridge.sh", "script/native/build-python-bridge-linux.sh"),
     stgn = "meter/stgn/upgrade.sh",
     prod = "meter/prod/upgrade.sh",
   ),
@@ -150,6 +152,8 @@ val deployables = listOf(
     entry = listOf(":agent:hive"),
     extraPaths = listOf(
       "agent/hive/Dockerfile",
+      "script/native/prepare-hive-bridge.sh",
+      "script/native/hive-bridge.py",
       "agent/hive/helm",
       "agent/hive/stgn",
       "agent/hive/prod",

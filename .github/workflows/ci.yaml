@@ -110,6 +110,9 @@ jobs:
       - name: Native artifact self-test
         run: python3 -m unittest discover -s script/ci -p 'test_native_bridge.py'
 
+      - name: Bridge build self-test
+        run: python3 -m unittest discover -s script/ci -p 'test_build_bridges.py'
+
       - name: Docker cache self-test
         run: python3 -m unittest discover -s script/ci -p 'test_docker_cache.py'
 

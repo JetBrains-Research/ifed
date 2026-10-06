@@ -72,7 +72,7 @@ build-native:
 # Pure-python wheels — platform-independent, built once.
 wheels-pure: check-torch-versions stamp-version
 	@mkdir -p $(DIST)
-	@for pkg in $(PURE_PACKAGES); do uv build $$pkg --out-dir $(DIST); done
+	@set -e; for pkg in $(PURE_PACKAGES); do uv build $$pkg --out-dir $(DIST); done
 
 # The wheel build alone. Gradle calls this directly: it already built the native libs, and
 # build-native would shell back into gradle and deadlock on the project lock.

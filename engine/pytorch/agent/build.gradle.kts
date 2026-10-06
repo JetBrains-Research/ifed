@@ -222,15 +222,26 @@ val copyLibtorchDeps = if (preparedNativeDir != null) {
   require(prepared.canonicalFile != nativeOutDir.get().asFile.canonicalFile) {
     "Prepared native libraries must be outside the native-libs output directory"
   }
-  val fingerprint = providers.environmentVariable("IFED_NATIVE_FINGERPRINT").getOrElse("")
-  require(fingerprint.matches(Regex("[0-9a-f]{64}"))) {
-    "IFED_NATIVE_FINGERPRINT is required when using prepared native libraries"
-  }
+  val seededVersionFile = providers.environmentVariable("IFED_PREBUILT_NATIVE_VERSION_FILE").orNull
   val verify = tasks.register<Exec>("verifyPreparedNative") {
     workingDir(rootProject.layout.projectDirectory)
-    environment("LIBTORCH_VARIANT", libtorchVariant)
-    commandLine("python3", "script/ci/native-bridge.py", "verify", prepared.absolutePath,
-      "--fingerprint", fingerprint)
+    if (seededVersionFile != null) {
+      require(libtorchVariant == "cpu") { "Seeded Hive bridges support only the CPU variant" }
+      dependsOn("computeBridgeVersion")
+      inputs.dir(prepared)
+      inputs.file(seededVersionFile)
+      inputs.file(layout.buildDirectory.file("generated-resources/bridge-version.txt"))
+      commandLine("python3", "script/native/hive-bridge.py", "verify", prepared.absolutePath,
+        seededVersionFile, layout.buildDirectory.file("generated-resources/bridge-version.txt").get().asFile.absolutePath)
+    } else {
+      val fingerprint = providers.environmentVariable("IFED_NATIVE_FINGERPRINT").getOrElse("")
+      require(fingerprint.matches(Regex("[0-9a-f]{64}"))) {
+        "IFED_NATIVE_FINGERPRINT is required when using prepared native libraries"
+      }
+      environment("LIBTORCH_VARIANT", libtorchVariant)
+      commandLine("python3", "script/ci/native-bridge.py", "verify", prepared.absolutePath,
+        "--fingerprint", fingerprint)
+    }
   }
   tasks.register<Sync>("copyLibtorchDeps") {
     dependsOn(verify)
