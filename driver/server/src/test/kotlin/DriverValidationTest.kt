@@ -34,6 +34,8 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 
 // Lightweight validation tests for POST /driver/v1/tasks — no Temporal required.
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -244,6 +246,16 @@ class DriverValidationTest {
         // Security fix: "garbage" is not a valid VersionRange spec; driver must reject it.
         val response = postTask(validTask(runtimeVersion = "garbage"))
         assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["v2.*", "2x.*", "2.bad.*", "2147483648.*", "2.*.3", "v2.*..3.*", "..v2.*"])
+    fun `creating task with mistyped wildcard runtimeVersion returns a useful 400`(spec: String) = runTest {
+        val response = postTask(validTask(runtimeVersion = spec))
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        val body = response.bodyAsText()
+        assertTrue(body.contains("policy.require.runtime-version"))
+        assertTrue(body.contains("Invalid wildcard version format"))
     }
 
     @Test

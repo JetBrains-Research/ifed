@@ -74,6 +74,15 @@ data class VersionRange(
       }
 
       val parts = versionSpec.split(".")
+      val wildcard = parts.indexOf("*")
+      require(parts.size <= 3 && wildcard >= 0 &&
+        parts.take(wildcard).all { part ->
+          part.isNotEmpty() && part.all { it in '0'..'9' } && part.toIntOrNull() != null
+        } && parts.drop(wildcard).all { it == "*" }
+      ) {
+        "Invalid wildcard version format '$versionSpec': expected at most 3 components, " +
+          "with non-negative integers followed by '*' (e.g. '2.*' or '2.1.*')"
+      }
       val major = parts[0].takeIf { it != "*" }?.toIntOrNull()
       val minor = parts.getOrNull(1)?.takeIf { it != "*" }?.toIntOrNull()
       val patch = parts.getOrNull(2)?.takeIf { it != "*" }?.toIntOrNull()

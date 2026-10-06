@@ -2,11 +2,50 @@ package org.jetbrains.ifed.population
 
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class VersionRangeTest {
+
+  @ParameterizedTest
+  @ValueSource(strings = [
+    "v2.*", "2x.*", "2.bad.*", "2.1x.*", "2147483648.*", "2.2147483648.*",
+    "-2.*", "+2.*", "2.-1.*", "2.*.3", "*.2", "*.2.*",
+    "2.1.3.*", "2.1.*.*", "**", "2*", "2.**", "2.*.", ".2.*", "2. .*",
+    " 2.*", "2.* ", "٢.*",
+  ])
+  fun `malformed wildcard versions fail instead of broadening assignment`(spec: String) {
+    val error = assertThrows<IllegalArgumentException> { VersionRange.of(spec) }
+    assertTrue(error.message.orEmpty().contains("Invalid wildcard version format '$spec'"))
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = ["v2.*..3.*", "1.*..v2.*", "v2.*..", "..v2.*"])
+  fun `malformed wildcard range endpoints are rejected`(spec: String) {
+    val error = assertThrows<IllegalArgumentException> { VersionRange.of(spec) }
+    assertTrue(error.message.orEmpty().contains("Invalid wildcard version format 'v2.*'"))
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = ["*", "*.*", "*.*.*"])
+  fun `explicit all-version wildcards still match every version`(spec: String) {
+    val range = VersionRange.of(spec)
+    assertEquals(Version(0, 0, 0), range.min)
+    assertEquals(Version(Int.MAX_VALUE, Int.MAX_VALUE, Int.MAX_VALUE), range.max)
+  }
+
+  @Test
+  fun `major wildcard matches only the requested major including numeric limits`() {
+    val range = VersionRange.of("2.*")
+    assertTrue(range.contains(Version(2, 0, 0)))
+    assertTrue(range.contains(Version(2, Int.MAX_VALUE, Int.MAX_VALUE)))
+    assertFalse(range.contains(Version(1, Int.MAX_VALUE, Int.MAX_VALUE)))
+    assertFalse(range.contains(Version(3, 0, 0)))
+    assertEquals(Version(Int.MAX_VALUE, 0, 0), VersionRange.of("2147483647.*").min)
+  }
 
   @Test
   fun `parse exact version`() {
