@@ -1,4 +1,5 @@
 import math
+import numbers
 import re
 import statistics
 import warnings
@@ -889,6 +890,30 @@ def _metric_weight_outliers(metrics_list: list[MetricsBundle], candidates: list[
   return skipped
 
 
+def _metric_type_problem(bundle: MetricsBundle) -> Optional[str]:
+  if not isinstance(bundle, MetricsBundle):
+    return "reported no MetricsBundle"
+  sections = (
+    (bundle.scalars, "scalar", False),
+    (bundle.histograms, "histogram counts", True),
+    ({} if bundle.avg_weights is None else bundle.avg_weights, "avg weight", False),
+    ({} if bundle.histogram_edges is None else bundle.histogram_edges, "histogram boundaries", True),
+  )
+  for section, label, vector in sections:
+    if not isinstance(section, dict):
+      return f"reported {label} data that is not a dictionary"
+    for key, value in section.items():
+      if not isinstance(key, str):
+        return f"reported a {label} name that is not a string"
+      if vector and not isinstance(value, list):
+        return f"reported {label} '{key[:_MAX_KEY_CHARS]}' that is not a list"
+      values = value if vector else [value]
+      if any(isinstance(item, bool) or not isinstance(item, numbers.Real) or not _numeric(item)
+             for item in values):
+        return f"reported {label} '{key[:_MAX_KEY_CHARS]}' that contains a non-numeric value"
+  return None
+
+
 def _histogram_problem(bundle: MetricsBundle, expected: Optional[dict] = None) -> Optional[str]:
   expected = expected or {}
   for key, counts in bundle.histograms.items():
@@ -960,6 +985,10 @@ def _metric_contributors(metrics_list: list[MetricsBundle], who: str, metric_sch
   groups: Dict[tuple, List[int]] = {}
   candidates: list[int] = []
   for i, metrics in enumerate(metrics_list):
+    type_problem = _metric_type_problem(metrics)
+    if type_problem:
+      skipped[i] = type_problem
+      continue
     weights = metrics.avg_weights or {}
     bad = {k: w for k, w in weights.items() if not math.isfinite(w) or w < 0.0}
     bad_scalars = [key for key, value in metrics.scalars.items() if not math.isfinite(value)]
@@ -1139,7 +1168,7 @@ def _numeric(weight: object) -> bool:
   try:
     math.isfinite(weight)  # type: ignore[arg-type]
     return True
-  except TypeError:
+  except (TypeError, ValueError, OverflowError):
     return False
 
 

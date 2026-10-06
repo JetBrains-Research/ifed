@@ -19,6 +19,7 @@ import torch
 
 # module scope, not call time: a call-time import would run on the reader, which has no ifed
 from ifed.server import _envelope_of
+from ifed.agent_schema import _InvalidAgentState
 from ifed._torchscript import load as jit_load
 from ifed._wire import (
   CODEC_NAME,
@@ -32,6 +33,10 @@ from ifed._wire import (
 )
 
 MAX_STATE_FILE_BYTES = 16 * 1024 * 1024 * 1024
+
+
+class _InvalidAgentStateError(ValueError):
+  pass
 
 
 def _is_namedtuple_type(obj) -> bool:
@@ -95,7 +100,7 @@ def _load_agent_state(path, expected_cls):
   try:
     result = _validate_agent_value(loaded, expected_cls, getattr(expected_cls, "__name__", "state"))
   except ValueError as error:
-    raise ValueError(f"Invalid agent state at {path!r}: {error}") from error
+    raise _InvalidAgentStateError(f"Invalid agent state at {path!r}: {error}") from error
   return result
 
 
@@ -246,7 +251,14 @@ class Aggregate(_Adapter):
   def run(self, plan_dir, paths) -> None:
     schema = getattr(self, "agent_schema", None)
     agent_state_cls = schema.state_type if schema is not None else _resolve_agent_state_cls(self.callback)
-    agent_states = [_load_agent_state(p, agent_state_cls) for p in paths["agent_state_paths"]]
+    agent_states = []
+    for path in paths["agent_state_paths"]:
+      try:
+        agent_states.append(_load_agent_state(path, agent_state_cls))
+      except _InvalidAgentStateError as error:
+        if not getattr(self.callback, "_ifed_skip_invalid_agent_states", False):
+          raise
+        agent_states.append(_InvalidAgentState(str(error)))
     save_python_state(self.callback(agent_states), paths["aggr_state_path"])
 
 

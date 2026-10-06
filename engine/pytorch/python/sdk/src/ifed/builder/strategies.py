@@ -6,7 +6,8 @@ from typing import Dict, List, Optional, Protocol, Tuple, TypeVar, runtime_check
 import torch
 
 from ifed.config import Optimizer
-from ifed.agent_schema import AgentSchema, _parameter_problem
+from ifed.agent_schema import (AgentSchema, _InvalidAgentState, _parameter_problem,
+                              _skip_invalid_agent_states)
 from ifed.metrics import (MetricsBundle, _average_parameters, _metric_contributors,
                           _reduce_metrics, _report_skips, _usable_results)
 from ifed.states import AggrState, AgentState, InterState, ServerState
@@ -102,6 +103,9 @@ def _row_weights(agent_states: list, weighted: bool,
 def _poolable(agent_states: list, strategy: str, agent_schema: AgentSchema):
   live, reasons = [], {}
   for i, state in enumerate(agent_states):
+    if isinstance(state, _InvalidAgentState):
+      reasons[i] = state.reason
+      continue
     problem = _parameter_problem(state.params, agent_schema.params)
     if problem:
       reasons[i] = problem
@@ -188,6 +192,7 @@ class FedAvg:
       InterState(round=server_state.round),
     )
 
+  @_skip_invalid_agent_states
   def aggregate(self, agent_states: list[AgentState], *, agent_schema: AgentSchema) -> AggrState:
     contributors, weights = _contributors(
       agent_states, self.weighted, type(self).__name__, self.max_skipped, agent_schema)
@@ -316,6 +321,7 @@ class MetricAgg:
       InterState(round=server_state.round),
     )
 
+  @_skip_invalid_agent_states
   def aggregate(self, agent_states: list[AgentState], *, agent_schema: AgentSchema) -> AggrState:
     name = type(self).__name__
     kept, skipped = _poolable(agent_states, name, agent_schema)

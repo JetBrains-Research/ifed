@@ -4,7 +4,7 @@ version = "1.0.0"
 requires-python = "==3.13.*"
 dependencies = [
     "iris-shared",
-    "ifed-sdk==6.0.5",
+    "ifed-sdk==6.0.6",
 ]
 
 [tool.uv.sources]

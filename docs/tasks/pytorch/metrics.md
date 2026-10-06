@@ -82,7 +82,7 @@ The helper computes scores from pooled counts. The [evaluation example](../../..
 
 ## Reserved names
 
-Return every registered metric on every evaluation call, even when its value is zero. Do not put data-dependent conditions around metric names. Invalid scalar or histogram contributions are skipped as a whole by the built-in aggregation strategies; too many skips fail the iteration.
+Return every registered metric on every evaluation call, even when its value is zero. Do not put data-dependent conditions around metric names. Invalid scalar or histogram contributions are skipped as a whole by the built-in aggregation strategies, including their model parameters. This includes non-numeric row counts, scores, averaging weights, histogram counts and boundaries; too many skips fail the iteration.
 
 The builder supplies training `n` and `loss`. Accumulators also own their built-in names. Choose distinct custom names, and let IFED supply stage prefixes such as `after_train_`. See [metrics reference](reference/metrics.md) for the full naming and reduction contracts.
 
