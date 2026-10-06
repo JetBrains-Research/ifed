@@ -29,7 +29,7 @@ def build() -> ifed.Plan:
     )
 ```
 
-`holdout=0.2` reserves 20% of each agent's source rows for evaluation. The split is sampled randomly each iteration. Evaluation runs after training by default, without gradients, on the held-out rows.
+`holdout=0.2` reserves 20% of each agent's source rows for evaluation. The split is sampled randomly each iteration using a separate generator seeded at runtime after the source returns. Calling `torch.manual_seed` in the plan cannot select the holdout. Evaluation runs after training by default, without gradients, on the held-out rows.
 
 `register(avg=["acc"])` declares how to combine batch and agent scores. The default average is weighted by row count, so an agent with more evaluated rows contributes proportionally more.
 
