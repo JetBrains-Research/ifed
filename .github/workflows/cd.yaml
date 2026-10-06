@@ -28,13 +28,12 @@ permissions:
   contents: read
 
 env:
-  # ensure_gcloud_account demands an @jetbrains.com login unless this is already set.
-  CLOUDSDK_CORE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT_EMAIL }}
   USE_GKE_GCLOUD_AUTH_PLUGIN: 'True'
   # unbounded `cmake --build -j` compiles 18 libtorch units at once and OOMs the runner.
   IFED_CMAKE_JOBS: '4'
   # every task venv the CLI creates must match the executor project's `requires-python == 3.13.*`.
   UV_PYTHON: '3.13'
+  IFED_DOCKER_CACHE: '1'
 
 jobs:
   affected:
@@ -142,8 +141,8 @@ jobs:
 
       - name: Write index credentials
         env:
-          NETRC_USER: ${{ secrets.UV_PUBLISH_USERNAME }}
-          NETRC_PASS: ${{ secrets.UV_PUBLISH_PASSWORD }}
+          NETRC_USER: ${{ secrets.UV_INDEX_USERNAME }}
+          NETRC_PASS: ${{ secrets.UV_INDEX_PASSWORD }}
         run: |
           umask 077
           # Via the environment: interpolation would write the secret into the step script.
@@ -170,9 +169,6 @@ jobs:
     # No status function: the default "every need succeeded" is the gate we want here.
     needs: [affected, versions]
     if: needs.affected.outputs.bridge == 'true'
-    permissions:
-      contents: read
-      id-token: write  # Workload Identity Federation
     runs-on: federated-compute-macos-arm64
     timeout-minutes: 120
     steps:
@@ -205,28 +201,22 @@ jobs:
           path: ~/.gradle/ifed-libtorch
           key: libtorch-${{ runner.os }}-${{ runner.arch }}-${{ steps.libtorch.outputs.version }}
 
-      - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@71f986410dfbc7added4569d411d040a91dc6935  # v2.1.8
-        with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_SERVICE_ACCOUNT_EMAIL }}
-
-      - name: Set up gcloud
-        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f  # v2.2.1
-
-      - name: Deploy bridge
+      - name: Build bridge candidate
         env:
-          FEDOR_PUBLISH_TOKEN: ${{ secrets.FEDOR_PUBLISH_TOKEN }}
-          IFED_DEPS_GCS_BUCKET: ifed-stgn-deps
+          IFED_BRIDGE_OUTPUT_DIR: ${{ runner.temp }}/bridge-candidates
         run: ./engine/pytorch/agent/deploy.sh macos
+
+      - name: Upload bridge candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: bridge-macos
+          path: ${{ runner.temp }}/bridge-candidates/*
+          if-no-files-found: error
 
   bridge-linux:
     name: Bridge (Linux x86_64)
     needs: [affected, versions]
     if: needs.affected.outputs.bridge == 'true'
-    permissions:
-      contents: read
-      id-token: write  # Workload Identity Federation
     runs-on: ubuntu-latest-8-cores-x64
     timeout-minutes: 120
     steps:
@@ -244,20 +234,23 @@ jobs:
         with:
           cache-read-only: true
 
-      - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@71f986410dfbc7added4569d411d040a91dc6935  # v2.1.8
-        with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_SERVICE_ACCOUNT_EMAIL }}
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f  # v3.12.0
 
-      - name: Set up gcloud
-        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f  # v2.2.1
+      - name: Expose Docker cache runtime
+        uses: crazy-max/ghaction-github-runtime@3cb05d89e1f492524af3d41a1c98c83bc3025124  # v3
 
-      - name: Deploy bridge
+      - name: Build bridge candidate
         env:
-          FEDOR_PUBLISH_TOKEN: ${{ secrets.FEDOR_PUBLISH_TOKEN }}
-          IFED_DEPS_GCS_BUCKET: ifed-stgn-deps
+          IFED_BRIDGE_OUTPUT_DIR: ${{ runner.temp }}/bridge-candidates
         run: ./engine/pytorch/agent/deploy.sh linux-x86_64
+
+      - name: Upload bridge candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: bridge-linux
+          path: ${{ runner.temp }}/bridge-candidates/*
+          if-no-files-found: error
 
   wheels-pure:
     name: Wheels (Python)
@@ -362,6 +355,9 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f  # v3.12.0
 
+      - name: Expose Docker cache runtime
+        uses: crazy-max/ghaction-github-runtime@3cb05d89e1f492524af3d41a1c98c83bc3025124  # v3
+
       - name: Build Linux native wheels
         run: make -C engine/pytorch/python wheels-native-linux
 
@@ -412,8 +408,8 @@ jobs:
       - name: Write index credentials
         if: needs.affected.outputs.native_wheels != 'true'
         env:
-          NETRC_USER: ${{ secrets.UV_PUBLISH_USERNAME }}
-          NETRC_PASS: ${{ secrets.UV_PUBLISH_PASSWORD }}
+          NETRC_USER: ${{ secrets.UV_INDEX_USERNAME }}
+          NETRC_PASS: ${{ secrets.UV_INDEX_PASSWORD }}
         run: |
           umask 077
           printf 'machine packages.jetbrains.team\nlogin %s\npassword %s\n' \
@@ -476,11 +472,12 @@ jobs:
             agent/factory/build/libs/*-sources.jar
           if-no-files-found: error
 
-  publish-libs:
-    name: Publish libraries
-    # `versions` is a need, not a hope: publishing the version the gate rejected is unrecoverable.
+  stage-candidates:
+    name: Stage candidates
+    environment: artifacts
+    env:
+      CLOUDSDK_CORE_ACCOUNT: ${{ vars.GCP_ARTIFACTS_SERVICE_ACCOUNT_EMAIL }}
     needs: [affected, versions, bridge-macos, bridge-linux, wheels-pure, wheels-macos, wheels-linux, test-wheels, build-agent-sdk]
-    # Skip-tolerant: the bridge and wheel jobs gate themselves, and failure must still stop here.
     if: >-
       !cancelled()
       && needs.versions.result == 'success'
@@ -489,11 +486,88 @@ jobs:
       && needs.affected.outputs.any == 'true'
       && (needs.affected.outputs.wheels != 'true' || needs.test-wheels.result == 'success')
       && (!contains(fromJSON(needs.affected.outputs.libs), 'agent-sdk') || needs.build-agent-sdk.result == 'success')
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@71f986410dfbc7added4569d411d040a91dc6935
+        with:
+          workload_identity_provider: ${{ vars.GCP_ARTIFACTS_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_ARTIFACTS_SERVICE_ACCOUNT_EMAIL }}
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f
+      - name: Download bridge candidates
+        if: needs.affected.outputs.bridge == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: bridge-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/bridge-candidates
+      - name: Stage native dependencies
+        if: needs.affected.outputs.bridge == 'true'
+        run: bash script/ci/bridge-artifacts.sh stage "$RUNNER_TEMP/bridge-candidates"
+
+  build-images:
+    name: Build image (${{ matrix.target }})
+    environment: artifacts
+    env:
+      CLOUDSDK_CORE_ACCOUNT: ${{ vars.GCP_ARTIFACTS_SERVICE_ACCOUNT_EMAIL }}
+    needs: [affected, versions, stage-candidates]
+    # Candidate builds may skip when their sources are unchanged.
+    if: >-
+      !cancelled()
+      && needs.versions.result == 'success'
+      && needs.stage-candidates.result == 'success'
+      && !contains(needs.*.result, 'failure')
+      && !contains(needs.*.result, 'cancelled')
+      && needs.affected.outputs.deploy != '[]'
+    permissions:
+      contents: read
+      id-token: write  # Workload Identity Federation
+    runs-on: ubuntu-latest-8-cores-x64
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      # One entry per affected deployable: nothing in a Helm upgrade orders one against another.
+      matrix:
+        target: ${{ fromJSON(needs.affected.outputs.deploy) }}
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f  # v3.12.0
+
+      - name: Download deployable manifest
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: deployables
+          path: build/ci
+
+      # The toolchain is the union over every deployable: one square, one setup.
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130  # v3.7.0
+
+      - name: Download candidate wheels
+        if: needs.affected.outputs.wheels == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: wheels-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/candidate-wheels
+
+      - name: Download candidate bridges
+        if: needs.affected.outputs.bridge == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: bridge-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/bridge-candidates
 
       - name: Set up JDK
         uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3  # v4.9.1
@@ -512,43 +586,61 @@ jobs:
           enable-cache: true
           cache-dependency-glob: '**/uv.lock'
 
-      - name: Download wheels
-        if: needs.affected.outputs.wheels == 'true'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+      - name: Authenticate to Google Cloud
+        id: auth
+        uses: google-github-actions/auth@71f986410dfbc7added4569d411d040a91dc6935  # v2.1.8
         with:
-          pattern: wheels-*
-          merge-multiple: true
-          path: engine/pytorch/python/dist
+          workload_identity_provider: ${{ vars.GCP_ARTIFACTS_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_ARTIFACTS_SERVICE_ACCOUNT_EMAIL }}
+          token_format: 'access_token'
 
-      - name: Publish wheels
-        if: needs.affected.outputs.wheels == 'true'
-        env:
-          UV_PUBLISH_USERNAME: ${{ secrets.UV_PUBLISH_USERNAME }}
-          UV_PUBLISH_PASSWORD: ${{ secrets.UV_PUBLISH_PASSWORD }}
-        run: make -C engine/pytorch/python publish-dist
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f  # v2.2.1
 
-      - name: Download agent SDK artifacts
-        if: contains(fromJSON(needs.affected.outputs.libs), 'agent-sdk')
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+      - name: Login to GCP Artifact Registry
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9  # v3.7.0
         with:
-          name: agent-sdk
-          path: agent/factory/build/libs
+          registry: europe-west4-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{ steps.auth.outputs.access_token }}
 
-      - name: Publish the agent SDK
-        if: contains(fromJSON(needs.affected.outputs.libs), 'agent-sdk')
+      - name: Write index credentials
         env:
-          SPACE_MAVEN_USERNAME: ${{ secrets.SPACE_MAVEN_USERNAME }}
-          SPACE_MAVEN_PASSWORD: ${{ secrets.SPACE_MAVEN_PASSWORD }}
-        run: ./script/ci/publish-agent-sdk.sh
+          NETRC_USER: ${{ secrets.UV_INDEX_USERNAME }}
+          NETRC_PASS: ${{ secrets.UV_INDEX_PASSWORD }}
+        run: |
+          umask 077
+          # Via the environment: interpolation would write the secret into the step script.
+          printf 'machine packages.jetbrains.team\nlogin %s\npassword %s\n' \
+            "$NETRC_USER" "$NETRC_PASS" > "$HOME/.netrc"
+
+      - name: Expose Docker cache runtime
+        uses: crazy-max/ghaction-github-runtime@3cb05d89e1f492524af3d41a1c98c83bc3025124  # v3
+
+      - name: Build candidate image
+        env:
+          TARGET: ${{ matrix.target }}
+          IMAGE_TAG: ${{ needs.affected.outputs.tag }}
+          IFED_CANDIDATE_BRIDGES: ${{ runner.temp }}/bridge-candidates
+          IFED_CANDIDATE_WHEELS: ${{ needs.affected.outputs.wheels == 'true' && format('{0}/candidate-wheels', runner.temp) || '' }}
+        run: bash script/ci/build-cd-image.sh "$TARGET" "$IMAGE_TAG"
+
+      - name: Drop index credentials
+        if: always()
+        run: rm -f "$HOME/.netrc"
 
   deploy-stgn:
     name: Deploy stgn (${{ matrix.target }})
-    needs: [affected, versions, publish-libs]
-    # Skipped wheels/bridge upstream of publish-libs propagate, hence !cancelled().
+    environment: staging
+    env:
+      CLOUDSDK_CORE_ACCOUNT: ${{ vars.GCP_STAGING_SERVICE_ACCOUNT_EMAIL }}
+    needs: [affected, versions, stage-candidates, build-images]
+    # Candidate builds may skip when their sources are unchanged.
     if: >-
       !cancelled()
       && needs.versions.result == 'success'
-      && needs.publish-libs.result == 'success'
+      && needs.stage-candidates.result == 'success'
+      && (needs.affected.outputs.deploy == '[]' || needs.build-images.result == 'success')
       && !contains(needs.*.result, 'failure')
       && !contains(needs.*.result, 'cancelled')
       && needs.affected.outputs.deploy != '[]'
@@ -597,8 +689,8 @@ jobs:
         id: auth
         uses: google-github-actions/auth@71f986410dfbc7added4569d411d040a91dc6935  # v2.1.8
         with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_SERVICE_ACCOUNT_EMAIL }}
+          workload_identity_provider: ${{ vars.GCP_STAGING_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_STAGING_SERVICE_ACCOUNT_EMAIL }}
           token_format: 'access_token'
 
       - name: Set up gcloud
@@ -616,18 +708,12 @@ jobs:
       - name: Set up Helm
         uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4  # v4.3.1
 
-      - name: Write index credentials
-        env:
-          NETRC_USER: ${{ secrets.UV_PUBLISH_USERNAME }}
-          NETRC_PASS: ${{ secrets.UV_PUBLISH_PASSWORD }}
-        run: |
-          umask 077
-          # Via the environment: interpolation would write the secret into the step script.
-          printf 'machine packages.jetbrains.team\nlogin %s\npassword %s\n' \
-            "$NETRC_USER" "$NETRC_PASS" > "$HOME/.netrc"
-
       - name: Deploy
         env:
+          IFED_REQUIRE_PREBUILT_IMAGE: '1'
+          IFED_SKIP_DEPS: '1'
+          IFED_CANDIDATE_BRIDGES: ${{ runner.temp }}/bridge-candidates
+          IFED_CANDIDATE_WHEELS: ${{ needs.affected.outputs.wheels == 'true' && format('{0}/candidate-wheels', runner.temp) || '' }}
           TARGET: ${{ matrix.target }}
           IMAGE_TAG: ${{ needs.affected.outputs.tag }}
           FEDOR_PUBLISH_TOKEN: ${{ secrets.FEDOR_PUBLISH_TOKEN }}
@@ -645,18 +731,16 @@ jobs:
           path: tool/build/dist/version.txt
           if-no-files-found: error
 
-      - name: Drop index credentials
-        if: always()
-        run: rm -f "$HOME/.netrc"
-
   verify-stgn:
     name: Verify stgn
     # The choke point: every prod job hangs off this one, so it lists every stgn job.
-    needs: [affected, versions, publish-libs, deploy-stgn]
+    environment: staging
+    needs: [affected, versions, stage-candidates, build-images, deploy-stgn]
     if: >-
       !cancelled()
       && needs.versions.result == 'success'
-      && needs.publish-libs.result == 'success'
+      && needs.stage-candidates.result == 'success'
+      && (needs.affected.outputs.deploy == '[]' || needs.deploy-stgn.result == 'success')
       && !contains(needs.*.result, 'failure')
       && !contains(needs.*.result, 'cancelled')
       && needs.affected.outputs.any == 'true'
@@ -665,6 +749,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Download candidate wheels
+        if: needs.affected.outputs.wheels == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: wheels-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/candidate-wheels
 
       - name: Set up JDK
         uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3  # v4.9.1
@@ -680,8 +772,8 @@ jobs:
 
       - name: Write index credentials
         env:
-          NETRC_USER: ${{ secrets.UV_PUBLISH_USERNAME }}
-          NETRC_PASS: ${{ secrets.UV_PUBLISH_PASSWORD }}
+          NETRC_USER: ${{ secrets.UV_INDEX_USERNAME }}
+          NETRC_PASS: ${{ secrets.UV_INDEX_PASSWORD }}
         run: |
           umask 077
           # Via the environment: interpolation would write the secret into the step script.
@@ -700,6 +792,7 @@ jobs:
       - name: Run the example suite against stgn
         shell: bash  # the default shell has no pipefail, so tee would mask a suite failure
         env:
+          IFED_CANDIDATE_WHEELS: ${{ needs.affected.outputs.wheels == 'true' && format('{0}/candidate-wheels', runner.temp) || '' }}
           TMPDIR: ${{ runner.temp }}  # examples/test.sh writes its logs under $TMPDIR
         run: |
           ./examples/test.sh stgn 2>&1 | tee "$RUNNER_TEMP/examples-stgn.log"
@@ -724,14 +817,99 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  promote-prod:
-    name: Promote prod (${{ matrix.target }})
-    # Nothing reaches prod unless verify-stgn actually passed — skipped is not passed.
-    needs: [affected, versions, deploy-stgn, verify-stgn]
+  publish-libs:
+    name: Publish libraries
+    # `versions` is a need, not a hope: publishing the version the gate rejected is unrecoverable.
+    environment: publishing
+    needs: [affected, versions, bridge-macos, bridge-linux, wheels-pure, wheels-macos, wheels-linux, test-wheels, build-agent-sdk, verify-stgn]
+    # Skip-tolerant: the bridge and wheel jobs gate themselves, and failure must still stop here.
     if: >-
       !cancelled()
       && needs.versions.result == 'success'
       && needs.verify-stgn.result == 'success'
+      && !contains(needs.*.result, 'failure')
+      && !contains(needs.*.result, 'cancelled')
+      && needs.affected.outputs.any == 'true'
+      && (needs.affected.outputs.wheels != 'true' || needs.test-wheels.result == 'success')
+      && (!contains(fromJSON(needs.affected.outputs.libs), 'agent-sdk') || needs.build-agent-sdk.result == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Set up JDK
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3  # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947  # v4.4.3
+        with:
+          cache-read-only: true
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: '**/uv.lock'
+
+      - name: Download wheels
+        if: needs.affected.outputs.wheels == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          pattern: wheels-*
+          merge-multiple: true
+          path: engine/pytorch/python/dist
+
+      - name: Download bridge candidates
+        if: needs.affected.outputs.bridge == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: bridge-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/bridge-candidates
+
+      - name: Publish verified bridge candidates
+        if: needs.affected.outputs.bridge == 'true'
+        env:
+          FEDOR_PUBLISH_TOKEN: ${{ secrets.FEDOR_PUBLISH_TOKEN }}
+        run: bash script/ci/bridge-artifacts.sh publish "$RUNNER_TEMP/bridge-candidates"
+
+      - name: Publish wheels
+        if: needs.affected.outputs.wheels == 'true'
+        env:
+          UV_PUBLISH_USERNAME: ${{ secrets.UV_PUBLISH_USERNAME }}
+          UV_PUBLISH_PASSWORD: ${{ secrets.UV_PUBLISH_PASSWORD }}
+        run: make -C engine/pytorch/python publish-dist
+
+      - name: Download agent SDK artifacts
+        if: contains(fromJSON(needs.affected.outputs.libs), 'agent-sdk')
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: agent-sdk
+          path: agent/factory/build/libs
+
+      - name: Publish the agent SDK
+        if: contains(fromJSON(needs.affected.outputs.libs), 'agent-sdk')
+        env:
+          SPACE_MAVEN_USERNAME: ${{ secrets.SPACE_MAVEN_USERNAME }}
+          SPACE_MAVEN_PASSWORD: ${{ secrets.SPACE_MAVEN_PASSWORD }}
+        run: ./script/ci/publish-agent-sdk.sh
+
+  promote-prod:
+    name: Promote prod (${{ matrix.target }})
+    # Nothing reaches prod unless verify-stgn actually passed — skipped is not passed.
+    environment: production
+    env:
+      CLOUDSDK_CORE_ACCOUNT: ${{ vars.GCP_PRODUCTION_SERVICE_ACCOUNT_EMAIL }}
+    needs: [affected, versions, deploy-stgn, verify-stgn, publish-libs]
+    if: >-
+      !cancelled()
+      && needs.versions.result == 'success'
+      && needs.verify-stgn.result == 'success'
+      && needs.publish-libs.result == 'success'
       && !contains(needs.*.result, 'failure')
       && !contains(needs.*.result, 'cancelled')
       && needs.affected.outputs.deploy != '[]'
@@ -765,8 +943,8 @@ jobs:
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@71f986410dfbc7added4569d411d040a91dc6935  # v2.1.8
         with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_SERVICE_ACCOUNT_EMAIL }}
+          workload_identity_provider: ${{ vars.GCP_PRODUCTION_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_PRODUCTION_SERVICE_ACCOUNT_EMAIL }}
 
       - name: Set up gcloud
         uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f  # v2.2.1
@@ -788,6 +966,7 @@ jobs:
 
   verify-prod:
     name: Verify prod
+    environment: production
     needs: [affected, verify-stgn, promote-prod]
     if: >-
       !cancelled()
@@ -815,8 +994,8 @@ jobs:
 
       - name: Write index credentials
         env:
-          NETRC_USER: ${{ secrets.UV_PUBLISH_USERNAME }}
-          NETRC_PASS: ${{ secrets.UV_PUBLISH_PASSWORD }}
+          NETRC_USER: ${{ secrets.UV_INDEX_USERNAME }}
+          NETRC_PASS: ${{ secrets.UV_INDEX_PASSWORD }}
         run: |
           umask 077
           # Via the environment: interpolation would write the secret into the step script.
@@ -872,6 +1051,8 @@ jobs:
       - test-wheels
       - build-agent-sdk
       - publish-libs
+      - stage-candidates
+      - build-images
       - deploy-stgn
       - verify-stgn
       - promote-prod

@@ -21,6 +21,7 @@ sync: check-torch-versions
 
 check-torch-versions:
 	uv run --no-project --python 3.13 python check_torch_versions.py
+	uv run --no-project --python 3.13 python check_server_dependencies.py
 
 # playground
 compile:
@@ -88,9 +89,9 @@ wheel-native-host: stamp-version build-native
 # native layer only, so unchanged C++/native sources reuse the cached wheel.
 wheels-native-linux: check-torch-versions stamp-version
 	@mkdir -p $(DIST)
-	docker buildx build --platform linux/amd64 -f $(NATIVE_WHEEL_DOCKERFILE) \
+	bash $(REPO_ROOT)/script/common/docker-build.sh wheels-linux-amd64 --platform linux/amd64 -f $(NATIVE_WHEEL_DOCKERFILE) \
 		--output type=local,dest=$(DIST) $(REPO_ROOT)
-	docker buildx build --platform linux/arm64 -f $(NATIVE_WHEEL_DOCKERFILE) \
+	bash $(REPO_ROOT)/script/common/docker-build.sh wheels-linux-arm64 --platform linux/arm64 -f $(NATIVE_WHEEL_DOCKERFILE) \
 		--output type=local,dest=$(DIST) $(REPO_ROOT)
 
 # All wheels for all platforms. Run on macOS to also produce the macOS wheel

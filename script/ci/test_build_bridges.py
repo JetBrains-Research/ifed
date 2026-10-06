@@ -303,7 +303,7 @@ with open(os.environ["COMMAND_LOG"], "a") as log:
                                 env=self.env, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         build = self.commands()[0]
-        self.assertEqual(build[0], "build")
+        self.assertEqual(build[:2], ["buildx", "build"])
         self.assertIn("hivebridge=/tmp/context with spaces", build)
         self.assertIn("IFED_CMAKE_JOBS=4", build)
         self.assertIn("IFED_BRIDGE=published", build)
@@ -338,6 +338,7 @@ if sys.argv[1] == "build":
                                 capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.commands(), [["run", "--no-project", "--python", "3.13", "python", "check_torch_versions.py"],
+                                          ["run", "--no-project", "--python", "3.13", "python", "check_server_dependencies.py"],
                                           ["build", "abi/server", "--out-dir", "dist"]])
 
     def test_pure_wheels_have_no_native_prerequisite(self):

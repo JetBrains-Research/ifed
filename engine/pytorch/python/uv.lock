@@ -9,6 +9,7 @@ resolution-markers = [
 [manifest]
 members = [
     "ifed-agent-abi",
+    "ifed-diag-task",
     "ifed-playground",
     "ifed-sdk",
     "ifed-server-abi",
@@ -173,6 +174,17 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "torch", specifier = "==2.14.0" }]
+
+[[package]]
+name = "ifed-diag-task"
+version = "0.0.0"
+source = { virtual = "diag-task" }
+dependencies = [
+    { name = "ifed-sdk" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "ifed-sdk", editable = "sdk" }]
 
 [[package]]
 name = "ifed-playground"

@@ -1093,7 +1093,7 @@ def test_failed_registration_leaves_no_partial_names(registration, error):
 
 def test_failed_registration_preserves_existing_histogram_boundaries():
   m = Metrics().register(histogram={"latency": [0.0, 1.0], "size": [0.0, 10.0]})
-  with pytest.raises(ValueError):
+  with pytest.raises(ValueError, match="could not convert string to float:.*invalid"):
     m.register(histogram={"latency": [0.0, 0.5, 1.0], "size": [0.0, "invalid"]})
   m.track("latency", [2.0], EvalContext(0))
   m.track("size", [3.0], EvalContext(0))

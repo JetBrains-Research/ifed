@@ -22,6 +22,7 @@ def source(data: Iris) -> ifed.Rows:
 class Policy(nn.Module):
   def __init__(self):
     super().__init__()
+    torch.manual_seed(42)
     self.policy = nn.Linear(4, 2)
     self.reference = nn.Linear(4, 2)
     self.reference.load_state_dict(self.policy.state_dict())

@@ -18,6 +18,7 @@ def source(data: Iris) -> ifed.Rows:
 class BinaryNet(nn.Module):
   def __init__(self):
     super().__init__()
+    torch.manual_seed(42)
     self.layers = nn.Sequential(nn.Linear(4, 8), nn.ReLU(), nn.Linear(8, 1))
 
   def forward(self, x: torch.Tensor) -> torch.Tensor:

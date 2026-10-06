@@ -26,8 +26,8 @@ jobs:
 
       - name: Write index credentials
         env:
-          NETRC_USER: ${{ secrets.UV_PUBLISH_USERNAME }}
-          NETRC_PASS: ${{ secrets.UV_PUBLISH_PASSWORD }}
+          NETRC_USER: ${{ secrets.UV_INDEX_USERNAME }}
+          NETRC_PASS: ${{ secrets.UV_INDEX_PASSWORD }}
         run: |
           umask 077
           printf 'machine packages.jetbrains.team\nlogin %s\npassword %s\n' \

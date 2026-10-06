@@ -221,6 +221,11 @@ check "a .github file outside workflows is ignored, not unowned" \
   '[.affected, .unowned]' \
   '[[],[]]'
 
+check "cloud provisioning scripts ship no runtime artifact" \
+  $'script/infra/configure-cd.sh\nscript/infra/migrate-secret-names.sh' \
+  '[.affected, .unowned]' \
+  '[[],[]]'
+
 check "a submodule change is ignored, not unowned" \
   '.gitmodules' \
   '[.affected, .unowned]' \
@@ -234,7 +239,7 @@ check "docs-only marks nothing" \
 check "output shape is stable" \
   $'engine/pytorch/python/sdk/ifed/__init__.py\nengine/pytorch/agent/src/main/cpp/training_loop.cpp' \
   '[(keys_unsorted | sort), .deploy, .libs, .tool, .bridge, .wheels, .bumps]' \
-  '[["affected","any","bridge","build_needed","bumps","changed","deploy","huge_needed","libs","native_needed","native_wheels","sdk_needed","shadowed","tests_needed","tool","unowned","wheels"],["tool"],["ifed-sdk"],true,true,true,[{"name":"ifed-sdk","file":"engine/pytorch/python/VERSION","format":"plain"}]]'
+  '[["affected","any","bridge","build_needed","bumps","changed","deploy","huge_needed","libs","native_needed","native_wheels","sdk_needed","shadowed","tests_needed","tool","unowned","wheels"],["tool"],["ifed-sdk"],true,true,true,[{"name":"ifed-sdk","file":"engine/pytorch/python/VERSION","format":"plain","paths":["engine/pytorch/python/sdk/ifed/__init__.py"]}]]'
 
 # SDK gating is independent of the JVM/deployment closure.
 for path in engine/pytorch/python/sdk/src/ifed/task.py \
@@ -410,7 +415,7 @@ check "a plan source marks the SDK without requesting a Maven release" \
 check "changing the Maven version file requests publication and a bump" \
   $'engine/pytorch/python/diag-task/plan.py\nagent/VERSION' \
   '[.libs, .bumps]' \
-  '[["agent-sdk"],[{"name":"agent-sdk","file":"agent/VERSION","format":"plain"}]]' \
+  '[["agent-sdk"],[{"name":"agent-sdk","file":"agent/VERSION","format":"plain","paths":["engine/pytorch/python/diag-task/plan.py","agent/VERSION"]}]]' \
   "$DIAG_FIXTURE"
 
 jq '.deployables["agent-sdk"].modules = ["engine/pytorch/agent"]' \

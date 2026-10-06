@@ -17,6 +17,8 @@
 #
 set -euo pipefail
 
+exec 2>&1
+
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 REPO_ROOT=$(cd "$SCRIPT_DIR/../.." && pwd)
 . "$SCRIPT_DIR/lib.sh"
@@ -32,8 +34,8 @@ git rev-parse --verify --quiet "$base^{commit}" > /dev/null ||
 
 failed=0
 fail() {
-  echo "" >&2
-  echo "$*" >&2
+  echo ""
+  echo "$*"
   failed=1
 }
 
@@ -56,7 +58,7 @@ else
       fi
     fi
     if ! git cat-file -e "$base:$file" 2> /dev/null; then
-      echo "  $name: $file is new at $base ($head_version)"
+      echo "  $name: $file did not exist at $base ($head_version)"
       continue
     fi
     base_version=$(git show "$base:$file" | read_version "$format") ||
@@ -65,11 +67,14 @@ else
     if version_gt "$head_version" "$base_version"; then
       echo "  $name: $base_version -> $head_version"
     else
+      paths=$(jq -r --arg name "$name" '.bumps[] | select(.name == $name) | (.paths // [])[] | "  " + .' <<< "$affected")
       fail "$name changed but its version did not: $file is $head_version at HEAD and \
 $base_version at $base.
 Published versions identify immutable artifacts; reusing $head_version can overwrite wheel
 hashes or fail Maven publication. Raise the version in:
-  $file"
+  $file
+Triggered by:
+$paths"
     fi
   done <<< "$rows"
 fi

@@ -111,7 +111,10 @@ jobs:
         run: python3 -m unittest discover -s script/ci -p 'test_native_bridge.py'
 
       - name: Bridge build self-test
-        run: python3 -m unittest discover -s script/ci -p 'test_build_bridges.py'
+        run: |
+          python3 -m unittest discover -s script/ci -p 'test_build_bridges.py'
+          python3 -m unittest discover -s script/ci -p 'test_release_pipeline.py'
+          python3 engine/pytorch/python/check_server_dependencies.py
 
       - name: Docker cache self-test
         run: python3 -m unittest discover -s script/ci -p 'test_docker_cache.py'
@@ -157,8 +160,8 @@ jobs:
       - name: Write index credentials
         if: needs.affected.outputs.fork != 'true'
         env:
-          NETRC_USER: ${{ secrets.UV_PUBLISH_USERNAME }}
-          NETRC_PASS: ${{ secrets.UV_PUBLISH_PASSWORD }}
+          NETRC_USER: ${{ secrets.UV_INDEX_USERNAME }}
+          NETRC_PASS: ${{ secrets.UV_INDEX_PASSWORD }}
         run: |
           umask 077
           # Via the environment: interpolation would write the secret into the step script.
@@ -433,8 +436,8 @@ jobs:
 
       - name: Write index credentials
         env:
-          NETRC_USER: ${{ secrets.UV_PUBLISH_USERNAME }}
-          NETRC_PASS: ${{ secrets.UV_PUBLISH_PASSWORD }}
+          NETRC_USER: ${{ secrets.UV_INDEX_USERNAME }}
+          NETRC_PASS: ${{ secrets.UV_INDEX_PASSWORD }}
         run: |
           umask 077
           # Via the environment: interpolation would write the secret into the step script.

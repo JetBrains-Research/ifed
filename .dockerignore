@@ -1,6 +1,9 @@
 .git
 .idea
 .gradle
+**/.terraform
+**/*.tfstate
+**/*.tfstate.*
 **/build
 **/.kotlin
 **/.DS_Store

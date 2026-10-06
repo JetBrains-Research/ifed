@@ -318,6 +318,10 @@ check_gate_fails "an unbumped library fails the gate" \
   "$BASE" 'libpy/src.txt' 0 \
   'lib-py changed but its version did not'
 
+check_gate_fails "an unchanged version reports the triggering source path" \
+  "$BASE" 'libpy/src.txt' 0 \
+  $'Triggered by:\n  libpy/src.txt'
+
 check_gate_fails "a pyproject is compared on project.version, not a decoy table" \
   "$BASE" 'libpy/src.txt' 0 \
   'is 1.2.3 at HEAD and 1.2.3 at'
@@ -328,7 +332,7 @@ check_gate "a deployable with no version file passes" \
 
 check_gate "a version file absent at base passes as new" \
   "$BASE" 'libnew/src.txt' 0 \
-  'lib-new: libnew/VERSION is new at'
+  'lib-new: libnew/VERSION did not exist at'
 
 check_gate_fails "an unreadable version at base is not mistaken for a new file" \
   "$BASE" 'libblank/src.txt' 0 \

@@ -19,11 +19,8 @@ members = [
     "abi/agent",
     "playground",
     "scaffold-task",
+    "diag-task",
 ]
-# diag-task is a standalone consumer project: a member would resolve ifed-agent-abi et al.
-# from local source, which is not what a task author gets.
-exclude = ["diag-task"]
-
 [tool.uv.sources]
 ifed-server-abi = { workspace = true }
 ifed-sdk = { workspace = true }

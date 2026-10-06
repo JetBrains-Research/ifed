@@ -55,7 +55,7 @@ kubectl wait --for=condition=Ready certificate/temporal-server-cert -n temporal 
 kubectl wait --for=condition=Ready certificate/temporal-client-cert -n default --timeout=5m 2>/dev/null || echo "  Client certificate pending."
 echo "Certificate setup complete."
 echo ""
-GCP_SECRET_NAME=prod-temporal-postgres-password
+GCP_SECRET_NAME=ifed-prod-temporal-postgres-password
 K8S_SECRET_NAME=temporal-postgres-password
 K8S_SECRET_KEY=password
 sync_gcp_secret

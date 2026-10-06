@@ -26,6 +26,7 @@ class KTOModel(FederatedModel):
       flow=Flow.Train(optimizer=Optimizer.Adam(lr=1e-3), local_epochs=2),
       batch_size=32,
     )
+    torch.manual_seed(42)
     self.beta: float = 0.1
 
     self.policy_fc1 = nn.Linear(16, 16)

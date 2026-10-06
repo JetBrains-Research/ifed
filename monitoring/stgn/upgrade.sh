@@ -13,7 +13,7 @@ helm repo update prometheus-community
 # Namespace must exist before the Grafana admin secret is synced into it.
 kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
 
-GCP_SECRET_NAME=stgn-grafana-admin
+GCP_SECRET_NAME=ifed-stgn-grafana-admin
 K8S_SECRET_NAME=grafana-admin
 K8S_SECRET_MAPPINGS=("user=user" "password=password")
 sync_gcp_secret_json

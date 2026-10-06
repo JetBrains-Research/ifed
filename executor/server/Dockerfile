@@ -84,6 +84,9 @@ COPY engine/pytorch/python /src
 RUN --mount=type=cache,target=/root/.cache/uv,id=uv-cache-executor-wheels \
     uv build /src/abi/server --out-dir /wheels
 
+FROM alpine:3 AS wheels-candidate
+COPY --from=candidatewheels /ifed_server_abi-*-py3-none-any.whl /wheels/
+
 FROM wheels-${IFED_WHEELS} AS wheels
 
 FROM gradle:9.1.0-jdk17 AS build

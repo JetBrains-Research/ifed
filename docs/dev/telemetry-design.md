@@ -288,7 +288,7 @@ ensure_kube_context
 export NAMESPACE=monitoring                       # override the 'default' from common (secret + release ns)
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts || true
 helm repo update prometheus-community
-GCP_SECRET_NAME=stgn-grafana-admin K8S_SECRET_NAME=grafana-admin \
+GCP_SECRET_NAME=ifed-stgn-grafana-admin K8S_SECRET_NAME=grafana-admin \
   K8S_SECRET_MAPPINGS=("user=user" "password=password") sync_gcp_secret_json
 helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \
   --version 87.10.1 --namespace monitoring --create-namespace \
