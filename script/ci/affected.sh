@@ -82,7 +82,7 @@ SDK_PREFIXES='[
   "engine/pytorch/agent/CMakeLists.txt", "engine/pytorch/agent/build.gradle.kts",
   "examples", "tool/src/main/resources/templates/pytorch",
   "buildSrc", "build.gradle.kts", "settings.gradle.kts", "gradle.properties",
-  "gradle", "gradlew", "gradlew.bat", "test.sh", "script/ci",
+  "gradle", "gradlew", "gradlew.bat", "test.sh", "script/ci/native-bridge.py",
   ".github/actions/prepare-native", ".github/workflows/native-cache.yaml"
 ]'
 
