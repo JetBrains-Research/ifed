@@ -117,6 +117,36 @@ class ReleasePipelineTest(unittest.TestCase):
         self.assertIn('0 passed', result.stdout)
         self.assertNotIn('Submitting tasks', result.stdout)
 
+    def test_candidate_example_sync_uses_wheels_instead_of_published_lock(self):
+        project = self.directory / 'example'
+        project.mkdir()
+        lock = project / 'uv.lock'
+        wheels = self.directory / 'wheels'
+        wheels.mkdir()
+        self.env['IFED_CANDIDATE_WHEELS'] = str(wheels)
+        self.env['IFED_LOCAL_SDK'] = 'false'
+        self.executable('uv', 'import json,os,sys\n'
+                        'with open(os.environ["COMMAND_LOG"],"a") as f:\n'
+                        ' f.write(json.dumps({"args":sys.argv[1:],"find_links":os.environ.get("UV_FIND_LINKS"),'
+                        '"lock_exists":os.path.exists("uv.lock")})+"\\n")\n')
+        command = ['bash', '-c', 'cd "$1"; source "$2"; prepare_env "$3"', 'bash', str(project),
+                   str(ROOT / 'examples/local-wheels.sh')]
+
+        lock.write_text('published lock')
+        result = subprocess.run(command + ['stgn'], env=self.env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(self.log.read_text().splitlines()[0]), {
+            'args': ['sync', '--quiet', '--reinstall-package', 'ifed-sdk', '--reinstall-package',
+                     'ifed-server-abi', '--reinstall-package', 'ifed-agent-abi'],
+            'find_links': str(wheels), 'lock_exists': False,
+        })
+
+        lock.write_text('published lock')
+        result = subprocess.run(command + ['prod'], env=self.env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(self.log.read_text().splitlines()[1])['find_links'], None)
+        self.assertTrue(lock.exists())
+
     def test_bridge_build_only_needs_no_cloud_or_upload_credentials(self):
         repo = self.directory / 'repo'
         module = repo / 'engine/pytorch/agent'
@@ -194,8 +224,8 @@ import json, os, pathlib, sys
 args = sys.argv[1:]
 state = pathlib.Path(os.environ['MIGRATE_STATE'])
 if args[:2] == ['secrets', 'list']:
-    name = next(arg.split(':', 1)[1] for arg in args if arg.startswith('--filter=name:'))
-    if (state / (name + '.exists')).exists(): print(name)
+    for secret in state.glob('*.exists'):
+        print(secret.name.removesuffix('.exists'))
 elif args[:3] == ['secrets', 'versions', 'access']:
     name = next(arg.split('=', 1)[1] for arg in args if arg.startswith('--secret='))
     output = next(arg.split('=', 1)[1] for arg in args if arg.startswith('--out-file='))
@@ -204,10 +234,12 @@ elif args[:3] == ['secrets', 'versions', 'access']:
 elif args[:2] == ['secrets', 'create']:
     (state / (args[2] + '.exists')).touch()
 elif args[:3] == ['secrets', 'versions', 'list']:
-    if (state / args[3]).exists(): print('1')
+    if (state / args[3]).exists(): print('enabled')
 elif args[:3] == ['secrets', 'versions', 'add']:
     source = next(arg.split('=', 1)[1] for arg in args if arg.startswith('--data-file='))
     (state / args[3]).write_bytes(pathlib.Path(source).read_bytes())
+    count = state / (args[3] + '.add-count')
+    count.write_text(str(int(count.read_text()) + 1 if count.exists() else 1))
 elif args[:2] == ['secrets', 'get-iam-policy']:
     member = 'serviceAccount:new' if args[2].startswith('ifed-') else 'serviceAccount:legacy'
     print(json.dumps({'bindings': [{'role': 'roles/secretmanager.secretAccessor', 'members': [member]}]}))
@@ -228,6 +260,7 @@ else:
             for component in ('temporal-postgres-password', 'grafana-admin'):
                 name = f'ifed-{env}-{component}'
                 self.assertEqual((state / name).read_bytes(), b'private-test-payload')
+                self.assertEqual((state / (name + '.add-count')).read_text(), '1')
                 self.assertTrue((state / (name + '.policy')).exists())
         (state / 'ifed-stgn-grafana-admin').write_bytes(b'different')
         result = subprocess.run(command, env=self.env, capture_output=True, text=True)
