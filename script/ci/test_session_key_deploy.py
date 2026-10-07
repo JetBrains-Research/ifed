@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -8,6 +9,34 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def render_chart(command, timeout=20):
+    process = subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, text=True)
+    try:
+        stdout, stderr = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            state = subprocess.run(
+                ["ps", "-o", "pid,ppid,stat,etime,time,command", "-p", str(process.pid)],
+                capture_output=True, text=True, timeout=2,
+            ).stdout
+        except (OSError, subprocess.TimeoutExpired) as error:
+            state = str(error)
+        process.send_signal(signal.SIGQUIT)
+        try:
+            stdout, stderr = process.communicate(timeout=2)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            stdout, stderr = process.communicate()
+        raise AssertionError(
+            f"Helm render timed out: {command!r}\nProcess state:\n{state}"
+            f"\nStdout:\n{stdout[-20000:]}\nStderr and stack:\n{stderr[-20000:]}"
+        )
+    return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
+
 MOCK_COMMAND = r'''
 import json
 import os
@@ -113,13 +142,13 @@ class SessionKeyDeployTest(unittest.TestCase):
         for environment in ("stgn", "prod"):
             with self.subTest(environment=environment):
                 chart = ROOT / "auth/apikey/helm"
-                result = subprocess.run([
+                result = render_chart([
                     "helm", "template", "oauth-apikey", str(chart),
                     "--values", str(chart / "defaults.yaml"),
                     "--values", str(ROOT / "auth/apikey" / environment / "values.yaml"),
                     "--set", "image.tag=test-image",
                     "--show-only", "templates/deployment.yaml",
-                ], capture_output=True, text=True, timeout=20)
+                ])
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn("key: IFED_SESSION_SIGNING_KEY", result.stdout)
                 self.assertIn("name: oauth-apikey-session", result.stdout)
