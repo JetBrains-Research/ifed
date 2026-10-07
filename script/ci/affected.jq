@@ -85,6 +85,8 @@ split("\n") | map(select(length > 0)) as $changed
   tests_needed: (($changed | length) == 0 or any($changed[]; owesAll(.))),
   huge_needed: (($changed | length) == 0 or any($changed[]; owesAll(.) or owesHugeOnly(.))),
   sdk_needed: (($changed | length) == 0 or any($changed[]; hits(.; $sdkRelevant))),
+  session_key_test_needed: (($changed | length) == 0 or any($changed[];
+    under("auth/apikey") or . == "script/common/upgrade.sh" or . == "script/ci/test_session_key_deploy.py")),
   bumps: rows($releases),
   # Ignoring a shipped or explicitly claimed path hides a deployment change.
   shadowed: [ $changed[] | . as $f | select(hits($f; $ignored) and (marks($f) | length > 0)) ],

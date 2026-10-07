@@ -657,6 +657,17 @@ assert_step_scripts_runnable() {
   done
 }
 
+assert_session_key_gate() {
+  jq -r '
+    [.jobs.affected.steps[] | select(.name == "Session key deployment self-test")] as $steps
+    | if ($steps | length) != 1 then
+        "expected exactly one session key deployment self-test"
+      elif $steps[0]["if"] != "steps.resolve.outputs.session_key_test_needed == \u0027true\u0027" then
+        "the session key deployment self-test must use the affected-path gate"
+      else empty end
+  ' "$1"
+}
+
 # ---------------------------------------------------------------------------
 # Cases
 # ---------------------------------------------------------------------------
@@ -712,6 +723,11 @@ check "ci: a self-gated job never skips its dependents" assert_self_gated_skips_
 check "ci: the huge tier runs only in the merge queue" assert_huge_runs_only_in_queue "$CI_JSON"
 check "ci: the huge tier builds images serially" assert_huge_builds_serially "$CI_JSON"
 check "ci: consumers share the prepared native bridge" assert_native_handoff "$CI_JSON"
+check "ci: session key rendering is gated by its inputs" assert_session_key_gate "$CI_JSON"
+jq '(.jobs.affected.steps[] | select(.name == "Session key deployment self-test")) |= del(.["if"])' \
+  "$CI_JSON" > "$TMP_DIR/ungated-session-key.json"
+check_detects "regression: session key rendering runs for unrelated changes" \
+  assert_session_key_gate "$TMP_DIR/ungated-session-key.json"
 NATIVE_JSON="$TMP_DIR/native.json"
 SEED_JSON="$TMP_DIR/native-seed.json"
 to_json "$ROOT/.github/actions/prepare-native/action.yaml" "$NATIVE_JSON"

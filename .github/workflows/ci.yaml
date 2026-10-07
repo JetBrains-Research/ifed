@@ -120,6 +120,7 @@ jobs:
         run: python3 -m unittest discover -s script/ci -p 'test_docker_cache.py'
 
       - name: Session key deployment self-test
+        if: steps.resolve.outputs.session_key_test_needed == 'true'
         run: python3 -m unittest discover -s script/ci -p 'test_session_key_deploy.py'
 
       - name: Gate wiring self-test

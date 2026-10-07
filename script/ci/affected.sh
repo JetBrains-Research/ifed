@@ -14,7 +14,7 @@ Usage: affected.sh <base-sha>
 
 Resolves the manifest from `./gradlew dumpDeployables` against the paths in
 `git diff --name-only --no-renames <base-sha>...HEAD`. Writes deploy, libs, bridge,
-wheels, native_wheels, any, build_needed, tests_needed, huge_needed, sdk_needed and native_needed to $GITHUB_OUTPUT when set,
+wheels, native_wheels, any, build_needed, tests_needed, huge_needed, sdk_needed, session_key_test_needed and native_needed to $GITHUB_OUTPUT when set,
 and the whole resolution to stdout.
 A changed path that no deployable ships and no list ignores is fatal.
 
@@ -26,6 +26,7 @@ Gate flags, one per job, each false only when no changed path owes that job:
                 or a module `build.gradle.kts`) or compose config (HUGE_ONLY_PREFIXES).
   huge_needed   as tests_needed, but compose config does owe the docker tier.
   sdk_needed    SDK/ABI/native code, Python fixtures, or machinery used by the SDK job.
+  session_key_test_needed  auth/apikey deployment inputs or the session key test itself.
   native_needed build_needed or sdk_needed; shared host bridge preparation.
 
 Environment:
@@ -81,7 +82,7 @@ SDK_PREFIXES='[
   "engine/pytorch/agent/CMakeLists.txt", "engine/pytorch/agent/build.gradle.kts",
   "examples", "tool/src/main/resources/templates/pytorch",
   "buildSrc", "build.gradle.kts", "settings.gradle.kts", "gradle.properties",
-  "gradle", "gradlew", "gradlew.bat", "test.sh", "script/ci", ".github/workflows/ci.yaml",
+  "gradle", "gradlew", "gradlew.bat", "test.sh", "script/ci",
   ".github/actions/prepare-native", ".github/workflows/native-cache.yaml"
 ]'
 
@@ -154,6 +155,7 @@ if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
     echo "huge_needed=$(jq -r '.huge_needed' <<< "$result")"
     echo "native_needed=$(jq -r '.native_needed' <<< "$result")"
     echo "sdk_needed=$(jq -r '.sdk_needed' <<< "$result")"
+    echo "session_key_test_needed=$(jq -r '.session_key_test_needed' <<< "$result")"
   } >> "$GITHUB_OUTPUT"
 fi
 

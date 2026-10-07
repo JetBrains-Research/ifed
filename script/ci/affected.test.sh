@@ -75,6 +75,15 @@ cat > "$FIXTURE" << 'JSON'
       "versionFormat": null,
       "tested": false
     },
+    "oauth-apikey": {
+      "kind": "service",
+      "modules": [],
+      "extraPaths": ["auth/apikey"],
+      "stgn": "auth/apikey/stgn/upgrade.sh",
+      "prod": "auth/apikey/prod/upgrade.sh",
+      "versionFile": null,
+      "versionFormat": null
+    },
     "tool": {
       "kind": "cli",
       "modules": ["common/std", "engine/pytorch/agent", "tool"],
@@ -239,7 +248,7 @@ check "docs-only marks nothing" \
 check "output shape is stable" \
   $'engine/pytorch/python/sdk/ifed/__init__.py\nengine/pytorch/agent/src/main/cpp/training_loop.cpp' \
   '[(keys_unsorted | sort), .deploy, .libs, .tool, .bridge, .wheels, .bumps]' \
-  '[["affected","any","bridge","build_needed","bumps","changed","deploy","huge_needed","libs","native_needed","native_wheels","sdk_needed","shadowed","tests_needed","tool","unowned","wheels"],["tool"],["ifed-sdk"],true,true,true,[{"name":"ifed-sdk","file":"engine/pytorch/python/VERSION","format":"plain","paths":["engine/pytorch/python/sdk/ifed/__init__.py"]}]]'
+  '[["affected","any","bridge","build_needed","bumps","changed","deploy","huge_needed","libs","native_needed","native_wheels","sdk_needed","session_key_test_needed","shadowed","tests_needed","tool","unowned","wheels"],["tool"],["ifed-sdk"],true,true,true,[{"name":"ifed-sdk","file":"engine/pytorch/python/VERSION","format":"plain","paths":["engine/pytorch/python/sdk/ifed/__init__.py"]}]]'
 
 # SDK gating is independent of the JVM/deployment closure.
 for path in engine/pytorch/python/sdk/src/ifed/task.py \
@@ -253,7 +262,7 @@ for path in engine/pytorch/python/sdk/src/ifed/task.py \
             engine/pytorch/agent/build.gradle.kts \
             examples/pytorch-text-session/tokenizer.json \
             buildSrc/src/main/kotlin/kotlin-jvm.gradle.kts \
-            .github/workflows/ci.yaml script/ci/affected.jq; do
+            script/ci/affected.jq; do
   check "SDK runs for $path" "$path" '.sdk_needed' 'true'
 done
 check "Rust wrapper changes deploy the bridge" 'engine/pytorch/agent/src/main/rust/src/lib.rs' \
@@ -264,8 +273,11 @@ for path in docs/tasks/pytorch/README.md driver/core/src/main/kotlin/DriverCore.
   check "SDK skips $path" "$path" '.sdk_needed' 'false'
 done
 check "an empty diff still runs SDK tests" '' '.sdk_needed' 'true'
-check "SDK machinery can run without the JVM build" '.github/workflows/ci.yaml' \
+check "SDK machinery can run without the JVM build" 'script/ci/affected.jq' \
   '[.build_needed, .sdk_needed]' '[false,true]'
+check "CI workflow edits use the always-on checks without heavy jobs" '.github/workflows/ci.yaml' \
+  '[.build_needed, .tests_needed, .huge_needed, .sdk_needed, .native_needed]' \
+  '[false,false,false,false,false]'
 ABI_FIXTURE="$TMP_DIR/abi-deployables.json"
 jq '.deployables["ifed-agent-abi"] = {kind: "py-lib", extraPaths: ["engine/pytorch/python/abi"]}' \
   "$FIXTURE" > "$ABI_FIXTURE"
@@ -344,11 +356,26 @@ check "a resolver change needs no tier" \
   '[.any, .tests_needed]' \
   '[false,false]'
 
-# The affected job proves what the tiers would: it runs workflow-gates.test.sh and dumpDeployables.
+# The affected job checks CI machinery and the root build file without scheduling the tiers.
 check "the CI machinery and the root build file owe no job at all" \
   $'.github/workflows/ci.yaml\nbuild.gradle.kts' \
   '[.build_needed, .tests_needed, .huge_needed]' \
   '[false,false,false]'
+
+check "the session key test runs for its deployment inputs" \
+  $'auth/apikey/stgn/values.yaml\nscript/common/upgrade.sh' \
+  '.session_key_test_needed' \
+  'true'
+
+check "the session key test runs for its test code" \
+  'script/ci/test_session_key_deploy.py' \
+  '.session_key_test_needed' \
+  'true'
+
+check "an action upgrade does not exercise the session key chart" \
+  '.github/workflows/ci.yaml' \
+  '.session_key_test_needed' \
+  'false'
 
 # Build machinery decides what compiles, so the build job proves it and no tier adds to that.
 check "build machinery owes the build job and no tier" \
