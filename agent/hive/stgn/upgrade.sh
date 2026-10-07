@@ -10,8 +10,23 @@ POD_SELECTOR="app=agent-hive"
 generate_image_tag "$1"
 trap 'show_debug_info' ERR
 export IFED_DEPS_GCS_BUCKET=ifed-stgn-deps
-"$REPO_ROOT/engine/pytorch/agent/deploy.sh" linux-x86_64
-ensure_image "agent/hive/Dockerfile"
+if [[ "${IFED_SKIP_DEPS:-0}" != 1 ]]; then
+  "$REPO_ROOT/engine/pytorch/agent/deploy.sh" linux-x86_64
+fi
+build_hive_image() (
+  "$REPO_ROOT/gradlew" -p "$REPO_ROOT" :engine:pytorch:agent:computeBridgeVersion --no-configuration-cache
+  bridge_context=$(mktemp -d)
+  trap 'rm -rf "$bridge_context"' EXIT
+  bash "$REPO_ROOT/script/native/prepare-hive-bridge.sh" "$bridge_context"
+  ensure_image "agent/hive/Dockerfile" --build-arg IFED_BRIDGE=published \
+    --build-context "hivebridge=$bridge_context" \
+    --build-arg "IFED_CMAKE_JOBS=${IFED_CMAKE_JOBS:-1}"
+)
+if [[ "${IFED_REQUIRE_PREBUILT_IMAGE:-0}" == 1 ]]; then
+  require_image
+elif ! gcloud container images describe "$IMAGE_URL" >/dev/null 2>&1; then
+  build_hive_image
+fi
 helm_deploy
 # OnDelete strategy: helm changes the spec but won't restart pods, so force an all-at-once parallel restart.
 echo "Restarting $RELEASE_NAME pods to apply the new spec..."

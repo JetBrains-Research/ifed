@@ -4,6 +4,7 @@ import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.FileTree
 import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
@@ -37,7 +38,7 @@ abstract class SetupUvVenv : DefaultTask() {
   @get:PathSensitive(PathSensitivity.RELATIVE)
   val memberSources: FileTree
     get() = workspaceDir.get().asFileTree.matching {
-      include("**/*.py", "**/*.pyi", "**/pyproject.toml")
+      include("**/*.py", "**/*.pyi", "**/pyproject.toml", "**/VERSION", "VERSION")
       // dist/ holds built wheels, which another task declares as its output.
       exclude("**/.venv/**", "**/build/**", "**/__pycache__/**", "**/*.egg-info/**", "**/dist/**")
     }
@@ -46,10 +47,14 @@ abstract class SetupUvVenv : DefaultTask() {
   abstract val allPackages: Property<Boolean>
 
   @get:Input
+  abstract val localPackages: ListProperty<String>
+
+  @get:Input
   abstract val extraEnv: MapProperty<String, String>
 
   init {
     allPackages.convention(false)
+    localPackages.convention(emptyList())
   }
 
   @OptIn(ExperimentalPathApi::class)
@@ -65,12 +70,26 @@ abstract class SetupUvVenv : DefaultTask() {
       result = uvSync(venv)
     }
     if (result.first != 0) throw IllegalStateException("uv sync failed:\n${result.second}")
+    val packages = localPackages.get()
+    if (packages.isNotEmpty()) {
+      val installed = runUv(
+        listOf("uv", "pip", "install", "--python", venv.resolve("bin/python").absolutePath,
+          "--no-deps", "--no-cache", "--reinstall") +
+          packages.map { workspaceDir.get().asFile.resolve(it).absolutePath },
+        venv,
+      )
+      if (installed.first != 0) throw IllegalStateException("local package installation failed:\n${installed.second}")
+    }
   }
 
   private fun uvSync(venv: File): Pair<Int, String> {
     val args = listOf("uv", "sync") +
       (if (allPackages.get()) listOf("--all-packages") else emptyList()) +
       listOf("--frozen", "--project", workspaceDir.get().asFile.absolutePath)
+    return runUv(args, venv)
+  }
+
+  private fun runUv(args: List<String>, venv: File): Pair<Int, String> {
     val proc = ProcessBuilder(args).apply {
       // Keep the venv at the contracted path regardless of the ambient environment.
       environment()["UV_PROJECT_ENVIRONMENT"] = venv.absolutePath

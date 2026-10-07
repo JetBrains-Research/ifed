@@ -5,15 +5,12 @@ import io.ktor.server.routing.*
 import io.temporal.client.WorkflowClient
 import io.temporal.worker.Worker
 import io.temporal.worker.WorkerFactory
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.agent.api.AgentApi
 import org.jetbrains.ifed.agent.hive.AgentHiveControl
 import org.jetbrains.ifed.common.pyruntime.PythonRuntimeProbe
-import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.jetbrains.ifed.agent.hive.HiveAgentConfig
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.core.AssignerCore
@@ -34,7 +31,6 @@ import org.jetbrains.ifed.driver.service.driverRoutes
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfig
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineFactory
 import org.jetbrains.ifed.engine.factory.sandbox.server.TaskEnvironmentFactoryImpl
-import org.jetbrains.ifed.engine.pytorch.server.PytorchTaskEnvironment
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
@@ -50,12 +46,10 @@ import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
 import org.jetbrains.ifed.executor.core.ExecutorCore
 import org.jetbrains.ifed.executor.service.executorCatalogRoutes
 import org.slf4j.LoggerFactory
-import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.createDirectories
-import kotlin.io.path.writeText
 
 class Simulator(
   private val workDir: Path,
@@ -208,30 +202,8 @@ class Simulator(
 
   private suspend fun ensurePytorchVenv() = pytorchVenvLock.withLock {
     if (!pytorchVenvPrepared) {
-      preparePytorchVenv()
+      prepareSimulationPytorchVenv(EXECUTOR_VENV_DIR)
       pytorchVenvPrepared = true
-    }
-  }
-
-  private suspend fun preparePytorchVenv() {
-    EXECUTOR_BASE_DIR.createDirectories()
-    val projectDir = withContext(Dispatchers.IO) { Files.createTempDirectory("ifed-pytorch-executor-") }
-    try {
-      val pyproject = PytorchTaskEnvironment::class.java
-        .getResourceAsStream("/pyproject.toml")
-        ?.bufferedReader()
-        ?.use { it.readText() }
-        ?: error("pyproject.toml not found in engine:pytorch:server resources")
-      projectDir.resolve("pyproject.toml").writeText(pyproject)
-      // --inexact: the sync must add the executor runtime, not own the venv. An exact sync prunes
-      // everything the pyproject does not name, including the repo-built ifed packages the test
-      // layout installs into this venv, which leaves later plan compilations without `ifed`.
-      Shell.run(
-        listOf("uv", "sync", "--inexact", "--project", projectDir.toString(), "--no-install-project"),
-        env = mapOf("UV_PROJECT_ENVIRONMENT" to EXECUTOR_VENV_DIR.toAbsolutePath().toString()),
-      )
-    } finally {
-      deleteRecursivelyNoFollow(projectDir)
     }
   }
 

@@ -31,15 +31,13 @@ spec:
               value: {{ $value | quote }}
             {{- end }}
             {{- if .Values.sessionSigningSecret }}
-            # RSA private key that signs ifed session tokens. Synced from GCP Secret Manager into this
-            # k8s Secret by upgrade.sh (sync_gcp_secret); never stored in git/values. optional=true so the
-            # service still starts (session exchange disabled → 503) if the secret has not been created yet.
+            # The signing key must be synced before the service starts.
             - name: IFED_SESSION_SIGNING_KEY
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.sessionSigningSecret.name }}
                   key: {{ .Values.sessionSigningSecret.key }}
-                  optional: true
+                  optional: false
             {{- end }}
           resources:
             {{ toYaml .Values.resources | nindent 12 }}

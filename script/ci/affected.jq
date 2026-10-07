@@ -32,12 +32,20 @@ split("\n") | map(select(length > 0)) as $changed
       )
     | .key
   ] as $affected
+# A Maven version-file change explicitly requests publication.
+| ([ $affected[] | . as $name | $deployables[$name] as $dep
+     | select($dep.kind != "maven-lib" or ($files | index($dep.versionFile)) != null)
+   ]) as $releases
 | def kinds($of; $ks): [ $of[] | . as $n | select($deployables[$n].kind | IN($ks[])) ] | sort;
   def rows($of): [ $deployables
                    | to_entries[]
                    | . as $e
                    | select((($of | index($e.key)) != null) and $e.value.versionFile != null)
-                   | { name: $e.key, file: $e.value.versionFile, format: $e.value.versionFormat } ];
+                   | { name: $e.key, file: $e.value.versionFile, format: $e.value.versionFormat,
+                         paths: [$files[] | . as $f
+                           | select((($e.value.modules // []) | index(owner($f; $dirs))) != null
+                                    or hits($f; claimed($e.value)))] }
+                     + (if $e.value.artifactUrl != null then {artifactUrl: $e.value.artifactUrl} else {} end) ];
   # Which deployables a path marks, the ignore list aside: a Gradle module, or a claimed path.
   def marks($file): [ $deployables | to_entries[] | . as $e
                       | select((($e.value.modules // []) | index(owner($file; $dirs))) != null
@@ -66,7 +74,7 @@ split("\n") | map(select(length > 0)) as $changed
   deploy: ([ $deployables | to_entries[] | . as $e
              | select((($affected | index($e.key)) != null) and $e.value.stgn != null)
              | $e.key ] | sort),
-  libs: kinds($affected; ["maven-lib", "py-lib"]),
+  libs: kinds($releases; ["maven-lib", "py-lib"]),
   tool: (kinds($affected; ["cli"]) | length > 0),
   bridge: (kinds($affected; ["native-dep"]) | length > 0),
   wheels: ((kinds($affected; ["py-lib"]) | length > 0) or ($affected | index("pytorch-agent-bridge") != null)),
@@ -77,9 +85,9 @@ split("\n") | map(select(length > 0)) as $changed
   tests_needed: (($changed | length) == 0 or any($changed[]; owesAll(.))),
   huge_needed: (($changed | length) == 0 or any($changed[]; owesAll(.) or owesHugeOnly(.))),
   sdk_needed: (($changed | length) == 0 or any($changed[]; hits(.; $sdkRelevant))),
-  bumps: rows($affected),
-  # An ignore entry wins over the Gradle graph, so one covering a shipping module is a bug.
-  shadowed: [ $changed[] | . as $f | select(hits($f; $ignored) and shipped($f; $dirs; $modules)) ],
+  bumps: rows($releases),
+  # Ignoring a shipped or explicitly claimed path hides a deployment change.
+  shadowed: [ $changed[] | . as $f | select(hits($f; $ignored) and (marks($f) | length > 0)) ],
   unowned: [ $files[]
              | . as $f
              | select(

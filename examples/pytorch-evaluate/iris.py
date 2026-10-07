@@ -25,6 +25,7 @@ class IrisNet(nn.Module):
 
   def __init__(self):
     super().__init__()
+    torch.manual_seed(42)
     self.fc1 = nn.Linear(4, 16)
     self.fc2 = nn.Linear(16, CLASSES)
 

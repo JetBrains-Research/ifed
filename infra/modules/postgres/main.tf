@@ -146,6 +146,25 @@ resource "google_secret_manager_secret_version" "postgres_password" {
   secret_data = random_password.postgres.result
 }
 
+resource "google_secret_manager_secret" "postgres_password_canonical" {
+  secret_id = "ifed-${var.environment}-${var.instance_prefix}-postgres-password"
+  project   = var.project
+
+  replication {
+    auto {}
+  }
+
+  labels = {
+    environment = var.environment
+    service     = var.instance_prefix
+  }
+}
+
+resource "google_secret_manager_secret_version" "postgres_password_canonical" {
+  secret      = google_secret_manager_secret.postgres_password_canonical.id
+  secret_data = random_password.postgres.result
+}
+
 # Wait for IAM authentication to be fully initialized
 # The cloudsqliamserviceaccount role is created asynchronously
 resource "time_sleep" "wait_for_iam_auth" {
@@ -188,7 +207,7 @@ resource "google_project_iam_member" "grant_job_run_admin" {
 }
 
 resource "google_secret_manager_secret_iam_member" "grant_job_secret_accessor" {
-  secret_id = google_secret_manager_secret.postgres_password.id
+  secret_id = google_secret_manager_secret.postgres_password_canonical.id
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${google_service_account.grant_job.email}"
 }
@@ -271,7 +290,7 @@ SQL
           name = "POSTGRES_PASSWORD"
           value_source {
             secret_key_ref {
-              secret  = google_secret_manager_secret.postgres_password.secret_id
+              secret  = google_secret_manager_secret.postgres_password_canonical.secret_id
               version = "latest"
             }
           }
@@ -350,5 +369,5 @@ output "instance_ip" {
 
 output "postgres_password_secret" {
   description = "Secret Manager secret name containing the postgres password"
-  value       = google_secret_manager_secret.postgres_password.secret_id
+  value       = google_secret_manager_secret.postgres_password_canonical.secret_id
 }

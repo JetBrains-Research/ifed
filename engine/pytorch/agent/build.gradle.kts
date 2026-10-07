@@ -1,6 +1,8 @@
 import org.gradle.internal.os.OperatingSystem
 import buildsrc.convention.PytorchDependencies
+import buildsrc.convention.BridgeAbiLock
 import java.security.MessageDigest
+import java.io.ByteArrayOutputStream
 
 plugins {
   id("buildsrc.convention.kotlin-jvm")
@@ -165,18 +167,26 @@ abstract class CopyAndPatchLibtorchTask : DefaultTask() {
         val dest = File(outDir, src.name)
         src.copyTo(dest, overwrite = true)
         if (isMac) {
+          val loadCommands = ByteArrayOutputStream()
           execOps.exec {
-            commandLine("install_name_tool", "-add_rpath", "@loader_path", dest.absolutePath)
-            isIgnoreExitValue = true
+            commandLine("otool", "-l", dest.absolutePath)
+            standardOutput = loadCommands
           }
-          // libtorch 2.11-2.13 hardcoded PyTorch's build path for libomp; 2.14 does not.
-          execOps.exec {
-            commandLine(
-              "install_name_tool", "-change",
-              "/opt/llvm-openmp/lib/libomp.dylib", "@loader_path/libomp.dylib",
-              dest.absolutePath,
-            )
-            isIgnoreExitValue = true
+          val commands = loadCommands.toString(Charsets.UTF_8.name())
+          if (!Regex("(?m)^\\s*path @loader_path \\(offset ").containsMatchIn(commands)) {
+            execOps.exec {
+              commandLine("install_name_tool", "-add_rpath", "@loader_path", dest.absolutePath)
+            }
+          }
+          // Older libtorch releases link libomp to PyTorch's build host.
+          if (Regex("(?m)^\\s*name /opt/llvm-openmp/lib/libomp\\.dylib \\(offset ").containsMatchIn(commands)) {
+            execOps.exec {
+              commandLine(
+                "install_name_tool", "-change",
+                "/opt/llvm-openmp/lib/libomp.dylib", "@loader_path/libomp.dylib",
+                dest.absolutePath,
+              )
+            }
           }
           // macOS rejects unsigned/invalid-signed dylibs.
           execOps.exec {
@@ -212,15 +222,26 @@ val copyLibtorchDeps = if (preparedNativeDir != null) {
   require(prepared.canonicalFile != nativeOutDir.get().asFile.canonicalFile) {
     "Prepared native libraries must be outside the native-libs output directory"
   }
-  val fingerprint = providers.environmentVariable("IFED_NATIVE_FINGERPRINT").getOrElse("")
-  require(fingerprint.matches(Regex("[0-9a-f]{64}"))) {
-    "IFED_NATIVE_FINGERPRINT is required when using prepared native libraries"
-  }
+  val seededVersionFile = providers.environmentVariable("IFED_PREBUILT_NATIVE_VERSION_FILE").orNull
   val verify = tasks.register<Exec>("verifyPreparedNative") {
     workingDir(rootProject.layout.projectDirectory)
-    environment("LIBTORCH_VARIANT", libtorchVariant)
-    commandLine("python3", "script/ci/native-bridge.py", "verify", prepared.absolutePath,
-      "--fingerprint", fingerprint)
+    if (seededVersionFile != null) {
+      require(libtorchVariant == "cpu") { "Seeded Hive bridges support only the CPU variant" }
+      dependsOn("computeBridgeVersion")
+      inputs.dir(prepared)
+      inputs.file(seededVersionFile)
+      inputs.file(layout.buildDirectory.file("generated-resources/bridge-version.txt"))
+      commandLine("python3", "script/native/hive-bridge.py", "verify", prepared.absolutePath,
+        seededVersionFile, layout.buildDirectory.file("generated-resources/bridge-version.txt").get().asFile.absolutePath)
+    } else {
+      val fingerprint = providers.environmentVariable("IFED_NATIVE_FINGERPRINT").getOrElse("")
+      require(fingerprint.matches(Regex("[0-9a-f]{64}"))) {
+        "IFED_NATIVE_FINGERPRINT is required when using prepared native libraries"
+      }
+      environment("LIBTORCH_VARIANT", libtorchVariant)
+      commandLine("python3", "script/ci/native-bridge.py", "verify", prepared.absolutePath,
+        "--fingerprint", fingerprint)
+    }
   }
   tasks.register<Sync>("copyLibtorchDeps") {
     dependsOn(verify)
@@ -330,9 +351,7 @@ val agentAbiVersion = tasks.register("agentAbiVersion") {
   inputs.file(source)
   outputs.file(target)
   doLast {
-    val version = Regex("""(?m)^version\s*=\s*"([^"]+)"""")
-      .find(source.asFile.readText())?.groupValues?.get(1)
-      ?: throw GradleException("No version found in ${source.asFile}")
+    val version = PytorchDependencies.readProjectVersion(source.asFile)
     target.get().asFile.apply { parentFile.mkdirs() }.writeText(version)
   }
 }
@@ -354,9 +373,7 @@ val checkBridgeAbiLock = tasks.register("checkBridgeAbiLock") {
   inputs.file(pyproject)
   doLast {
     val hash = hashFile.get().asFile.readText().trim()
-    val version = Regex("""(?m)^version\s*=\s*"([^"]+)"""")
-      .find(pyproject.readText())?.groupValues?.get(1)
-      ?: throw GradleException("No version found in $pyproject")
+    val version = PytorchDependencies.readProjectVersion(pyproject)
     val locked = lockFile.takeIf { it.exists() }?.readLines()
       ?.firstOrNull { it.isNotBlank() && !it.startsWith("#") }
       ?.trim()?.split(Regex("\\s+"))?.takeIf { it.size == 2 }
@@ -371,7 +388,7 @@ val checkBridgeAbiLock = tasks.register("checkBridgeAbiLock") {
       "bridge ABI lock is stale: $why.\n" +
         "Agents advertise the ifed-agent-abi version, so a changed bridge under an unchanged " +
         "version cannot be detected at run time. Bump `version` in " +
-        "engine/pytorch/python/abi/agent/pyproject.toml if the change is contract-visible, then run:\n" +
+        "engine/pytorch/python/abi/agent/pyproject.toml when the bridge sources change, then run:\n" +
         "  ./gradlew :engine:pytorch:agent:updateBridgeAbiLock"
     )
   }
@@ -384,12 +401,8 @@ tasks.register("updateBridgeAbiLock") {
   val hashFile = bridgeHashFile
   doLast {
     val hash = hashFile.get().asFile.readText().trim()
-    val version = Regex("""(?m)^version\s*=\s*"([^"]+)"""")
-      .find(pyproject.readText())?.groupValues?.get(1)
-      ?: throw GradleException("No version found in $pyproject")
-    val header = lockFile.takeIf { it.exists() }?.readLines()
-      ?.takeWhile { it.isBlank() || it.startsWith("#") } ?: emptyList()
-    lockFile.writeText((header + "$version $hash").joinToString("\n") + "\n")
+    val version = PytorchDependencies.readProjectVersion(pyproject)
+    BridgeAbiLock.update(lockFile, version, hash)
     logger.lifecycle("bridge-abi.lock updated: $version $hash")
   }
 }

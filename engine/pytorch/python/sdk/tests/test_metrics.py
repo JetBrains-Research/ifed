@@ -721,21 +721,23 @@ def test_aggregate_single_agent():
   assert weights == [10.0]
 
 
-def test_aggregate_histogram_ragged_key_set_raises():
-  # agent A has roc_pos; agent B does not — a ragged key set is a hard error
+def test_aggregate_histogram_ragged_key_set_keeps_shared_scalars():
   m1 = MetricsBundle(
     scalars={"after_train_n_sum": 5.0},
     histograms={"after_train_roc_pos": [1.0, 0.0, 2.0]},
   )
   m2 = MetricsBundle(scalars={"after_train_n_sum": 3.0}, histograms={})
-  with pytest.raises(ValueError, match="histogram key set"):
-    aggregate_metrics([m1, m2])
+  with pytest.warns(RuntimeWarning, match="omitted.*after_train_roc_pos"):
+    result, weights = aggregate_metrics([m1, m2])
+  assert result.scalars == {"after_train_n": 8.0}
+  assert result.histograms == {}
+  assert weights == [5.0, 3.0]
 
 
 def test_aggregate_histogram_length_mismatch_raises():
   m1 = MetricsBundle(scalars={}, histograms={"after_train_roc_pos": [1.0, 2.0]})
   m2 = MetricsBundle(scalars={}, histograms={"after_train_roc_pos": [1.0, 2.0, 3.0]})
-  with pytest.raises(ValueError, match="mismatched lengths"):
+  with pytest.raises(ValueError, match="no compatible metric keys"):
     aggregate_metrics([m1, m2])
 
 
@@ -1381,7 +1383,7 @@ def test_aggregate_metrics_rejects_an_ambiguous_mix_of_present_and_missing_edges
   edges = [0.0, 0.5, 1.0]
   m1 = MetricsBundle({}, {"after_train_h": [1.0, 2.0]}, {"after_train_h": edges})
   m2 = MetricsBundle({}, {"after_train_h": [3.0, 4.0]})
-  with pytest.raises(ValueError, match="boundaries differ.*no majority"):
+  with pytest.raises(ValueError, match="no compatible metric keys"):
     aggregate_metrics([m1, m2])
 
 
@@ -1522,24 +1524,23 @@ def test_aggregate_avg_default_weight_pools_by_call_count():
   assert result.scalars["after_train_loss"] == pytest.approx(1.0 / 3.0)
 
 
-def test_aggregate_avg_mixed_avg_weights_raises_naming_bundle_index():
+def test_aggregate_avg_mixed_avg_weights_without_other_shared_metrics_raises():
   a = Metrics()
   a.track_avg("loss", 1.0, EvalContext(4))
   m2 = MetricsBundle(scalars={"after_train_loss_avg": 0.5}, histograms={})
-  with pytest.raises(ValueError, match=r"avg weight key sets differ") as exc_info:
+  with pytest.raises(ValueError, match=r"no compatible metric keys"):
     aggregate_metrics([a.collect(), m2])
-  assert "missing from bundles [1]" in str(exc_info.value)
 
 
 # --- aggregate_metrics: ragged scalar key set ---
 
-def test_aggregate_scalar_ragged_key_set_raises():
+def test_aggregate_scalar_ragged_key_set_keeps_shared_metrics():
   m1 = MetricsBundle(scalars={"after_train_n_sum": 5.0, "after_train_extra_sum": 1.0}, histograms={})
   m2 = MetricsBundle(scalars={"after_train_n_sum": 3.0}, histograms={})
-  with pytest.raises(ValueError, match=r"scalar key set") as exc_info:
-    aggregate_metrics([m1, m2])
-  assert "missing from bundles [1]" in str(exc_info.value)
-  assert "after_train_extra_sum" in str(exc_info.value)
+  with pytest.warns(RuntimeWarning, match="omitted.*after_train_extra_sum"):
+    result, weights = aggregate_metrics([m1, m2])
+  assert result.scalars == {"after_train_n": 8.0}
+  assert weights == [5.0, 3.0]
 
 
 # --- _weight_n_base requires a _sum reduction ---
@@ -1680,8 +1681,10 @@ def test_pooled_avg_rejects_negative_agent_weight_pinning_former_out_of_range_po
   # historical bug: weights +10/-9 over values 1.0/0.0 pooled to 10.0, outside every contribution's range
   a = MetricsBundle(scalars={"after_train_loss_avg": 1.0}, histograms={}, avg_weights={"after_train_loss_avg": 10.0})
   b = MetricsBundle(scalars={"after_train_loss_avg": 0.0}, histograms={}, avg_weights={"after_train_loss_avg": -9.0})
-  with pytest.raises(ValueError, match=r"Agent bundle 1.*non-finite or negative avg weight -9"):
-    aggregate_metrics([a, b])
+  with pytest.warns(RuntimeWarning, match=r"1: .*avg weight.*-9"):
+    result, weights = aggregate_metrics([a, b])
+  assert result.scalars == {"after_train_loss": 1.0}
+  assert weights == [1.0, 0.0]
 
 
 def test_pooled_avg_rejects_infinite_agent_weight():
@@ -1690,21 +1693,22 @@ def test_pooled_avg_rejects_infinite_agent_weight():
     avg_weights={"after_train_loss_avg": float("inf")},
   )
   b = MetricsBundle(scalars={"after_train_loss_avg": 0.0}, histograms={}, avg_weights={"after_train_loss_avg": 1.0})
-  with pytest.raises(ValueError, match=r"Agent bundle 0.*non-finite or negative avg weight inf"):
-    aggregate_metrics([a, b])
+  with pytest.warns(RuntimeWarning, match=r"0: .*avg weight.*inf"):
+    result, weights = aggregate_metrics([a, b])
+  assert result.scalars == {"after_train_loss": 0.0}
+  assert weights == [0.0, 1.0]
 
 
 # --- _require_uniform_keys: error attribution in populations > 2 ---
 
-def test_require_uniform_keys_names_the_bundle_with_the_extra_key_not_bundle_zero():
+def test_schema_minority_warning_names_the_bundle_with_the_extra_key():
   m0 = MetricsBundle(scalars={"after_train_n_sum": 5.0}, histograms={})
   m1 = MetricsBundle(scalars={"after_train_n_sum": 5.0}, histograms={})
   m2 = MetricsBundle(scalars={"after_train_n_sum": 5.0, "after_train_extra_sum": 1.0}, histograms={})
-  with pytest.raises(ValueError, match="scalar key set") as exc_info:
-    aggregate_metrics([m0, m1, m2])
-  message = str(exc_info.value)
-  assert "extra in bundles [2]" in message
-  assert "missing from bundles [0, 1]" in message
+  with pytest.warns(RuntimeWarning, match="2: .*majority metric keys"):
+    result, weights = aggregate_metrics([m0, m1, m2])
+  assert result.scalars == {"after_train_n": 10.0}
+  assert weights == [5.0, 5.0, 0.0]
 
 
 # --- aggregate_metrics: empty input ---
@@ -1721,20 +1725,22 @@ def test_aggregate_metrics_empty_list_returns_empty_bundle_and_weights():
 def test_aggregate_avg_weight_ragged_key_set_raises():
   m1 = MetricsBundle(scalars={"after_train_loss_avg": 1.0}, histograms={}, avg_weights={"after_train_loss_avg": 4.0})
   m2 = MetricsBundle(scalars={"after_train_loss_avg": 0.0}, histograms={}, avg_weights={})
-  with pytest.raises(ValueError, match=r"avg weight key sets differ"):
+  with pytest.raises(ValueError, match=r"no compatible metric keys"):
     aggregate_metrics([m1, m2])
 
 
 # --- _require_uniform_keys: bounded error message ---
 
-def test_require_uniform_keys_message_truncates_many_and_long_keys():
+def test_omitted_metric_warning_truncates_many_and_long_keys():
   long_key = "0" + "x" * 100
   extra_keys = [long_key] + [f"extra_key_{i}" for i in range(15)]
   m1 = MetricsBundle(scalars={"n_sum": 1.0, **{k: 1.0 for k in extra_keys}}, histograms={})
   m2 = MetricsBundle(scalars={"n_sum": 1.0}, histograms={})
-  with pytest.raises(ValueError) as exc_info:
-    aggregate_metrics([m1, m2])
-  message = str(exc_info.value)
+  with pytest.warns(RuntimeWarning, match="omitted") as reported:
+    result, weights = aggregate_metrics([m1, m2])
+  assert result.scalars == {"n": 2.0}
+  assert weights == [1.0, 1.0]
+  message = str(reported[0].message)
   assert long_key not in message
   assert long_key[:64] in message
   assert "(+6 more keys)" in message

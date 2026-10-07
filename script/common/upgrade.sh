@@ -30,17 +30,20 @@ generate_image_tag() {
 
 ensure_image() {
   _require_var IMAGE_URL
+  if [[ "${IFED_REQUIRE_PREBUILT_IMAGE:-0}" == 1 ]]; then
+    require_image
+    return
+  fi
   local dockerfile="${1:-Dockerfile}"
+  if [ "$#" -gt 0 ]; then shift; fi
   echo "Checking if image exists: $IMAGE_URL"
   if ! gcloud container images describe "$IMAGE_URL" >/dev/null 2>&1; then
     echo "Image not found in registry. Building and pushing: $IMAGE_URL"
     cd "$REPO_ROOT" || exit 1
-    # Pass ~/.netrc as a build secret so image builds that pull the published
-    # ifed packages (executor venv, agent-hive diag-plan compile) can auth to
-    # the private index. Unused by services that don't mount it.
+    # Private package indexes authenticate through the build secret.
     local secret_args=()
     [ -f "${HOME}/.netrc" ] && secret_args+=(--secret "id=netrc,src=${HOME}/.netrc")
-    DOCKER_BUILDKIT=1 docker build "${secret_args[@]}" --platform linux/amd64 -t "$IMAGE_URL" -f "$dockerfile" .
+    bash "$REPO_ROOT/script/common/docker-build.sh" "${dockerfile//\//-}-linux-amd64" --load "${secret_args[@]}" --platform linux/amd64 -t "$IMAGE_URL" -f "$dockerfile" "$@" .
     docker push "$IMAGE_URL"
     echo "Image built and pushed successfully"
     cd - >/dev/null || exit 1

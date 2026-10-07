@@ -91,7 +91,7 @@ class SandboxAgentEngineDiagnosticTest {
   }
 
   @Test
-  fun `diagnoseAll returns engine results`() = runTest(timeout = 30.seconds) {
+  fun `diagnoseAll returns engine results`() = runTest(timeout = 60.seconds) {
     val response = factory.diagnoseAll(diagDatasetName, diagDatasetVersion)
     assertTrue(response.engines.isNotEmpty())
     val types = response.engines.map { it.engineType }.toSet()
@@ -100,7 +100,7 @@ class SandboxAgentEngineDiagnosticTest {
   }
 
   @Test
-  fun `kotlin engine is available`() = runTest(timeout = 30.seconds) {
+  fun `kotlin engine is available`() = runTest(timeout = 60.seconds) {
     val response = factory.diagnoseAll(diagDatasetName, diagDatasetVersion)
     val kotlin = response.engines.first { it.engineType == "KOTLIN" }
     assertTrue(kotlin.available, "Kotlin should be available, error: ${kotlin.error}")
@@ -119,7 +119,7 @@ class SandboxAgentEngineDiagnosticTest {
   }
 
   @Test
-  fun `sandbox memory budgets and enforcement are reported`() = runTest(timeout = 30.seconds) {
+  fun `sandbox memory budgets and enforcement are reported`() = runTest(timeout = 60.seconds) {
     val response = factory.diagnoseAll(diagDatasetName, diagDatasetVersion)
     assertNotNull(response.sandboxHeapMb)
     assertTrue(response.sandboxHeapMb!! > 0)

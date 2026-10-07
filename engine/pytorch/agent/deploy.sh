@@ -27,6 +27,7 @@ set -euo pipefail
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 REPO_ROOT=$(realpath "$SCRIPT_DIR/../../..")
 source "$REPO_ROOT/script/common/gcloud-account.sh"
+source "$REPO_ROOT/script/common/publish-curl.sh"
 
 NAME="pytorch-agent-bridge"
 VARIANT="cpu"
@@ -78,6 +79,11 @@ fi
 VERSION=$(cat "$VERSION_FILE")
 echo "Version: $VERSION"
 
+if [[ -z "${IFED_BRIDGE_OUTPUT_DIR:-}" && -z "${IFED_DEPS_GCS_BUCKET:-}" ]]; then
+  echo 'IFED_DEPS_GCS_BUCKET is required for deployment' >&2
+  exit 1
+fi
+
 # Check if artifact already exists in BOTH the HTTP repo and the GCS mirror.
 # Skipping when only one side has it leaves the other stale and the agents
 # downstream see "Assigner returned 0 dependencies" — see the 161c1c8c incident.
@@ -85,11 +91,32 @@ ARTIFACT_REL_PATH="deps/$NAME/$VERSION/$PLATFORM-$VARIANT.tar.gz"
 HTTP_TARBALL_URL="$BASE_URL/$ARTIFACT_REL_PATH"
 HTTP_SHA_URL="$HTTP_TARBALL_URL.sha256"
 if [[ -n "${IFED_DEPS_GCS_PREFIX:-}" ]]; then
-  GCS_TARBALL_URI="gs://$IFED_DEPS_GCS_BUCKET/$IFED_DEPS_GCS_PREFIX/$ARTIFACT_REL_PATH"
+  GCS_TARBALL_URI="gs://${IFED_DEPS_GCS_BUCKET:-ifed-stgn-deps}/$IFED_DEPS_GCS_PREFIX/$ARTIFACT_REL_PATH"
 else
-  GCS_TARBALL_URI="gs://$IFED_DEPS_GCS_BUCKET/$ARTIFACT_REL_PATH"
+  GCS_TARBALL_URI="gs://${IFED_DEPS_GCS_BUCKET:-ifed-stgn-deps}/$ARTIFACT_REL_PATH"
 fi
 GCS_SHA_URI="$GCS_TARBALL_URI.sha256"
+
+if [[ -n "${IFED_BRIDGE_OUTPUT_DIR:-}" && "$FORCE" != true ]]; then
+  status=$(curl -sSL --head --retry 3 --retry-all-errors --connect-timeout 15 \
+    --max-time 60 -o /dev/null -w '%{http_code}' "$HTTP_SHA_URL")
+  case "$status" in
+    200)
+      mkdir -p "$IFED_BRIDGE_OUTPUT_DIR"
+      archive="$IFED_BRIDGE_OUTPUT_DIR/$PLATFORM-$VARIANT.tar.gz"
+      curl -fsSL --retry 3 --retry-all-errors "$HTTP_TARBALL_URL" -o "$archive"
+      curl -fsSL --retry 3 --retry-all-errors "$HTTP_SHA_URL" -o "$archive.sha256"
+      [[ "$(shasum -a 256 "$archive" | awk '{print $1}')" == "$(tr -d '[:space:]' < "$archive.sha256")" ]] || {
+        echo 'Published bridge checksum mismatch' >&2; exit 1;
+      }
+      printf '%s\n' "$VERSION" > "$IFED_BRIDGE_OUTPUT_DIR/bridge-version.txt"
+      echo "Reused published bridge: $VERSION ($PLATFORM-$VARIANT)"
+      exit 0
+      ;;
+    404) ;;
+    *) echo "Bridge lookup failed: HTTP $status" >&2; exit 1 ;;
+  esac
+fi
 
 # Promote an existing copy across stores instead of rebuilding: the version is source-derived, so either store holds bit-for-bit what a rebuild would produce.
 mirror_http_to_gcs() {
@@ -107,13 +134,13 @@ mirror_http_to_gcs() {
   fi
 }
 mirror_gcs_to_http() {
-  [[ -n "${FEDOR_PUBLISH_TOKEN:-}" ]] || { echo "Error: FEDOR_PUBLISH_TOKEN is not set" >&2; exit 1; }
+  require_publish_token || exit 1
   echo "Promoting GCS -> HTTP repo (no rebuild) ..."
   local tmp; tmp=$(mktemp -d /tmp/dep-mirror-XXXXXX)
   if gsutil -q cp "$GCS_TARBALL_URI" "$tmp/tarball" \
     && gsutil -q cp "$GCS_SHA_URI" "$tmp/sha256" \
-    && curl -Ssf -H "Authorization: Bearer $FEDOR_PUBLISH_TOKEN" "$HTTP_TARBALL_URL" -T "$tmp/tarball" \
-    && curl -Ssf -H "Authorization: Bearer $FEDOR_PUBLISH_TOKEN" "$HTTP_SHA_URL" -T "$tmp/sha256"; then
+    && publish_curl -Ssf "$HTTP_TARBALL_URL" -T "$tmp/tarball" \
+    && publish_curl -Ssf "$HTTP_SHA_URL" -T "$tmp/sha256"; then
     rm -rf "$tmp"
     echo "Mirrored: $NAME $VERSION ($PLATFORM-$VARIANT) GCS -> HTTP"
   else
@@ -122,7 +149,7 @@ mirror_gcs_to_http() {
   fi
 }
 
-if [[ "$FORCE" != true ]]; then
+if [[ "$FORCE" != true && -z "${IFED_BRIDGE_OUTPUT_DIR:-}" ]]; then
   http_ok=false
   gcs_ok=false
   ensure_gcloud_account
@@ -166,11 +193,12 @@ case "$TARGET" in
       IMAGE_TAG="ifed-pytorch-linux-build"
     fi
     echo "Building native libs for $PLATFORM ($VARIANT) in Docker ..."
-    # Retry once on transient buildkit failures (e.g. snapshot corruption), pruning the cache first.
+    # Retain completed layers across transient build failures.
     build_attempt=1
     max_build_attempts=2
-    until docker build \
+    until bash "$REPO_ROOT/script/common/docker-build.sh" "bridge-$PLATFORM-$VARIANT" --load \
         --platform linux/amd64 \
+        --build-arg "IFED_CMAKE_JOBS=${IFED_CMAKE_JOBS:-1}" \
         -f "$DOCKERFILE" \
         -t "$IMAGE_TAG" \
         "$REPO_ROOT"; do
@@ -179,8 +207,8 @@ case "$TARGET" in
         exit 1
       fi
       build_attempt=$((build_attempt + 1))
-      echo "docker build failed — pruning buildkit cache, retrying (attempt $build_attempt/$max_build_attempts) ..."
-      docker buildx prune -af > /dev/null 2>&1 || docker builder prune -af > /dev/null 2>&1 || true
+      echo "docker build failed, retrying (attempt $build_attempt/$max_build_attempts) ..."
+      sleep 5
     done
     BUILD_DIR=$(mktemp -d /tmp/pytorch-linux-build-XXXXXX)
     BUILD_DIR_IS_TEMP=true
@@ -205,5 +233,14 @@ PLAY_STASH=$(mktemp -d /tmp/pytorch-agent-play-stash-XXXXXX)
 restore_play() { { [[ -d "$BUILD_DIR" ]] && mv "$PLAY_STASH"/*_play-* "$BUILD_DIR"/ 2>/dev/null; } || true; rm -rf "$PLAY_STASH"; }
 trap 'restore_play; [[ "${BUILD_DIR_IS_TEMP:-false}" == true ]] && rm -rf "$BUILD_DIR"' EXIT
 mv "$BUILD_DIR"/*_play-* "$PLAY_STASH"/ 2>/dev/null || true
+
+if [[ -n "${IFED_BRIDGE_OUTPUT_DIR:-}" ]]; then
+  mkdir -p "$IFED_BRIDGE_OUTPUT_DIR"
+  archive="$IFED_BRIDGE_OUTPUT_DIR/$PLATFORM-$VARIANT.tar.gz"
+  tar -chzf "$archive" -C "$BUILD_DIR" .
+  shasum -a 256 "$archive" | awk '{print $1}' > "$archive.sha256"
+  printf '%s\n' "$VERSION" > "$IFED_BRIDGE_OUTPUT_DIR/bridge-version.txt"
+  exit 0
+fi
 
 "$REPO_ROOT/script/common/deploy-dep.sh" "$NAME" "$VERSION" "$PLATFORM" "$VARIANT" "$BUILD_DIR"

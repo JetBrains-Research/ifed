@@ -82,6 +82,7 @@ done
 TOOL_BASE_URL="https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool"
 ORIG_PATH="$PATH"
 ORIG_UV_INDEX="${UV_INDEX:-}"
+ORIG_UV_OVERRIDE="${UV_OVERRIDE:-}"
 LOCAL_UV_INDEX="https://download.pytorch.org/whl/cpu https://pypi.org/simple"
 LOCAL_TREE_READY=false
 declare -A CHANNEL_DIR=() CHANNEL_VER=()
@@ -176,6 +177,7 @@ activate_mode() {
   local mode="$1" ch
   PATH="$ORIG_PATH"
   unset UV_FIND_LINKS IFED_BRIDGE_PATH
+  if [[ -n "$ORIG_UV_OVERRIDE" ]]; then export UV_OVERRIDE="$ORIG_UV_OVERRIDE"; else unset UV_OVERRIDE; fi
   if [[ -n "$ORIG_UV_INDEX" ]]; then export UV_INDEX="$ORIG_UV_INDEX"; else unset UV_INDEX; fi
   if tests_working_tree "$mode"; then
     export UV_INDEX="$LOCAL_UV_INDEX"
@@ -187,6 +189,14 @@ activate_mode() {
       export UV_FIND_LINKS="$LOCAL_FIND_LINKS" IFED_BRIDGE_PATH="$LOCAL_BRIDGE_PATH"
     fi
     printf "  ifed: working tree\n"
+  elif [[ "$mode" == stgn && -n "${IFED_CANDIDATE_WHEELS:-}" ]]; then
+    python3 "$REPO_ROOT/script/ci/candidate-wheels.py" "$IFED_CANDIDATE_WHEELS" > "$IFED_CANDIDATE_WHEELS/overrides.txt" || return 1
+    export UV_OVERRIDE="$IFED_CANDIDATE_WHEELS/overrides.txt"
+    export UV_FIND_LINKS="$IFED_CANDIDATE_WHEELS"
+    export UV_INDEX="$LOCAL_UV_INDEX https://packages.jetbrains.team/pypi/p/fed/python/simple/"
+    prepare_published_cli stgn || return 1
+    PATH="${CHANNEL_DIR[stgn]}:$PATH"
+    printf "  ifed: staging CLI, candidate SDK wheels\n"
   else
     ch=$([[ "$mode" == "prod" ]] && echo stable || echo "$mode")
     if prepare_published_cli "$ch"; then
@@ -637,7 +647,13 @@ for mode in "${MODES[@]}"; do
       continue
     fi
   fi
-  activate_mode "$mode"
+  if ! activate_mode "$mode"; then
+    echo "  Mode preparation failed: $mode"
+    for name in "${EXAMPLES[@]}"; do
+      [[ -n "${PLANNED[$name:$mode]:-}" ]] && RESULTS["$name:$mode"]="ERROR:0"
+    done
+    continue
+  fi
   if [[ "$mode" == "docker" ]]; then
     if [[ "$DOCKER_UP" != "true" ]] && ! docker_start; then
       # Stack didn't come up: record docker as an ERROR for every example so it

@@ -24,6 +24,7 @@
 set -euo pipefail
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/gcloud-account.sh"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/publish-curl.sh"
 
 die() { echo "Error: $*" >&2; exit 1; }
 sha256() { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; }
@@ -35,7 +36,7 @@ curl_retry() {
   local attempt=1 wait_secs=5
   while true; do
     local http_code
-    http_code=$(curl -o /dev/null -w '%{http_code}' -Ssf "$@" 2>/dev/null) && return 0
+    http_code=$(publish_curl -o /dev/null -w '%{http_code}' -Ssf "$@" 2>/dev/null) && return 0
     if [[ "$http_code" =~ ^5[0-9]{2}$ ]] && (( attempt < max_attempts )); then
       echo "  HTTP $http_code — retrying in ${wait_secs}s (attempt $attempt/$max_attempts) ..."
       sleep "$wait_secs"
@@ -62,7 +63,7 @@ SAFE='^[A-Za-z0-9._-]+$'
 [[ "$VERSION"  =~ $SAFE ]] || die "Invalid VERSION: $VERSION"
 [[ "$PLATFORM" =~ $SAFE ]] || die "Invalid PLATFORM: $PLATFORM"
 [[ "$VARIANT"  =~ $SAFE ]] || die "Invalid VARIANT: $VARIANT"
-[[ -n "${FEDOR_PUBLISH_TOKEN:-}" ]] || die "FEDOR_PUBLISH_TOKEN is not set"
+require_publish_token || die "Invalid publishing credentials"
 
 BASE_URL="${IFED_DEPS_BASE_URL:-https://packages.jetbrains.team/files/p/fed/fedor/ifed}"
 
@@ -96,7 +97,6 @@ REMOTE_URL="$BASE_URL/$ARTIFACT_PATH"
 
 echo "Uploading to $REMOTE_URL ..."
 curl_retry 5 \
-  -H "Authorization: Bearer $FEDOR_PUBLISH_TOKEN" \
   "$REMOTE_URL" \
   -T "$TARBALL" || die "Upload failed"
 
@@ -107,7 +107,6 @@ SHA256_URL="$BASE_URL/$ARTIFACT_PATH.sha256"
 
 echo "Uploading checksum ($SHA256) ..."
 curl_retry 5 \
-  -H "Authorization: Bearer $FEDOR_PUBLISH_TOKEN" \
   "$SHA256_URL" \
   -T "$SHA256_TXT" || die "Failed to upload sha256.txt"
 

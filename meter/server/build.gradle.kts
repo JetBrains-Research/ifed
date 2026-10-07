@@ -1,3 +1,4 @@
+import buildsrc.convention.CompilePythonBridgeLinux
 import org.gradle.internal.os.OperatingSystem
 
 plugins {
@@ -12,62 +13,18 @@ val nativeOutDir = layout.buildDirectory.dir("generated-resources")
 // --- Meter-side native build (Python embed, no libtorch) ---
 
 @CacheableTask
-abstract class CompileMeterBridgeLinux : DefaultTask() {
-  @get:Input
-  abstract val arch: Property<String>
-
-  @get:Input
-  abstract val platform: Property<String>
-
-  @get:InputDirectory
-  @get:PathSensitive(PathSensitivity.RELATIVE)
-  abstract val sourceDir: DirectoryProperty
-
-  @get:OutputDirectory
-  abstract val outputDir: DirectoryProperty
-
-  @TaskAction
-  fun compile() {
-    val outDir = outputDir.get().asFile
-    outDir.mkdirs()
-    val archSuffix = arch.get()
-    val debArch = platform.get().substringAfterLast("/")
-    val process = ProcessBuilder(
-      "docker", "run", "--rm", "--platform", platform.get(),
-      "-v", "${sourceDir.get().asFile.absolutePath}:/src:ro",
-      "-v", "${outDir.absolutePath}:/out",
-      "python:3.11-slim-bookworm",
-      "sh", "-c",
-      "apt-get update -qq && apt-get install -y -qq g++ python3-dev openjdk-17-jdk-headless > /dev/null && " +
-        "g++ -O2 -shared -fPIC -std=c++17 " +
-        "-I/usr/lib/jvm/java-17-openjdk-$debArch/include " +
-        "-I/usr/lib/jvm/java-17-openjdk-$debArch/include/linux " +
-        "$(python3-config --includes) " +
-        "-o /out/libmeter_bridge-linux-$archSuffix.so " +
-        "/src/meter_jni_bridge.cpp /src/python_embed.cpp " +
-        "-Wl,--unresolved-symbols=ignore-all"
-    ).redirectErrorStream(true).start()
-    val output = process.inputStream.bufferedReader().readText()
-    val exitCode = process.waitFor()
-    if (exitCode != 0) {
-      throw GradleException("Failed to compile meter bridge for linux-$archSuffix:\n$output")
-    }
-  }
-}
-
-@CacheableTask
 abstract class CompileMeterBridgeMacOS : DefaultTask() {
   @get:InputDirectory
   @get:PathSensitive(PathSensitivity.RELATIVE)
   abstract val sourceDir: DirectoryProperty
 
-  @get:OutputDirectory
-  abstract val outputDir: DirectoryProperty
+  @get:OutputFile
+  abstract val outputFile: RegularFileProperty
 
   @TaskAction
   fun compile() {
-    val outDir = outputDir.get().asFile
-    outDir.mkdirs()
+    val library = outputFile.get().asFile
+    library.parentFile.mkdirs()
     val pythonConfig = ProcessBuilder("python3-config", "--includes")
       .redirectErrorStream(true).start()
     val pythonIncludes = pythonConfig.inputStream.bufferedReader().readText().trim()
@@ -80,7 +37,7 @@ abstract class CompileMeterBridgeMacOS : DefaultTask() {
       "c++ -O2 -shared -fPIC -std=c++17 " +
         "-I$javaHome/include -I$javaHome/include/darwin " +
         "$pythonIncludes " +
-        "-o ${outDir.absolutePath}/libmeter_bridge-osx-aarch64.dylib " +
+        "-o ${library.absolutePath} " +
         "${sourceDir.get().asFile.absolutePath}/meter_jni_bridge.cpp " +
         "${sourceDir.get().asFile.absolutePath}/python_embed.cpp " +
         "-undefined dynamic_lookup"
@@ -95,21 +52,23 @@ abstract class CompileMeterBridgeMacOS : DefaultTask() {
 
 val compileMacOS = tasks.register<CompileMeterBridgeMacOS>("compileMeterBridge_osx_aarch64") {
   sourceDir = cppSrc
-  outputDir = nativeOutDir
+  outputFile = nativeOutDir.map { it.file("libmeter_bridge-osx-aarch64.dylib") }
 }
 
-val compileLinuxX86 = tasks.register<CompileMeterBridgeLinux>("compileMeterBridge_linux_x86_64") {
-  arch = "x86_64"
+val compileLinuxX86 = tasks.register<CompilePythonBridgeLinux>("compileMeterBridge_linux_x86_64") {
   platform = "linux/amd64"
+  entrySource = "meter_jni_bridge.cpp"
   sourceDir = cppSrc
-  outputDir = nativeOutDir
+  scriptsDir = rootProject.layout.projectDirectory.dir("script/native")
+  outputFile = nativeOutDir.map { it.file("libmeter_bridge-linux-x86_64.so") }
 }
 
-val compileLinuxArm = tasks.register<CompileMeterBridgeLinux>("compileMeterBridge_linux_aarch64") {
-  arch = "aarch64"
+val compileLinuxArm = tasks.register<CompilePythonBridgeLinux>("compileMeterBridge_linux_aarch64") {
   platform = "linux/arm64"
+  entrySource = "meter_jni_bridge.cpp"
   sourceDir = cppSrc
-  outputDir = nativeOutDir
+  scriptsDir = rootProject.layout.projectDirectory.dir("script/native")
+  outputFile = nativeOutDir.map { it.file("libmeter_bridge-linux-aarch64.so") }
 }
 
 sourceSets.main { resources.srcDir(nativeOutDir) }

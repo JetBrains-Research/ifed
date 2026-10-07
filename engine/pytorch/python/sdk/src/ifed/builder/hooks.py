@@ -30,13 +30,18 @@ if TYPE_CHECKING:
 def _permute(out: Dict[str, torch.Tensor]) -> Dict[str, torch.Tensor]:
   """A fresh row order each round, so a held-out tail is not one end of a sorted column."""
   rows = -1
+  device = torch.device("cpu")
   for key in out:
     size = out[key].size(0)
     if size > rows:
       rows = size
+      device = out[key].device
   if rows <= 1:
     return out
-  order = torch.randperm(rows)
+  # A tensor-derived device keeps entropy seeding at runtime rather than frozen in TorchScript.
+  generator = torch.Generator(device=device)
+  generator = generator.manual_seed(generator.seed())
+  order = torch.randperm(rows, generator=generator, device=device)
   shuffled: Dict[str, torch.Tensor] = {}
   for key in out:
     value = out[key]

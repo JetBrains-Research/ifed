@@ -54,11 +54,21 @@ RUN : > /libseccomp_lock-aarch64.so
 FROM seccomp-lock-arm-${TARGETARCH} AS seccomp-lock-arm
 
 FROM alpine:3 AS bridge-none
-RUN mkdir -p /bridge
+RUN mkdir -p /bridge/native
 
 FROM alpine:3 AS bridge-seeded
 COPY --from=seedbridge /seed/bridge.tar.gz /tmp/bridge.tar.gz
-RUN mkdir -p /bridge && tar -xzf /tmp/bridge.tar.gz -C /bridge
+COPY --from=seedbridge /seed/bridge.sha256 /tmp/bridge.sha256
+COPY --from=seedbridge /seed/bridge-version.txt /bridge/bridge-version.txt
+RUN printf '%s  /tmp/bridge.tar.gz\n' "$(cat /tmp/bridge.sha256)" | sha256sum -c - && \
+    mkdir -p /bridge/native && tar -xzf /tmp/bridge.tar.gz -C /bridge/native
+
+FROM alpine:3 AS bridge-published
+COPY --from=hivebridge /bridge.tar.gz /tmp/bridge.tar.gz
+COPY --from=hivebridge /bridge.sha256 /tmp/bridge.sha256
+COPY --from=hivebridge /bridge-version.txt /bridge/bridge-version.txt
+RUN printf '%s  /tmp/bridge.tar.gz\n' "$(cat /tmp/bridge.sha256)" | sha256sum -c - && \
+    mkdir -p /bridge/native && tar -xzf /tmp/bridge.tar.gz -C /bridge/native
 
 FROM bridge-${IFED_BRIDGE} AS bridge
 
@@ -67,10 +77,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ pytho
 # Rust toolchain — the tokenizers FFI staticlib is built via cargo during the cmake build.
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.91.1
 ENV PATH="/root/.cargo/bin:${PATH}"
-# Serial: parallel jobs under emulation thrash swap and corrupt the in-process shell
-# binary (cargo takes its slots from this jobserver too), which shows up as "Error 127".
-ENV IFED_CMAKE_JOBS=1
-# uv is needed to compile the bundled pytorch diagnostic plan (uv run ...).
+# Keep emulated builds conservative; native CI forwards its job limit.
+ARG IFED_CMAKE_JOBS=1
+ENV IFED_CMAKE_JOBS=${IFED_CMAKE_JOBS}
+# uv provisions the diagnostic compiler environment.
 COPY --from=ghcr.io/astral-sh/uv:0.11.31 /uv /uvx /bin/
 WORKDIR /workspace
 COPY engine/pytorch/python/check_torch_versions.py engine/pytorch/python/check_torch_versions.py
@@ -85,11 +95,14 @@ COPY --from=seccomp-x86 /seccomp-exec-x86_64 engine/sandbox/isolation/linux/buil
 COPY --from=seccomp-arm /seccomp-exec-aarch64 engine/sandbox/isolation/linux/build/generated-resources/seccomp-exec-aarch64
 COPY --from=seccomp-lock-x86 /libseccomp_lock-x86_64.so engine/sandbox/isolation/linux/build/generated-resources/libseccomp_lock-x86_64.so
 COPY --from=seccomp-lock-arm /libseccomp_lock-aarch64.so engine/sandbox/isolation/linux/build/generated-resources/libseccomp_lock-aarch64.so
-COPY --from=bridge /bridge engine/pytorch/agent/build/native-libs
-# netrc secret authenticates uv to the private index when the diagnostic-plan
-# compile pulls the published ifed packages.
+COPY --from=bridge /bridge /opt/prebuilt-bridge
+# The diagnostic compiler installs the local SDK against the prepared bridge.
 RUN --mount=type=cache,id=gradle-agent-hive,target=/root/.gradle,sharing=locked \
     --mount=type=secret,id=netrc,target=/root/.netrc \
+    if [ -f /opt/prebuilt-bridge/bridge-version.txt ]; then \
+      export IFED_PREBUILT_NATIVE_DIR=/opt/prebuilt-bridge/native \
+        IFED_PREBUILT_NATIVE_VERSION_FILE=/opt/prebuilt-bridge/bridge-version.txt; \
+    fi; \
     gradle :agent:hive:shadowJar --no-daemon -x compileSeccomp_x86_64 -x compileSeccomp_aarch64 -x compileSeccompLock_x86_64 -x compileSeccompLock_aarch64
 
 FROM eclipse-temurin:21-jre-noble AS runtime

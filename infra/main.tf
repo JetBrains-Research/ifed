@@ -318,9 +318,23 @@ resource "google_secret_manager_secret" "grafana_admin" {
   }
 }
 
+resource "google_secret_manager_secret" "grafana_admin_canonical" {
+  secret_id = "${local.product}-${var.environment}-grafana-admin"
+  project   = local.project
+
+  replication {
+    auto {}
+  }
+
+  labels = {
+    environment = var.environment
+    service     = "monitoring"
+  }
+}
+
 output "grafana_admin_secret" {
   description = "Grafana admin credentials secret (value managed out-of-band)"
-  value       = google_secret_manager_secret.grafana_admin.secret_id
+  value       = google_secret_manager_secret.grafana_admin_canonical.secret_id
 }
 
 module "session_signing_key" {

@@ -8,6 +8,16 @@ import torch
 
 
 @dataclass(frozen=True)
+class _InvalidAgentState:
+  reason: str
+
+
+def _skip_invalid_agent_states(callback):
+  callback._ifed_skip_invalid_agent_states = True
+  return callback
+
+
+@dataclass(frozen=True)
 class AgentSchema:
   """Unknown parameter constraints are None; an empty mapping expects no parameters."""
 
@@ -56,6 +66,7 @@ def _bind_agent_schema(callback, schema):
   aggregate.__signature__ = inspect.signature(aggregate)
   aggregate.__wrapped__ = callback
   aggregate._ifed_agent_schema = schema
+  aggregate._ifed_skip_invalid_agent_states = getattr(callback, "_ifed_skip_invalid_agent_states", False)
   return aggregate
 
 

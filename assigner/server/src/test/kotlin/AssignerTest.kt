@@ -171,6 +171,18 @@ class AssignerTest {
   }
 
   @Test
+  fun testHttpBodyReportsStatusBeforeDecoding() = runTest {
+    val failure = try {
+      postHttpBody<Map<String, String>>("/missing-test-endpoint") { emptyMap<String, String>() }
+      null
+    } catch (error: AssertionError) {
+      error
+    }
+    assertNotNull(failure)
+    assertEquals(true, failure.message.orEmpty().contains("POST /missing-test-endpoint returned 404"))
+  }
+
+  @Test
   fun testIFedProtocol() = runTest {
     val iteration = runIteration(
       task = "test-task",
@@ -498,6 +510,9 @@ class AssignerTest {
 
   suspend inline fun <reified T> postHttpBody(endpoint: String, noinline body: () -> Any): T {
     val response = postHttp(endpoint, body)
+    if (!response.status.isSuccess()) {
+      throw AssertionError("POST $endpoint returned ${response.status}: ${response.bodyAsText()}")
+    }
     return response.body()
   }
 }

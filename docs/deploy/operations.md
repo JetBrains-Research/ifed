@@ -10,7 +10,7 @@ Recurring operational tasks for IFED clusters. Mostly DB access and on-call reci
 
 ```bash
 cloud-sql-proxy --port=15432 jetbrains-fed-compute:europe-west4:stgn-temporal &
-PGPASSWORD=$(gcloud secrets versions access latest --secret=stgn-temporal-postgres-password --project=jetbrains-fed-compute) \
+PGPASSWORD=$(gcloud secrets versions access latest --secret=ifed-stgn-temporal-postgres-password --project=jetbrains-fed-compute) \
   psql -h 127.0.0.1 -p 15432 -U postgres
 ```
 
@@ -18,7 +18,7 @@ PGPASSWORD=$(gcloud secrets versions access latest --secret=stgn-temporal-postgr
 
 ```bash
 cloud-sql-proxy --port=15432 jetbrains-fed-compute:europe-west4:prod-temporal &
-PGPASSWORD=$(gcloud secrets versions access latest --secret=prod-temporal-postgres-password --project=jetbrains-fed-compute) \
+PGPASSWORD=$(gcloud secrets versions access latest --secret=ifed-prod-temporal-postgres-password --project=jetbrains-fed-compute) \
   psql -h 127.0.0.1 -p 15432 -U postgres
 ```
 

@@ -1,14 +1,9 @@
 # check=skip=FromPlatformFlagConstDisallowed
 FROM --platform=linux/amd64 ubuntu:noble AS bridge-x86-amd64
-RUN apt-get update -qq -o Acquire::Retries=3 && apt-get install -y -qq -o Acquire::Retries=3 g++ python3-dev openjdk-17-jdk-headless
+COPY script/native/compile-python-bridge.sh /build-scripts/compile-python-bridge.sh
+RUN sh /build-scripts/compile-python-bridge.sh install
 COPY meter/server/src/main/cpp /src
-RUN g++ -O2 -shared -fPIC -std=c++17 \
-    -I/usr/lib/jvm/java-17-openjdk-amd64/include \
-    -I/usr/lib/jvm/java-17-openjdk-amd64/include/linux \
-    $(python3-config --includes) \
-    -o /libmeter_bridge-linux-x86_64.so \
-    /src/meter_jni_bridge.cpp /src/python_embed.cpp \
-    $(python3-config --ldflags --embed)
+RUN sh /build-scripts/compile-python-bridge.sh compile /src meter_jni_bridge.cpp /libmeter_bridge-linux-x86_64.so
 
 # empty placeholder; an arm64 image never loads the x86_64 lib
 FROM ubuntu:noble AS bridge-x86-arm64
@@ -17,15 +12,10 @@ RUN : > /libmeter_bridge-linux-x86_64.so
 FROM bridge-x86-${TARGETARCH} AS bridge-x86
 
 FROM --platform=linux/arm64 ubuntu:noble AS bridge-arm-arm64
-RUN apt-get update -qq -o Acquire::Retries=3 && apt-get install -y -qq -o Acquire::Retries=3 g++ python3-dev openjdk-17-jdk-headless
+COPY script/native/compile-python-bridge.sh /build-scripts/compile-python-bridge.sh
+RUN sh /build-scripts/compile-python-bridge.sh install
 COPY meter/server/src/main/cpp /src
-RUN g++ -O2 -shared -fPIC -std=c++17 \
-    -I/usr/lib/jvm/java-17-openjdk-arm64/include \
-    -I/usr/lib/jvm/java-17-openjdk-arm64/include/linux \
-    $(python3-config --includes) \
-    -o /libmeter_bridge-linux-aarch64.so \
-    /src/meter_jni_bridge.cpp /src/python_embed.cpp \
-    $(python3-config --ldflags --embed)
+RUN sh /build-scripts/compile-python-bridge.sh compile /src meter_jni_bridge.cpp /libmeter_bridge-linux-aarch64.so
 
 # empty placeholder; an amd64 image never loads the aarch64 lib
 FROM ubuntu:noble AS bridge-arm-amd64

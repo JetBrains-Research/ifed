@@ -1,10 +1,10 @@
 [project]
 name = "iris-classification"
 version = "1.0.0"
-requires-python = ">=3.10,<3.14"
+requires-python = "==3.13.*"
 dependencies = [
     "iris-shared",
-    "ifed-sdk==6.0.2",
+    "ifed-sdk==6.0.6",
 ]
 
 [tool.uv.sources]

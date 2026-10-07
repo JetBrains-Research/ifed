@@ -48,6 +48,16 @@
 ./gradlew :engine:pytorch:agent:copyLibtorchDeps
 ```
 
+`./gradlew buildPytorchWheels` builds only the platform-independent SDK and server ABI
+wheels, including on hosts without a supported native bridge. Use
+`./gradlew buildPytorchAgentAbiWheel` for the host's native ABI wheel. Tool tests that need
+local wheel packages depend on both targets.
+
+Linux Python embedding bridges for the executor and meter use
+[`compile-python-bridge.sh`](../../script/native/compile-python-bridge.sh) in both Gradle and
+Docker builds. Gradle retries missing-image pulls up to three times and caches each library
+as a separate output. Both bridges resolve libpython at runtime.
+
 ### PyTorch agent bridge: Rust toolchain
 
 Building the PyTorch agent bridge now requires a **Rust/cargo toolchain** on the build host. The bridge links the HuggingFace `tokenizers` FFI staticlib, which CMake fetches and compiles via FetchContent + cargo. Install it from [rustup.rs](https://rustup.rs), or rely on the bridge Dockerfiles — they already include the toolchain.

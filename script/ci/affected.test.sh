@@ -221,6 +221,11 @@ check "a .github file outside workflows is ignored, not unowned" \
   '[.affected, .unowned]' \
   '[[],[]]'
 
+check "cloud provisioning scripts ship no runtime artifact" \
+  $'script/infra/configure-cd.sh\nscript/infra/migrate-secret-names.sh' \
+  '[.affected, .unowned]' \
+  '[[],[]]'
+
 check "a submodule change is ignored, not unowned" \
   '.gitmodules' \
   '[.affected, .unowned]' \
@@ -234,7 +239,7 @@ check "docs-only marks nothing" \
 check "output shape is stable" \
   $'engine/pytorch/python/sdk/ifed/__init__.py\nengine/pytorch/agent/src/main/cpp/training_loop.cpp' \
   '[(keys_unsorted | sort), .deploy, .libs, .tool, .bridge, .wheels, .bumps]' \
-  '[["affected","any","bridge","build_needed","bumps","changed","deploy","huge_needed","libs","native_needed","native_wheels","sdk_needed","shadowed","tests_needed","tool","unowned","wheels"],["tool"],["ifed-sdk"],true,true,true,[{"name":"ifed-sdk","file":"engine/pytorch/python/VERSION","format":"plain"}]]'
+  '[["affected","any","bridge","build_needed","bumps","changed","deploy","huge_needed","libs","native_needed","native_wheels","sdk_needed","shadowed","tests_needed","tool","unowned","wheels"],["tool"],["ifed-sdk"],true,true,true,[{"name":"ifed-sdk","file":"engine/pytorch/python/VERSION","format":"plain","paths":["engine/pytorch/python/sdk/ifed/__init__.py"]}]]'
 
 # SDK gating is independent of the JVM/deployment closure.
 for path in engine/pytorch/python/sdk/src/ifed/task.py \
@@ -392,26 +397,66 @@ check "a README inside a module still marks it" \
   '[.affected, .unowned]' \
   '[["tool"],[]]'
 
-# A task dir outside the Gradle graph, claimed wholesale, holding a pin the stamper rewrites.
+# Only the diagnostic plan source ships; its standalone project pin does not.
 DIAG_FIXTURE="$TMP_DIR/diag.json"
 jq '.deployables["agent-sdk"] = {
       "kind": "maven-lib", "modules": [],
-      "extraPaths": ["engine/pytorch/python/diag-task"],
+      "extraPaths": ["engine/pytorch/python/diag-task/plan.py"],
       "stgn": null, "prod": null,
       "versionFile": "agent/VERSION", "versionFormat": "plain"
     }' "$FIXTURE" > "$DIAG_FIXTURE"
 
-check "a plan source under a claimed task dir obliges a bump" \
+check "a plan source marks the SDK without requesting a Maven release" \
   'engine/pytorch/python/diag-task/plan.py' \
-  '[.affected, .bumps]' \
-  '[["agent-sdk"],[{"name":"agent-sdk","file":"agent/VERSION","format":"plain"}]]' \
+  '[.affected, .libs, .bumps, .tests_needed]' \
+  '[["agent-sdk"],[],[],true]' \
   "$DIAG_FIXTURE"
+
+check "changing the Maven version file requests publication and a bump" \
+  $'engine/pytorch/python/diag-task/plan.py\nagent/VERSION' \
+  '[.libs, .bumps]' \
+  '[["agent-sdk"],[{"name":"agent-sdk","file":"agent/VERSION","format":"plain","paths":["engine/pytorch/python/diag-task/plan.py","agent/VERSION"]}]]' \
+  "$DIAG_FIXTURE"
+
+jq '.deployables["agent-sdk"].modules = ["engine/pytorch/agent"]' \
+  "$DIAG_FIXTURE" > "$TMP_DIR/maven-module.json"
+for path in src/test/kotlin/WorkerTest.kt build.gradle.kts src/main/kotlin/Worker.kt; do
+  needs_tests=true
+  if [[ "$path" == build.gradle.kts ]]; then needs_tests=false; fi
+  check "SDK module edits retain build/test gates without implicit publication: $path" \
+    "engine/pytorch/agent/$path" \
+    '[.affected, .libs, .bumps, .build_needed, .tests_needed]' \
+    "[[\"agent-sdk\",\"tool\"],[],[],true,$needs_tests]" \
+    "$TMP_DIR/maven-module.json"
+done
+
+jq '.deployables["agent-sdk"].extraPaths = ["engine/pytorch/python/diag-task"]' \
+  "$DIAG_FIXTURE" > "$TMP_DIR/ignored-claim.json"
+check_fails "an ignored extraPaths claim is fatal" \
+  'engine/pytorch/python/diag-task/pyproject.toml' \
+  "$TMP_DIR/ignored-claim.json" \
+  'overrules the dependency graph' 'engine/pytorch/python/diag-task/pyproject.toml'
+
+jq '.deployables["agent-sdk"].versionFile = "engine/pytorch/python/diag-task/pyproject.toml"' \
+  "$DIAG_FIXTURE" > "$TMP_DIR/ignored-version.json"
+check_fails "an ignored versionFile claim is fatal" \
+  'engine/pytorch/python/diag-task/pyproject.toml' \
+  "$TMP_DIR/ignored-version.json" \
+  'overrules the dependency graph' 'engine/pytorch/python/diag-task/pyproject.toml'
 
 check "the stamped pin beside it obliges none" \
   'engine/pytorch/python/diag-task/pyproject.toml' \
   '[.affected, .bumps, .unowned]' \
   '[[],[],[]]' \
   "$DIAG_FIXTURE"
+
+jq '.deployables["agent-sdk"].artifactUrl = "https://registry.invalid/{version}/sdk.jar"' \
+  "$DIAG_FIXTURE" > "$TMP_DIR/publication.json"
+check "Maven bump rows retain the publication URL template" \
+  'agent/VERSION' \
+  '.bumps[0].artifactUrl' \
+  '"https://registry.invalid/{version}/sdk.jar"' \
+  "$TMP_DIR/publication.json"
 
 # :engine is a Gradle container project: it owns the path but ships in no deployable.
 check_fails "a path under a container project is unowned" \

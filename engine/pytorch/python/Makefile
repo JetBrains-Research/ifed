@@ -21,6 +21,7 @@ sync: check-torch-versions
 
 check-torch-versions:
 	uv run --no-project --python 3.13 python check_torch_versions.py
+	uv run --no-project --python 3.13 python check_server_dependencies.py
 
 # playground
 compile:
@@ -72,15 +73,13 @@ build-native:
 # Pure-python wheels — platform-independent, built once.
 wheels-pure: check-torch-versions stamp-version
 	@mkdir -p $(DIST)
-	@for pkg in $(PURE_PACKAGES); do uv build $$pkg --out-dir $(DIST); done
-	@uv cache clean $(STAMPED) ifed-server-abi >/dev/null  # a rebuilt wheel keeps its version
+	@set -e; for pkg in $(PURE_PACKAGES); do uv build $$pkg --out-dir $(DIST); done
 
 # The wheel build alone. Gradle calls this directly: it already built the native libs, and
 # build-native would shell back into gradle and deadlock on the project lock.
 wheel-agent-abi: check-torch-versions
 	@mkdir -p $(DIST)
 	uv build abi/agent --out-dir $(DIST)
-	@uv cache clean ifed-agent-abi >/dev/null  # a bridge rebuild keeps the abi version
 
 # ifed-agent-abi wheel for the host platform (the only way to produce a macOS wheel).
 wheel-native-host: stamp-version build-native
@@ -90,9 +89,9 @@ wheel-native-host: stamp-version build-native
 # native layer only, so unchanged C++/native sources reuse the cached wheel.
 wheels-native-linux: check-torch-versions stamp-version
 	@mkdir -p $(DIST)
-	docker buildx build --platform linux/amd64 -f $(NATIVE_WHEEL_DOCKERFILE) \
+	bash $(REPO_ROOT)/script/common/docker-build.sh wheels-linux-amd64 --platform linux/amd64 -f $(NATIVE_WHEEL_DOCKERFILE) \
 		--output type=local,dest=$(DIST) $(REPO_ROOT)
-	docker buildx build --platform linux/arm64 -f $(NATIVE_WHEEL_DOCKERFILE) \
+	bash $(REPO_ROOT)/script/common/docker-build.sh wheels-linux-arm64 --platform linux/arm64 -f $(NATIVE_WHEEL_DOCKERFILE) \
 		--output type=local,dest=$(DIST) $(REPO_ROOT)
 
 # All wheels for all platforms. Run on macOS to also produce the macOS wheel

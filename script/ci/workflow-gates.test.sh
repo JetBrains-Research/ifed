@@ -137,7 +137,8 @@ cat > "$TMP_DIR/verify-observes.jq" << 'JQ'
 [ jobnames[]
   | select((startswith("promote-prod") | not)
            and (startswith("verify-") | not)
-           and (endswith("-ok") | not)) ] as $stgn
+           and (endswith("-ok") | not)
+           and (startswith("publish-") | not)) ] as $stgn
 | if ($stgn | length) == 0 then
     "no stgn-side jobs found - this check would be vacuous"
   else
@@ -148,7 +149,7 @@ cat > "$TMP_DIR/verify-observes.jq" << 'JQ'
 JQ
 
 cat > "$TMP_DIR/verify-lists.jq" << 'JQ'
-[ jobnames[] | select(startswith("publish-") or startswith("deploy-stgn")) ] as $pop
+[ jobnames[] | select(. == "stage-candidates" or . == "build-images" or startswith("deploy-stgn")) ] as $pop
 | needs_of("verify-stgn") as $listed
 | if ($pop | length) == 0 then
     "no publish or deploy-stgn jobs found - this check would be vacuous"
@@ -321,6 +322,22 @@ assert_required_check_name() {
 }
 
 assert_prod_gate() { q "$1" "$TMP_DIR/prod-gate.jq"; }
+
+assert_actions_pinned() {
+  jq -r '.. | objects | .uses? // empty
+    | select(startswith("./") | not)
+    | select(test("^[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}$") | not)
+    | "external action is not pinned to a commit: " + .' "$1"
+}
+
+assert_index_credentials_dropped() {
+  jq -r '.jobs | to_entries[] | .key as $job | (.value.steps // []) as $steps
+    | range(0; $steps | length) as $writer
+    | select(($steps[$writer].run // "") | contains("> \"$HOME/.netrc\""))
+    | select(any($steps[($writer + 1):][];
+        .["if"] == "always()" and ((.run // "") | contains("rm -f \"$HOME/.netrc\""))) | not)
+    | $job + ": index credentials have no unconditional cleanup after the writer"' "$1"
+}
 
 # Prod must promote the exact version stgn published, never the channel pointer - which by then
 # may name something this run never verified. The call lives in the prod upgrade script now.
@@ -645,9 +662,27 @@ assert_step_scripts_runnable() {
 # ---------------------------------------------------------------------------
 
 check "every prod job is gated on verify-stgn success" assert_prod_gate "$CD_JSON"
+for workflow in "$ROOT"/.github/workflows/*.{yaml,yml} "$ROOT"/.github/actions/*/action.{yaml,yml}; do
+  [[ -f "$workflow" ]] || continue
+  to_json "$workflow" "$TMP_DIR/actions.json"
+  check "external actions are pinned: ${workflow#$ROOT/}" assert_actions_pinned "$TMP_DIR/actions.json"
+done
+jq '.jobs.versions.steps[0].uses = "actions/checkout@v4"' \
+  "$CI_JSON" > "$TMP_DIR/mutable-action.json"
+check_detects "mutable action tags are detected" assert_actions_pinned "$TMP_DIR/mutable-action.json"
+check "ci: every index credential writer cleans up" assert_index_credentials_dropped "$CI_JSON"
+check "cd: every index credential writer cleans up" assert_index_credentials_dropped "$CD_JSON"
+jq '.jobs.versions.steps |= map(select(.name != "Drop index credentials"))' \
+  "$CI_JSON" > "$TMP_DIR/credentials-not-dropped.json"
+check_detects "missing credential cleanup is detected" \
+  assert_index_credentials_dropped "$TMP_DIR/credentials-not-dropped.json"
+jq '(.jobs.versions.steps[] | select(.name == "Drop index credentials") | .["if"]) = "success()"' \
+  "$CD_JSON" > "$TMP_DIR/credentials-success-only.json"
+check_detects "success-only credential cleanup is detected" \
+  assert_index_credentials_dropped "$TMP_DIR/credentials-success-only.json"
 check "every shipping job is gated on the version check" assert_version_gate "$CD_JSON"
 check "verify-stgn observes a failure of every stgn job" assert_verify_observes_stgn "$CD_JSON"
-check "verify-stgn lists the publish and deploy jobs in needs" assert_verify_lists_stgn "$CD_JSON"
+check "verify-stgn lists the candidate and deploy jobs in needs" assert_verify_lists_stgn "$CD_JSON"
 
 check "cd: a stable promotion names the version it promotes" \
   assert_promote_names_version "$CD_JSON"
@@ -805,12 +840,12 @@ export ROUND1_IF="!cancelled() && !contains(needs.*.result, 'failure') && needs.
 ROUND1=$(mutate round1 '.jobs["promote-prod"]["if"] = strenv(ROUND1_IF)')
 check_detects "regression: a prod job promoting on a skipped verify-stgn" assert_prod_gate "$ROUND1"
 
-# Round 2: verify-stgn does not list publish-libs, so a failed publish is unobserved.
+# Round 2: verify-stgn does not list stage-candidates, so a failed candidate is unobserved.
 export ROUND2_IF="!cancelled() && needs.versions.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.affected.outputs.any == 'true'"
-ROUND2=$(mutate round2 '.jobs["verify-stgn"].needs |= map(select(. != "publish-libs")) | .jobs["verify-stgn"]["if"] = strenv(ROUND2_IF)')
-check_detects "regression: verify-stgn missing publish-libs from needs" \
+ROUND2=$(mutate round2 '.jobs["verify-stgn"].needs |= map(select(. != "stage-candidates")) | .jobs["verify-stgn"]["if"] = strenv(ROUND2_IF)')
+check_detects "regression: verify-stgn missing stage-candidates from needs" \
   assert_verify_lists_stgn "$ROUND2"
-check_detects "regression: verify-stgn blind to a failed publish job" \
+check_detects "regression: verify-stgn blind to a failed candidate job" \
   assert_verify_observes_stgn "$ROUND2"
 
 NO_VERSIONS=$(mutate no-versions '.jobs["publish-libs"].needs |= map(select(. != "versions"))')
@@ -932,5 +967,55 @@ REBUILD_SDK=$(mutate rebuild-sdk '(.jobs["publish-libs"].steps[] | select(.name 
 check_detects "regression: publishing rebuilds the SDK" assert_publish_artifacts "$REBUILD_SDK"
 NO_SDK_ARTIFACT=$(mutate no-sdk-artifact '.jobs["publish-libs"].steps |= map(select(.name != "Download agent SDK artifacts"))')
 check_detects "regression: publishing does not download SDK artifacts" assert_publish_artifacts "$NO_SDK_ARTIFACT"
+
+assert_candidate_publication() {
+  jq -r '
+    .jobs as $j
+    | (select(($j["publish-libs"].needs | index("verify-stgn")) == null)
+       | "publication does not depend on staging verification"),
+      (select(($j["publish-libs"]["if"] | contains("needs.verify-stgn.result == \u0027success\u0027")) | not)
+       | "publication allows skipped staging verification"),
+      (select(($j["promote-prod"].needs | index("publish-libs")) == null)
+       | "production promotion ignores publication failures"),
+      (select(($j["promote-prod"]["if"] | contains("needs.publish-libs.result == \u0027success\u0027")) | not)
+       | "production promotion allows skipped publication"),
+      (["bridge-macos", "bridge-linux"][] as $n
+       | select(($j[$n].steps | any(.env.IFED_BRIDGE_OUTPUT_DIR != null)) | not)
+       | $n + ": bridge build publishes before verification"),
+      (["stage-candidates", "build-images", "deploy-stgn", "promote-prod"][] as $n
+       | (if ($n == "stage-candidates" or $n == "build-images") then "artifacts"
+          elif $n == "deploy-stgn" then "staging" else "production" end) as $env
+       | select($j[$n].environment != $env)
+       | $n + ": wrong credential environment"),
+      (select($j["publish-libs"].environment != "publishing")
+       | "library upload credentials are not isolated"),
+      (select(($j["build-images"].env.CLOUDSDK_CORE_ACCOUNT | contains("GCP_ARTIFACTS_SERVICE_ACCOUNT_EMAIL")) | not)
+       | "image build has a deployment identity"),
+      (select(($j["deploy-stgn"].env.CLOUDSDK_CORE_ACCOUNT | contains("GCP_STAGING_SERVICE_ACCOUNT_EMAIL")) | not)
+       | "staging uses a shared identity"),
+      (select(($j["promote-prod"].env.CLOUDSDK_CORE_ACCOUNT | contains("GCP_PRODUCTION_SERVICE_ACCOUNT_EMAIL")) | not)
+       | "production uses a shared identity"),
+      (select(($j["deploy-stgn"].steps | any(.env.IFED_REQUIRE_PREBUILT_IMAGE == "1")) | not)
+       | "deployment may build images with cluster credentials")' "$1"
+}
+check "cd: candidates are verified before isolated publication" assert_candidate_publication "$CD_JSON"
+EARLY_PUBLISH=$(mutate early-publish '.jobs["publish-libs"].needs |= map(select(. != "verify-stgn"))')
+check_detects "regression: publication precedes staging verification" assert_candidate_publication "$EARLY_PUBLISH"
+SKIPPED_VERIFY=$(mutate skipped-verify '.jobs["publish-libs"]["if"] = "!cancelled()"')
+check_detects "regression: skipped staging verification publishes" assert_candidate_publication "$SKIPPED_VERIFY"
+SHARED_IDENTITY=$(mutate shared-identity '.jobs["build-images"].env.CLOUDSDK_CORE_ACCOUNT = "shared"')
+check_detects "regression: builds use a cluster identity" assert_candidate_publication "$SHARED_IDENTITY"
+WIDE_PUBLISH=$(mutate wide-publish '.jobs["publish-libs"].environment = "staging"')
+check_detects "regression: staging can read library upload credentials" assert_candidate_publication "$WIDE_PUBLISH"
+
+assert_read_only_index() {
+  jq -r '.jobs | to_entries[] | select(.key != "publish-libs")
+    | select(.value | tostring | contains("secrets.UV_PUBLISH_"))
+    | .key + ": package download uses upload credentials"' "$1"
+}
+check "ci: package downloads use read-only credentials" assert_read_only_index "$CI_JSON"
+check "cd: upload credentials are confined to publishing" assert_read_only_index "$CD_JSON"
+UPLOAD_IN_BUILD=$(mutate upload-in-build '.jobs["build-images"].steps[0].env.TOKEN = "secrets.UV_PUBLISH_PASSWORD"')
+check_detects "regression: image builds can read package upload credentials" assert_read_only_index "$UPLOAD_IN_BUILD"
 
 echo "all workflow gate tests passed"

@@ -1,4 +1,5 @@
 import math
+import numbers
 import re
 import statistics
 import warnings
@@ -855,8 +856,7 @@ def _require_uniform_keys(key_sets: list[set[str]], section: str) -> set[str]:
 
 def _pooled_avg(key: str, metrics_list: list[MetricsBundle]) -> float:
   # A bundle shipping no weight for the key votes with 1.0, which is the equal-weight mean.
-  total = 0.0
-  weighted = 0.0
+  weights = []
   for i, m in enumerate(metrics_list):
     weight = (m.avg_weights or {}).get(key, 1.0)
     if not math.isfinite(weight) or weight < 0.0:
@@ -864,11 +864,54 @@ def _pooled_avg(key: str, metrics_list: list[MetricsBundle]) -> float:
         f"Agent bundle {i} reported a non-finite or negative avg weight {weight} "
         f"for '{key[:_MAX_KEY_CHARS]}'"
       )
-    total += weight
-    weighted += m.scalars[key] * weight
-  if total == 0.0:
+    weights.append(weight)
+  largest = max(weights, default=0.0)
+  if largest == 0.0:
     return 0.0
-  return weighted / total
+  scaled = [weight / largest for weight in weights]
+  total = math.fsum(scaled)
+  return math.fsum(m.scalars[key] * (weight / total)
+                   for m, weight in zip(metrics_list, scaled) if weight > 0.0)
+
+
+def _metric_weight_outliers(metrics_list: list[MetricsBundle], candidates: list[int]) -> dict[int, str]:
+  keys = sorted({key for i in candidates for key in metrics_list[i].scalars if key.endswith("_avg")})
+  skipped: dict[int, str] = {}
+  for key in keys:
+    weights = {
+      i: (metrics_list[i].avg_weights or {}).get(key, 1.0)
+      for i in candidates if key in metrics_list[i].scalars
+    }
+    cap = _weight_cap([weight for weight in weights.values() if math.isfinite(weight) and weight > 0.0])
+    for i, weight in weights.items():
+      if math.isfinite(weight) and weight > cap:
+        skipped.setdefault(i, f"has an avg weight far over the round's median "
+                              f"for '{key[:_MAX_KEY_CHARS]}' ({weight} over {cap})")
+  return skipped
+
+
+def _metric_type_problem(bundle: MetricsBundle) -> Optional[str]:
+  if not isinstance(bundle, MetricsBundle):
+    return "reported no MetricsBundle"
+  sections = (
+    (bundle.scalars, "scalar", False),
+    (bundle.histograms, "histogram counts", True),
+    ({} if bundle.avg_weights is None else bundle.avg_weights, "avg weight", False),
+    ({} if bundle.histogram_edges is None else bundle.histogram_edges, "histogram boundaries", True),
+  )
+  for section, label, vector in sections:
+    if not isinstance(section, dict):
+      return f"reported {label} data that is not a dictionary"
+    for key, value in section.items():
+      if not isinstance(key, str):
+        return f"reported a {label} name that is not a string"
+      if vector and not isinstance(value, list):
+        return f"reported {label} '{key[:_MAX_KEY_CHARS]}' that is not a list"
+      values = value if vector else [value]
+      if any(isinstance(item, bool) or not isinstance(item, numbers.Real) or not _numeric(item)
+             for item in values):
+        return f"reported {label} '{key[:_MAX_KEY_CHARS]}' that contains a non-numeric value"
+  return None
 
 
 def _histogram_problem(bundle: MetricsBundle, expected: Optional[dict] = None) -> Optional[str]:
@@ -884,6 +927,8 @@ def _histogram_problem(bundle: MetricsBundle, expected: Optional[dict] = None) -
       if any(left >= right for left, right in zip(edges, edges[1:])):
         return f"reported {label} boundaries that are not strictly increasing"
     name = key[_STAGE_PREFIX_RE.match(key).end():]
+    if expected and name not in expected:
+      return f"reported histogram '{key[:_MAX_KEY_CHARS]}' not declared in the plan"
     if name in expected:
       if isinstance(expected[name], str):
         return f"reported {label} for a declared scalar"
@@ -907,8 +952,16 @@ def _metric_schema_problem(bundle: MetricsBundle, expected: Optional[dict]) -> O
         break
     if name not in expected and raw in expected:
       name, reduction = raw, None
+    if expected and name not in expected and (name != "n" or reduction != "sum"):
+      return f"reported scalar '{key[:_MAX_KEY_CHARS]}' not declared in the plan"
     if name in expected and (not isinstance(expected[name], str) or reduction != expected[name]):
       return f"reported scalar '{key[:_MAX_KEY_CHARS]}' with a reduction different from the plan"
+  for key in bundle.avg_weights or {}:
+    if key not in bundle.scalars or not key.endswith("_avg"):
+      return f"reported an avg weight without an averaged scalar '{key[:_MAX_KEY_CHARS]}'"
+  for key in bundle.histogram_edges or {}:
+    if key not in bundle.histograms:
+      return f"reported boundaries without a histogram '{key[:_MAX_KEY_CHARS]}'"
   return None
 
 
@@ -930,7 +983,12 @@ def _metric_contributors(metrics_list: list[MetricsBundle], who: str, metric_sch
   """One agent's metrics must not fail the round either, so its whole result is skipped."""
   skipped: Dict[int, str] = {}
   groups: Dict[tuple, List[int]] = {}
+  candidates: list[int] = []
   for i, metrics in enumerate(metrics_list):
+    type_problem = _metric_type_problem(metrics)
+    if type_problem:
+      skipped[i] = type_problem
+      continue
     weights = metrics.avg_weights or {}
     bad = {k: w for k, w in weights.items() if not math.isfinite(w) or w < 0.0}
     bad_scalars = [key for key, value in metrics.scalars.items() if not math.isfinite(value)]
@@ -956,19 +1014,21 @@ def _metric_contributors(metrics_list: list[MetricsBundle], who: str, metric_sch
     elif schema_problem:
       skipped[i] = schema_problem
     else:
-      groups.setdefault(_bundle_keys(metrics), []).append(i)
+      candidates.append(i)
+
+  skipped.update(_metric_weight_outliers(metrics_list, candidates))
+  for i in candidates:
+    if i not in skipped:
+      groups.setdefault(_bundle_keys(metrics_list[i]), []).append(i)
 
   ranked = sorted(groups.values(), key=len, reverse=True)
+  kept = ranked[0] if ranked else []
   if len(ranked) > 1 and len(ranked[0]) == len(ranked[1]):
-    kept = sorted(i for group in ranked for i in group)
-    _require_uniform_keys([set(metrics_list[i].histograms) for i in kept], "histogram")
-    if len({_histogram_schema(metrics_list[i]) for i in kept}) > 1:
-      raise ValueError("Histogram boundaries differ across agents with no majority to select; "
-                       "declare histogram boundaries in the plan's Metrics.register(histogram=...).")
-  else:
-    kept = ranked[0] if ranked else []
-    for group in ranked[1:]:
-      for i in group:
+    kept = sorted(i for group in ranked if len(group) == len(ranked[0]) for i in group)
+  kept_set = set(kept)
+  for group in ranked:
+    for i in group:
+      if i not in kept_set:
         if _histogram_schema(metrics_list[i]) != _histogram_schema(metrics_list[kept[0]]):
           skipped[i] = "off the majority histogram boundaries"
         else:
@@ -982,32 +1042,13 @@ def _metric_contributors(metrics_list: list[MetricsBundle], who: str, metric_sch
   return kept, skipped
 
 
-def _histogram_contributors(metrics_list: list[MetricsBundle]) -> tuple[list[int], dict[int, str]]:
-  groups: dict[tuple, list[int]] = {}
-  skipped: dict[int, str] = {}
-  for i, bundle in enumerate(metrics_list):
-    problem = _histogram_problem(bundle)
-    if problem:
-      skipped[i] = problem
-    else:
-      groups.setdefault(_histogram_schema(bundle), []).append(i)
-  ranked = sorted(groups.values(), key=len, reverse=True)
-  if len(ranked) > 1 and len(ranked[0]) == len(ranked[1]):
-    raise ValueError("Histogram boundaries differ across agents with no majority to select; "
-                     "declare histogram boundaries in the plan's Metrics.register(histogram=...).")
-  kept = ranked[0] if ranked else []
-  for group in ranked[1:]:
-    for i in group:
-      skipped[i] = "reported histogram boundaries different from the majority"
-  return kept, skipped
-
-
 def aggregate_metrics(
     metrics_list: list[MetricsBundle],
 ) -> tuple[MetricsBundle, list[float]]:
-  _require_uniform_keys([set(m.histograms.keys()) for m in metrics_list], "histogram")
   total = len(metrics_list)
-  kept, skipped = _histogram_contributors(metrics_list)
+  if total == 0:
+    return _reduce_metrics([])
+  kept, skipped = _metric_contributors(metrics_list, "aggregate_metrics")
   if skipped:
     _report_skips("aggregate_metrics", total, kept, skipped, stacklevel=3)
   bundle, weights = _reduce_metrics([metrics_list[i] for i in kept])
@@ -1017,9 +1058,39 @@ def aggregate_metrics(
   return bundle, aligned_weights
 
 
+def _compatible_metric_keys(metrics_list: list[MetricsBundle]) -> tuple[set[str], list[str]]:
+  if not metrics_list:
+    return set(), []
+  scalar_sets = [set(m.scalars) for m in metrics_list]
+  histogram_sets = [set(m.histograms) for m in metrics_list]
+  scalars = set.intersection(*scalar_sets)
+  for key in list(scalars):
+    if key.endswith("_avg") and len({key in (m.avg_weights or {}) for m in metrics_list}) > 1:
+      scalars.remove(key)
+  histograms = []
+  for key in sorted(set.intersection(*histogram_sets)):
+    signatures = {
+      (len(m.histograms[key]), tuple((m.histogram_edges or {})[key])
+       if key in (m.histogram_edges or {}) else None)
+      for m in metrics_list
+    }
+    if len(signatures) == 1:
+      histograms.append(key)
+  dropped = sorted((set.union(*scalar_sets) - scalars) | (set.union(*histogram_sets) - set(histograms)))
+  if dropped and not scalars and not histograms:
+    _require_uniform_keys(scalar_sets, "scalar")
+    _require_uniform_keys(histogram_sets, "histogram")
+    raise ValueError("Agent bundles have no compatible metric keys in common")
+  if dropped:
+    shown = ", ".join(f"'{key[:_MAX_KEY_CHARS]}'" for key in dropped[:_MAX_REPORTED_KEYS])
+    extra = f" (+{len(dropped) - _MAX_REPORTED_KEYS} more keys)" if len(dropped) > _MAX_REPORTED_KEYS else ""
+    warnings.warn(f"Metric aggregation omitted incompatible or unshared keys: {shown}{extra}.",
+                  RuntimeWarning, stacklevel=3)
+  return scalars, histograms
+
+
 def _reduce_metrics(metrics_list: list[MetricsBundle]) -> tuple[MetricsBundle, list[float]]:
-  all_keys = _require_uniform_keys([set(m.scalars.keys()) for m in metrics_list], "scalar")
-  _require_uniform_keys([set(m.avg_weights or {}) for m in metrics_list], "avg weight")
+  all_keys, hist_keys = _compatible_metric_keys(metrics_list)
 
   base_names: dict[str, str] = {}
   for key in all_keys:
@@ -1046,7 +1117,6 @@ def _reduce_metrics(metrics_list: list[MetricsBundle]) -> tuple[MetricsBundle, l
     elif suffix == "_max":
       reduced_scalars[base] = max(m.scalars[key] for m in metrics_list)
 
-  hist_keys = dict.fromkeys(metrics_list[0].histograms) if metrics_list else {}
   summed_histograms: dict[str, list[float]] = {}
   for key in hist_keys:
     acc = list(metrics_list[0].histograms[key])
@@ -1098,7 +1168,7 @@ def _numeric(weight: object) -> bool:
   try:
     math.isfinite(weight)  # type: ignore[arg-type]
     return True
-  except TypeError:
+  except (TypeError, ValueError, OverflowError):
     return False
 
 

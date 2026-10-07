@@ -20,11 +20,9 @@ tasks.register<SetupUvVenv>("setupPytorchVenv") {
   workspaceDir = layout.projectDirectory.dir("engine/pytorch/python")
   lockFile = layout.projectDirectory.file("engine/pytorch/python/uv.lock")
   allPackages.set(true)
-  // ifed-agent-abi syncs as an editable workspace member, which carries no payload and
-  // resolves the bridge from this path at import time instead.
+  localPackages.set(listOf("sdk", "abi/server", "abi/agent"))
   extraEnv.put("IFED_BRIDGE_PATH", pytorchNativeLibs.map { it.asFile.absolutePath })
-  // Simulation syncs the executor project (`requires-python == 3.13.*`) into this venv; any other
-  // minor makes uv delete and rebuild it under the running tests.
+  // Match the executor project's Python minor.
   extraEnv.put("UV_PYTHON", "3.13")
   // extraEnv tracks the path string, not the payload behind it.
   inputs.files(pytorchNativeLibs.map { it.asFileTree.matching { include("libpytorch_agent_bridge*") } })
@@ -53,7 +51,6 @@ val buildPytorchAgentAbiWheel = tasks.register<Exec>("buildPytorchAgentAbiWheel"
 // Wheels into engine/pytorch/python/dist, for tests whose tasks resolve the ifed packages from
 // their own venv: the working tree's versions are normally ahead of the published index.
 tasks.register<Exec>("buildPytorchWheels") {
-  dependsOn(buildPytorchAgentAbiWheel)
   workingDir = layout.projectDirectory.dir("engine/pytorch/python").asFile
   commandLine("make", "wheels-pure")
 }
@@ -76,6 +73,7 @@ data class Deployable(
   val prod: String? = null,
   val versionFile: String? = null,
   val versionFormat: String? = null,
+  val artifactUrl: String? = null,
   // False keeps a change that marks only this deployable off the test tiers.
   val tested: Boolean = true,
 ) : java.io.Serializable {
@@ -92,6 +90,9 @@ data class Deployable(
     }
     require(versionFormat == null || versionFormat in FORMATS) {
       "$name: unknown versionFormat '$versionFormat', expected one of $FORMATS"
+    }
+    require(kind != "maven-lib" || artifactUrl?.contains("{version}") == true) {
+      "$name: Maven libraries require an artifactUrl with a {version} placeholder"
     }
     // cd.yaml deploys one matrix entry per deployable that declares the pair.
     require((stgn == null) == (prod == null)) {
@@ -126,6 +127,8 @@ val deployables = listOf(
     entry = listOf(":executor:server"),
     extraPaths = listOf(
       "executor/server/Dockerfile",
+      "script/native/compile-python-bridge.sh",
+      "script/native/build-python-bridge-linux.sh",
       "executor/server/entrypoint.sh",
       "executor/helm",
       "executor/stgn",
@@ -138,7 +141,8 @@ val deployables = listOf(
     name = "meter",
     kind = "service",
     entry = listOf(":meter:server"),
-    extraPaths = listOf("meter/server/Dockerfile", "meter/helm", "meter/stgn", "meter/prod", "meter/python"),
+    extraPaths = listOf("meter/server/Dockerfile", "meter/helm", "meter/stgn", "meter/prod", "meter/python",
+      "script/native/compile-python-bridge.sh", "script/native/build-python-bridge-linux.sh"),
     stgn = "meter/stgn/upgrade.sh",
     prod = "meter/prod/upgrade.sh",
   ),
@@ -148,10 +152,12 @@ val deployables = listOf(
     entry = listOf(":agent:hive"),
     extraPaths = listOf(
       "agent/hive/Dockerfile",
+      "script/native/prepare-hive-bridge.sh",
+      "script/native/hive-bridge.py",
       "agent/hive/helm",
       "agent/hive/stgn",
       "agent/hive/prod",
-      "engine/pytorch/python/diag-task",
+      "engine/pytorch/python/diag-task/plan.py",
     ),
     stgn = "agent/hive/stgn/upgrade.sh",
     prod = "agent/hive/prod/upgrade.sh",
@@ -218,7 +224,7 @@ val deployables = listOf(
     entry = listOf(":tool"),
     extraPaths = listOf(
       "engine/pytorch/python/scaffold-task",
-      "engine/pytorch/python/diag-task",
+      "engine/pytorch/python/diag-task/plan.py",
       "engine/pytorch/python/abi/agent/pyproject.toml",
       "engine/pytorch/python/check_torch_versions.py",
     ),
@@ -229,9 +235,11 @@ val deployables = listOf(
     name = "agent-sdk",
     kind = "maven-lib",
     entry = listOf(":agent:factory"),
-    extraPaths = listOf("agent/deploy.sh", "engine/pytorch/python/diag-task"),
+    extraPaths = listOf("agent/deploy.sh", "engine/pytorch/python/diag-task/plan.py"),
     versionFile = "agent/VERSION",
     versionFormat = "plain",
+    artifactUrl = "https://packages.jetbrains.team/maven/p/ij/intellij-dependencies/" +
+      "org/jetbrains/ifed/agent/factory/agent-factory/{version}/agent-factory-{version}.jar",
   ),
   Deployable(
     name = "ifed-sdk",
@@ -329,6 +337,7 @@ abstract class DumpDeployablesTask : DefaultTask() {
           "prod" to d.prod,
           "versionFile" to d.versionFile,
           "versionFormat" to d.versionFormat,
+          "artifactUrl" to d.artifactUrl,
           "tested" to d.tested,
         )
       },

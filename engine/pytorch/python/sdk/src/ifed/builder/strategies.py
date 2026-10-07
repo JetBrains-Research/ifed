@@ -6,7 +6,8 @@ from typing import Dict, List, Optional, Protocol, Tuple, TypeVar, runtime_check
 import torch
 
 from ifed.config import Optimizer
-from ifed.agent_schema import AgentSchema, _parameter_problem
+from ifed.agent_schema import (AgentSchema, _InvalidAgentState, _parameter_problem,
+                              _skip_invalid_agent_states)
 from ifed.metrics import (MetricsBundle, _average_parameters, _metric_contributors,
                           _reduce_metrics, _report_skips, _usable_results)
 from ifed.states import AggrState, AgentState, InterState, ServerState
@@ -102,6 +103,9 @@ def _row_weights(agent_states: list, weighted: bool,
 def _poolable(agent_states: list, strategy: str, agent_schema: AgentSchema):
   live, reasons = [], {}
   for i, state in enumerate(agent_states):
+    if isinstance(state, _InvalidAgentState):
+      reasons[i] = state.reason
+      continue
     problem = _parameter_problem(state.params, agent_schema.params)
     if problem:
       reasons[i] = problem
@@ -142,8 +146,10 @@ class FedAvg:
   An agent result the round cannot use is skipped with a warning rather than failing the
   round: no params at all or an empty params dict, a nan or inf in parameters or metric values,
   a parameter schema or metric keys the majority disagrees with, invalid or mismatched
-  histogram boundaries, a row count it cannot weight by,
-  or a row count a millionfold over the round's own median. Skipping is all or nothing -- a
+  histogram boundaries, undeclared metric names or invalid metadata references,
+  a row count it cannot weight by, or a row or metric weight a millionfold over the
+  round's own median. Equally large metric schema groups pool compatible shared metrics
+  and warn about omitted keys without skipping their agents. Skipping is all or nothing -- a
   skipped agent's metrics stay out of the round's bundle too, so the reported ``n`` counts
   the rows that shaped the model. Past ``max_skipped`` of the round, and on a round where
   nothing is usable, it fails instead.
@@ -186,6 +192,7 @@ class FedAvg:
       InterState(round=server_state.round),
     )
 
+  @_skip_invalid_agent_states
   def aggregate(self, agent_states: list[AgentState], *, agent_schema: AgentSchema) -> AggrState:
     contributors, weights = _contributors(
       agent_states, self.weighted, type(self).__name__, self.max_skipped, agent_schema)
@@ -314,6 +321,7 @@ class MetricAgg:
       InterState(round=server_state.round),
     )
 
+  @_skip_invalid_agent_states
   def aggregate(self, agent_states: list[AgentState], *, agent_schema: AgentSchema) -> AggrState:
     name = type(self).__name__
     kept, skipped = _poolable(agent_states, name, agent_schema)

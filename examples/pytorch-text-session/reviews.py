@@ -76,6 +76,7 @@ def encoder(vocab: int, pad: int, device: str) -> torch.jit.ScriptModule:
     intermediate_size=64, max_position_embeddings=MAX_LEN, pad_token_id=pad, num_labels=2,
   )
   cfg.return_dict = False  # element 0 of a tuple is read as the prediction; a dict is refused
+  torch.manual_seed(42)
   bert = BertForSequenceClassification(cfg).eval()
   # Share one query projection across both transformer layers.
   bert.bert.encoder.layer[1].attention.self.query.weight = bert.bert.encoder.layer[0].attention.self.query.weight

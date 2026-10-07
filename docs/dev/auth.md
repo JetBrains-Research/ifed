@@ -150,7 +150,9 @@ gcloud secrets create ifed-stgn-session-signing-key --data-file=ifed-session.pem
 rm ifed-session.pem   # the private key now lives only in Secret Manager
 ```
 
-Deploying `oauth-apikey` then syncs it automatically. **Access:** whoever runs the deploy needs
+Deploying `oauth-apikey` then syncs it automatically. Staging and production deployments require
+this key: failures to fetch or sync it stop deployment, and the pod requires the Kubernetes Secret.
+**Access:** whoever runs the deploy needs
 `roles/secretmanager.secretAccessor` on the secret; rotation needs `secretVersionAdder`. The pod itself
 reads the value from the in-cluster k8s Secret and never calls GCP. Rotate by adding a new secret
 version and redeploying; existing tokens age out within the refresh TTL.

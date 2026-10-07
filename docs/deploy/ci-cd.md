@@ -13,7 +13,7 @@ production. Both decide what to touch from the same affected-set resolver. A sep
 |---------|----------|---------|
 | Pull request | `ci.yaml` | build + the four fast JVM tiers + Python SDK tests + version gate |
 | Merge queue | `ci.yaml` | the same, plus the huge tier |
-| Push to `main` | `cd.yaml` | publish libs and CLI, deploy stgn, verify, promote prod, verify |
+| Push to `main` | `cd.yaml` | build candidates, deploy stgn, verify, publish libs, promote prod, verify |
 | Push to `main` | `native-cache.yaml` | restore or build the shared host native bridge cache |
 | Push to `main` | `docker-cache.yaml` | seed per-service Docker layer caches for the huge tier |
 
@@ -101,8 +101,19 @@ export IFED_NATIVE_FINGERPRINT=$(python3 script/ci/native-bridge.py fingerprint)
 ./gradlew :engine:pytorch:agent:copyLibtorchDeps --no-configuration-cache
 ```
 
-This reuse covers the host agent bridge and its libtorch dependencies. Docker image builds,
-the server bridge, and seccomp shims retain their own build paths and caches.
+This cache covers the host agent bridge and its libtorch dependencies. The server bridge and
+seccomp shims retain their own build paths and caches.
+
+Hive staging images reuse the published CPU bridge tarball from the dependency repository.
+The matching `ifed-agent-abi` wheel supplies the `_play` library omitted from that tarball. The staging script
+checks the tarball checksum and passes a temporary `hivebridge` build context to Docker.
+Compose uses its existing `bridge-seed` context. Both image paths set `IFED_PREBUILT_NATIVE_DIR`
+and `IFED_PREBUILT_NATIVE_VERSION_FILE`; Gradle checks the source-derived bridge version,
+architecture, and required libraries before copying them, without registering CMake or download
+tasks. The fingerprint check above still applies to host CI artifacts.
+
+`IFED_CMAKE_JOBS` is forwarded as a Docker build argument for Hive and the Linux bridge
+builders. It defaults to `1` for emulated builds; native CD runners use the workflow's `4`.
 
 ### Docker image caches
 
@@ -206,22 +217,27 @@ or build the agent bridge, and neither reaches the venv.
 ### CD stages
 
 ```
-affected -> versions -> bridge-macos / bridge-linux ----------------------+
-                    -> build-agent-sdk ---------------------------------+
-                    -> wheels-pure / wheels-macos / wheels-linux         |
-                          -> test-wheels (macOS / Linux) -----------------+
-                          -> publish-libs
-                               -> deploy-stgn   one matrix entry per affected deployable
-                                    -> verify-stgn   ./examples/test.sh stgn   <- the gate (services + CLI)
-                                         -> promote-prod   the same matrix, the same tag
-                                              -> verify-prod  ./examples/test.sh prod
+affected -> versions -> bridge / wheel / SDK candidate builds
+                          -> test-wheels -> stage-candidates
+                            -> build-images -> deploy-stgn -> verify-stgn
+                              -> publish-libs -> promote-prod -> verify-prod
 ```
 
-`verify-stgn` gates the **services and the CLI**, not everything above it. The Python wheels, the
-agent SDK Maven artifact and the bridge tarball each publish to one consumer-facing location in
-`publish-libs` / `bridge-*`, upstream of the gate — a consumer resolving `latest` picks them up
-whether or not stgn later passes. Staging them separately needs a second index per artifact kind,
-which this pipeline does not set up.
+Bridge builds upload run artifacts without cloud or publication credentials. An already published
+source hash reuses the existing archive and checksum; a new source hash builds a new candidate. `stage-candidates`
+copies the native archives into the staging dependency bucket. `build-images` consumes the same
+archives and wheels; the executor receives its server ABI wheel through a named build context.
+Staging example task environments use direct wheel overrides, so they cannot resolve a different
+SDK wheel from the index. Unchanged native wheels are reused from the release index.
+
+`publish-libs` requires successful staging verification and uploads the exact candidate wheels,
+SDK JARs, and native bridge archives. Production promotion also requires successful publication.
+The staging CLI channel remains available before verification because the example suite uses it;
+the stable CLI channel and production services remain gated on staging verification.
+
+Image, bridge, and native-wheel builds use GitHub Actions layer caches with `mode=max`, separate
+scopes per target/platform, and the main branch's cache isolation. Local builds omit remote caching
+unless `IFED_DOCKER_CACHE=1` is explicitly set. Transient retries retain completed layers.
 
 One image tag per run: `main-<short-sha>`, computed in `affected` and passed explicitly to every
 `upgrade.sh`, so prod promotes exactly the tag staging graded. `wheels-pure` builds the SDK and
@@ -253,8 +269,9 @@ set in parallel and the run shows one node per stage instead of a chain of five.
 set skips the job, which is not a failure.
 
 The CLI is a matrix entry like any service: `tool/stgn/upgrade.sh` and `tool/prod/upgrade.sh` wrap
-`tool/deploy.sh`, so `cd.yaml` needs no CLI-shaped branch. `deploy-stgn` therefore installs the
-**union** toolchain — QEMU, JDK, Gradle, uv, gcloud, Docker, Helm — once for every entry.
+`tool/deploy.sh`, so `cd.yaml` needs no CLI-shaped branch. `build-images` holds the image build toolchain and a registry identity.
+`deploy-stgn` requires prebuilt images and holds the staging cluster identity; its tool entry
+still needs JDK, Gradle, and uv to build the staging CLI.
 
 A matrix job cannot export a per-entry job output, so the tool version crosses the gate as an
 artifact: the `tool` entry of `deploy-stgn` uploads `tool/build/dist/version.txt` as
@@ -265,7 +282,7 @@ stgn verified, never whatever the stgn channel points at by then.
 The build jobs gate themselves: `bridge-*` on `.bridge`, `wheels-pure` on `.wheels`, and
 `wheels-macos` / `wheels-linux` on `.native_wheels`. `.wheels` covers Python package releases and
 native bridge changes; `.native_wheels` covers the agent ABI package and native bridge inputs.
-`engine/pytorch/agent/deploy.sh` re-publishes only when the bridge hash moved, and `publish-dist`
+CD bridge builds produce candidates without publishing. `publish-dist`
 uploads with `--skip-existing`, so an unbumped version publishes nothing either way. `publish-libs`
 therefore carries `!cancelled()` — without it, one self-gated build job skipping would skip the
 whole publish and deploy chain, and `cd-ok` would read that as green.
@@ -435,37 +452,36 @@ either the script or the manifest shape.
 
 `script/ci/check-versions.sh <base-sha>` fails the PR when:
 
-- a deployable with a `versionFile` (`agent/VERSION`, `engine/pytorch/python/VERSION`, both
-  `abi/*/pyproject.toml`) that a named path reached is not **strictly greater** than at the base
-  commit;
+- a release candidate's `versionFile` (`agent/VERSION`, `engine/pytorch/python/VERSION`, both
+  `abi/*/pyproject.toml`) is not **strictly greater** than at the base commit;
 - `:engine:pytorch:agent:checkBridgeAbiLock` is stale (bridge sources changed under an unchanged
-  `ifed-agent-abi` version). It asks for a bump but does not force one: `updateBridgeAbiLock`
-  rewrites the lock with the new hash and the old version. Native wheels rebuild, but publication
-  skips existing artifacts, so the index keeps the old bundled bridge under the same version.
-  Bump `abi/agent/pyproject.toml` unless the change really
-  is contract-invisible;
+  `ifed-agent-abi` version). `updateBridgeAbiLock` refuses to record a changed hash under the
+  same ABI version; bump `project.version` in `abi/agent/pyproject.toml` first;
+- a changed Maven library's version already exists in its public artifact repository, or the
+  repository cannot be checked;
 - `make -C engine/pytorch/python stamp-version` changes tracked files (unstamped `==` pins);
 - a committed `uv.lock` no longer resolves.
 
-The index permits overwrite, so republishing an unchanged version re-hashes the wheels and every
-committed lock that pins it starts failing. That is what the gate prevents.
+Reusing a published version can overwrite wheel hashes or fail Maven publication. Maven releases
+are requested by changing the library's version file. SDK source, build, and test edits still
+trigger their build/test gates, but do not request publication or require a version bump by
+themselves. A requested release must increase the version and pass the Maven artifact URL check.
+Fork PRs skip registry and lock-resolution checks with `IFED_SKIP_INDEX_CHECKS=1`.
 
-Every output is keyed on the same set — the deployables a **named path** reached, through a
-module in their Gradle closure, an `extraPath`, or their `versionFile`. With the fan-out gone
-there is no second, wider set to keep them apart from.
+Deployment and test outputs follow the deployables a **named path** reached through a module in
+their Gradle closure, an `extraPath`, or their `versionFile`. Publication outputs use that set
+with Maven libraries removed unless their version file changed. Python publication is unchanged.
 
 | Field | Means | Used by |
 |-------|-------|---------|
 | `.affected` | every deployable the change reaches, Gradle dependents included | `.any`, the step summary |
 | `.deploy` | those of them that declare an `upgrade.sh` pair: the services and the CLI | `deploy-stgn`, `promote-prod` |
-| `.bumps` | those of them that carry a `versionFile` | the bump gate |
-| `.libs` | the maven and py libraries in that set | `publish-libs` |
+| `.bumps` | affected versioned deployables and their triggering paths, with Maven releases explicitly requested | the bump gate |
+| `.libs` | affected Python libraries and explicitly requested Maven releases | `publish-libs` |
 | `.wheels` | true when that set holds a py-lib | `wheels-macos`, `wheels-linux` |
 
-That a set is narrow matters most for `.libs`: a Maven publish overwrites whatever version
-`agent/VERSION` names, so a wider `.libs` would let an unrelated edit republish a different
-`agent-sdk` jar under an unchanged version while the bump gate, reading the same set, correctly
-stays silent.
+`.libs` and `.bumps` use the same release set, so an SDK edit without a version-file change cannot
+republish the existing Maven version while bypassing the bump gate.
 
 `IFED_SKIP_INDEX_CHECKS=1` drops the lock check for runs without index credentials (fork PRs).
 
@@ -496,26 +512,23 @@ code until `examples/test.sh` times them out. The credentials JSON must include 
 and `client_secret` alongside the tokens; replace older `IFED_CI_CREDENTIALS` secrets with
 the complete file saved by a fresh `ifed login`.
 
-## The first run
+## Rolling out the CD changes
 
-The affected set is a diff against the last deployed commit, and the merge that lands this
-pipeline touches the workflows, the resolver and the deployable manifest. So the first CD run
-resolves **every** deployable — a full stgn deploy of all 17, the whole example suite, then a full
-automatic prod promotion — on a pipeline that has never executed end to end. Before merging:
+Before merging changes to CD identities or secret names, complete the provisioning and migration
+steps below. The workflow deliberately has no fallback to the old shared identity or repository
+upload secrets. Both existing runner labels remain in use: `ubuntu-latest-8-cores-x64` and
+`federated-compute-macos-arm64`.
 
-Ruleset `main` is active (merge queue, squash, required check `CI OK`), all six secrets are set,
-and the CD service account holds its twelve IAM bindings. Both runner labels resolve:
-`ubuntu-latest-8-cores-x64` from the enterprise, `federated-compute-macos-arm64` from the
-`federated-compute` group. Nothing is left to provision.
-
-Then watch the run. `promote-prod` needs no approval, so a stgn deploy that lands but verifies
-green on a broken service goes to prod on its own.
+The first run after a failed or displaced deployment includes all changes since the last
+successful CD commit. Watch staging verification and publication before production promotion;
+promotion remains automatic.
 
 ## Re-running a stage
 
-- **Whole run:** re-run the workflow from the Actions tab. Every stage is idempotent — images and
-  bridge artifacts are content-addressed and skip when already published, `publish-dist` uses
-  `--skip-existing`, and `helm upgrade --install` converges.
+- **Whole run:** re-run the workflow from the Actions tab. Images reuse the same tag, candidate
+  builds reuse their caches, `publish-dist` uses `--skip-existing`, and Helm converges. The version
+  gate still rejects an already-published Maven version; a partial publication requires checking
+  the repository before attempting another release.
 - **One stage:** "Re-run failed jobs" replays the failed job and everything after it. The image tag is
   recomputed from the same commit, so it stays identical.
 - **Prod only:** re-running `promote-prod` promotes the same `main-<sha>` tag again.
@@ -544,98 +557,73 @@ TAG="main-$(git rev-parse --short HEAD)"
 
 ## Secrets, vars and IAM
 
-Repository **variables** (shared with `build-devcontainer.yaml`):
+CD uses four GitHub environments, all restricted to the `main` branch with automatic deployment
+and no required reviewers or wait timer:
 
-| Name | Use |
-|------|-----|
-| `GCP_WORKLOAD_IDENTITY_PROVIDER` | Workload Identity Federation provider |
-| `GCP_SERVICE_ACCOUNT_EMAIL` | CD service account; also exported as `CLOUDSDK_CORE_ACCOUNT` |
+| Environment | Jobs | Credentials |
+|-------------|------|-------------|
+| `artifacts` | stage candidates, build images | `GCP_ARTIFACTS_SERVICE_ACCOUNT_EMAIL`, `GCP_ARTIFACTS_WORKLOAD_IDENTITY_PROVIDER`; registry writer and staging-bucket writer, no cluster or secret access |
+| `staging` | deploy and verify staging | `GCP_STAGING_SERVICE_ACCOUNT_EMAIL`, `GCP_STAGING_WORKLOAD_IDENTITY_PROVIDER`; staging-only Kubernetes rights and secret access; staging CLI upload token and CLI test credentials |
+| `publishing` | publish verified libraries | Python/Maven upload credentials and a file-repository publication token; no GCP identity |
+| `production` | promote and verify production | `GCP_PRODUCTION_SERVICE_ACCOUNT_EMAIL`, `GCP_PRODUCTION_WORKLOAD_IDENTITY_PROVIDER`; production-only Kubernetes rights and secrets, production-bucket writer, staging-bucket reader, stable CLI token and CLI test credentials |
 
-Repository **secrets**:
+Each GCP identity's Workload Identity provider requires the exact repository, `refs/heads/main`,
+and environment-specific OIDC subject. `infra/cd` provisions three service accounts and these
+bindings. Deployment accounts have `roles/container.clusterViewer` for connection metadata;
+Kubernetes ClusterRoleBindings grant rights in their respective cluster only. No account receives
+project-wide `roles/container.admin`. The artifact publisher can write the image repository and
+staging dependencies but cannot access either cluster or deployment secrets.
 
-| Name | Use |
-|------|-----|
-| `FEDOR_PUBLISH_TOKEN` | CLI channel and bridge uploads to the file repository |
-| `UV_PUBLISH_USERNAME` / `UV_PUBLISH_PASSWORD` | Python index. Also written to `~/.netrc`, but only in the jobs that read the index: `versions` (lock resolution), `deploy-stgn` (the image builds that mount it), and `verify-*` (the example suite) |
-| `SPACE_MAVEN_USERNAME` / `SPACE_MAVEN_PASSWORD` | agent SDK Maven publish |
-| `IFED_CI_CREDENTIALS` | The CLI's `~/.ifed/credentials.json` for a `@jetbrains.com` CI user, written by `verify-stgn` and `verify-prod` so the example suite can submit remote tasks. Refill it from a local `ifed login` when the refresh token stops working; the OAuth client is Internal, so the token has no fixed expiry and is only lost to a revoke or a password change |
+Repository secrets `UV_INDEX_USERNAME` / `UV_INDEX_PASSWORD` are read-only package-index
+credentials for version checks, installed-wheel tests, image builds, and example verification.
+Upload credentials `UV_PUBLISH_USERNAME` / `UV_PUBLISH_PASSWORD` and
+`SPACE_MAVEN_USERNAME` / `SPACE_MAVEN_PASSWORD` belong only to `publishing`.
+`FEDOR_PUBLISH_TOKEN` is environment-scoped; use separately scoped tokens for the staging CLI,
+library publication, and stable CLI. `IFED_CI_CREDENTIALS` belongs to staging and production.
+Keep the existing devcontainer account variables separate from the CD identities.
 
-`ensure_gcloud_account` demands an `@jetbrains.com` login, which a federated identity is not; CD sets
-`CLOUDSDK_CORE_ACCOUNT` at workflow level, and the function early-returns.
+Credentials reach scripts through `env`, are written with private permissions, and are removed
+unconditionally. `id-token: write` exists only on jobs that authenticate to GCP.
 
-`id-token: write` is granted **per job**, not workflow-wide: only the four jobs that call
-`google-github-actions/auth` can mint a token for the CD service account. `verify-stgn`,
-`verify-prod` and the wheel builds run downloaded and third-party code and hold none.
-`workflow-gates.test.sh` fails if that drifts either way.
+### Provisioning and secret-name migration
 
-Credentials reach a step through `env:`, never through `${{ }}` inside the `run:` body — expression
-interpolation writes the plaintext into the step script on disk, where anything else in the job can
-read it.
-
-The CD service account is `gha-registry-push@gke-dev-dws-jbr.iam.gserviceaccount.com`. Every
-resource it touches lives in `jetbrains-fed-compute`, a different project, so all four grants are
-cross-project. Its Workload Identity access predates CD but covers only
-`europe-west4-docker.pkg.dev/gke-dev-dws-jbr/ml`, the devcontainer image in its own project — none
-of the grants below came with it. They are applied; the commands are kept for re-provisioning.
-
-The deploy scripts name that project in `IFED_GCP_PROJECT` (`script/common/gcloud-account.sh`). The
-prefix is load-bearing: `google-github-actions/auth` exports `GCP_PROJECT` into the job environment,
-pointing at the service account's own project, and the scripts used to read that name.
-
-| Grant | Scope |
-|-------|-------|
-| `roles/artifactregistry.writer` | repository `ifed` in `europe-west4` |
-| `roles/container.admin` | project-wide; GKE has no per-cluster IAM |
-| `roles/storage.objectAdmin` | buckets `ifed-stgn-deps`, `ifed-prod-deps` |
-| `roles/secretmanager.secretAccessor` | the eight secrets below, one binding each |
-
-The secret names do not share one prefix — `temporal/` and `monitoring/` predate the `ifed-` one
-(issue #269). All eight exist:
+Run `bash script/infra/migrate-secret-names.sh` first. It copies payloads and IAM bindings to
+`ifed-<env>-<component>`, verifies bytes, refuses to overwrite a different existing payload,
+and retains all old secrets. Deployment scripts now read:
 
 ```
-stgn-temporal-postgres-password   prod-temporal-postgres-password
-ifed-stgn-session-signing-key     ifed-prod-session-signing-key
-ifed-stgn-oauth-credentials       ifed-prod-oauth-credentials
-stgn-grafana-admin                prod-grafana-admin
+ifed-stgn-temporal-postgres-password   ifed-prod-temporal-postgres-password
+ifed-stgn-grafana-admin                ifed-prod-grafana-admin
+ifed-stgn-session-signing-key          ifed-prod-session-signing-key
+ifed-stgn-oauth-credentials            ifed-prod-oauth-credentials
 ```
+
+Terraform retains the legacy Temporal and Grafana resources. Import the copied secrets into each
+environment's initialized Terraform state before applying the canonical resource definitions:
 
 ```bash
-SA=serviceAccount:gha-registry-push@gke-dev-dws-jbr.iam.gserviceaccount.com
-P=jetbrains-fed-compute
-
-gcloud artifacts repositories add-iam-policy-binding ifed --project "$P" \
-  --location europe-west4 --member "$SA" --role roles/artifactregistry.writer
-
-gcloud projects add-iam-policy-binding "$P" --member "$SA" --role roles/container.admin
-
-for b in ifed-stgn-deps ifed-prod-deps; do
-  gcloud storage buckets add-iam-policy-binding "gs://$b" \
-    --member "$SA" --role roles/storage.objectAdmin
-done
-
-for s in stgn-temporal-postgres-password prod-temporal-postgres-password \
-         ifed-stgn-session-signing-key ifed-prod-session-signing-key \
-         ifed-stgn-oauth-credentials ifed-prod-oauth-credentials \
-         stgn-grafana-admin prod-grafana-admin; do
-  gcloud secrets add-iam-policy-binding "$s" --project "$P" \
-    --member "$SA" --role roles/secretmanager.secretAccessor
-done
+# Run from infra with the corresponding environment backend initialized.
+ENV=stgn # repeat with prod
+terraform import -var-file="$ENV/config.tfvars" \
+  module.temporal_database.google_secret_manager_secret.postgres_password_canonical \
+  "projects/jetbrains-fed-compute/secrets/ifed-$ENV-temporal-postgres-password"
+terraform import -var-file="$ENV/config.tfvars" \
+  google_secret_manager_secret.grafana_admin_canonical \
+  "projects/jetbrains-fed-compute/secrets/ifed-$ENV-grafana-admin"
 ```
 
-`container.admin` cannot be scoped to one cluster, so it reaches every cluster in the project —
-`ifed-stgn` and `ifed-prod` today. Narrowing that is issue #265 (one service account for
-everything).
+Then initialize/apply `infra/cd` (its GCS state is `ifed-tfstate/cd`),
+and run `bash script/infra/configure-cd.sh`. The script creates GitHub environments, writes the
+stage-specific account/provider variables, and installs a binding in each target cluster using
+an isolated kubeconfig. Populate the scoped secrets above before enabling the new workflow. Remove repository-level
+publication tokens and CLI credentials after their environment-scoped copies are populated;
+only the read-only package-index credentials remain available to CI.
+Remove the old shared CD account's platform IAM grants only after the first successful run;
+retain its unrelated devcontainer permissions. Delete legacy Secret Manager entries only after
+both environments have rolled out and their consumers have been verified.
 
-The role is `container.admin` rather than `container.developer` because the `monitoring` deploy
-upgrades `kube-prometheus-stack`, whose chart owns cluster-scoped RBAC: four ClusterRoles, four
-ClusterRoleBindings, two webhook configurations, and two more behind pre-upgrade hooks.
-`container.developer` grants only `get`/`list` on those, so the upgrade fails (issue #285). The cost
-is that `container.admin` also carries `container.clusterRoles.bind` and `.escalate`, so the CD
-service account can widen its own cluster rights on `ifed-stgn` and `ifed-prod`.
-
-The Workload Identity provider needs no change: `build-devcontainer.yaml` already authenticates
-this repo through `jbr-github/ml-res` on both `push: main` and `pull_request`, and CD runs only on
-`refs/heads/main`.
+These steps need an authenticated GitHub administrator and a GCP administrator. Repository
+changes alone do not create live environments, credentials, IAM grants, or copied secrets.
 
 ## See also
 

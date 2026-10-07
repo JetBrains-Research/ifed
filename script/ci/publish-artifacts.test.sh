@@ -66,4 +66,6 @@ grep -qx 'upload' "$PUBLISH_TEST_LOG"
 grep -qx 'dist/ifed_sdk-6.0.0-py3-none-any.whl' "$PUBLISH_TEST_LOG"
 echo "PASS wheel upload uses standalone Twine and existing artifacts"
 
+python3 "$ROOT/script/ci/test_publish_credentials.py"
+
 echo "all artifact publication tests passed"

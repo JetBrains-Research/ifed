@@ -131,6 +131,8 @@ This field is not accepted for Kotlin plans. For PyTorch, use the Python datasto
 Restricts assignment to agents whose IFED **runtime** version (the agent build, `agent/VERSION`)
 falls in the given range. Same range syntax as the top-level [`version`](#version) field.
 
+Wildcard components must follow non-negative numeric components, for example `2.*` or `2.1.*`, with at most three components in total. Typos such as `v2.*` and `2.*.3` are rejected; use `*` explicitly to accept every version.
+
 ```yaml
 runtimeVersion: "2.0.0..3.0.0"
 ```

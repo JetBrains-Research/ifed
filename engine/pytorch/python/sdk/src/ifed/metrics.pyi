@@ -377,17 +377,27 @@ def aggregate_metrics(
   ``_sum`` -> sum, ``_avg`` -> average, ``_min`` -> min, ``_max`` -> max.
   ``_avg`` pools as ``sum(value * weight) / sum(weight)`` over the bundles'
   ``avg_weights``; a bundle with no weight for a key counts as weight ``1.0``.
-  A non-finite or negative weight raises ``ValueError`` naming the bundle index.
+  A non-finite or negative weight skips its entire bundle with a ``RuntimeWarning``.
+  For each averaged metric, weights above a million times the lower median of
+  positive weights skip the entire bundle with a ``RuntimeWarning``; its returned
+  row weight is zero. Zero weights do not set the threshold. No survivors raises
+  ``ValueError``. Large valid weights are normalized before pooling.
   Strips suffixes from result keys. Histograms sum element-wise across agents
   (raising ``ValueError`` on mismatched lengths).
 
-  Every bundle must carry the same ``histograms`` keys; surviving bundles must
-  also agree on ``scalars`` and ``avg_weights`` keys.
+  Invalid values or metadata references skip the entire bundle. A weight must
+  refer to an existing ``_avg`` scalar and boundaries to an existing histogram.
+  The largest group agreeing on metric keys, histogram lengths and boundaries
+  is pooled. Smaller groups are skipped; equally large groups pool their shared,
+  compatible metrics with a warning naming omitted keys. All surviving agents
+  contribute to shared metrics. Omitted keys do not count as skipped agents.
+  An averaged metric is omitted if some survivors supply its weight and others
+  do not. Histograms require matching lengths and boundaries. No compatible
+  shared metrics raises ``ValueError``; an empty input returns an empty bundle.
 
   Malformed histogram boundaries skip the entire bundle with a ``RuntimeWarning``.
   Boundaries must be finite, strictly increasing, and have ``len(counts) + 1`` entries.
-  Only the largest group agreeing on boundaries is pooled; a tie or no survivors
-  raises ``ValueError``. Missing boundaries form their own group.
+  No survivors raises ``ValueError``. Missing boundaries form their own group.
 
   Raises ``ValueError`` if the same base name has different suffixes
   (e.g., both ``x_sum`` and ``x_avg``).
