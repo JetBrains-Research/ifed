@@ -243,10 +243,13 @@ show_debug_info() {
   echo ""
   local log_selector="${LOG_SELECTOR:-$POD_SELECTOR}"
   echo "Logs (selector: $log_selector):"
-  kubectl logs -n "$NAMESPACE" -l "$log_selector" --tail=50 2>/dev/null || echo "No logs available"
+  kubectl logs -n "$NAMESPACE" -l "$log_selector" --all-containers=true --prefix=true --ignore-errors=true --tail=50 2>/dev/null || echo "No logs available"
+  echo ""
+  echo "Previous container logs:"
+  kubectl logs -n "$NAMESPACE" -l "$log_selector" --all-containers=true --prefix=true --ignore-errors=true --previous --tail=50 2>/dev/null || echo "No previous logs available"
   echo ""
   echo "Pod descriptions:"
-  kubectl describe pods -n "$NAMESPACE" -l "$POD_SELECTOR" | head -100
+  kubectl describe pods -n "$NAMESPACE" -l "$log_selector"
 }
 
 sync_gcp_secret() {
