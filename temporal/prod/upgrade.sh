@@ -50,7 +50,7 @@ fi
 echo "  Installing certificate reload controller..."
 helm upgrade --install reloader https://stakater.github.io/stakater-charts/reloader-2.2.18.tgz \
   --namespace "$NAMESPACE" \
-  --values "$SCRIPT_DIR/../reloader-values.yaml" \
+  --values "$SCRIPT_DIR/../helm/reloader-values.yaml" \
   --wait \
   --timeout 5m
 

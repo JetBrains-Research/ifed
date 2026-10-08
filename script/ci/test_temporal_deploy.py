@@ -25,8 +25,11 @@ if command == "helm":
     if args[:2] == ["repo", "list"]:
         print("jetstack\ntemporal")
     elif args[:2] == ["upgrade", "--install"]:
-        if args[2] == "reloader" and scenario == "reloader-failure":
-            sys.exit(17)
+        if args[2] == "reloader":
+            if not Path(args[args.index("--values") + 1]).is_file():
+                sys.exit("Reloader values file does not exist")
+            if scenario == "reloader-failure":
+                sys.exit(17)
     elif args[:1] != ["status"] and args[:2] != ["repo", "update"]:
         sys.exit("unexpected helm call: " + repr(args))
 elif command == "gcloud":

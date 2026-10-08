@@ -603,6 +603,12 @@ for path in Makefile deploy.sh test-wheels.sh wheel-smoke.py; do
     "$ROOT/build/ci/deployables.json"
 done
 
+check "Reloader values deploy Temporal without running the test tiers" \
+  'temporal/helm/reloader-values.yaml' \
+  '[.affected, .deploy, .unowned, .build_needed, .tests_needed, .huge_needed]' \
+  '[["temporal"],["temporal"],[],false,false,false]' \
+  "$ROOT/build/ci/deployables.json"
+
 for package in agent server; do
   for path in pyproject.toml "src/ifed_${package}_abi/__init__.py"; do
     check "ABI package changes still require their own release: $package/$path" \
