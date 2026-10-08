@@ -123,6 +123,9 @@ jobs:
         if: steps.resolve.outputs.session_key_test_needed == 'true'
         run: python3 -m unittest discover -s script/ci -p 'test_session_key_deploy.py'
 
+      - name: Temporal deployment self-test
+        run: python3 -m unittest discover -s script/ci -p 'test_temporal_deploy.py'
+
       - name: Gate wiring self-test
         # The suite hard-fails when yq is absent, so a base-image change cannot silently skip it.
         run: ./script/ci/workflow-gates.test.sh

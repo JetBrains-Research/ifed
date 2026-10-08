@@ -46,12 +46,19 @@ else
   echo "  google-cas-issuer already installed."
 fi
 
+echo "  Installing certificate reload controller..."
+helm upgrade --install reloader https://stakater.github.io/stakater-charts/reloader-2.2.18.tgz \
+  --namespace "$NAMESPACE" \
+  --values "$SCRIPT_DIR/../helm/reloader-values.yaml" \
+  --wait \
+  --timeout 5m
+
 echo "  Applying GoogleCASClusterIssuer and Certificate resources..."
 kubectl apply -f "$SCRIPT_DIR/cert-manager.yaml"
 
 echo "  Waiting for certificates to be ready..."
-kubectl wait --for=condition=Ready certificate/temporal-server-cert -n temporal --timeout=5m 2>/dev/null || echo "  Server certificate pending (namespace may not exist yet)."
-kubectl wait --for=condition=Ready certificate/temporal-client-cert -n default --timeout=5m 2>/dev/null || echo "  Client certificate pending."
+kubectl wait --for=condition=Ready certificate/temporal-server-cert -n "$NAMESPACE" --timeout=5m
+kubectl wait --for=condition=Ready certificate/temporal-client-cert -n "$NAMESPACE" --timeout=5m
 echo "Certificate setup complete."
 echo ""
 GCP_SECRET_NAME=ifed-stgn-temporal-postgres-password
@@ -60,7 +67,7 @@ K8S_SECRET_KEY=password
 sync_gcp_secret
 
 export POD_SELECTOR="app.kubernetes.io/instance=temporal"
-export LOG_SELECTOR="app.kubernetes.io/component=schema"
+export LOG_SELECTOR="app.kubernetes.io/instance=temporal,app.kubernetes.io/component=database"
 
 trap 'show_debug_info' ERR
 echo ""

@@ -30,11 +30,24 @@ Required before first run of any service that talks to Temporal.
 
 ## Production
 
-Replace the self-signed certificates in `temporal/certs/` with certificates from a trusted CA, then redeploy `temporal/`:
+Staging and production use cert-manager with Google Certificate Authority Service. The Temporal deployment scripts install Reloader in the application namespace and wait for both certificates to be ready before updating Temporal:
 
 ```bash
 ./temporal/stgn/upgrade.sh   # or prod
 ```
+
+Reloader watches the `temporal-server-tls` and `temporal-client-tls` secrets through the workloads' reload annotations. Certificate renewal triggers a rolling restart so processes load the renewed certificate.
+
+If Temporal serves an expired certificate while cert-manager reports a valid replacement, restart its certificate consumers and verify a fresh connection:
+
+```bash
+task_context=gke_jetbrains-fed-compute_europe-west4-a_ifed-prod
+kubectl --context="$task_context" -n default rollout restart deployment -l app.kubernetes.io/instance=temporal
+kubectl --context="$task_context" -n default rollout status deployment -l app.kubernetes.io/instance=temporal --timeout=10m
+kubectl --context="$task_context" -n default exec deploy/temporal-admintools -c admin-tools -- temporal operator namespace describe --namespace default
+```
+
+Check that the `reloader` Helm release is deployed in `default`; pod readiness alone does not prove that Temporal is serving the current certificate.
 
 ## Ports
 
