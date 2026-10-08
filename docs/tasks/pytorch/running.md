@@ -43,6 +43,8 @@ with ifed.submit(plan, store, iterations=5) as task:
 
 Here `plan` is the result of your builder. `state` is the final iteration's result. Save weights with `torch.save(state.params, "model.pt")`, or process metrics and custom results using ordinary Python.
 
+To publish metrics across remote iterations, set `metrics="trackio"` on `submit()` or `session()`, emit values from a server callback, and open `task.metrics_url` when available. You can also export returned metrics to TensorBoard files locally. See [training metrics backends](../metrics-backends.md) for both paths.
+
 ## Share command-line options
 
 Use `ifed.cli.run()` to add SDK options and shared error handling to your script:

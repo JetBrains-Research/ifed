@@ -20,6 +20,7 @@ Start with a local example, then adapt it to your model or computation.
 ## Find more
 
 - [Examples](../examples/README.md) — training, evaluation, collection and interactive tasks.
+- [Training metrics backends](metrics-backends.md) — send remote task metrics to Trackio or meter logs.
 - [Troubleshooting](troubleshooting.md) — help when a task fails.
 - [CLI reference](../cli/README.md) — commands and flags.
 - [Concepts](../concepts.md) and [glossary](../glossary.md) — optional background.

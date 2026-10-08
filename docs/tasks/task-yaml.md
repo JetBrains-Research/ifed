@@ -27,6 +27,7 @@ This file configures Kotlin CLI tasks. PyTorch tasks use [Python builders and da
 | `arch`             | string / list | —  | Allowed agent architectures (any of), e.g. `[amd64, aarch64]`. |
 | `gpuName`          | string / list | —  | Allowed GPU model names (any of).                          |
 | `runtimeVersion`   | string | `*`      | IFED agent runtime version range (see [runtimeVersion](#runtimeversion)). |
+| `metrics`          | object | —        | Optional reporting backend and project (see [training metrics backends](metrics-backends.md)). |
 
 All requirement fields are optional and live at the top level of `task.yaml` (there is no longer a `require:` block — see [migration](#migration)).
 
@@ -108,6 +109,16 @@ assignSeparation:
 ```
 
 `iterationDelta: 2` means the same agent participates in iterations 0, 3, 6, … (skipping 2 in between).
+
+## `metrics`
+
+The optional reporting configuration accepts `trackio` or `stdout` as `metrics.backend`. `metrics.project` defaults to the task directory name. The current Kotlin engine does not emit metric bundles, so this block alone produces no values in either backend. See [training metrics backends](metrics-backends.md) for the available destinations and PyTorch reporting example.
+
+```yaml
+metrics:
+  backend: trackio
+  project: iris-demo
+```
 
 ## `gpu`
 
