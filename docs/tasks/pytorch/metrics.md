@@ -33,6 +33,8 @@ def build() -> ifed.Plan:
 
 `register(avg=["acc"])` declares how to combine batch and agent scores. The default average is weighted by row count, so an agent with more evaluated rows contributes proportionally more.
 
+To view metrics while a remote task runs, choose a [training metrics backend](../metrics-backends.md) and publish values from a server callback. You can also write the returned metrics to TensorBoard files locally. Both paths are separate from this accumulator.
+
 ## Read the result
 
 After `state = task.result()` in `main()`, add:

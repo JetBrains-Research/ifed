@@ -8,6 +8,8 @@
 
 See [run and retrieve a task](pytorch/running.md) for saving results and attaching later. A [session](pytorch/sessions.md) exposes the latest iteration through its Future and `session.result()`.
 
+To inspect metrics across iterations, write each session result to local [TensorBoard event files](metrics-backends.md#export-to-tensorboard-locally), or configure remote [Trackio reporting](metrics-backends.md#pytorch).
+
 ## Kotlin: download the result with the CLI
 
 ```bash

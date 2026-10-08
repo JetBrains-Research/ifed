@@ -18,7 +18,7 @@ Returns a local or remote task handle. Remote creation compiles/uploads and star
 |---|---|
 | `attach_to` | Existing remote task ID. Uses the supplied local plan and the datastore's server. No new task or plan upload. |
 | `iterations` | Positive iteration count for new tasks. |
-| `metrics`, `metrics_project` | Remote driver reporting backend and project; unavailable for local datastores. These do not replace builder metric registration. |
+| `metrics`, `metrics_project` | Remote reporting backend (`"trackio"` or `"stdout"`) and optional project; unavailable for local datastores. See [training metrics backends](../../metrics-backends.md). These do not replace builder metric registration. |
 | `keep` | Retain local scratch files on close. |
 | `cancel_on_exit` | Cancel unfinished remote work when closing the handle; independent of `keep`. |
 | `device` | Local `auto`, `cpu`, `mps` or `cuda`. Remote creation uses datastore hardware requirements instead. |
