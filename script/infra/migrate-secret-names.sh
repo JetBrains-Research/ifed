@@ -13,12 +13,12 @@ for env in stgn prod; do
     new="ifed-$old"
     gcloud secrets versions access latest --project="$IFED_GCP_PROJECT" --secret="$old" --out-file="$work/old"
     gcloud secrets get-iam-policy "$old" --project="$IFED_GCP_PROJECT" --format=json > "$work/policy"
-    existing=$(gcloud secrets list --project="$IFED_GCP_PROJECT" --filter="name:$new" --format='value(name)')
-    if [[ -z "$existing" ]]; then
+    existing=$(gcloud secrets list --project="$IFED_GCP_PROJECT" --format='value(name)')
+    if ! grep -Fxq "$new" <<< "$existing"; then
       gcloud secrets create "$new" --project="$IFED_GCP_PROJECT" --replication-policy=automatic
     fi
-    versions=$(gcloud secrets versions list "$new" --project="$IFED_GCP_PROJECT" --filter=state:ENABLED --format='value(name)')
-    if [[ -n "$versions" ]]; then
+    versions=$(gcloud secrets versions list "$new" --project="$IFED_GCP_PROJECT" --format='value(state)')
+    if grep -Fxiq enabled <<< "$versions"; then
       gcloud secrets versions access latest --project="$IFED_GCP_PROJECT" --secret="$new" --out-file="$work/new"
       cmp -s "$work/old" "$work/new" || { echo "$new already has a different payload; migration stopped" >&2; exit 1; }
     else

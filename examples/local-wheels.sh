@@ -16,8 +16,14 @@ prepare_env() {
   esac
 
   if [[ "$use_local" == false ]]; then
-    if grep -q 'engine/pytorch/python/dist' uv.lock 2>/dev/null; then rm -f uv.lock; fi
-    unset UV_FIND_LINKS IFED_BRIDGE_PATH
+    if [[ "$1" == stgn && -n "${IFED_CANDIDATE_WHEELS:-}" ]]; then
+      export UV_FIND_LINKS="$IFED_CANDIDATE_WHEELS"
+      rm -f uv.lock
+    else
+      if grep -q 'engine/pytorch/python/dist' uv.lock 2>/dev/null; then rm -f uv.lock; fi
+      unset UV_FIND_LINKS
+    fi
+    unset IFED_BRIDGE_PATH
     # Reinstall same-version packages left by a previous local run.
     uv sync --quiet --reinstall-package ifed-sdk --reinstall-package ifed-server-abi \
             --reinstall-package ifed-agent-abi

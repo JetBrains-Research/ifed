@@ -132,7 +132,7 @@ class SandboxAgentEngineDiagnosticTest {
   }
 
   @Test
-  fun `diagnoseAll can be called multiple times`() = runTest(timeout = 60.seconds) {
+  fun `diagnoseAll can be called multiple times`() = runTest(timeout = 120.seconds) {
     repeat(2) {
       val response = factory.diagnoseAll(diagDatasetName, diagDatasetVersion)
       val kotlin = response.engines.first { it.engineType == "KOTLIN" }

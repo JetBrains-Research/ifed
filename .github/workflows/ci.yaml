@@ -366,8 +366,8 @@ jobs:
           enable-cache: true
           cache-dependency-glob: engine/pytorch/python/uv.lock
 
-      - name: Install native test toolchain
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends cmake unzip
+      - name: Check native test toolchain
+        run: command -v cmake && command -v unzip
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # stable @ 2026-09-03
