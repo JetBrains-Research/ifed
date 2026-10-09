@@ -555,6 +555,40 @@ class _Bar:
     yield bar
 
 
+class _Header:
+  def __init__(self, title, details, status, *, compact_status=None, prefix=None, style=""):
+    from rich.text import Text
+
+    self.title, self.details, self.status = title, details, status
+    self.compact_status = compact_status if compact_status is not None else status
+    self.prefix = prefix if prefix is not None else Text()
+    self.style = style
+
+  @property
+  def plain(self):
+    return self.prefix.plain + self.title.plain + self.details.plain + self.status.plain
+
+  def __rich_console__(self, console, options):
+    from rich.text import Text
+
+    width = options.max_width
+    status = self.status
+    if self.prefix.cell_len + min(self.title.cell_len, 12) + self.details.cell_len + status.cell_len > width:
+      status = self.compact_status
+    title_width = width - self.prefix.cell_len - self.details.cell_len - status.cell_len
+    line = Text(style=self.style, no_wrap=True, overflow="ellipsis")
+    line.append(self.prefix)
+    if title_width > 0:
+      title = self.title.copy()
+      title.truncate(title_width, overflow="ellipsis")
+      line.append(title)
+      line.append(self.details)
+      line.append(status)
+    else:
+      line.append(status[3:])
+    yield line
+
+
 def _terminal_view(snapshot, elapsed, finished):
   from rich.console import Group
   from rich.constrain import Constrain
@@ -564,33 +598,38 @@ def _terminal_view(snapshot, elapsed, finished):
   message = _PHASES.get(snapshot.message, snapshot.message)
   succeeded = finished and snapshot.message in _SUCCEEDED
   percentage = 100 if succeeded and snapshot.total else snapshot.percentage
-  header = Text(style="white" if succeeded else "dark_orange" if finished else "")
-  if finished and not succeeded:
-    header.append("• ", style="dark_orange")
-  header.append(snapshot.title, style="bold")
+  prefix = Text("• ", style="dark_orange") if finished and not succeeded else None
+  title = Text(snapshot.title, style="bold")
   detail_style = "dim" if finished and not succeeded else "white"
-  header.append(f" · {int(elapsed)}s", style=detail_style)
+  details = Text(f" · {int(elapsed)}s", style=detail_style)
   if percentage is not None:
-    header.append(f" · {percentage}%", style=detail_style)
+    details.append(f" · {percentage}%", style=detail_style)
   if snapshot.iteration is not None:
-    header.append(f" · Iteration {snapshot.iteration}" + (f"/{snapshot.total}" if snapshot.total else ""),
-                  style="dim" if finished and not succeeded else "")
+    details.append(f" · Iteration {snapshot.iteration}" + (f"/{snapshot.total}" if snapshot.total else ""),
+                   style="dim" if finished and not succeeded else "")
+  status = Text()
+  compact_status = None
   if succeeded:
-    header.append(" · ")
-    header.append("Completed", style="bold dark_orange")
+    status.append(" · ")
+    status.append("Completed", style="bold dark_orange")
   else:
-    header.append(" · ", style="dim")
+    status.append(" · ", style="dim")
   if not succeeded and snapshot.message in _PHASES:
     for index, (phase, label) in enumerate(_PHASES.items()):
       if index:
-        header.append(" · ", style="dim")
+        status.append(" · ", style="dim")
       if phase == "Federate" and snapshot.expected is not None and snapshot.expected > 0:
         received = snapshot.received or 0
         label += f" ({received}/{snapshot.expected})"
       style = "bold dark_orange" if snapshot.message == phase else "dim"
-      header.append(label, style=style)
+      status.append(label, style=style)
+      if snapshot.message == phase:
+        compact_status = Text(" · ", style="dim")
+        compact_status.append(label, style=style)
   elif not succeeded:
-    header.append(message, style="bold dark_orange")
+    status.append(message, style="bold dark_orange")
+  header = _Header(title, details, status, compact_status=compact_status, prefix=prefix,
+                   style="white" if succeeded else "dark_orange" if finished else "")
   rows = [header]
   if not finished:
     expected = snapshot.expected
