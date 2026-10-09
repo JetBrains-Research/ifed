@@ -1,4 +1,5 @@
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -146,6 +147,55 @@ class ReleasePipelineTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(self.log.read_text().splitlines()[1])['find_links'], None)
         self.assertTrue(lock.exists())
+
+    def test_staging_candidates_resolve_published_abi_before_pypi(self):
+        repo = self.directory / 'repo'
+        examples = repo / 'examples'
+        project = examples / 'pytorch-text-session'
+        scripts = repo / 'script/ci'
+        project.mkdir(parents=True)
+        scripts.mkdir(parents=True)
+        (examples / 'kotlin-counter').mkdir()
+        shutil.copy(ROOT / 'examples/test.sh', examples / 'test.sh')
+        shutil.copy(ROOT / 'script/ci/candidate-wheels.py', scripts / 'candidate-wheels.py')
+        runner = project / 'run.sh'
+        runner.write_text('#!/usr/bin/env bash\nset -e\nsource "$TEST_LOCAL_WHEELS"\n'
+                          'prepare_env "$1"\necho "Result: candidate example ran"\n')
+        runner.chmod(0o755)
+        wheels = self.directory / 'wheels'
+        wheels.mkdir()
+        for name in ('ifed_sdk-6.0.7-py3-none-any.whl', 'ifed_server_abi-2.0.1-py3-none-any.whl'):
+            (wheels / name).touch()
+        archive = self.directory / 'cli.tar.gz'
+        with tarfile.open(archive, 'w:gz') as contents:
+            data = b'#!/usr/bin/env bash\nexit 99\n'
+            entry = tarfile.TarInfo('candidate/ifed')
+            entry.size = len(data)
+            contents.addfile(entry, io.BytesIO(data))
+        self.executable('curl', '''
+import os, pathlib, sys
+if sys.argv[-1].endswith('/latest.txt'):
+    print('candidate')
+elif sys.argv[-1].endswith('/ifed.tar.gz'):
+    sys.stdout.buffer.write(pathlib.Path(os.environ['TEST_CLI_ARCHIVE']).read_bytes())
+else:
+    raise SystemExit('unexpected network request')
+''')
+        self.executable('uv', 'import json,os\n'
+                        'with open(os.environ["COMMAND_LOG"],"a") as f:\n'
+                        ' f.write(json.dumps(os.environ["UV_INDEX"].split())+"\\n")\n')
+        self.env.update(IFED_CANDIDATE_WHEELS=str(wheels), IFED_LOCAL_SDK='false',
+                        TEST_LOCAL_WHEELS=str(ROOT / 'examples/local-wheels.sh'),
+                        TEST_CLI_ARCHIVE=str(archive), TMPDIR=str(self.directory))
+        result = subprocess.run(['bash', str(examples / 'test.sh'), 'stgn', '--filter', 'pytorch-text-session'],
+                                env=self.env, capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        indexes = self.commands()[0]
+        self.assertLess(indexes.index('https://download.pytorch.org/whl/cpu'),
+                        indexes.index('https://packages.jetbrains.team/pypi/p/fed/python/simple/'))
+        self.assertLess(indexes.index('https://packages.jetbrains.team/pypi/p/fed/python/simple/'),
+                        indexes.index('https://pypi.org/simple'))
+        self.assertIn('1 passed', result.stdout)
 
     def test_bridge_build_only_needs_no_cloud_or_upload_credentials(self):
         repo = self.directory / 'repo'

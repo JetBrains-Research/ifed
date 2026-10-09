@@ -193,7 +193,7 @@ activate_mode() {
     python3 "$REPO_ROOT/script/ci/candidate-wheels.py" "$IFED_CANDIDATE_WHEELS" > "$IFED_CANDIDATE_WHEELS/overrides.txt" || return 1
     export UV_OVERRIDE="$IFED_CANDIDATE_WHEELS/overrides.txt"
     export UV_FIND_LINKS="$IFED_CANDIDATE_WHEELS"
-    export UV_INDEX="$LOCAL_UV_INDEX https://packages.jetbrains.team/pypi/p/fed/python/simple/"
+    export UV_INDEX="https://download.pytorch.org/whl/cpu https://packages.jetbrains.team/pypi/p/fed/python/simple/ https://pypi.org/simple"
     prepare_published_cli stgn || return 1
     PATH="${CHANNEL_DIR[stgn]}:$PATH"
     printf "  ifed: staging CLI, candidate SDK wheels\n"

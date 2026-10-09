@@ -273,6 +273,10 @@ The CLI is a matrix entry like any service: `tool/stgn/upgrade.sh` and `tool/pro
 `deploy-stgn` requires prebuilt images and holds the staging cluster identity; its tool entry
 still needs JDK, Gradle, and uv to build the staging CLI.
 
+Cluster credential fetches during deployment and production promotion retry transient transport
+errors, throttling, and temporary HTTP failures up to five times, waiting 5, 10, 20, and 40 seconds
+between attempts. Permission and configuration errors fail immediately.
+
 A matrix job cannot export a per-entry job output, so the tool version crosses the gate as an
 artifact: the `tool` entry of `deploy-stgn` uploads `tool/build/dist/version.txt` as
 `tool-version`, and the `tool` entry of `promote-prod` unpacks it back into `tool/build/dist`,

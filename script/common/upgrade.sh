@@ -71,6 +71,30 @@ require_image() {
 : "${IFED_CLUSTER_ZONE:=europe-west4-a}"
 : "${IFED_CLUSTER_PROJECT:=jetbrains-fed-compute}"
 
+get_cluster_credentials() {
+  local cluster_name=$1 output status attempt=1 delay=5
+  while true; do
+    if output=$(gcloud container clusters get-credentials "$cluster_name" \
+         --zone "$IFED_CLUSTER_ZONE" \
+         --project "$IFED_CLUSTER_PROJECT" \
+         --quiet 2>&1); then
+      printf '%s\n' "$output"
+      return 0
+    else
+      status=$?
+    fi
+    printf '%s\n' "$output" >&2
+    if (( attempt >= 5 )) || ! printf '%s\n' "$output" | grep -Eiq \
+        'timeout|timed out|connection (reset|aborted|refused)|temporarily unavailable|service unavailable|internal server error|too many requests|HTTP[^[:digit:]]*(429|500|502|503|504)([^[:digit:]]|$)'; then
+      return "$status"
+    fi
+    echo "Credential fetch for '$cluster_name' failed temporarily; retrying in ${delay}s (attempt $attempt/5)." >&2
+    sleep "$delay"
+    attempt=$((attempt + 1))
+    delay=$((delay * 2))
+  done
+}
+
 # Point kubectl at the cluster matching $IFED_ENV using a per-invocation
 # KUBECONFIG tempfile, so the operator's default kubectl context outside this
 # script is never altered. Call this once at the top of every
@@ -107,10 +131,7 @@ ensure_kube_context() {
     kubectl config use-context "$expected" >/dev/null
   else
     echo "Fetching credentials for cluster '$cluster_name' (zone $IFED_CLUSTER_ZONE) into isolated KUBECONFIG..."
-    gcloud container clusters get-credentials "$cluster_name" \
-      --zone "$IFED_CLUSTER_ZONE" \
-      --project "$IFED_CLUSTER_PROJECT" \
-      --quiet
+    get_cluster_credentials "$cluster_name"
   fi
 }
 
@@ -130,11 +151,7 @@ resolve_promotion_tag() {
     echo "Discovering image currently deployed in stgn (cluster: $IFED_STGN_CLUSTER_NAME)..."
     local tmp_kubeconfig
     tmp_kubeconfig=$(mktemp)
-    if ! KUBECONFIG="$tmp_kubeconfig" gcloud container clusters get-credentials \
-         "$IFED_STGN_CLUSTER_NAME" \
-         --zone "$IFED_CLUSTER_ZONE" \
-         --project "$IFED_CLUSTER_PROJECT" \
-         --quiet; then
+    if ! KUBECONFIG="$tmp_kubeconfig" get_cluster_credentials "$IFED_STGN_CLUSTER_NAME"; then
       rm -f "$tmp_kubeconfig"
       echo "Error: failed to get credentials for stgn cluster '$IFED_STGN_CLUSTER_NAME'." >&2
       exit 1
