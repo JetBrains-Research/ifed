@@ -375,9 +375,9 @@ def test_rich_layout_fits_terminal_width_and_does_not_parse_task_markup(width):
   assert '%' not in rendered
 
 
-@pytest.mark.parametrize("width", [80, 100, 107, 140])
+@pytest.mark.parametrize("width", [80, 100, 107, 140, 240])
 @pytest.mark.parametrize("phase", ["Prepare", "Federate", "Aggregate", "Finalize"])
-def test_long_model_name_moves_all_phases_to_their_own_row_only_when_needed(width, phase):
+def test_phases_always_have_their_own_row(width, phase):
   from rich.console import Console
 
   stream = io.StringIO()
@@ -388,18 +388,14 @@ def test_long_model_name_moves_all_phases_to_their_own_row_only_when_needed(widt
   lines = stream.getvalue().splitlines()
   heading = "BertForSequenceClassification · 12s · Iteration 1"
   phases = "Preparing · Federating (0/1) · Aggregating · Finalizing"
-  if width >= 107:
-    assert lines[0] == heading + " · " + phases
-    assert len(lines) == 3
-  else:
-    assert lines[:2] == [heading, phases]
-    assert len(lines) == 4
+  assert lines[:2] == [heading, phases]
+  assert len(lines) == 4
   assert lines[-1] == "Task task-123"
   assert "…" not in stream.getvalue()
   assert len(lines[-2]) == width
 
 
-def test_phase_layout_adapts_to_resizing_without_hiding_the_model_or_phases():
+def test_phase_rows_remain_separate_when_terminal_is_resized():
   from rich.console import Console
 
   stream = io.StringIO()
@@ -407,15 +403,15 @@ def test_phase_layout_adapts_to_resizing_without_hiding_the_model_or_phases():
   snapshot = _Snapshot("BertForSequenceClassification", "Federate", 1, received=0, expected=1)
   view = _terminal_view(snapshot, 12, False)
   console.print(view)
-  wide_header = stream.getvalue().splitlines()[0]
+  heading_and_phases = stream.getvalue().splitlines()[:2]
   for width in (80, 140):
     stream.seek(0)
     stream.truncate()
     console.width = width
     console.print(view)
     lines = stream.getvalue().splitlines()
-    assert " · ".join(lines[:-1]) == wide_header
-    assert len(lines) == (3 if width == 80 else 2)
+    assert lines[:2] == heading_and_phases
+    assert len(lines) == 3
 
 
 @pytest.mark.parametrize("title", ["BertForSequenceClassification" * 5, "模型" + "界" * 50])
@@ -487,14 +483,16 @@ def test_phase_header_continuous_bar_and_task_link():
                                   "https://example.test/task", task_id="task-123", percentage=88), 44, False)
   segments = list(console.render(view))
   plain = "".join(segment.text for segment in segments)
-  assert "StatsMapper · 44s · 88% · Iteration 9/10 · Preparing · Federating (10/10) · Aggregating · Finalizing" in plain
+  assert plain.splitlines()[:2] == [
+    "StatsMapper · 44s · 88% · Iteration 9/10",
+    "Preparing · Federating (10/10) · Aggregating · Finalizing"]
   bar_line = next(line for line in plain.splitlines() if "━" in line)
   assert set(bar_line) == {"━"}
   assert len(bar_line) == 140
-  header = next(iter(view.renderables))
-  assert header.header.plain == "StatsMapper · 44s · 88% · Iteration 9/10"
-  active = next(span for span in header.phases.spans if span.style == "bold dark_orange")
-  assert header.phases.plain[active.start:active.end] == "Aggregating"
+  header, phases, *_ = view.renderables
+  assert header.plain == "StatsMapper · 44s · 88% · Iteration 9/10"
+  active = next(span for span in phases.spans if span.style == "bold dark_orange")
+  assert phases.plain[active.start:active.end] == "Aggregating"
   assert any(segment.text == "Task task-123" and segment.style.link == "https://example.test/task"
              for segment in segments if segment.style)
   assert "Workflow" not in plain

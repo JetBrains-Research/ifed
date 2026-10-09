@@ -555,21 +555,6 @@ class _Bar:
     yield bar
 
 
-class _PhaseHeader:
-  def __init__(self, header, phases):
-    self.header, self.phases = header, phases
-
-  def __rich_console__(self, console, options):
-    if self.header.cell_len + 3 + self.phases.cell_len <= options.max_width:
-      line = self.header.copy()
-      line.append(" · ", style="dim")
-      line.append(self.phases)
-      yield line
-    else:
-      yield self.header
-      yield self.phases
-
-
 def _terminal_view(snapshot, elapsed, finished):
   from rich.console import Group
   from rich.progress_bar import ProgressBar
@@ -605,7 +590,9 @@ def _terminal_view(snapshot, elapsed, finished):
   elif not succeeded:
     header.append(" · ", style="dim")
     header.append(message, style="bold dark_orange")
-  rows = [_PhaseHeader(header, phases) if phases else header]
+  rows = [header]
+  if phases:
+    rows.append(phases)
   if not finished:
     expected = snapshot.expected
     received = snapshot.received or 0
