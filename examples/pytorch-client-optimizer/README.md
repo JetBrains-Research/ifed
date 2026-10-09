@@ -30,6 +30,7 @@ uv run python iris.py --server stgn --attach-to TASK_ID --iterations 3
 ```
 
 `--no-cancel-on-exit` leaves the remote session open, including when waiting is interrupted.
+Normal exit after the last successful step completes the remote task. Exceptions leaving the session block cancel it.
 The script builds its local plan and passes `attach_to` to `ifed.session`. Attachment uses
 that plan to decode state and follows an in-flight iteration before starting the next.
 The remote task keeps its submitted plan.

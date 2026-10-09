@@ -159,6 +159,32 @@ class ClientDrivenTaskTest : FederatedTestBase() {
   }
 
   @Test
+  fun `graceful session finish completes the task with a readable final result`() = runTest(timeout = 3.minutes) {
+    val client = DriverClient("http://localhost:${driver.port()}")
+    val taskId = client.createTask(prepareClientDrivenTask(client)).taskId
+    client.createIteration(taskId, FederatedIterationSpec(0L, uploadState(client, encodeState(0))))
+    val iteration = pollIterationFinished(client, taskId, 1L)
+    assertNotNull(iteration.targetState)
+    var status = client.finishTask(taskId, 1L)
+    var polls = 0
+    while (status.result == null && status.error == null && !status.cancelled) {
+      check(polls++ < 150) { "Session did not finish" }
+      pause(200)
+      status = client.getTaskStatus(taskId)
+    }
+    assertNull(status.error)
+    assertTrue(!status.cancelled)
+    val result = status.result!!
+    assertEquals(iteration.targetState!!.checksum, result.targetState.checksum)
+    val actual = decodeState(createArtifactStorage(result.storage).read(result.targetState).readBytes())
+    assertEquals(perIterationAggregate, actual.totalCount)
+    assertNotNull(client.finishTask(taskId, 1L).result)
+    assertFailsWith<IterationConflictException> {
+      client.createIteration(taskId, FederatedIterationSpec(1L, uploadState(client, encodeState(0))))
+    }
+  }
+
+  @Test
   fun `idempotent replay after iteration 1 returns existing result without running again`() = runTest(timeout = 3.minutes) {
     val client = DriverClient("http://localhost:${driver.port()}")
     val taskSpec = prepareClientDrivenTask(client)

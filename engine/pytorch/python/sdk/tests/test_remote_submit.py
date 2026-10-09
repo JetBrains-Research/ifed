@@ -130,6 +130,7 @@ class _DriverStub:
 
   _STATUS_RE = re.compile(r"^/driver/v1/tasks/([^/:]+)$")
   _CANCEL_RE = re.compile(r"^/driver/v1/tasks/([^/:]+):cancel$")
+  _FINISH_RE = re.compile(r"^/driver/v1/tasks/([^/:]+):finish$")
   _ITERATIONS_RE = re.compile(r"^/driver/v1/tasks/([^/:]+)/iterations$")
   _ITERATION_RE = re.compile(r"^/driver/v1/tasks/([^/:]+)/iterations/(\d+)$")
   _ITERATION_CANCEL_RE = re.compile(r"^/driver/v1/tasks/([^/:]+)/iterations/(\d+):cancel$")
@@ -139,6 +140,9 @@ class _DriverStub:
     self.validate_bodies = []
     self.create_bodies = []
     self.cancel_calls = []
+    self.finish_calls = []
+    self.finish_status = 200
+    self.finish_response = None
     self.status_queue = []
     self.status_calls = 0
     self.artifacts = {}
@@ -221,6 +225,17 @@ class _DriverStub:
     if method == "POST" and cancel_match:
       self.cancel_calls.append((cancel_match.group(1), json.loads(raw)))
       return 200, self.cancel_response
+
+    finish_match = self._FINISH_RE.match(path)
+    if method == "POST" and finish_match:
+      spec = json.loads(raw)
+      self.finish_calls.append((finish_match.group(1), spec))
+      record = self.iteration_records.get(spec["afterIteration"])
+      body = self.finish_response or {
+        "taskId": finish_match.group(1), "cancelled": False,
+        "result": {"storage": record["storage"], "targetState": record["targetState"]},
+      }
+      return self.finish_status, body
 
     iterations_match = self._ITERATIONS_RE.match(path)
     if iterations_match and method == "POST":
@@ -1155,11 +1170,12 @@ def test_session_step_returns_a_state_that_landed_while_the_cancel_was_going_out
   assert stub.iteration_specs[-1]["sourceState"] == finished["targetState"]
 
 
-def test_session_close_cancels_the_task(plan, stub, tmp_path, source_ref):
+def test_session_close_finishes_the_task(plan, stub, tmp_path, source_ref):
   handle = _session_handle(plan, stub, tmp_path, source_ref, task_id="s2")
   handle.step(None, poll=0.01).result()
   handle.close()
-  assert stub.cancel_calls == [("s2", {"force": False})]
+  assert stub.finish_calls == [("s2", {"afterIteration": 1})]
+  assert stub.cancel_calls == []
 
 
 def test_session_repr_shows_the_iteration(plan, stub, tmp_path, source_ref):
@@ -1229,6 +1245,148 @@ def test_session_passes_cancel_on_exit_through_submission(plan, stub, cancel_on_
   ) as handle:
     assert handle.result() == plan.ServerState(params=None)
   assert stub.cancel_calls == ([(handle.task_id, {"force": False})] if cancel_on_exit else [])
+
+
+def test_successful_session_close_finishes_once_and_preserves_result(plan, stub, tmp_path, source_ref):
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  with handle:
+    handle.step(poll=0.01).result(timeout=5)
+    state = handle.step(poll=0.01).result(timeout=5)
+  handle.close()
+  assert stub.finish_calls == [("s1", {"afterIteration": 2})]
+  assert stub.cancel_calls == []
+  assert handle.result() is state
+  assert handle._last_status["result"]["targetState"] == stub.iteration_records[2]["targetState"]
+  with pytest.raises(ValueError, match="closed"):
+    handle.step()
+
+
+def test_successful_session_waits_for_confirmed_completion(plan, stub, tmp_path, source_ref):
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  handle.step(poll=0.01).result(timeout=5)
+  stub.finish_response = {"taskId": "s1"}
+  stub.status_queue = [{"taskId": "s1"}, {
+    "taskId": "s1", "result": {"storage": stub.iteration_records[1]["storage"], "targetState": source_ref},
+  }]
+  stub._status_index = 0
+  handle.close()
+  assert handle._last_status.get("result")
+  assert stub._status_index == 2
+  assert stub.cancel_calls == []
+
+
+@pytest.mark.parametrize("exception", [RuntimeError("client failed"), KeyboardInterrupt()])
+def test_exceptional_session_exit_cancels_after_a_successful_step(plan, stub, tmp_path, source_ref, exception):
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  with pytest.raises(type(exception)) as raised:
+    with handle:
+      handle.step(poll=0.01).result(timeout=5)
+      raise exception
+  assert raised.value is exception
+  assert stub.finish_calls == []
+  assert stub.cancel_calls == [("s1", {"force": False})]
+
+
+@pytest.mark.parametrize("error", ["bad round", "cancelled by client"])
+def test_unsuccessful_latest_step_cannot_finish_session(plan, stub, tmp_path, source_ref, error):
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  handle.step(poll=0.01).result(timeout=5)
+  stub.iteration_records[2] = {"iterationNumber": 2, "error": error}
+  with pytest.raises(CancelledError if error == "cancelled by client" else TaskFailed):
+    handle.step(poll=0.01).result(timeout=5)
+  handle.close()
+  assert stub.finish_calls == []
+  assert stub.cancel_calls == [("s1", {"force": False})]
+
+
+def test_detached_successful_session_does_not_finish_or_cancel(plan, stub, tmp_path, source_ref):
+  with _session_handle(plan, stub, tmp_path, source_ref, cancel_on_exit=False) as handle:
+    handle.step(poll=0.01).result(timeout=5)
+  assert stub.finish_calls == stub.cancel_calls == []
+
+
+def test_explicit_cancel_after_success_does_not_finish_on_close(plan, stub, tmp_path, source_ref):
+  with _session_handle(plan, stub, tmp_path, source_ref) as handle:
+    handle.step(poll=0.01).result(timeout=5)
+    handle.cancel()
+  assert stub.finish_calls == []
+  assert len(stub.cancel_calls) == 1
+
+
+@pytest.mark.parametrize("status", [404, 409])
+def test_finish_rejection_is_not_hidden_by_completion_or_cancellation(plan, stub, tmp_path, source_ref, notebook, status):
+  from ifed.errors import DriverError
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  handle.step(poll=0.01).result(timeout=5)
+  stub.finish_status = status
+  stub.finish_response = {"error": "another client started an iteration"}
+  with pytest.raises(DriverError) as raised:
+    handle.close()
+  assert raised.value.status == status
+  assert stub.cancel_calls == []
+  assert "Session completion failed" in notebook.calls[-1][1]
+  assert ">Completed</span>" not in notebook.calls[-1][1]
+
+
+def test_normal_session_exit_surfaces_finish_failure(plan, stub, tmp_path, source_ref):
+  from ifed.errors import DriverError
+  stub.finish_status = 409
+  stub.finish_response = {"error": "another client started an iteration"}
+  with pytest.raises(DriverError):
+    with _session_handle(plan, stub, tmp_path, source_ref) as handle:
+      handle.step(poll=0.01).result(timeout=5)
+  assert stub.cancel_calls == []
+
+
+def test_failed_session_cleanup_preserves_the_context_exception(plan, stub, tmp_path, source_ref, monkeypatch):
+  from ifed.errors import DriverError
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  def fail_cancel(*args):
+    raise DriverError("driver unavailable")
+  monkeypatch.setattr(handle._driver, "cancel", fail_cancel)
+  with pytest.warns(UserWarning, match="could not close session"), pytest.raises(RuntimeError, match="client failed"):
+    with handle:
+      handle.step(poll=0.01).result(timeout=5)
+      raise RuntimeError("client failed")
+  assert stub.finish_calls == []
+
+
+def test_unconfirmed_finish_does_not_show_success(plan, stub, tmp_path, source_ref, notebook, monkeypatch):
+  from ifed.remote import _task
+  handle = _session_handle(plan, stub, tmp_path, source_ref)
+  handle.step(poll=0.01).result(timeout=5)
+  deadline = _task.Deadline
+  monkeypatch.setattr(_task, "Deadline", lambda timeout: deadline(0))
+  with pytest.raises(TimeoutError, match="confirm completion"):
+    handle.close()
+  assert "Session completion unconfirmed" in notebook.calls[-1][1]
+  assert ">Completed</span>" not in notebook.calls[-1][1]
+  assert stub.cancel_calls == []
+
+
+def test_session_terminal_leaves_one_summary_and_preserves_metric_prints(
+  plan, stub, tmp_path, source_ref, terminal, monkeypatch, capsys
+):
+  from rich.live import Live
+  from ifed import _progress
+  summaries = []
+  stop = Live.stop
+  def record_stop(live):
+    summaries.append(live.transient)
+    stop(live)
+  monkeypatch.setattr(Live, "stop", record_stop)
+  with _session_handle(plan, stub, tmp_path, source_ref) as handle:
+    for number in (1, 2):
+      handle.step(poll=0.01).result(timeout=5)
+      print(f"iteration {number}: metrics")
+  assert capsys.readouterr().out == "iteration 1: metrics\niteration 2: metrics\n"
+  assert summaries == [True, True, False]
+  assert _progress._LIVE_OWNER is None
+  assert handle._progress._last.message == "Completed"
+  assert handle._progress._last.iteration == 2
+  assert not handle._progress._last.total
+  assert handle._progress._last.percentage is None
+  assert "Cancellation requested" not in terminal.getvalue()
 
 
 @pytest.mark.parametrize("value", [None, 0, 1, "false"])

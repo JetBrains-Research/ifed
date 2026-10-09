@@ -136,6 +136,27 @@ class TaskFinishTest {
     // ---- tests ---------------------------------------------------------------
 
     @Test
+    fun `metrics finish fires once on graceful session completion`(
+        testEnv: TestWorkflowEnvironment, worker: Worker, workflow: FederatedTaskWorkflow,
+    ) = runTest {
+        registerCompletingIteration(worker)
+        val activity = CapturingMetricsActivity()
+        testEnv.newWorker(METER_TASK_QUEUE).registerActivitiesImplementations(activity)
+        testEnv.start()
+        val task = makeTask(iterationCount = 0, metrics = MetricsSpec(backend = "trackio", project = "sessions"))
+        val future = WorkflowClient.execute<org.jetbrains.ifed.driver.api.http.FederatedTaskResult> { workflow.execute(task) }
+        testEnv.sleep(Duration.ofSeconds(1))
+        workflow.requestIteration(org.jetbrains.ifed.driver.api.http.FederatedIterationSpec(0L, task.sourceState!!))
+        repeat(20) {
+            if (workflow.getIterationCursor().completedIteration == 0L) testEnv.sleep(Duration.ofSeconds(1))
+        }
+        assertTrue(workflow.finishSession(1L))
+        future.get()
+        assertEquals(1, activity.finishCalls.size)
+        assertEquals("sessions", activity.finishCalls.single().project)
+    }
+
+    @Test
     fun `finish fires exactly once on task success with trackio metrics`(
         testEnv: TestWorkflowEnvironment,
         worker: Worker,

@@ -33,9 +33,27 @@ capped at 24 h of wall clock and is then reclaimed — see [Session lifetime](#s
 | `GET`  | `/driver/v1/tasks/{id}/iterations/{n}`        | One iteration's status.                     |
 | `POST` | `/driver/v1/tasks/{id}/iterations/{n}:cancel` | Cancel iteration `n`; the session survives. |
 | `GET`  | `/driver/v1/tasks/{id}`                       | Task status, including the latest `iteration`. |
-| `POST` | `/driver/v1/tasks/{id}:cancel`                | End the session.                            |
+| `POST` | `/driver/v1/tasks/{id}:finish`                | Finish a successful idle session.          |
+| `POST` | `/driver/v1/tasks/{id}:cancel`                | Cancel the session.                        |
 
-### Request body
+### Finish a session
+
+`POST /driver/v1/tasks/{id}:finish` accepts `{"afterIteration": 2}`, with `afterIteration` ≥ 1.
+It returns `FederatedTaskStatus`. The session must be idle, its completed iteration must match,
+and its latest iteration must have succeeded. Managed tasks, active sessions, stale cursors,
+and unsuccessful latest iterations return `409`; missing or non-task IDs return `404`.
+
+The workflow handles completion as an atomic Temporal update. Once accepted, it refuses further
+iteration requests and returns the last successful state through its normal result path. Temporal
+records the task as `COMPLETED`, with `cancelled: false` and a final `result` in task status. If the
+response is still running while cleanup finishes, poll task status for confirmation. Repeating the
+finish request with the same cursor after successful completion returns that final status.
+
+Finish and a new iteration compete for the same idle session. If the iteration wins, finish
+returns `409`; if finish wins, a new iteration is rejected. Clients must not translate a finish
+conflict into cancellation of another client's work.
+
+### Iteration request body
 
 ```json
 {
@@ -112,7 +130,7 @@ anything is signalled, so the outcome never depends on signal/query ordering.
 | `afterIteration == completedIteration`, an iteration already queued/in flight | `200` — attaches to it.                   |
 | `afterIteration == completedIteration`, nothing in flight              | `200` — accepts and starts iteration `afterIteration + 1`. |
 | accepted request lost a race with a concurrent one                     | `409` — nothing changed.                        |
-| the task exists but the session has ended (cancel or stop)             | `404` — even though `GET /driver/v1/tasks/{id}` still works. |
+| requesting a new iteration after the session has ended                | `409`; replaying a recorded iteration still returns `200`. |
 
 A `200` guarantees the iteration **number** in the response — that iteration is accepted, in flight,
 or already finished. It does **not** guarantee that *this* caller's `sourceState` is the spec that
@@ -234,11 +252,11 @@ signing them on every poll would be pointless work. A managed task's authoritati
   limits the server **terminates** it. That is reported as `cancelled: true` plus an `error` saying the
   task was terminated by the server, which is how a client tells it apart from
   `POST /driver/v1/tasks/{id}:cancel` (`cancelled: true`, no `error`).
-- `POST /driver/v1/tasks/{id}:cancel` ends the session immediately, and is with `ifed task stop` the
-  only way a *client* ends it. A non-force cancel while an iteration is in flight propagates — it does
-  not get swallowed as an iteration failure.
-- Once the session has ended — cancel or `ifed task stop` — a create returns `404`, even though
-  `GET /driver/v1/tasks/{id}` and the iteration history keep working.
+- `POST /driver/v1/tasks/{id}:finish` successfully completes an idle session after a successful
+  iteration. `POST /driver/v1/tasks/{id}:cancel` and `ifed task stop` cancel it. A non-force cancel
+  while an iteration is in flight propagates rather than becoming an iteration failure.
+- Once the session has ended, requesting a new iteration returns `409`. Recorded iteration
+  replays, task status, and iteration history remain readable.
 - **No iteration deadline.** An iteration waits indefinitely for its agents; giving up is the
   client's decision, taken with
   [`POST .../iterations/{n}:cancel`](#cancelling-one-iteration).

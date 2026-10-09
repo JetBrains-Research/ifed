@@ -62,7 +62,7 @@ Each returns a `concurrent.futures.Future` containing that iteration's state or 
 
 Sessions expose `iteration`; remote sessions also provide `history(start=1, limit=100)` as raw records. Remote `session.wait()` is invalid: a session has no automatic final iteration. Use the Future or `session.result()`.
 
-Local close waits for active work. Remote close cancels the whole task by default; `cancel_on_exit=False` leaves it running. Attached sessions follow existing latest work without requesting another iteration. Closed sessions reject new steps.
+Local close waits for active work. By default, normal remote close finishes an idle session whose last step succeeded, returning that step's state as the final task result. Closing with active, failed, cancelled, or no steps cancels the task; exceptional context exit also cancels. `cancel_on_exit=False` leaves it running. Attached sessions follow existing latest work without requesting another iteration. Closed sessions reject new steps.
 
 ## `Plan`
 

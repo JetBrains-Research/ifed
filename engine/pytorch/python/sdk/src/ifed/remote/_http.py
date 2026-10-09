@@ -64,6 +64,10 @@ class Driver:
   def cancel(self, task_id: str, force: bool = False) -> dict:
     return self._json("POST", "/driver/v1/tasks/" + _segment(task_id) + ":cancel", {"force": force})
 
+  def finish(self, task_id: str, after_iteration: int, *, deadline=None) -> dict:
+    return self._json("POST", "/driver/v1/tasks/" + _segment(task_id) + ":finish",
+                      {"afterIteration": after_iteration}, deadline=deadline)
+
   def uploads(self, targets) -> dict:
     query = urllib.parse.urlencode([("target", name) for name in targets])
     return self._json("GET", "/driver/v1/uploads?" + query)

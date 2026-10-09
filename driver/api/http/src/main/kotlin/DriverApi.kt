@@ -11,6 +11,7 @@ interface DriverApi {
   suspend fun getTaskAttachment(taskId: String): FederatedTaskAttachment
   suspend fun getTaskStatus(taskId: String): FederatedTaskStatus
   suspend fun abortTask(taskId: String, force: Boolean): FederatedTaskStatus
+  suspend fun finishTask(taskId: String, afterIteration: Long): FederatedTaskStatus
   suspend fun getUploads(targets: List<String>): ArtifactUploadResponse
   suspend fun createIteration(taskId: String, spec: FederatedIterationSpec): FederatedIterationStatus
   suspend fun listIterations(taskId: String, from: Long, limit: Int): List<FederatedIterationStatus>

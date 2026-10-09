@@ -205,7 +205,7 @@ class Progress:
       self._url, self._metrics_url = url, metrics_url
 
   @contextmanager
-  def operation(self, *, handoff=False):
+  def operation(self, *, handoff=False, summarize=True):
     with self._lock:
       if self._release_timer is not None:
         self._release_timer.cancel()
@@ -223,7 +223,7 @@ class Progress:
             self._release_timer = timer
             timer.start()
           else:
-            self._finish()
+            self._finish(show_summary=summarize or self._last is None or self._last.message not in _SUCCEEDED)
 
   def _release(self, timer):
     with self._lock:
@@ -231,9 +231,9 @@ class Progress:
         self._release_timer = None
         self._finish()
 
-  def _finish(self):
+  def _finish(self, *, show_summary=True):
     try:
-      self._renderer.finish()
+      self._renderer.finish(show_summary=show_summary)
     except Exception as error:
       self._disable(error)
 
@@ -295,10 +295,12 @@ class Progress:
       pass
 
 
-def show_progress(method):
+def show_progress(method=None, *, summarize=True):
+  if method is None:
+    return lambda method: show_progress(method, summarize=summarize)
   @wraps(method)
   def wrapped(self, *args, **kwargs):
-    with self._progress.operation():
+    with self._progress.operation(summarize=summarize):
       return method(self, *args, **kwargs)
   return wrapped
 

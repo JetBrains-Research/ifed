@@ -99,6 +99,11 @@ data class AbortRequest(
   val force: Boolean,
 )
 
+@NoArg
+data class FinishRequest(
+  val afterIteration: Long,
+)
+
 fun FederatedTaskStatus.isFinished() = this.result != null || this.error != null || this.cancelled
 
 fun TaskProgress.displayLine(): String {

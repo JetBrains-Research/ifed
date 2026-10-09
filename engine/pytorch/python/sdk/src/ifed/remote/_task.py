@@ -236,7 +236,7 @@ class Session(Task):
 
   Each step runs a full ``prepare -> federate -> aggregate -> finalize`` iteration on the driver
   and returns a Future holding its server state; the next step continues from that state. The task
-  itself never finishes on its own; closing the session cancels it unless cancel_on_exit=False.
+  itself never finishes on its own; normal closure after a successful step finishes the task.
   """
 
   def __init__(self, *, source: dict, initial_state: Any, **kwargs) -> None:
@@ -276,7 +276,7 @@ class Session(Task):
       future=future,
     )
 
-  @show_progress
+  @show_progress(summarize=False)
   def _run_step(self, work):
     try:
       state = work()
@@ -342,16 +342,62 @@ class Session(Task):
     latest = self._steps.latest
     return latest.result() if latest is not None else deepcopy(self._initial_state)
 
+  def cancel(self, force: bool = False) -> dict:
+    status = super().cancel(force)
+    self._stopped = True
+    return status
+
   def close(self) -> None:
-    """Stop accepting steps and apply the task's cancel_on_exit policy."""
+    """Finish a successful idle session, or cancel unfinished work, unless cancel_on_exit=False."""
+    self._close()
+
+  def __exit__(self, exc_type, exc, traceback) -> None:
+    try:
+      self._close(abort=exc_type is not None)
+    except DriverError as error:
+      if exc_type is None:
+        raise
+      warnings.warn(f"could not close session {self.task_id}: {error}", stacklevel=2)
+
+  @show_progress
+  def _close(self, *, abort=False) -> None:
     latest = self._steps.close()
     try:
-      super().close()
+      if not self._cancel_on_exit or self._stopped:
+        return
+      if (not abort and latest is not None and latest.done()
+          and not latest.cancelled() and latest.exception() is None):
+        self._finish_session()
+      else:
+        self._stop()
     finally:
+      self._finalizer()
       if self._cancel_on_exit:
         self._stop_following.set()
         if latest is not None:
           latest.cancel_requested.set()
+
+  def _finish_session(self) -> None:
+    deadline = Deadline(30)
+    try:
+      self._progress.update("Finishing session", iteration=self._after)
+      status = self._driver.finish(self.task_id, self._after, deadline=deadline)
+      while not is_finished(status):
+        deadline.sleep(0.2)
+        status = self._driver.status(self.task_id, deadline=deadline)
+      self._last_status = status
+      _raise_if_failed(self.task_id, status)
+      if not status.get("result"):
+        raise TaskFailed(f"session {self.task_id} finished without a result")
+      self._stopped = True
+      self._show_status(status)
+      self._progress.update("Completed", iteration=self._after, finished=True)
+    except DeadlineExceeded as error:
+      self._progress.update("Session completion unconfirmed", finished=True)
+      raise TimeoutError(f"session {self.task_id} did not confirm completion within 30s") from error
+    except BaseException:
+      self._progress.update("Session completion failed", finished=True)
+      raise
 
   def wait(self, timeout: Optional[float] = None, poll: float = 2.0) -> NoReturn:
     raise ValueError(

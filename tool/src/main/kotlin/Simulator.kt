@@ -184,6 +184,7 @@ class Simulator(
   override suspend fun getTaskAttachment(taskId: String) = driver.getTaskAttachment(taskId)
   override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus = driver.getTaskStatus(taskId)
   override suspend fun abortTask(taskId: String, force: Boolean): FederatedTaskStatus = driver.abortTask(taskId, force)
+  override suspend fun finishTask(taskId: String, afterIteration: Long): FederatedTaskStatus = driver.finishTask(taskId, afterIteration)
   override suspend fun getUploads(targets: List<String>) = driver.getUploads(targets)
   override suspend fun createIteration(taskId: String, spec: FederatedIterationSpec) = driver.createIteration(taskId, spec)
   override suspend fun listIterations(taskId: String, from: Long, limit: Int) = driver.listIterations(taskId, from, limit)
