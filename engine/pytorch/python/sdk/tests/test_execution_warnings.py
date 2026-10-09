@@ -20,7 +20,7 @@ def test_warning_message_explains_reason_and_avoidance_without_values():
 
 def test_errors_and_warnings_have_distinct_color_and_plain_labels():
   snapshot = _Snapshot("Task", "Completed", errors=(("ENGINE_CRASH", 2),), warnings=(("precision reduced", 3),))
-  rows = list(_terminal_view(snapshot, 1, True).renderable.renderables)
+  rows = list(_terminal_view(snapshot, 1, True).renderables)
   assert [(row.plain, row.style) for row in rows[-2:]] == [
     ("Error: ENGINE_CRASH: 2", "red"), ("Warning: precision reduced: 3", "yellow")]
   assert [(span.start, span.end, span.style) for row in rows[-2:] for span in row.spans] == [
