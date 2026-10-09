@@ -205,7 +205,7 @@ class Progress:
       self._url, self._metrics_url = url, metrics_url
 
   @contextmanager
-  def operation(self, *, handoff=False):
+  def operation(self, *, handoff=False, summarize=True):
     with self._lock:
       if self._release_timer is not None:
         self._release_timer.cancel()
@@ -223,7 +223,7 @@ class Progress:
             self._release_timer = timer
             timer.start()
           else:
-            self._finish()
+            self._finish(show_summary=summarize or self._last is None or self._last.message not in _SUCCEEDED)
 
   def _release(self, timer):
     with self._lock:
@@ -231,9 +231,9 @@ class Progress:
         self._release_timer = None
         self._finish()
 
-  def _finish(self):
+  def _finish(self, *, show_summary=True):
     try:
-      self._renderer.finish()
+      self._renderer.finish(show_summary=show_summary)
     except Exception as error:
       self._disable(error)
 
@@ -295,10 +295,12 @@ class Progress:
       pass
 
 
-def show_progress(method):
+def show_progress(method=None, *, summarize=True):
+  if method is None:
+    return lambda method: show_progress(method, summarize=summarize)
   @wraps(method)
   def wrapped(self, *args, **kwargs):
-    with self._progress.operation():
+    with self._progress.operation(summarize=summarize):
       return method(self, *args, **kwargs)
   return wrapped
 
@@ -555,7 +557,6 @@ class _Bar:
 
 def _terminal_view(snapshot, elapsed, finished):
   from rich.console import Group
-  from rich.constrain import Constrain
   from rich.progress_bar import ProgressBar
   from rich.text import Text
 
@@ -576,20 +577,22 @@ def _terminal_view(snapshot, elapsed, finished):
   if succeeded:
     header.append(" · ")
     header.append("Completed", style="bold dark_orange")
-  else:
-    header.append(" · ", style="dim")
+  phases = Text()
   if not succeeded and snapshot.message in _PHASES:
     for index, (phase, label) in enumerate(_PHASES.items()):
       if index:
-        header.append(" · ", style="dim")
+        phases.append(" · ", style="dim")
       if phase == "Federate" and snapshot.expected is not None and snapshot.expected > 0:
         received = snapshot.received or 0
         label += f" ({received}/{snapshot.expected})"
       style = "bold dark_orange" if snapshot.message == phase else "dim"
-      header.append(label, style=style)
+      phases.append(label, style=style)
   elif not succeeded:
+    header.append(" · ", style="dim")
     header.append(message, style="bold dark_orange")
   rows = [header]
+  if phases:
+    rows.append(phases)
   if not finished:
     expected = snapshot.expected
     received = snapshot.received or 0
@@ -616,7 +619,7 @@ def _terminal_view(snapshot, elapsed, finished):
       row = Text(f"{label}: {category}: {count}", style=color)
       row.stylize("bold", 0, len(label))
       rows.append(row)
-  return Constrain(Group(*rows), width=100)
+  return Group(*rows)
 
 
 def _web_url(url):

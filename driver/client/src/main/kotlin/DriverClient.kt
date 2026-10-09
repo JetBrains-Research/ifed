@@ -20,6 +20,7 @@ import org.jetbrains.ifed.driver.api.http.FederatedIterationStatus
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.FederatedTaskAttachment
 import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
+import org.jetbrains.ifed.driver.api.http.FinishRequest
 import org.jetbrains.ifed.driver.api.http.IDEMPOTENCY_KEY_HEADER
 import org.jetbrains.ifed.driver.api.http.IterationConflictException
 
@@ -92,6 +93,16 @@ class DriverClient(
       applyAuth()
       targets.forEach { parameter("target", it) }
     }
+    return response.bodyOrThrow()
+  }
+
+  override suspend fun finishTask(taskId: String, afterIteration: Long): FederatedTaskStatus {
+    val response = client.post("$endpoint/driver/v1/tasks/$taskId:finish") {
+      applyAuth()
+      contentType(ContentType.Application.Json)
+      setBody(FinishRequest(afterIteration))
+    }
+    if (response.status == HttpStatusCode.Conflict) throw IterationConflictException(response.bodyAsText())
     return response.bodyOrThrow()
   }
 

@@ -34,6 +34,9 @@ class AuthenticatingDriver(
     return withAuth { it.abortTask(taskId, force) }
   }
 
+  override suspend fun finishTask(taskId: String, afterIteration: Long): FederatedTaskStatus =
+    withAuth { it.finishTask(taskId, afterIteration) }
+
   override suspend fun getUploads(targets: List<String>): ArtifactUploadResponse {
     return withAuth { it.getUploads(targets) }
   }

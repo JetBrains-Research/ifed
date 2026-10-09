@@ -62,7 +62,7 @@ _HELP = {
   "metrics": "remote metrics backend",
   "metrics_project": "metrics project name",
   "keep": "preserve temporary working files",
-  "cancel_on_exit": "cancel unfinished remote work when closing the handle",
+  "cancel_on_exit": "finish successful sessions or cancel unfinished remote work on close",
   "device": "local execution device",
   "progress": "progress display: auto, true, or false",
 }

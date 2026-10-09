@@ -60,6 +60,7 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
   private val records = mutableListOf<IterationRecord>()
   private var iterationScope: CancellationScope? = null
   private var iterationCancelled = false
+  private var finishRequested = false
 
   override fun getProgress(): IterationProgress = progress
 
@@ -107,6 +108,7 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
   }
 
   override fun requestIteration(spec: FederatedIterationSpec) {
+    if (finishRequested) return
     if (!clientDriven) {
       log.warn("Iteration request on a task that is not client-driven: after={}", spec.afterIteration)
       return
@@ -133,6 +135,15 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
     iterationCancelled = true
     // Cancels only the child's own scope, so the session itself keeps running.
     iterationScope?.cancel("cancelled by client")
+  }
+
+  override fun finishSession(afterIteration: Long): Boolean {
+    if (!clientDriven || afterIteration != completedIteration) return false
+    if (requestedIteration != completedIteration || pending != null) return false
+    val latest = records.lastOrNull() ?: return false
+    if (latest.targetState == null || latest.error != null) return false
+    finishRequested = true
+    return true
   }
 
   override fun getAttachment(): TaskAttachmentSnapshot {
@@ -266,7 +277,8 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
       if (completedIteration >= task.iterationCount) return null
       return IterationInput(currentState!!, task.population.cardinality)
     }
-    Workflow.await { pending != null }
+    Workflow.await { pending != null || finishRequested }
+    if (finishRequested) return null
     val spec = pending!!
     pending = null
     return IterationInput(spec.sourceState, spec.cardinality ?: task.population.cardinality)

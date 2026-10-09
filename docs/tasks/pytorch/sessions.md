@@ -41,11 +41,17 @@ After a failed iteration, another `step()` can continue from the last successful
 |---|---|---|
 | `future.cancel()` | Requests cancellation of that iteration and waits for confirmation | Returns `False`; running work cannot be interrupted |
 | `run.cancel()` | Requests cancellation of the whole task | Not supported |
-| `run.close()` | Cancels the task by default | Waits for active work and cleans scratch files |
+| `run.close()` | Finishes an idle session after a successful last step; otherwise cancels the task | Waits for active work and cleans scratch files |
 
 A remote Future's `cancel()` returns `True` only if that iteration was cancelled; `result()` then raises `concurrent.futures.CancelledError`. If completion or another failure wins the race, `cancel()` returns `False` and the original outcome remains available.
 
+Normal exit from the session's `with` block applies `close()`. After a successful last step, the remote task completes successfully with that step's state as its final result. An exception leaving the block cancels the task, even if the last step succeeded. Closing before any step, during an active step, or after a failed or cancelled last step also cancels the task. A recovered session can finish after a subsequent successful step.
+
+Successful terminal steps update the live display without leaving separate summaries. Closing the session leaves one final `Completed` summary; application prints between steps remain visible. Session progress has no fixed total or overall percentage.
+
 `cancel_on_exit=False` leaves remote work running when the handle closes. Closed sessions reject new steps. While the Python process remains alive, a Future from a detached session can still be awaited.
+
+Graceful completion requires driver support for `POST /driver/v1/tasks/{task-id}:finish`. Deploy the driver before upgrading clients. A rejected finish request is reported and does not fall back to cancellation.
 
 ## Continue an existing session
 

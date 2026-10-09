@@ -18,6 +18,7 @@ import org.jetbrains.ifed.driver.api.http.AbortRequest
 import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedIterationSpec
 import org.jetbrains.ifed.driver.api.http.FederatedTask
+import org.jetbrains.ifed.driver.api.http.FinishRequest
 import org.jetbrains.ifed.driver.api.http.IDEMPOTENCY_KEY_HEADER
 import org.jetbrains.ifed.engine.pytorch.common.PytorchRuntime
 import org.jetbrains.ifed.driver.api.http.IterationConflictException
@@ -62,6 +63,17 @@ fun Routing.driverRoutes(driver: DriverApi, engineRuntime: EngineRuntimeSource) 
         validateNe("task-id", taskId, null) ?: return@post
         val req = call.receive<AbortRequest>()
         call.respond(driver.abortTask(taskId!!, req.force))
+      }
+      post("/{task-id}:finish") {
+        val req = call.receive<FinishRequest>()
+        validateGe("afterIteration", req.afterIteration, 1L) ?: return@post
+        reportingNotFound("Federated task with id $taskId not found") {
+          try {
+            call.respond(driver.finishTask(taskId, req.afterIteration))
+          } catch (e: IterationConflictException) {
+            call.respond(HttpStatusCode.Conflict, e.message ?: "Session completion conflict")
+          }
+        }
       }
       route("/{task-id}/iterations") {
         post {

@@ -22,12 +22,18 @@ Attachment queries driver metadata and uses the supplied local plan's state anno
 
 Errors after creation preserve task ID/server recovery information. Attachment does not currently verify full local/remote plan equivalence.
 
+Normal default-policy session close rejects new local steps, requests `:finish` with its latest
+successful iteration number, and waits up to 30 seconds for confirmed task completion. Active or
+unsuccessful work and exceptional context exit use cancellation. `cancel_on_exit=False` detaches.
+A finish conflict is surfaced without falling back to cancellation.
+
 ## Progress lifecycle
 
 [`_progress.py`](../../engine/pytorch/python/sdk/src/ifed/_progress.py) receives snapshots from compilation, execution and existing status polling. Rendering does not create a second remote status-polling loop. Sessions update from active step workers, even after a Future wait times out.
 
 - Terminal rendering uses Rich. One live display owns a terminal; concurrent handles fall back to changed-state lines while another owns it.
 - Submission/attachment allows a short handoff (100 ms) so an immediate wait/result can reuse the display. Result download and final summary share that display.
+- Successful session steps release a transient terminal display; closing the session leaves one final summary. Failed steps retain their summaries. Notebook steps keep updating the same display ID.
 - A UI timer animates phase transitions between confirmed snapshots. Missing phases within an iteration are shown briefly; whole missed iterations are not replayed. Transition duration is approximately 120 ms per phase, capped at 600 ms. Federation reaches its confirmed contribution count before advancing.
 - Failure, cancellation and wait timeout bypass successful transition animation. Animation never changes execution state or causes new polling.
 - Jupyter reuses a display ID created for the handle. Notebook/plain renderers update on snapshots rather than terminal animation ticks. Passive rich representations use cached state.

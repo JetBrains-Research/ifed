@@ -519,6 +519,7 @@ class LocalSession:
     self._run: Any = None
     self._steps = Steps()
     self._iteration = 0
+    self._closed = False
     self._finalizer: Optional[weakref.finalize] = None
 
   @property
@@ -535,7 +536,7 @@ class LocalSession:
     """Start one iteration; None continues from the last successful state (initially init())."""
     return self._steps.start(lambda: self._execute_step(state))
 
-  @show_progress
+  @show_progress(summarize=False)
   def _execute_step(self, state):
     try:
       result = self._step(state)
@@ -569,18 +570,28 @@ class LocalSession:
 
   def close(self) -> None:
     """Wait for active work, then clean scratch files unless keep=True."""
+    self._close()
+
+  @show_progress
+  def _close(self, *, abort=False) -> None:
+    if self._closed:
+      return
     latest = self._steps.close()
     if latest is not None:
       wait([latest])
+      if not latest.cancelled() and latest.exception() is None:
+        self._progress.update("Session interrupted" if abort else "Completed",
+                              iteration=self._iteration, finished=True)
     if self._finalizer is not None:
       self._finalizer()
     self._run = None
+    self._closed = True
 
   def __enter__(self) -> "LocalSession":
     return self
 
-  def __exit__(self, *exc) -> None:
-    self.close()
+  def __exit__(self, exc_type, exc, traceback) -> None:
+    self._close(abort=exc_type is not None)
 
   def __repr__(self) -> str:
     return f"LocalSession(plan={self._plan.name!r}, iteration={self.iteration})"
@@ -722,6 +733,9 @@ def session(
   a state passed as ``step(state)``. ``step().result(timeout=...)`` limits the wait without
   cancelling the iteration. A remote session is a client-driven task
   (``iterationCount = 0``) and runs until ``close()`` ends it.
+
+  Normal close finishes an idle remote session after a successful last step. Exceptional
+  context exit, active work, or an unsuccessful latest step cancels the task instead.
 
   ``cancel_on_exit=False`` leaves remote work running after close; local close waits for work.
 

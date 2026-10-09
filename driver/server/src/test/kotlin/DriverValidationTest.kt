@@ -80,6 +80,9 @@ class DriverValidationTest {
         override suspend fun abortTask(taskId: String, force: Boolean): FederatedTaskStatus =
             FederatedTaskStatus(taskId = taskId, result = null, error = null, cancelled = true)
 
+        override suspend fun finishTask(taskId: String, afterIteration: Long): FederatedTaskStatus =
+            FederatedTaskStatus(taskId = taskId, result = null, error = null)
+
         override suspend fun getUploads(targets: List<String>): ArtifactUploadResponse =
             ArtifactUploadResponse(
                 storage = ArtifactStorageSpec.Fs(rootDir = java.nio.file.Path.of("/tmp")),
@@ -594,6 +597,57 @@ class DriverValidationTest {
             assertEquals("state", attached.currentState?.checksum)
             assertEquals(2L, attached.requestedIteration)
             assertEquals(1L, attached.completedIteration)
+        }
+    }
+
+    @Test
+    fun `finish route passes the expected iteration to the driver`() = runTest {
+        var finished: Pair<String, Long>? = null
+        val recordingDriver = object : DriverApi by stubDriver {
+            override suspend fun finishTask(taskId: String, afterIteration: Long): FederatedTaskStatus {
+                finished = taskId to afterIteration
+                return FederatedTaskStatus(taskId, null, null)
+            }
+        }
+        withDriver(recordingDriver) { baseUrl ->
+            val driver = org.jetbrains.ifed.driver.client.DriverClient(baseUrl)
+            assertEquals("session-id", driver.finishTask("session-id", 2L).taskId)
+            assertEquals("session-id" to 2L, finished)
+        }
+    }
+
+    @Test
+    fun `finish route rejects invalid cursor and maps conflicts`() = runTest {
+        val conflictDriver = object : DriverApi by stubDriver {
+            override suspend fun finishTask(taskId: String, afterIteration: Long): FederatedTaskStatus =
+                throw IterationConflictException("iteration running")
+        }
+        withDriver(conflictDriver) { baseUrl ->
+            for ((after, expected) in listOf(0L to HttpStatusCode.BadRequest, 1L to HttpStatusCode.Conflict)) {
+                val response = client.post("$baseUrl/driver/v1/tasks/session-id:finish") {
+                    contentType(ContentType.Application.Json)
+                    setBody(mapper.writeValueAsBytes(FinishRequest(after)))
+                }
+                assertEquals(expected, response.status)
+            }
+        }
+    }
+
+    @Test
+    fun `finish route maps missing workflows to 404`() = runTest {
+        val missingDriver = object : DriverApi by stubDriver {
+            override suspend fun finishTask(taskId: String, afterIteration: Long): FederatedTaskStatus =
+                throw io.temporal.client.WorkflowNotFoundException(
+                    io.temporal.api.common.v1.WorkflowExecution.newBuilder().setWorkflowId(taskId).build(),
+                    "FederatedTaskWorkflow", null,
+                )
+        }
+        withDriver(missingDriver) { baseUrl ->
+            val response = client.post("$baseUrl/driver/v1/tasks/missing:finish") {
+                contentType(ContentType.Application.Json)
+                setBody(mapper.writeValueAsBytes(FinishRequest(1L)))
+            }
+            assertEquals(HttpStatusCode.NotFound, response.status)
         }
     }
 }

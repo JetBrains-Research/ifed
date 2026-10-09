@@ -279,6 +279,26 @@ class DriverCore(
     )
   }
 
+  override suspend fun finishTask(taskId: String, afterIteration: Long): FederatedTaskStatus {
+    val stub = taskWorkflowStub(taskId)
+    val snapshot = withContext(Dispatchers.IO) { stub.getAttachment() }
+    if (snapshot.iterationCount != 0L || snapshot.completedIteration != afterIteration) {
+      throw IterationConflictException("Only a session at the expected completed iteration can be finished")
+    }
+    val status = getTaskStatus(taskId)
+    if (status.result != null) return status
+    if (status.isFinished()) throw IterationConflictException("The session has already ended without a result")
+    val accepted = try {
+      withContext(Dispatchers.IO) { stub.finishSession(afterIteration) }
+    } catch (e: Exception) {
+      val ended = getTaskStatus(taskId)
+      if (ended.result != null) return ended
+      throw e
+    }
+    if (!accepted) throw IterationConflictException("The session must be idle with a successful latest iteration")
+    return getTaskStatus(taskId)
+  }
+
   // Decided entirely before signalling, so the outcome never depends on signal/query ordering.
   override suspend fun createIteration(taskId: String, spec: FederatedIterationSpec): FederatedIterationStatus {
     val stub = taskWorkflowStub(taskId)
@@ -292,6 +312,11 @@ class DriverCore(
     val n = after + 1
     if (after < cursor.completedIteration) return sign(historyEntry(stub, taskId, n))
     if (cursor.requestedIteration > cursor.completedIteration) return sign(attached(cursor, n))
+    when (describe(taskId).workflowExecutionInfo.status) {
+      WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING,
+      WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_CONTINUED_AS_NEW -> Unit
+      else -> throw IterationConflictException("The task has already ended")
+    }
     withContext(Dispatchers.IO) { stub.requestIteration(spec) }
     val accepted = queryCursor(stub)
     if (accepted.requestedIteration != n) {

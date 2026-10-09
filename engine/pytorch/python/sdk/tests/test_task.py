@@ -565,6 +565,34 @@ def test_local_session_result_survives_close(fake_run):
   assert handle.result() == "state-1"
 
 
+def test_local_session_leaves_one_terminal_summary(fake_run, terminal, monkeypatch):
+  from rich.live import Live
+  summaries = []
+  stop = Live.stop
+  def record_stop(live):
+    summaries.append(live.transient)
+    stop(live)
+  monkeypatch.setattr(Live, "stop", record_stop)
+  _, _, store = fake_run
+  with session(_plan(), store) as handle:
+    handle.step().result()
+    handle.step().result()
+  handle.close()
+  assert summaries == [True, True, False]
+  assert handle._progress._last.message == "Completed"
+  assert handle._progress._last.iteration == 2
+
+
+def test_local_session_exceptional_exit_does_not_show_success(fake_run, notebook):
+  _, _, store = fake_run
+  with pytest.raises(RuntimeError, match="client failed"):
+    with session(_plan(), store) as handle:
+      handle.step().result()
+      raise RuntimeError("client failed")
+  assert "Session interrupted" in notebook.calls[-1][1]
+  assert ">Completed</span>" not in notebook.calls[-1][1]
+
+
 def test_local_session_keep_preserves_the_scratch_dir(fake_run):
   import shutil
 

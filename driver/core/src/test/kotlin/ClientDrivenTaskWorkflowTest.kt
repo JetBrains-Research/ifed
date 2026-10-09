@@ -3,12 +3,15 @@ package org.jetbrains.ifed.driver.core
 import io.mockk.verify
 import io.temporal.api.enums.v1.WorkflowExecutionStatus
 import io.temporal.client.WorkflowClient
+import io.temporal.client.WorkflowNotFoundException
 import io.temporal.client.WorkflowStub
 import io.temporal.failure.ApplicationFailure
 import io.temporal.testing.TestWorkflowEnvironment
 import io.temporal.testing.TestWorkflowExtension
+import io.temporal.testing.WorkflowReplayer
 import io.temporal.worker.Worker
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.common.types.AssignSeparationPolicy
@@ -17,6 +20,7 @@ import org.jetbrains.ifed.common.types.Requirements
 import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
 import org.jetbrains.ifed.driver.api.http.FederatedIterationSpec
 import org.jetbrains.ifed.driver.api.http.FederatedTaskResult
+import org.jetbrains.ifed.driver.api.http.IterationConflictException
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
 import org.jetbrains.ifed.driver.api.temporal.IterationCursor
@@ -27,9 +31,11 @@ import org.jetbrains.ifed.engine.api.common.ComputationEngine
 import org.jetbrains.ifed.population.Population
 import org.jetbrains.ifed.population.VersionRange
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.extension.RegisterExtension
@@ -1117,5 +1123,121 @@ class ClientDrivenTaskWorkflowTest {
         val snapshot = workflow.getAttachment()
         assertEquals(result.targetState, snapshot.currentState)
         assertEquals(1L, snapshot.completedIteration)
+    }
+
+    @Test
+    fun `finishing an idle successful session completes with its latest state`(
+        testEnv: TestWorkflowEnvironment, worker: Worker, workflow: FederatedTaskWorkflow,
+    ) = runTest {
+        mockFederatedIterationWorkflow(worker)
+        testEnv.start()
+        val future = WorkflowClient.execute<FederatedTaskResult> { workflow.execute(makeClientDrivenTask()) }
+        testEnv.sleep(Duration.ofSeconds(1))
+        assertFalse(workflow.finishSession(0L))
+        workflow.requestIteration(makeSpec(0, "initial.pt"))
+        assertEquals(1L, awaitCursor(testEnv, workflow) { it.completedIteration == 1L }.completedIteration)
+        val latest = workflow.getIterationCursor().latest!!.targetState
+        assertFalse(workflow.finishSession(0L))
+        assertTrue(workflow.finishSession(1L))
+        assertEquals(latest, future.get().targetState)
+        assertEquals(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED,
+            WorkflowStub.fromTyped(workflow).describe().workflowExecutionInfo.status)
+    }
+
+    @Test
+    fun `a new step winning the race rejects session completion`(
+        testEnv: TestWorkflowEnvironment, worker: Worker, workflow: FederatedTaskWorkflow,
+    ) = runTest {
+        registerIteration(worker) { iteration ->
+            if (iteration.iterationNumber == 2L) io.temporal.workflow.Workflow.sleep(Duration.ofHours(2))
+            FederatedIterationResult(ArtifactReference(iteration.targetState, "chk"))
+        }
+        testEnv.start()
+        WorkflowClient.start { workflow.execute(makeClientDrivenTask()) }
+        testEnv.sleep(Duration.ofSeconds(1))
+        workflow.requestIteration(makeSpec(0, "initial.pt"))
+        assertEquals(1L, awaitCursor(testEnv, workflow) { it.completedIteration == 1L }.completedIteration)
+        workflow.requestIteration(makeSpec(1, "second.pt"))
+        assertFalse(workflow.finishSession(1L))
+        assertEquals(2L, workflow.getIterationCursor().requestedIteration)
+        WorkflowStub.fromTyped(workflow).cancel()
+    }
+
+    @Test
+    fun `a failed latest iteration cannot finish but recovery can`(
+        testEnv: TestWorkflowEnvironment, worker: Worker, workflow: FederatedTaskWorkflow,
+    ) = runTest {
+        registerIteration(worker) { iteration ->
+            if (iteration.iterationNumber == 2L) throw ApplicationFailure.newFailure("bad round", "TestFailure")
+            FederatedIterationResult(ArtifactReference(iteration.targetState, "chk"))
+        }
+        testEnv.start()
+        val future = WorkflowClient.execute<FederatedTaskResult> { workflow.execute(makeClientDrivenTask()) }
+        testEnv.sleep(Duration.ofSeconds(1))
+        for (after in 0L..1L) {
+            workflow.requestIteration(makeSpec(after, "state.pt"))
+            assertEquals(after + 1, awaitCursor(testEnv, workflow) { it.completedIteration == after + 1 }.completedIteration)
+        }
+        assertFalse(workflow.finishSession(2L))
+        workflow.requestIteration(makeSpec(2L, "state.pt"))
+        assertEquals(3L, awaitCursor(testEnv, workflow) { it.completedIteration == 3L }.completedIteration)
+        assertTrue(workflow.finishSession(3L))
+        assertNotNull(future.get().targetState)
+    }
+
+    @Test
+    fun `cancelled latest iteration cannot finish a session`(
+        testEnv: TestWorkflowEnvironment, worker: Worker, workflow: FederatedTaskWorkflow,
+    ) = runTest {
+        registerSleepingIteration(worker)
+        testEnv.start()
+        WorkflowClient.start { workflow.execute(makeClientDrivenTask()) }
+        testEnv.sleep(Duration.ofSeconds(1))
+        workflow.requestIteration(makeSpec(0, "initial.pt"))
+        workflow.cancelIteration(1L)
+        assertEquals(1L, awaitCursor(testEnv, workflow) { it.completedIteration == 1L }.completedIteration)
+        assertFalse(workflow.finishSession(1L))
+        WorkflowStub.fromTyped(workflow).cancel()
+    }
+
+    @Test
+    fun `managed tasks reject session completion`(
+        testEnv: TestWorkflowEnvironment, worker: Worker, workflow: FederatedTaskWorkflow,
+    ) = runTest {
+        registerSleepingIteration(worker)
+        testEnv.start()
+        WorkflowClient.start { workflow.execute(makeManagedTask()) }
+        testEnv.sleep(Duration.ofSeconds(1))
+        assertFalse(workflow.finishSession(0L))
+        val taskId = WorkflowStub.fromTyped(workflow).execution!!.workflowId
+        DriverCore(testEnv.workflowClient, ArtifactStorageSpec.Fs(Path.of("/tmp"))).use { core ->
+            assertThrows(IterationConflictException::class.java) { runBlocking { core.finishTask(taskId, 0L) } }
+        }
+        WorkflowStub.fromTyped(workflow).cancel()
+    }
+
+    @Test
+    fun `driver completion is idempotent and rejects subsequent steps`(
+        testEnv: TestWorkflowEnvironment, worker: Worker, workflow: FederatedTaskWorkflow,
+    ) = runTest {
+        mockFederatedIterationWorkflow(worker)
+        testEnv.start()
+        val future = WorkflowClient.execute<FederatedTaskResult> { workflow.execute(makeClientDrivenTask()) }
+        testEnv.sleep(Duration.ofSeconds(1))
+        workflow.requestIteration(makeSpec(0, "initial.pt"))
+        assertEquals(1L, awaitCursor(testEnv, workflow) { it.completedIteration == 1L }.completedIteration)
+        val taskId = WorkflowStub.fromTyped(workflow).execution!!.workflowId
+        WorkflowReplayer.replayWorkflowExecution(testEnv.workflowClient.fetchHistory(taskId), FederatedTaskWorkflowImpl::class.java)
+        DriverCore(testEnv.workflowClient, ArtifactStorageSpec.Fs(Path.of("/tmp"))).use { core ->
+            assertThrows(IterationConflictException::class.java) { runBlocking { core.finishTask(taskId, 2L) } }
+            core.finishTask(taskId, 1L)
+            future.get()
+            val status = core.finishTask(taskId, 1L)
+            assertFalse(status.cancelled)
+            assertNull(status.error)
+            assertEquals(status.iteration!!.targetState, status.result!!.targetState)
+            assertThrows(IterationConflictException::class.java) { runBlocking { core.createIteration(taskId, makeSpec(1L, "second.pt")) } }
+            assertThrows(WorkflowNotFoundException::class.java) { runBlocking { core.finishTask("missing-session", 1L) } }
+        }
     }
 }
