@@ -555,82 +555,57 @@ class _Bar:
     yield bar
 
 
-class _Header:
-  def __init__(self, title, details, status, *, compact_status=None, prefix=None, style=""):
-    from rich.text import Text
-
-    self.title, self.details, self.status = title, details, status
-    self.compact_status = compact_status if compact_status is not None else status
-    self.prefix = prefix if prefix is not None else Text()
-    self.style = style
-
-  @property
-  def plain(self):
-    return self.prefix.plain + self.title.plain + self.details.plain + self.status.plain
+class _PhaseHeader:
+  def __init__(self, header, phases):
+    self.header, self.phases = header, phases
 
   def __rich_console__(self, console, options):
-    from rich.text import Text
-
-    width = options.max_width
-    status = self.status
-    if self.prefix.cell_len + min(self.title.cell_len, 12) + self.details.cell_len + status.cell_len > width:
-      status = self.compact_status
-    title_width = width - self.prefix.cell_len - self.details.cell_len - status.cell_len
-    line = Text(style=self.style, no_wrap=True, overflow="ellipsis")
-    line.append(self.prefix)
-    if title_width > 0:
-      title = self.title.copy()
-      title.truncate(title_width, overflow="ellipsis")
-      line.append(title)
-      line.append(self.details)
-      line.append(status)
+    if self.header.cell_len + 3 + self.phases.cell_len <= options.max_width:
+      line = self.header.copy()
+      line.append(" · ", style="dim")
+      line.append(self.phases)
+      yield line
     else:
-      line.append(status[3:])
-    yield line
+      yield self.header
+      yield self.phases
 
 
 def _terminal_view(snapshot, elapsed, finished):
   from rich.console import Group
-  from rich.constrain import Constrain
   from rich.progress_bar import ProgressBar
   from rich.text import Text
 
   message = _PHASES.get(snapshot.message, snapshot.message)
   succeeded = finished and snapshot.message in _SUCCEEDED
   percentage = 100 if succeeded and snapshot.total else snapshot.percentage
-  prefix = Text("• ", style="dark_orange") if finished and not succeeded else None
-  title = Text(snapshot.title, style="bold")
+  header = Text(style="white" if succeeded else "dark_orange" if finished else "")
+  if finished and not succeeded:
+    header.append("• ", style="dark_orange")
+  header.append(snapshot.title, style="bold")
   detail_style = "dim" if finished and not succeeded else "white"
-  details = Text(f" · {int(elapsed)}s", style=detail_style)
+  header.append(f" · {int(elapsed)}s", style=detail_style)
   if percentage is not None:
-    details.append(f" · {percentage}%", style=detail_style)
+    header.append(f" · {percentage}%", style=detail_style)
   if snapshot.iteration is not None:
-    details.append(f" · Iteration {snapshot.iteration}" + (f"/{snapshot.total}" if snapshot.total else ""),
-                   style="dim" if finished and not succeeded else "")
-  status = Text()
-  compact_status = None
+    header.append(f" · Iteration {snapshot.iteration}" + (f"/{snapshot.total}" if snapshot.total else ""),
+                  style="dim" if finished and not succeeded else "")
   if succeeded:
-    status.append(" · ")
-    status.append("Completed", style="bold dark_orange")
-  else:
-    status.append(" · ", style="dim")
+    header.append(" · ")
+    header.append("Completed", style="bold dark_orange")
+  phases = Text()
   if not succeeded and snapshot.message in _PHASES:
     for index, (phase, label) in enumerate(_PHASES.items()):
       if index:
-        status.append(" · ", style="dim")
+        phases.append(" · ", style="dim")
       if phase == "Federate" and snapshot.expected is not None and snapshot.expected > 0:
         received = snapshot.received or 0
         label += f" ({received}/{snapshot.expected})"
       style = "bold dark_orange" if snapshot.message == phase else "dim"
-      status.append(label, style=style)
-      if snapshot.message == phase:
-        compact_status = Text(" · ", style="dim")
-        compact_status.append(label, style=style)
+      phases.append(label, style=style)
   elif not succeeded:
-    status.append(message, style="bold dark_orange")
-  header = _Header(title, details, status, compact_status=compact_status, prefix=prefix,
-                   style="white" if succeeded else "dark_orange" if finished else "")
-  rows = [header]
+    header.append(" · ", style="dim")
+    header.append(message, style="bold dark_orange")
+  rows = [_PhaseHeader(header, phases) if phases else header]
   if not finished:
     expected = snapshot.expected
     received = snapshot.received or 0
@@ -657,7 +632,7 @@ def _terminal_view(snapshot, elapsed, finished):
       row = Text(f"{label}: {category}: {count}", style=color)
       row.stylize("bold", 0, len(label))
       rows.append(row)
-  return Constrain(Group(*rows), width=100)
+  return Group(*rows)
 
 
 def _web_url(url):

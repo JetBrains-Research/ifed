@@ -117,7 +117,7 @@ def test_notebook_warning_categories_are_escaped():
 def test_terminal_warning_rows_are_yellow_and_below_task_link(finished):
   snapshot = _Snapshot("Task", "Completed" if finished else "Federate", task_id="task-123",
                        warnings=(("ENGINE_CRASH", 1), ("NETWORK", 2)))
-  rows = list(_terminal_view(snapshot, 3, finished).renderable.renderables)
+  rows = list(_terminal_view(snapshot, 3, finished).renderables)
   assert rows[-3].plain == "Task task-123"
   assert [(row.plain, row.style) for row in rows[-2:]] == [
     ("Warning: ENGINE_CRASH: 1", "yellow"), ("Warning: NETWORK: 2", "yellow")]
@@ -368,68 +368,70 @@ def test_rich_layout_fits_terminal_width_and_does_not_parse_task_markup(width):
                        "javascript:alert(1)", None, "task-123")
   console.print(_terminal_view(snapshot, 4, False))
   rendered = stream.getvalue()
-  assert all(len(line) <= min(width, 100) for line in rendered.splitlines())
-  assert len(next(line for line in rendered.splitlines() if "━" in line)) == min(width, 100)
-  if width >= 80:
-    assert '[red]' in rendered
+  assert all(len(line) <= width for line in rendered.splitlines())
+  assert len(next(line for line in rendered.splitlines() if "━" in line)) == width
+  assert '[red]' in rendered
   assert 'javascript' not in rendered
   assert '%' not in rendered
 
 
-@pytest.mark.parametrize("width", [24, 40, 80, 100, 140])
+@pytest.mark.parametrize("width", [80, 100, 107, 140])
 @pytest.mark.parametrize("phase", ["Prepare", "Federate", "Aggregate", "Finalize"])
-@pytest.mark.parametrize("title", ["BertForSequenceClassification", "模型" + "界" * 50])
-def test_long_model_name_keeps_terminal_phases_on_one_line(width, phase, title):
+def test_long_model_name_moves_all_phases_to_their_own_row_only_when_needed(width, phase):
+  from rich.console import Console
+
+  stream = io.StringIO()
+  console = Console(file=stream, width=width, color_system=None)
+  snapshot = _Snapshot("BertForSequenceClassification", phase, 1,
+                       received=0, expected=1, task_id="task-123")
+  console.print(_terminal_view(snapshot, 12, False))
+  lines = stream.getvalue().splitlines()
+  heading = "BertForSequenceClassification · 12s · Iteration 1"
+  phases = "Preparing · Federating (0/1) · Aggregating · Finalizing"
+  if width >= 107:
+    assert lines[0] == heading + " · " + phases
+    assert len(lines) == 3
+  else:
+    assert lines[:2] == [heading, phases]
+    assert len(lines) == 4
+  assert lines[-1] == "Task task-123"
+  assert "…" not in stream.getvalue()
+  assert len(lines[-2]) == width
+
+
+def test_phase_layout_adapts_to_resizing_without_hiding_the_model_or_phases():
+  from rich.console import Console
+
+  stream = io.StringIO()
+  console = Console(file=stream, width=140, color_system=None)
+  snapshot = _Snapshot("BertForSequenceClassification", "Federate", 1, received=0, expected=1)
+  view = _terminal_view(snapshot, 12, False)
+  console.print(view)
+  wide_header = stream.getvalue().splitlines()[0]
+  for width in (80, 140):
+    stream.seek(0)
+    stream.truncate()
+    console.width = width
+    console.print(view)
+    lines = stream.getvalue().splitlines()
+    assert " · ".join(lines[:-1]) == wide_header
+    assert len(lines) == (3 if width == 80 else 2)
+
+
+@pytest.mark.parametrize("title", ["BertForSequenceClassification" * 5, "模型" + "界" * 50])
+def test_model_names_wider_than_the_terminal_remain_visible_above_the_phases(title):
   from rich.cells import cell_len
   from rich.console import Console
 
   stream = io.StringIO()
-  console = Console(file=stream, width=width, color_system=None)
-  snapshot = _Snapshot(title, phase, 1, received=0, expected=1, task_id="task-123")
+  console = Console(file=stream, width=80, color_system=None)
+  snapshot = _Snapshot(title, "Prepare", 1, received=0, expected=1)
   console.print(_terminal_view(snapshot, 12, False))
   lines = stream.getvalue().splitlines()
-  assert len(lines) == 3
-  assert all(cell_len(line) <= min(width, 100) for line in lines)
-  assert _progress._PHASES[phase] in lines[0]
-  assert lines[2] == "Task task-123"
-  if width >= 100:
-    assert "…" in lines[0]
-    assert "Preparing · Federating (0/1) · Aggregating · Finalizing" in lines[0]
-  else:
-    assert sum(label in lines[0] for label in _progress._PHASES.values()) == 1
-
-
-def test_terminal_header_adapts_when_terminal_is_resized():
-  from rich.console import Console
-
-  stream = io.StringIO()
-  console = Console(file=stream, width=100, color_system=None)
-  view = _terminal_view(_Snapshot("BertForSequenceClassification", "Federate", 1,
-                                  received=0, expected=1), 12, False)
-  console.print(view)
-  assert "Finalizing" in stream.getvalue().splitlines()[0]
-  stream.seek(0)
-  stream.truncate()
-  console.width = 40
-  console.print(view)
-  assert len(stream.getvalue().splitlines()) == 2
-  assert "Federating (0/1)" in stream.getvalue().splitlines()[0]
-  assert "Finalizing" not in stream.getvalue()
-
-
-@pytest.mark.parametrize("width", [24, 40, 80, 100])
-@pytest.mark.parametrize("message", ["Completed", "Cancelled"])
-def test_long_model_name_keeps_terminal_summary_on_one_line(width, message):
-  from rich.console import Console
-
-  stream = io.StringIO()
-  console = Console(file=stream, width=width, color_system=None)
-  snapshot = _Snapshot("BertForSequenceClassification" * 5, message, 2, 2, task_id="task-123")
-  console.print(_terminal_view(snapshot, 17, True))
-  lines = stream.getvalue().splitlines()
-  assert len(lines) == 2
-  assert message in lines[0]
-  assert lines[1] == "Task task-123"
+  assert title in "".join(lines[:-2])
+  assert lines[-2] == "Preparing · Federating (0/1) · Aggregating · Finalizing"
+  assert all(cell_len(line) <= 80 for line in lines)
+  assert "…" not in stream.getvalue()
 
 
 @pytest.mark.parametrize("message,expected", [("Prepare", None), ("Federate", 0), ("Federate", 2)])
@@ -488,11 +490,11 @@ def test_phase_header_continuous_bar_and_task_link():
   assert "StatsMapper · 44s · 88% · Iteration 9/10 · Preparing · Federating (10/10) · Aggregating · Finalizing" in plain
   bar_line = next(line for line in plain.splitlines() if "━" in line)
   assert set(bar_line) == {"━"}
-  assert len(bar_line) == 100
-  header = next(iter(view.renderable.renderables))
-  assert header.plain.startswith("StatsMapper · 44s · 88% · Iteration 9/10")
-  assert any(segment.text == "Aggregating" and segment.style.bold
-             and segment.style.color.name == "dark_orange" for segment in segments if segment.style)
+  assert len(bar_line) == 140
+  header = next(iter(view.renderables))
+  assert header.header.plain == "StatsMapper · 44s · 88% · Iteration 9/10"
+  active = next(span for span in header.phases.spans if span.style == "bold dark_orange")
+  assert header.phases.plain[active.start:active.end] == "Aggregating"
   assert any(segment.text == "Task task-123" and segment.style.link == "https://example.test/task"
              for segment in segments if segment.style)
   assert "Workflow" not in plain
@@ -677,7 +679,7 @@ def test_final_summary_uses_elapsed_time_after_animation(terminal, monkeypatch):
 
 def test_completed_header_keeps_live_field_order_without_phases():
   snapshot = _Snapshot("StatsMapper", "Completed", 10, 10, 2, 2)
-  header = next(iter(_terminal_view(snapshot, 48, True).renderable.renderables))
+  header = next(iter(_terminal_view(snapshot, 48, True).renderables))
   assert header.plain == "StatsMapper · 48s · 100% · Iteration 10/10 · Completed"
 
 
@@ -734,10 +736,10 @@ def test_success_keeps_live_bar_until_operation_finishes(terminal):
   with view.operation():
     view.update("Computation completed", iteration=1, total=1, finished=True)
     frame = view._renderer._frame()
-    assert len(list(frame.renderable.renderables)) == 2
-    assert "✓" not in next(iter(frame.renderable.renderables)).plain
+    assert len(list(frame.renderables)) == 2
+    assert "✓" not in next(iter(frame.renderables)).plain
     view.update("Downloading result")
-    assert len(list(view._renderer._frame().renderable.renderables)) == 2
+    assert len(list(view._renderer._frame().renderables)) == 2
     view.update("Completed", finished=True)
 
 
