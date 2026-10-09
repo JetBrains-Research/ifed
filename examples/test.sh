@@ -83,7 +83,9 @@ TOOL_BASE_URL="https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool"
 ORIG_PATH="$PATH"
 ORIG_UV_INDEX="${UV_INDEX:-}"
 ORIG_UV_OVERRIDE="${UV_OVERRIDE:-}"
-LOCAL_UV_INDEX="https://download.pytorch.org/whl/cpu https://pypi.org/simple"
+PYTORCH_CPU_INDEX="https://download.pytorch.org/whl/cpu"
+PYPI_INDEX="https://pypi.org/simple"
+LOCAL_UV_INDEX="$PYTORCH_CPU_INDEX $PYPI_INDEX"
 LOCAL_TREE_READY=false
 declare -A CHANNEL_DIR=() CHANNEL_VER=()
 
@@ -193,7 +195,7 @@ activate_mode() {
     python3 "$REPO_ROOT/script/ci/candidate-wheels.py" "$IFED_CANDIDATE_WHEELS" > "$IFED_CANDIDATE_WHEELS/overrides.txt" || return 1
     export UV_OVERRIDE="$IFED_CANDIDATE_WHEELS/overrides.txt"
     export UV_FIND_LINKS="$IFED_CANDIDATE_WHEELS"
-    export UV_INDEX="$LOCAL_UV_INDEX https://packages.jetbrains.team/pypi/p/fed/python/simple/"
+    export UV_INDEX="$PYTORCH_CPU_INDEX https://packages.jetbrains.team/pypi/p/fed/python/simple/ $PYPI_INDEX"
     prepare_published_cli stgn || return 1
     PATH="${CHANNEL_DIR[stgn]}:$PATH"
     printf "  ifed: staging CLI, candidate SDK wheels\n"
