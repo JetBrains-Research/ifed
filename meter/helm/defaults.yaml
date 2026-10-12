@@ -1,5 +1,5 @@
 image:
-  repository: europe-west4-docker.pkg.dev/jetbrains-fed-compute/ifed/meter
+  repository: ifed/meter
   tag: ""
 metrics:
   enabled: false

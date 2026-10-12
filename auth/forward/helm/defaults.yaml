@@ -1,5 +1,5 @@
 image:
-  repository: europe-west4-docker.pkg.dev/jetbrains-fed-compute/ifed/oauth-forward
+  repository: ifed/oauth-forward
   tag: ""
 replicas: 1
 resources:

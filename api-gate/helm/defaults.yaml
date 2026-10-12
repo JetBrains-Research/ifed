@@ -1,5 +1,5 @@
 image:
-  repository: europe-west4-docker.pkg.dev/jetbrains-fed-compute/ifed/api-gate
+  repository: ifed/api-gate
   tag: ""
 
 # NEG name used for the GKE load-balancer integration. Must match what the

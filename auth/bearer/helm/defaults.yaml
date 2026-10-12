@@ -1,5 +1,5 @@
 image:
-  repository: europe-west4-docker.pkg.dev/jetbrains-fed-compute/ifed/oauth-bearer
+  repository: ifed/oauth-bearer
   tag: ""
 replicas: 1
 resources:
