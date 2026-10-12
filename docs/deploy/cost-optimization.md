@@ -122,11 +122,11 @@ gcloud run services update jbr-fed-backend \
   --min=0 --min-instances=0
 ```
 
-Revision `jbr-fed-backend-00009-qf8` became Ready at **14:19:53 UTC on 12 October** and receives 100% of traffic. Both minimum-instance settings are zero. Authenticated `/v1/health:alive` and `/v1/health:ready` checks returned HTTP 200. The deployed image digest, CPU billing mode, resources, environment, service identity and traffic allocation were preserved. A before/after snapshot confirmed the active `fedback` service is unchanged. Cloud Run may retain idle instances temporarily after deployment or requests; health probes briefly consume capacity, and subsequent instance-count and billable-time telemetry must confirm the settled saving.
+Revision `jbr-fed-backend-00009-qf8` became Ready at **14:19:53 UTC on 12 October** and receives 100% of traffic. Both minimum-instance settings are zero. Authenticated `/v1/health:alive` and `/v1/health:ready` checks returned HTTP 200. The deployed image digest, CPU billing mode, resources, environment, service identity and traffic allocation were preserved. A before/after snapshot confirmed the active `fedback` service is unchanged. Deployment and health probes briefly consumed capacity; the settled idle shutdown was subsequently verified below.
 
 The owning configuration is `terraform/main.tf` in [JetBrains Research federated compute](https://github.com/JetBrains-Research/federated-compute), checked out locally as the sibling `jetbrains-federated` repository. Both minima are now zero there, with `cpu_idle = false` explicitly preserving instance-based CPU billing. `terraform validate` passed using a private copy initialized without the remote backend. The selected account cannot read that repository's `jbr-fed-terraform` state bucket, so a state-backed Terraform plan remains unavailable; deployment used the Cloud Run API. Roll back by restoring both minima to one in the service and owning source; [Operations](operations.md#retired-cloud-run-backend) has the command.
 
-The **14:22 UTC** Monitoring sample shows zero instances and zero billable time for the previous revision. The new revision still has one instance following deployment and the health probes; its eventual idle shutdown has not yet been observed. Scale-to-zero configuration is deployed; confirm settled telemetry before recording realized savings.
+The **14:38 UTC** Monitoring sample confirms zero active instances, zero idle instances and zero billable instance time for the new revision. The previous revision had already reached zero instances and billable time at 14:21 UTC. The last successful health request was at 14:21:02 UTC; the new revision's final partial billing interval ended at 14:37 UTC, followed by a complete zero-billing interval. Idle shutdown is now verified. Monthly savings remain a public-price estimate until reconciled against actual billing; future requests can briefly start billable capacity again.
 
 ## Rollout and remaining optimization phases
 
@@ -136,7 +136,7 @@ The **14:22 UTC** Monitoring sample shows zero instances and zero billable time 
 | 2 | Retire 1,300 GiB of old SSDs and three unused IPv4 reservations | USD 265 | Ownership, external dependencies and required data preservation confirmed |
 | 3 | Staging autoscaling three to eight, applied | Up to USD 642 | Three nodes; ten concurrent training tasks and drain/recovery tests passed |
 | 4 | Production reduced to three nodes; autoscaling three to six, applied | Up to USD 771 | Five- and ten-task capacity tests passed; PDB-respecting drains, settled VMs/disks and final task verified |
-| 5 | Retired `jbr-fed-backend` minimums set to zero, applied | USD 107 | Retirement confirmed; revision ready; health checks passed; image and runtime settings preserved |
+| 5 | Retired `jbr-fed-backend` minimums set to zero, applied | USD 107 | Retirement confirmed; health checks passed; zero instances and zero idle billable time verified |
 | 6 | Selective Temporal SQL auditing, applied | USD 80–120 target | Retained audit classes verified; complete post-change ingestion days still needed |
 | 7 | Six remaining node boot disks to 100 GiB `pd-balanced` | USD 102 additional | Replacement pools; adequate image-cache space and training I/O |
 | 8 | Reduce duplicate managed cAdvisor and kubelet metrics | Remeasure after node reductions | Required dashboards and alerts retain coverage |
