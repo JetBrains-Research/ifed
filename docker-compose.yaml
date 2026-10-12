@@ -62,6 +62,8 @@ services:
       dockerfile: Dockerfile
     env_file:
       - auth/bearer/config.docker.env
+      - path: auth/bearer/.private/config.docker.env
+        required: false
   executor:
     networks:
       - local

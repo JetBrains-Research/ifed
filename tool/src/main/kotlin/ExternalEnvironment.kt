@@ -12,7 +12,7 @@ class ExternalEnvironment(
     private val log = LoggerFactory.getLogger(ExternalEnvironment::class.java)
   }
 
-  override val driver: DriverApi = AuthenticatingDriver(DriverClient(driverAddr))
+  override val driver: DriverApi = AuthenticatingDriver(DriverClient(driverAddr), driverAddr)
 
   override val name = driverAddr
 

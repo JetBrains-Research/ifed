@@ -17,3 +17,5 @@ env:
 sessionSigningSecret:
   name: oauth-apikey-session
   key: IFED_SESSION_SIGNING_KEY
+loginConfigSecret:
+  name: oauth-apikey-login

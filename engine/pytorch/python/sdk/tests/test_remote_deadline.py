@@ -141,7 +141,7 @@ def test_poll_sleep_uses_remaining_budget_and_task_can_be_waited_again(tmp_path)
 @pytest.fixture
 def auth_cache(monkeypatch, tmp_path):
   path = tmp_path / "credentials.json"
-  monkeypatch.setattr(_auth, "credentials_path", lambda: str(path))
+  monkeypatch.setattr(_auth, "credentials_path", lambda server: str(path))
   return path
 
 
@@ -162,7 +162,7 @@ def test_wait_deadline_bounds_token_refresh_without_replacing_cached_credentials
 ):
   cached = {"client_id": "client", "client_secret": "secret", "id_token": "expired", "access_token": "old", "refresh_token": "refresh",
             "expiry": "2000-01-01T00:00:00Z"}
-  _auth.save(cached)
+  _auth.save(cached, "https://server.example")
 
   def respond(handler, stopped):
     if handler.path == "/token":
@@ -187,7 +187,7 @@ def test_authentication_time_reduces_the_next_status_request_budget(monkeypatch,
     timeouts.append(timeout)
     return original(request, timeout, **kwargs)
 
-  def bearer(*, rejected, deadline):
+  def bearer(*, server, rejected, deadline):
     clock["now"] += 0.4
     return "token"
 

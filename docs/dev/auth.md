@@ -37,9 +37,11 @@ IFED uses three Traefik forwardAuth services: two for human-facing routes and on
 - Use case: CLI/API access via JWT tokens.
 - Flow: validates `Authorization: Bearer <token>` against Google OIDC.
 - Protected routes: `/driver/*`.
-- [`ifed login`](../cli/login.md) always starts a fresh device login and saves credentials to `~/.ifed/credentials.json`, shared with the Python SDK.
+- [`ifed login --server <URL>`](../cli/login.md) fetches that server's public device-flow client settings from `/.well-known/ifed-login` and saves credentials in a server-specific file shared with the Python SDK.
 - The CLI also initiates the device flow lazily — only when a 401 is returned. Tokens are cached locally; users see a one-time browser prompt.
-- The Python SDK never starts device login. It reuses/refreshes the CLI cache, including its `client_id` and `client_secret`; otherwise it raises an error with [setup instructions](../tasks/pytorch/running.md#select-remote-agents).
+- The Python SDK never starts device login. It reuses/refreshes the matching server's CLI cache, including its `client_id` and `client_secret`; otherwise it raises an error with [setup instructions](../tasks/pytorch/running.md#select-remote-agents).
+
+The gateway exposes the discovery path without bearer authentication. `auth/apikey` serves it only when `IFED_LOGIN_CLIENT_ID` and `IFED_LOGIN_CLIENT_SECRET` are both configured. These values must identify a dedicated installed-app device-flow client, and the bearer validator must accept that client ID as its audience. Do not use the confidential browser OAuth client here. In Kubernetes, `loginConfigSecret` points to an optional Secret with those two environment keys; private deployment configuration must provision it before new CLI logins are enabled. Without the Secret, the endpoint returns 404 and existing sessions continue to work.
 
 ## Agent auth (agent → assigner)
 

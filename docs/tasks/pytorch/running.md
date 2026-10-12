@@ -19,7 +19,7 @@ uv run python plan.py
 Sign in once from a terminal:
 
 ```bash
-ifed login
+ifed login --server stgn
 ```
 
 The SDK uses the saved credentials and refreshes them automatically. It never opens an interactive login prompt. See [login](../../cli/login.md) for account and CI setup.

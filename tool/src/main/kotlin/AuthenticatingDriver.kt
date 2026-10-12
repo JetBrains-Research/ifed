@@ -12,7 +12,8 @@ import org.jetbrains.ifed.driver.client.DriverClient
 import org.jetbrains.ifed.driver.client.DriverClientException
 
 class AuthenticatingDriver(
-  private val client: DriverClient
+  private val client: DriverClient,
+  private val serverUrl: String,
 ) : DriverApi {
 
   override suspend fun createTask(task: FederatedTask, idempotencyKey: String?): FederatedTaskStatus {
@@ -62,12 +63,12 @@ class AuthenticatingDriver(
       action(client)
     } catch (e: DriverClientException) {
       if (e.status != HttpStatusCode.Unauthorized) throw e
-      client.token = Authenticator.getCredentials().idToken
+      client.token = Authenticator.getCredentials(serverUrl).idToken
       try {
         action(client)
       } catch (e2: DriverClientException) {
         if (e2.status != HttpStatusCode.Unauthorized) throw e2
-        client.token = Authenticator.forceReauthenticate().idToken
+        client.token = Authenticator.forceReauthenticate(serverUrl).idToken
         action(client)
       }
     }

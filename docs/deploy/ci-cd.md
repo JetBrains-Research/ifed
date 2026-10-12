@@ -505,16 +505,18 @@ the full 18 could spend three hours and the job would be killed mid-list, with n
 return, `examples/test.sh` stops, records the rest as `ERROR` and prints the summary, so the stage
 fails with the reason visible however long the list grows.
 
-The suite submits remote tasks, so the runner needs a CLI login. The CLI has one credential path —
-Google's device OAuth flow, cached in `~/.ifed/credentials.json` — and `auth/bearer` accepts only
-`@jetbrains.com` Google identities, so the CD service account's id token is rejected and a runner
-has no browser to answer a device code with. `verify-stgn` and `verify-prod` therefore write
-`IFED_CI_CREDENTIALS` to that file before the suite and delete it after; the CLI refreshes the
-token itself, as does the Python SDK. Without the secret, Python SDK submissions fail
-immediately with authentication setup instructions; CLI submissions may block on a device
-code until `examples/test.sh` times them out. The credentials JSON must include `client_id`
-and `client_secret` alongside the tokens; replace older `IFED_CI_CREDENTIALS` secrets with
-the complete file saved by a fresh `ifed login`.
+The suite submits remote tasks, so the runner needs a CLI login. The CLI stores
+Google device OAuth credentials in a file keyed by server URL under
+`~/.ifed/credentials/`. `auth/bearer` accepts only `@jetbrains.com` Google identities,
+so the CD service account's id token is rejected and a runner has no browser to
+answer a device code with. `verify-stgn` and `verify-prod` therefore write
+`IFED_CI_CREDENTIALS` to the matching server's file before the suite and delete it
+after; the CLI refreshes the token itself, as does the Python SDK. Without the
+secret, Python SDK submissions fail immediately with authentication setup
+instructions; CLI submissions may block on a device code until `examples/test.sh`
+times them out. The credentials JSON must include `client_id` and `client_secret`
+alongside the tokens; replace older `IFED_CI_CREDENTIALS` secrets with the complete
+file saved by a fresh `ifed login --server <URL>`.
 
 ## Rolling out the CD changes
 

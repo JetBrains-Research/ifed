@@ -2,23 +2,26 @@ package org.jetbrains.ifed.tool
 
 import kotlinx.coroutines.time.delay
 import java.io.File
+import java.net.URI
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.time.Duration
 import java.time.Instant
 
 object Authenticator {
-  // OAuth credentials for Google Device Flow.
-  // These are "installed application" credentials which Google considers semi-public.
-  // The client_secret for installed apps is not truly secret - it identifies the app but doesn't protect it.
-  // Security comes from user consent in the browser and token storage on the device.
-  // See: https://developers.google.com/identity/protocols/oauth2/limited-input-device
-  private const val GOOGLE_CLIENT_ID = "291466669625-n7tsou4n40g5leqri9krc8av2d6oqhg3.apps.googleusercontent.com"
-  private const val GOOGLE_CLIENT_SECRET = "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"
+  internal fun credentialsFile(serverUrl: String): File {
+    val uri = URI.create(serverUrl.trimEnd('/'))
+    require(uri.scheme in setOf("http", "https") && uri.host != null && uri.userInfo == null &&
+      uri.query == null && uri.fragment == null) { "Invalid server URL: $serverUrl" }
+    val digest = MessageDigest.getInstance("SHA-256")
+      .digest(uri.toString().toByteArray(StandardCharsets.UTF_8))
+      .joinToString("") { "%02x".format(it) }
+    return File(System.getProperty("user.home"), ".ifed/credentials/$digest.json")
+  }
 
-  private val credentialsFile = File(System.getProperty("user.home"), ".ifed/credentials.json")
-  private val auth by lazy { AuthClient(GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET) }
-
-  suspend fun getCredentials(): Credentials {
-    val existing = Credentials.load(credentialsFile)
+  suspend fun getCredentials(serverUrl: String): Credentials {
+    val file = credentialsFile(serverUrl)
+    val existing = Credentials.load(file)
     if (existing != null) {
       if (!existing.isExpired()) {
         return existing
@@ -28,31 +31,38 @@ object Authenticator {
         val refreshed = AuthClient(existing.clientId, existing.clientSecret).use {
           it.refresh(existing.refreshToken, existing.idToken)
         }
-        refreshed.save(credentialsFile)
+        refreshed.save(file)
         return refreshed
       }
     }
 
-    return authenticate()
+    return authenticate(serverUrl)
   }
 
-  suspend fun forceReauthenticate(): Credentials {
-    return authenticate()
+  suspend fun forceReauthenticate(serverUrl: String): Credentials {
+    return authenticate(serverUrl)
   }
 
-  private suspend fun authenticate(): Credentials {
+  private suspend fun authenticate(serverUrl: String): Credentials {
+    val config = LoginDiscoveryClient().use { it.fetch(serverUrl) }
+    val credentials = AuthClient(config.clientId, config.clientSecret).use { auth ->
+      authenticateWith(auth)
+    }
+    credentials.save(credentialsFile(serverUrl))
+    println("Authentication successful!")
+    return credentials
+  }
+
+  private suspend fun authenticateWith(auth: AuthClient): Credentials {
     val deviceCodeResponse = auth.getDeviceCode()
     println()
     println("Authentication required, visit: ${deviceCodeResponse.verificationUrl}")
     println("And enter code: ${deviceCodeResponse.userCode}")
     println()
-    val credentials = pollForTokens(deviceCodeResponse)
-    credentials.save(credentialsFile)
-    println("Authentication successful!")
-    return credentials
+    return pollForTokens(auth, deviceCodeResponse)
   }
 
-  private suspend fun pollForTokens(deviceCodeResponse: DeviceCodeResponse): Credentials {
+  private suspend fun pollForTokens(auth: AuthClient, deviceCodeResponse: DeviceCodeResponse): Credentials {
     val expiresAt = Instant.now().plusSeconds(deviceCodeResponse.expiresIn)
     val interval = Duration.ofSeconds(deviceCodeResponse.interval)
     print("Waiting for authentication")

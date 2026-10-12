@@ -64,7 +64,7 @@ IFED_DEV_MODE=1 java -jar tool/build/libs/tool-*-all.jar \
   task run examples/kotlin-counter --server docker
 ```
 
-On first use through the gateway, the tool gets a 401 from the bearer middleware, triggers Google device flow (one-time browser prompt to sign in with your JetBrains account), caches the token to `~/.ifed/credentials.json`, and retries. Subsequent runs reuse the cached token.
+On first use through the gateway, the tool gets a 401 from the bearer middleware, discovers the local server's device-flow settings, prompts for Google sign-in, caches the token for that server, and retries. Configure the discovery settings below before testing fresh login through the gateway.
 
 ## Auth in Docker
 
@@ -72,7 +72,7 @@ The API gateway (Traefik on port 15080) enforces auth on protected routes. Three
 
 | Middleware | Routes | Mechanism | Status in Docker |
 |---|---|---|---|
-| `auth-bearer` | `/driver/*`, `/executor/*` | Google OIDC JWT validation | works out of the box |
+| `auth-bearer` | `/driver/*`, `/executor/*` | Google OIDC JWT validation | needs a client ID matching the discovered device-flow client |
 | `auth-forward` | `/temporal/*` | Browser OAuth (cookie session) | needs Google OAuth client credentials in `auth/forward/.private/config.docker.env` |
 | `auth-apikey` | `/assigner/v2/log:ingest` | GCP API key lookup | needs `GOOGLE_APPLICATION_CREDENTIALS` |
 | `auth-agent` | `/assigner/v2/*` (except `log:ingest`) | JB JWT first, GCP API key fallback | needs test keys (see below) |
@@ -81,7 +81,14 @@ By default the agent-hive connects directly to `http://assigner:8000`, bypassing
 
 ### Testing bearer auth (CLI / API)
 
-Works immediately — the `auth-bearer` service validates JWT tokens against Google's public JWKS endpoint. The CLI tool's device flow produces valid JetBrains-domain tokens.
+For a fresh login, add a dedicated Google installed-app device-flow client's settings to `auth/apikey/.private/config.docker.env`:
+
+```text
+IFED_LOGIN_CLIENT_ID=<device-flow-client-id>
+IFED_LOGIN_CLIENT_SECRET=<device-flow-client-secret>
+```
+
+Set `OAUTH2_PROXY_CLIENT_ID` to the same client ID in `auth/bearer/.private/config.docker.env`. The bearer service validates the resulting Google token against that audience. Do not use the confidential browser OAuth client secret from `auth-forward` for CLI discovery.
 
 Verify manually:
 
@@ -89,9 +96,8 @@ Verify manually:
 # Should return 401
 curl -s -o /dev/null -w "%{http_code}" http://localhost:15080/driver/v1/task
 
-# Should return 200 (requires prior 'ifed task run --server http://localhost:15080')
-TOKEN=$(python3 -c "import json; print(json.load(open('$HOME/.ifed/credentials.json'))['id_token'])")
-curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $TOKEN" http://localhost:15080/executor/v1/catalog
+# Should return 200 after device-flow settings are configured
+curl -s -o /dev/null -w "%{http_code}" http://localhost:15080/.well-known/ifed-login
 ```
 
 ### Testing forward auth (Temporal UI)

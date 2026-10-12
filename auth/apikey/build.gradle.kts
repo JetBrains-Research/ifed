@@ -15,6 +15,7 @@ dependencies {
 
   testImplementation(platform(libs.junitBom))
   testImplementation(libs.junitJupiter)
+  testImplementation(libs.ktorServerTestHost)
   testImplementation(kotlin("test"))
 }
 

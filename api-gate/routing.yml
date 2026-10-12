@@ -42,6 +42,12 @@ http:
         idleConnTimeout: "660s"
 
   routers:
+    login-discovery:
+      rule: "Path(`/.well-known/ifed-login`)"
+      service: auth-apikey
+      entryPoints: [ web ]
+      priority: 1000
+
     # /metrics is scraped pod-direct (ServiceMonitor / static scrape), never via the gateway; noop@internal means a future middleware regression still can't proxy to a real backend, and the loopback allowlist 403s any external client
     metrics-deny:
       rule: "PathPrefix(`/metrics`)"

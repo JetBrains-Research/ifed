@@ -570,10 +570,10 @@ def test_download_from_fs_raises_on_checksum_mismatch(tmp_path):
 
 @pytest.mark.parametrize("accepted", [True, False])
 def test_cached_credentials_authentication(stub_server, monkeypatch, tmp_path, accepted):
-  path = tmp_path / "credentials.json"
-  monkeypatch.setattr(_http._auth, "credentials_path", lambda: str(path))
+  monkeypatch.setenv("HOME", str(tmp_path))
   _http._auth.save({"client_id": "client", "client_secret": "secret", "access_token": "access",
-                    "id_token": "CACHED", "refresh_token": None, "expiry": "2099-01-01T00:00:00Z"})
+                    "id_token": "CACHED", "refresh_token": None, "expiry": "2099-01-01T00:00:00Z"},
+                   stub_server.endpoint)
   stub_server.queue(_Response(401, b"x"),
                     _Response(200, b'{"ok":true}') if accepted else _Response(401, b"x"))
   driver = Driver(stub_server.endpoint)

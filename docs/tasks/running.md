@@ -35,7 +35,7 @@ The CLI starts a local stack and the agents described by [simulation.yaml](simul
 For Kotlin:
 
 ```bash
-ifed login
+ifed login --server stgn
 ifed task run my_task --server stgn
 ```
 

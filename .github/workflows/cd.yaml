@@ -783,11 +783,13 @@ jobs:
       - name: Write CLI credentials
         env:
           IFED_CREDENTIALS: ${{ secrets.IFED_CI_CREDENTIALS }}
+          IFED_SERVER_URL: https://stgn.ifed.jbf.app
         run: |
           umask 077
-          mkdir -p "$HOME/.ifed"
+          mkdir -p "$HOME/.ifed/credentials"
+          IFED_SERVER_HASH=$(printf '%s' "$IFED_SERVER_URL" | sha256sum | cut -d ' ' -f 1)
           # Via the environment: interpolation would write the secret into the step script.
-          printf '%s' "$IFED_CREDENTIALS" > "$HOME/.ifed/credentials.json"
+          printf '%s' "$IFED_CREDENTIALS" > "$HOME/.ifed/credentials/$IFED_SERVER_HASH.json"
 
       - name: Run the example suite against stgn
         shell: bash  # the default shell has no pipefail, so tee would mask a suite failure
@@ -804,7 +806,7 @@ jobs:
 
       - name: Drop CLI credentials
         if: always()
-        run: rm -f "$HOME/.ifed/credentials.json"
+        run: rm -rf "$HOME/.ifed/credentials"
 
       - name: Upload example logs
         if: always()
@@ -1005,11 +1007,13 @@ jobs:
       - name: Write CLI credentials
         env:
           IFED_CREDENTIALS: ${{ secrets.IFED_CI_CREDENTIALS }}
+          IFED_SERVER_URL: https://ifed.jbf.app
         run: |
           umask 077
-          mkdir -p "$HOME/.ifed"
+          mkdir -p "$HOME/.ifed/credentials"
+          IFED_SERVER_HASH=$(printf '%s' "$IFED_SERVER_URL" | sha256sum | cut -d ' ' -f 1)
           # Via the environment: interpolation would write the secret into the step script.
-          printf '%s' "$IFED_CREDENTIALS" > "$HOME/.ifed/credentials.json"
+          printf '%s' "$IFED_CREDENTIALS" > "$HOME/.ifed/credentials/$IFED_SERVER_HASH.json"
 
       - name: Run the example suite against prod
         shell: bash  # the default shell has no pipefail, so tee would mask a suite failure
@@ -1025,7 +1029,7 @@ jobs:
 
       - name: Drop CLI credentials
         if: always()
-        run: rm -f "$HOME/.ifed/credentials.json"
+        run: rm -rf "$HOME/.ifed/credentials"
 
       - name: Upload example logs
         if: always()

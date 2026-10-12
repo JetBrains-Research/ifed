@@ -19,6 +19,27 @@ import java.util.concurrent.ConcurrentHashMap
 private val log = LoggerFactory.getLogger("auth-apikey")
 
 private const val GCP_LOOKUP_URL = "https://apikeys.googleapis.com/v2/keys:lookupKey"
+private val loginJsonMapper = jsonMapper()
+
+internal data class LoginConfig(val clientId: String, val clientSecret: String)
+
+internal fun Routing.loginDiscoveryRoute(config: LoginConfig?) {
+  get("/.well-known/ifed-login") {
+    if (config == null) {
+      call.respond(HttpStatusCode.NotFound)
+    } else {
+      call.response.header(HttpHeaders.CacheControl, "no-store")
+      call.respondText(
+        loginJsonMapper.writeValueAsString(mapOf(
+          "provider" to "google_device",
+          "client_id" to config.clientId,
+          "client_secret" to config.clientSecret,
+        )),
+        ContentType.Application.Json,
+      )
+    }
+  }
+}
 
 private class KeyCache(private val ttlMs: Long) {
   private val cache = ConcurrentHashMap<String, Long>()
@@ -58,6 +79,14 @@ fun main() {
   // deploy rolls back (helm --atomic) rather than silently running with the employee gate disabled.
   val sessionTokenService = SessionConfig.fromEnv()?.let { SessionTokenService(it) }
   val mapper = jsonMapper()
+  val loginClientId = System.getenv("IFED_LOGIN_CLIENT_ID")?.takeIf { it.isNotBlank() }
+  val loginClientSecret = System.getenv("IFED_LOGIN_CLIENT_SECRET")?.takeIf { it.isNotBlank() }
+  require((loginClientId == null) == (loginClientSecret == null)) {
+    "IFED_LOGIN_CLIENT_ID and IFED_LOGIN_CLIENT_SECRET must be configured together"
+  }
+  val loginConfig = if (loginClientId != null && loginClientSecret != null) {
+    LoginConfig(loginClientId, loginClientSecret)
+  } else null
 
   val credentials = try {
     GoogleCredentials.getApplicationDefault()
@@ -101,6 +130,8 @@ fun main() {
       get("/ping") {
         call.respondText("OK")
       }
+
+      loginDiscoveryRoute(loginConfig)
 
       // Log ingest: GCP API key validation — unchanged from pre-branch behaviour.
       route("{...}") {

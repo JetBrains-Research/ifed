@@ -39,6 +39,20 @@ spec:
                   key: {{ .Values.sessionSigningSecret.key }}
                   optional: false
             {{- end }}
+            {{- if .Values.loginConfigSecret }}
+            - name: IFED_LOGIN_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.loginConfigSecret.name }}
+                  key: IFED_LOGIN_CLIENT_ID
+                  optional: true
+            - name: IFED_LOGIN_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.loginConfigSecret.name }}
+                  key: IFED_LOGIN_CLIENT_SECRET
+                  optional: true
+            {{- end }}
           resources:
             {{ toYaml .Values.resources | nindent 12 }}
           livenessProbe:

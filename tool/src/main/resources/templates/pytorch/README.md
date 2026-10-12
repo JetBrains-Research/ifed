@@ -17,7 +17,7 @@ Open `plan.py` to change the network, loss, optimizer or data. Each invocation s
 Sign in, then select a server and population:
 
 ```bash
-ifed login
+ifed login --server stgn
 uv run python plan.py --server stgn --population /hive --cardinality 2 --iterations 5
 ```
 
