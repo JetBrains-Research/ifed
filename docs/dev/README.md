@@ -42,6 +42,7 @@ This track is for engineers extending IFED itself: services, engines, sandbox, d
 
 - [Local PyTorch SDK](pytorch-local-sdk.md) — try unpublished wheels and the quickstart from a checkout.
 - [Build](build.md) — Gradle, IntelliJ run configs.
+- [Open source release contract](../contributing/open-source-release-contract.md) — publication milestones, artifact locations, and support boundary.
 - [Module conventions](module-conventions.md) — tree layout, package naming, `@NoArg`.
 - [Ports](ports.md) — Docker / dev / Kubernetes port plan.
 - [Telemetry](telemetry-design.md) — metrics design: Micrometer `/metrics`, Temporal SDK scope, self-hosted Prometheus + Grafana, metric catalog, dashboard, phased rollout.
