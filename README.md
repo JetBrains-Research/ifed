@@ -75,4 +75,8 @@ Standard branch → build → test → PR loop. Build the project and the CLI fa
 
 Run tests at the right layer — `./gradlew :module:test` for a single module, `./gradlew test` for the full suite. Prefer unit and tool tests over driver end-to-end tests; the latter exist as a safety net, not as the first thing you run.
 
-Full workflow, conventions, and architecture context: [contributing guide](docs/contributing/README.md). Gradle command reference and IntelliJ run configs: [build guide](docs/dev/build.md).
+Full workflow, conventions, and architecture context: [contributing guide](CONTRIBUTING.md). Gradle command reference and IntelliJ run configs: [build guide](docs/dev/build.md).
+
+## License and security
+
+IFED is licensed under the [Apache License 2.0](LICENSE). Report vulnerabilities through the [security policy](SECURITY.md).
