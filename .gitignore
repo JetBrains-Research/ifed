@@ -66,6 +66,7 @@ override.tf.json
 # Secrets
 **/.private/*
 !**/.private/.gitkeep
+.ifed-private/
 temporal/certs/*
 !temporal/certs/.gitkeep
 
