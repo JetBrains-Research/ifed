@@ -1,2 +1,0 @@
-# noinspection TfVARSIncorrectElement
-prefix = "stgn"
