@@ -16,5 +16,5 @@ IFED lets you train models and compute results across distributed datasets. Agen
 - [Examples](examples/README.md) — runnable projects demonstrating IFED features.
 - [Concepts](concepts.md) and [glossary](glossary.md) — background and definitions when you need them.
 - [CLI reference](cli/README.md) — commands and options.
-- [Deployment](deploy/README.md) — Docker and Kubernetes setup.
+- [Deployment](deploy/README.md) — local Docker setup.
 - [Contributing](contributing/README.md) — development and testing workflow.

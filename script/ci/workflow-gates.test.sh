@@ -191,7 +191,7 @@ cat > "$TMP_DIR/aggregate.jq" << 'JQ'
 JQ
 
 # A typo queues the job until timeout instead of failing it. This proves the label is one we
-# declared, not that the org provisions it - see the runners note in docs/deploy/ci-cd.md.
+# declared, not that the org provisions it.
 cat > "$TMP_DIR/runners.jq" << 'JQ'
 ["ubuntu-latest", "ubuntu-24.04", "ubuntu-latest-8-cores-x64", "federated-compute-macos-arm64"] as $known
 | jobnames[] as $n

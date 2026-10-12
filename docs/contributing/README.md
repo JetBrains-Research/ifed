@@ -64,7 +64,6 @@ When touching specific subsystems, also read their dev page (engine factories, s
 ## Tips
 
 - **Don't ship without `./gradlew test`** — even when CI runs the same.
-- **Don't update production directly** — prod deploys promote from staging. See [prod-promote](../deploy/prod-promote.md).
 - **Document task-writer-visible changes** in `docs/tasks/` and dev-visible changes in `docs/dev/`.
 - **Examples are runnable docs** — keep them in sync with the engine. If you change the API, update the relevant example READMEs and code.
 

@@ -62,7 +62,7 @@ tasks.register<SetupUvVenv>("setupMeterVenv") {
   lockFile = layout.projectDirectory.file("meter/python/uv.lock")
 }
 
-// CI deployable manifest — see docs/deploy/ci-cd.md and script/ci/affected.sh.
+// CI deployable manifest consumed by script/ci/affected.sh.
 // extraPaths are repo-relative path PREFIXES the JVM dependency graph cannot see.
 data class Deployable(
   val name: String,

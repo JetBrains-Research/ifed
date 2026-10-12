@@ -66,5 +66,4 @@ Versions use `YYMMDD.hash` format (e.g., `260320.a1b2c3d4`) — date of build + 
 
 ## See also
 
-- [Tool channel deploy](../deploy/tool-channel.md) — how versions are published.
 - [Quickstart](../tasks/quickstart.md) — first-run install + scaffold.

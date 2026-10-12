@@ -65,5 +65,4 @@ See [ports](../dev/ports.md). TLS-relevant entries:
 ## See also
 
 - [docker-compose](docker-compose.md) — local stack.
-- [Helm](helm.md) — production deployment.
 - [Auth](../dev/auth.md) — OAuth on top of TLS.

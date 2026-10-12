@@ -56,4 +56,4 @@ This track is for engineers extending IFED itself: services, engines, sandbox, d
 - [Glossary](../glossary.md) — shared terminology.
 - [CLI reference](../cli/README.md) — task-writer-facing surface.
 - [Contributing](../contributing/README.md) — branch, build, test, PR.
-- [Deployment](../deploy/README.md) — Docker, Kubernetes, Terraform, Helm.
+- [Deployment](../deploy/README.md) — local Docker setup.
