@@ -67,6 +67,13 @@ override.tf.json
 **/.private/*
 !**/.private/.gitkeep
 .ifed-private/
+# Deployment overlay paths stay untracked after extraction.
+/infra/
+**/stgn/
+**/prod/
+/script/common/
+/script/infra/
+/tool/deploy.sh
 temporal/certs/*
 !temporal/certs/.gitkeep
 
