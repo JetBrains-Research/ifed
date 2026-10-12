@@ -4,6 +4,10 @@
 
 Day-to-day workflow for IFED contributors.
 
+The [open source release contract](open-source-release-contract.md) defines the publication milestones, artifact locations, and initial support boundary.
+The [redistribution review](redistribution-review.md) lists bundled third-party components that need license and notice checks before public release.
+The [publication safety audit](publication-audit.md) records private bindings and the full-history scan required before changing repository visibility.
+
 ## Branch, build, test, PR
 
 1. **Branch** off `main`:
