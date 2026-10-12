@@ -288,27 +288,6 @@ output.mkdir(parents=True)
         self.assertFalse((self.directory / "bad-context").exists())
         self.assertEqual(len(self.commands()), 5)
 
-    def test_ensure_image_passes_named_context_and_job_limit(self):
-        self.executable("gcloud", "raise SystemExit(1)\n")
-        self.executable("docker", """
-import json, os, sys
-with open(os.environ["COMMAND_LOG"], "a") as log:
-    log.write(json.dumps(sys.argv[1:]) + "\\n")
-""")
-        self.env.update(IMAGE_URL="example.test/hive:tag")
-        result = subprocess.run(["bash", "-c",
-                                 'source script/common/upgrade.sh; ensure_image agent/hive/Dockerfile '
-                                 '--build-arg IFED_BRIDGE=published --build-context "hivebridge=/tmp/context with spaces" '
-                                 '--build-arg IFED_CMAKE_JOBS=4'], cwd=ROOT,
-                                env=self.env, capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        build = self.commands()[0]
-        self.assertEqual(build[:2], ["buildx", "build"])
-        self.assertIn("hivebridge=/tmp/context with spaces", build)
-        self.assertIn("IFED_CMAKE_JOBS=4", build)
-        self.assertIn("IFED_BRIDGE=published", build)
-        self.assertEqual(self.commands()[1], ["push", "example.test/hive:tag"])
-
     def test_shared_compiler_recipe_used_by_images_and_gradle(self):
         for image in ("executor/server/Dockerfile", "meter/server/Dockerfile"):
             text = (ROOT / image).read_text()
@@ -357,10 +336,6 @@ if sys.argv[1] == "build":
         self.assertIn("FROM alpine:3 AS bridge-seeded", image)
         self.assertIn("FROM alpine:3 AS bridge-published", image)
         self.assertIn("seedbridge: service:bridge-seed", (ROOT / "docker-compose.yaml").read_text())
-        upgrade = (ROOT / "agent/hive/stgn/upgrade.sh").read_text()
-        self.assertIn("--build-arg IFED_BRIDGE=published", upgrade)
-        self.assertIn('--build-context "hivebridge=$bridge_context"', upgrade)
-        self.assertIn('trap \'rm -rf "$bridge_context"\' EXIT', upgrade)
 
 
 if __name__ == "__main__":

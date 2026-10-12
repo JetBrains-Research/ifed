@@ -51,8 +51,7 @@ split("\n") | map(select(length > 0)) as $changed
                       | select((($e.value.modules // []) | index(owner($file; $dirs))) != null
                                or hits($file; claimed($e.value)))
                       | $e.key ];
-  # Deploy config by layout: a `helm`, `stgn` or `prod` directory is read by cd.yaml alone, so such
-  # a path still marks its deployable for deploy but owes the tiers nothing.
+  # Hosted overlay paths may mark a deployable without adding source test work.
   def deployOnly($file): any(($file | split("/"))[:-1][]; . == "helm" or . == "stgn" or . == "prod");
   # Provably irrelevant to every job: prose and CI machinery by prefix, deploy config by layout, or
   # a path every deployable of which is one no test exercises.

@@ -38,7 +38,8 @@ Services run in two environments:
 - **`docker`** — services communicate over the Docker internal network (`config.docker.env`).
 - **`dev`** — services run locally OR run in Docker but communicate with external endpoints (`config.dev.env`).
 
-For staging/production, services run on Kubernetes via Helm charts (`{service}/stgn/`, `{service}/prod/`).
+Hosted Kubernetes deployments supply environment values through an optional
+deployment overlay.
 
 ## See also
 

@@ -352,7 +352,7 @@ check "a resolver change needs no tier" \
   '[.any, .tests_needed]' \
   '[false,false]'
 
-# The affected job checks CI machinery and the root build file without scheduling the tiers.
+# The affected job resolves the root manifest before applying tier gates.
 check "the CI machinery and the root build file owe no job at all" \
   $'.github/workflows/ci.yaml\nbuild.gradle.kts' \
   '[.build_needed, .tests_needed, .huge_needed]' \
@@ -560,37 +560,10 @@ check_git "a non-ASCII path is not C-quoted" \
 # the live manifest
 # ---------------------------------------------------------------------------
 
-# The tool's prod promotion is the only caller of promote-deps.sh, so a native-dep path outside
-# the tool's closure mirrors no deps to prod.
-assert_bridge_implies_tool() {
-  local manifest paths p probe out
-  manifest="$ROOT/build/ci/deployables.json"
-  (cd "$ROOT" && ./gradlew -q dumpDeployables --no-configuration-cache >&2)
-  paths=$(jq -r '.deployables[] | select(.kind == "native-dep") | .extraPaths[]?' "$manifest")
-  if [ -z "$paths" ]; then
-    echo "no native-dep declares an extraPath - this check would be vacuous"
-    return 0
-  fi
-  while IFS= read -r p; do
-    probe="$p"
-    [ -d "$ROOT/$p" ] && probe="$p/probe.txt"
-    out=$(IFED_DEPLOYABLES_JSON="$manifest" IFED_CHANGED_FILES="$probe" GITHUB_OUTPUT='' \
-      "$AFFECTED" 2>&1) || { echo "$p: the resolver rejected it: $out"; continue; }
-    [ "$(jq -r '.bridge and (.tool | not)' <<< "$out")" = "false" ] ||
-      echo "$p sets bridge without tool, so the tool never promotes and no deps reach prod"
-  done <<< "$paths"
-}
+manifest="$ROOT/build/ci/deployables.json"
+(cd "$ROOT" && ./gradlew -q dumpDeployables --no-configuration-cache >&2)
 
-out=$(assert_bridge_implies_tool)
-if [ -z "$out" ]; then
-  echo "PASS  the bridge cannot ship without the tool"
-else
-  echo "FAIL  the bridge cannot ship without the tool"
-  printf '%s\n' "$out" | sed 's/^/  /'
-  exit 1
-fi
-
-for path in Makefile deploy.sh test-wheels.sh wheel-smoke.py; do
+for path in Makefile test-wheels.sh wheel-smoke.py; do
   check "Python orchestration tests without publishing packages: $path" \
     "engine/pytorch/python/$path" \
     '[.affected, .bumps, .unowned, .sdk_needed]' \

@@ -69,11 +69,8 @@ data class Deployable(
   val kind: String,
   val entry: List<String> = emptyList(),
   val extraPaths: List<String> = emptyList(),
-  val stgn: String? = null,
-  val prod: String? = null,
   val versionFile: String? = null,
   val versionFormat: String? = null,
-  val artifactUrl: String? = null,
   // False keeps a change that marks only this deployable off the test tiers.
   val tested: Boolean = true,
 ) : java.io.Serializable {
@@ -91,16 +88,6 @@ data class Deployable(
     require(versionFormat == null || versionFormat in FORMATS) {
       "$name: unknown versionFormat '$versionFormat', expected one of $FORMATS"
     }
-    require(kind != "maven-lib" || artifactUrl?.contains("{version}") == true) {
-      "$name: Maven libraries require an artifactUrl with a {version} placeholder"
-    }
-    // cd.yaml deploys one matrix entry per deployable that declares the pair.
-    require((stgn == null) == (prod == null)) {
-      "$name: stgn and prod upgrade scripts must be declared together"
-    }
-    require(kind != "service" || stgn != null) {
-      "$name: a service needs both stgn and prod upgrade scripts"
-    }
   }
 }
 
@@ -109,17 +96,13 @@ val deployables = listOf(
     name = "driver",
     kind = "service",
     entry = listOf(":driver:server"),
-    extraPaths = listOf("driver/server/Dockerfile", "driver/helm", "driver/stgn", "driver/prod"),
-    stgn = "driver/stgn/upgrade.sh",
-    prod = "driver/prod/upgrade.sh",
+    extraPaths = listOf("driver/server/Dockerfile", "driver/helm"),
   ),
   Deployable(
     name = "assigner",
     kind = "service",
     entry = listOf(":assigner:server"),
-    extraPaths = listOf("assigner/server/Dockerfile", "assigner/helm", "assigner/stgn", "assigner/prod"),
-    stgn = "assigner/stgn/upgrade.sh",
-    prod = "assigner/prod/upgrade.sh",
+    extraPaths = listOf("assigner/server/Dockerfile", "assigner/helm"),
   ),
   Deployable(
     name = "executor",
@@ -131,20 +114,14 @@ val deployables = listOf(
       "script/native/build-python-bridge-linux.sh",
       "executor/server/entrypoint.sh",
       "executor/helm",
-      "executor/stgn",
-      "executor/prod",
     ),
-    stgn = "executor/stgn/upgrade.sh",
-    prod = "executor/prod/upgrade.sh",
   ),
   Deployable(
     name = "meter",
     kind = "service",
     entry = listOf(":meter:server"),
-    extraPaths = listOf("meter/server/Dockerfile", "meter/helm", "meter/stgn", "meter/prod", "meter/python",
+    extraPaths = listOf("meter/server/Dockerfile", "meter/helm", "meter/python",
       "script/native/compile-python-bridge.sh", "script/native/build-python-bridge-linux.sh"),
-    stgn = "meter/stgn/upgrade.sh",
-    prod = "meter/prod/upgrade.sh",
   ),
   Deployable(
     name = "agent-hive",
@@ -155,43 +132,31 @@ val deployables = listOf(
       "script/native/prepare-hive-bridge.sh",
       "script/native/hive-bridge.py",
       "agent/hive/helm",
-      "agent/hive/stgn",
-      "agent/hive/prod",
       "engine/pytorch/python/diag-task/plan.py",
     ),
-    stgn = "agent/hive/stgn/upgrade.sh",
-    prod = "agent/hive/prod/upgrade.sh",
   ),
   Deployable(
     name = "oauth-apikey",
     kind = "service",
     entry = listOf(":auth:apikey"),
-    extraPaths = listOf("auth/apikey/Dockerfile", "auth/apikey/helm", "auth/apikey/stgn", "auth/apikey/prod"),
-    stgn = "auth/apikey/stgn/upgrade.sh",
-    prod = "auth/apikey/prod/upgrade.sh",
+    extraPaths = listOf("auth/apikey/Dockerfile", "auth/apikey/helm"),
   ),
   Deployable(
     name = "api-gate",
     kind = "service",
     extraPaths = listOf("api-gate"),
-    stgn = "api-gate/stgn/upgrade.sh",
-    prod = "api-gate/prod/upgrade.sh",
     tested = false,
   ),
   Deployable(
     name = "oauth-forward",
     kind = "service",
     extraPaths = listOf("auth/forward"),
-    stgn = "auth/forward/stgn/upgrade.sh",
-    prod = "auth/forward/prod/upgrade.sh",
     tested = false,
   ),
   Deployable(
     name = "oauth-bearer",
     kind = "service",
     extraPaths = listOf("auth/bearer"),
-    stgn = "auth/bearer/stgn/upgrade.sh",
-    prod = "auth/bearer/prod/upgrade.sh",
     tested = false,
   ),
   Deployable(
@@ -201,21 +166,14 @@ val deployables = listOf(
     extraPaths = listOf(
       "temporal/server/Dockerfile",
       "temporal/database/Dockerfile",
-      "temporal/helm",
-      "temporal/stgn",
-      "temporal/prod",
       "temporal/client-cert.conf",
       "temporal/cluster-cert.conf",
     ),
-    stgn = "temporal/stgn/upgrade.sh",
-    prod = "temporal/prod/upgrade.sh",
   ),
   Deployable(
     name = "monitoring",
     kind = "service",
     extraPaths = listOf("monitoring", "grafana"),
-    stgn = "monitoring/stgn/upgrade.sh",
-    prod = "monitoring/prod/upgrade.sh",
     tested = false,
   ),
   // scaffold-task is synced into the CLI's resources by :tool:syncPytorchTemplates.
@@ -229,18 +187,14 @@ val deployables = listOf(
       "engine/pytorch/python/abi/agent/pyproject.toml",
       "engine/pytorch/python/check_torch_versions.py",
     ),
-    stgn = "tool/stgn/upgrade.sh",
-    prod = "tool/prod/upgrade.sh",
   ),
   Deployable(
     name = "agent-sdk",
     kind = "maven-lib",
     entry = listOf(":agent:factory"),
-    extraPaths = listOf("agent/deploy.sh", "engine/pytorch/python/diag-task/plan.py"),
+    extraPaths = listOf("engine/pytorch/python/diag-task/plan.py"),
     versionFile = "agent/VERSION",
     versionFormat = "plain",
-    artifactUrl = "https://packages.jetbrains.team/maven/p/ij/intellij-dependencies/" +
-      "org/jetbrains/ifed/agent/factory/agent-factory/{version}/agent-factory-{version}.jar",
   ),
   Deployable(
     name = "ifed-sdk",
@@ -278,7 +232,6 @@ val deployables = listOf(
       "engine/pytorch/python/abi/agent/pyproject.toml",
       "engine/pytorch/python/check_torch_versions.py",
       "engine/pytorch/agent/bridge-abi.lock",
-      "engine/pytorch/agent/deploy.sh",
       "engine/pytorch/agent/seed-bridge.sh",
       "engine/pytorch/agent/Dockerfile.bridge",
       "engine/pytorch/agent/Dockerfile.linux-build",
@@ -290,6 +243,10 @@ val deployables = listOf(
 abstract class DumpDeployablesTask : DefaultTask() {
   @get:Input
   abstract val manifest: ListProperty<Deployable>
+
+  @get:Optional
+  @get:InputFile
+  abstract val deploymentOverlay: RegularFileProperty
 
   @get:Input
   abstract val projectDirs: MapProperty<String, String>
@@ -304,6 +261,10 @@ abstract class DumpDeployablesTask : DefaultTask() {
   fun dump() {
     val dirs = projectDirs.get()
     val deps = projectDeps.get()
+    val overlay = deploymentOverlay.orNull?.asFile?.let {
+      groovy.json.JsonSlurper().parse(it) as? Map<*, *>
+    }
+    val hosted = overlay?.get("deployables") as? Map<*, *> ?: emptyMap<Any, Any>()
     // The graph is wired only for an exact task name, so an abbreviated one must not write junk.
     require(dirs.isNotEmpty()) { "no project graph: invoke the task as dumpDeployables, in full" }
 
@@ -311,6 +272,7 @@ abstract class DumpDeployablesTask : DefaultTask() {
     require(names.toSet().size == names.size) {
       "duplicate deployable names: " + names.groupBy { it }.filterValues { it.size > 1 }.keys
     }
+    require(hosted.keys.all { it in names }) { "deployment overlay names an unknown deployable" }
     // A path Gradle does not know resolves to an empty module list, which deploys nothing.
     manifest.get().forEach { d ->
       d.entry.forEach { require(dirs.containsKey(it)) { "${d.name}: unknown project path $it" } }
@@ -330,15 +292,19 @@ abstract class DumpDeployablesTask : DefaultTask() {
     val json = mapOf(
       "projects" to dirs.entries.sortedBy { it.value }.associate { it.value to it.key },
       "deployables" to manifest.get().associate { d ->
+        val privateFields = hosted[d.name] as? Map<*, *> ?: emptyMap<Any, Any>()
+        require((privateFields["stgn"] == null) == (privateFields["prod"] == null)) {
+          "${d.name}: deployment overlay must declare stgn and prod together"
+        }
         d.name to mapOf(
           "kind" to d.kind,
           "modules" to modulesOf(d.entry),
           "extraPaths" to d.extraPaths,
-          "stgn" to d.stgn,
-          "prod" to d.prod,
+          "stgn" to privateFields["stgn"],
+          "prod" to privateFields["prod"],
           "versionFile" to d.versionFile,
           "versionFormat" to d.versionFormat,
-          "artifactUrl" to d.artifactUrl,
+          "artifactUrl" to privateFields["artifactUrl"],
           "tested" to d.tested,
         )
       },
@@ -355,6 +321,8 @@ val dumpDeployables = tasks.register<DumpDeployablesTask>("dumpDeployables") {
   group = "ci"
   description = "Writes build/ci/deployables.json: the deployable manifest plus the resolved project graph."
   manifest = deployables
+  val privateOverlay = layout.projectDirectory.file(".ifed-deployment.json")
+  if (privateOverlay.asFile.isFile) deploymentOverlay.set(privateOverlay)
   outputFile = layout.buildDirectory.file("ci/deployables.json")
 }
 

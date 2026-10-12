@@ -173,18 +173,9 @@ assigner-route:               # PathPrefix /assigner/
 
 ## OAuth credentials
 
-OAuth client credentials for the *browser* and *Google-OIDC* flows are stored as a single JSON secret in GCP Secret Manager (one per environment):
-
-```bash
-echo '{"client_id":"...","client_secret":"...","allowed_email_domain":"jetbrains.com","cookie_secret":"..."}' | \
-  gcloud secrets versions add ifed-stgn-oauth-credentials --data-file=- --project=jetbrains-fed-compute
-```
-
-After updating the secret, redeploy `auth/forward/`:
-
-```bash
-./auth/forward/stgn/upgrade.sh
-```
+Hosted OAuth credentials and their sync instructions live with the private
+deployment overlay. Local Docker credentials are described in the
+[Docker Compose guide](../deploy/docker-compose.md).
 
 ## See also
 

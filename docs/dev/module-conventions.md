@@ -72,7 +72,8 @@ Each service has `config.{env-type}.env`:
 |----------|------------------------------------------------------------------------|
 | `docker` | Services communicating on the Docker internal network.                 |
 | `dev`    | Services running locally OR in Docker but communicating with external endpoints. |
-| `prod`   | Kubernetes / Helm — values in `{service}/stgn/values.yaml` or `{service}/prod/values.yaml` under `env:`. |
+
+Hosted environment values are supplied by an optional deployment overlay.
 
 ## Docker
 

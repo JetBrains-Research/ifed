@@ -45,7 +45,6 @@ This track is for engineers extending IFED itself: services, engines, sandbox, d
 - [Open source release contract](../contributing/open-source-release-contract.md) — publication milestones, artifact locations, and support boundary.
 - [Module conventions](module-conventions.md) — tree layout, package naming, `@NoArg`.
 - [Ports](ports.md) — Docker / dev / Kubernetes port plan.
-- [Telemetry](telemetry-design.md) — metrics design: Micrometer `/metrics`, Temporal SDK scope, self-hosted Prometheus + Grafana, metric catalog, dashboard, phased rollout.
 - [Testing](testing.md) — unit, integration, performance.
 - [Tools](tools.md) — Agent Hive.
 - [Tech debt](tech-debt.md) — open work items.
