@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.driver.core
 
 import io.mockk.every
+import io.temporal.activity.Activity
 import io.temporal.api.enums.v1.IndexedValueType
 import io.temporal.client.WorkflowClient
 import io.temporal.client.WorkflowStub
@@ -26,6 +27,7 @@ import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
 import org.jetbrains.ifed.population.Population
 import org.jetbrains.ifed.population.VersionRange
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.extension.RegisterExtension
@@ -33,6 +35,7 @@ import java.nio.file.Path
 import java.time.Duration
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
 
 // Exercises the real executor() RetryOptions from Executor.kt via the FederatedIterationWorkflowImpl aggregate() call.
 class ExecutorRetryTest {
@@ -79,6 +82,35 @@ class ExecutorRetryTest {
     workflow.propose(AgentProposal("a1", "", 100))
     workflow.submit(AgentSubmission("a1", "", ""))
     return resultFuture
+  }
+
+  @Test
+  fun lostAggregationIsRetriedWithinFortySeconds(
+    workflow: FederatedIterationWorkflow,
+    testEnv: TestWorkflowEnvironment,
+  ) = runTest {
+    val executorMock = mockExecutionActivity()
+    var attempts = 0
+    var lostAt = 0L
+    var retriedAt = 0L
+    every { executorMock.aggregate(any()) } answers {
+      attempts++
+      if (attempts == 1) {
+        lostAt = testEnv.currentTimeMillis()
+        Activity.getExecutionContext().doNotCompleteOnReturn()
+      } else {
+        retriedAt = testEnv.currentTimeMillis()
+      }
+      AggregationResult(ArtifactReference(firstArg<AggregationArgs>().aggrState, "some"))
+    }
+    testEnv.newWorker(EXECUTION_TASK_QUEUE).registerActivitiesImplementations(executorMock)
+    testEnv.start()
+
+    val result = runToCompletion(workflow).get(40, TimeUnit.SECONDS)
+
+    assertEquals("target/cp", result.targetState.path)
+    assertEquals(2, attempts)
+    assertTrue(retriedAt - lostAt <= 40_000, "Lost aggregation recovery took ${retriedAt - lostAt} ms")
   }
 
   @Test

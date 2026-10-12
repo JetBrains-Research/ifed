@@ -1,0 +1,39 @@
+budgets:
+  api-gate:
+    selector: {app: api-gate}
+  assigner:
+    selector: {app: assigner}
+  driver:
+    selector: {app: driver}
+  executor:
+    selector: {app: executor}
+  meter:
+    selector: {app: meter}
+  oauth-apikey:
+    selector: {app: oauth-apikey}
+  oauth-bearer:
+    selector: {app: oauth-bearer}
+  oauth-forward:
+    selector: {app: oauth-forward}
+  agent-hive:
+    selector: {app: agent-hive}
+  temporal-frontend:
+    selector:
+      app.kubernetes.io/name: temporal
+      app.kubernetes.io/instance: temporal
+      app.kubernetes.io/component: frontend
+  temporal-history:
+    selector:
+      app.kubernetes.io/name: temporal
+      app.kubernetes.io/instance: temporal
+      app.kubernetes.io/component: history
+  temporal-matching:
+    selector:
+      app.kubernetes.io/name: temporal
+      app.kubernetes.io/instance: temporal
+      app.kubernetes.io/component: matching
+  temporal-worker:
+    selector:
+      app.kubernetes.io/name: temporal
+      app.kubernetes.io/instance: temporal
+      app.kubernetes.io/component: worker

@@ -1,4 +1,5 @@
 replicas: 2
+requiredAntiAffinity: true
 sharded: true
 gcpServiceAccountEmail: ifed-stgn-agent-hive@jetbrains-fed-compute.iam.gserviceaccount.com
 metrics:

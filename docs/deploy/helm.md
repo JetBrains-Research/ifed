@@ -69,6 +69,7 @@ For staging or prod (substitute `prod` accordingly):
 4. Auth services in parallel: OAuth Forward, Bearer, API key.
 5. API Gateway (`./api-gate/stgn/upgrade.sh`).
 6. Agent Hive (optional, `./agent/hive/stgn/upgrade.sh`).
+7. Disruption budgets (`./infra/disruption-budgets/apply.sh stgn`) after essential services have at least two ready replicas; see [capacity operations](operations.md#gke-capacity-and-disruption-safety).
 
 For **prod**, managed SSL certificates stay in `PROVISIONING` until `ifed.jbf.app` resolves to the load balancer IP printed by `terraform output load_balancer`. Register that A record before expecting HTTPS to work.
 

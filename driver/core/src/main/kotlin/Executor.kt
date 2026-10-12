@@ -9,26 +9,32 @@ import org.jetbrains.ifed.meter.api.temporal.Constants.Companion.METER_TASK_QUEU
 import org.jetbrains.ifed.meter.api.temporal.MetricsActivity
 import java.time.Duration
 
-val HEARTBEAT_TIMEOUT: Duration = Duration.ofMinutes(10)
+val HEARTBEAT_TIMEOUT: Duration = Duration.ofSeconds(30)
+private val LEGACY_HEARTBEAT_TIMEOUT: Duration = Duration.ofMinutes(10)
+private val EXECUTOR_ATTEMPT_TIMEOUT: Duration = Duration.ofMinutes(1000)
 
-// Nothing heartbeats, so HeartbeatTimeout caps each attempt at 10 min: the sequence is ~106 min.
 private const val EXECUTOR_MAX_ATTEMPTS = 10
-internal fun executor() = Workflow.newActivityStub(
-  ExecutionActivity::class.java,
-  ActivityOptions.newBuilder()
-    .setHeartbeatTimeout(HEARTBEAT_TIMEOUT)
-    .setStartToCloseTimeout(HEARTBEAT_TIMEOUT.multipliedBy(100))
-    .setTaskQueue(EXECUTION_TASK_QUEUE)
-    .setRetryOptions(
-      RetryOptions.newBuilder()
-        .setInitialInterval(Duration.ofSeconds(2))
-        .setBackoffCoefficient(2.0)
-        .setMaximumInterval(Duration.ofMinutes(1))
-        .setMaximumAttempts(EXECUTOR_MAX_ATTEMPTS)
-        .build()
-    )
-    .build()
-)
+internal fun executor(): ExecutionActivity {
+  val heartbeatTimeout = if (
+    Workflow.getVersion("executor-heartbeat-v1", Workflow.DEFAULT_VERSION, 1) == Workflow.DEFAULT_VERSION
+  ) LEGACY_HEARTBEAT_TIMEOUT else HEARTBEAT_TIMEOUT
+  return Workflow.newActivityStub(
+    ExecutionActivity::class.java,
+    ActivityOptions.newBuilder()
+      .setHeartbeatTimeout(heartbeatTimeout)
+      .setStartToCloseTimeout(EXECUTOR_ATTEMPT_TIMEOUT)
+      .setTaskQueue(EXECUTION_TASK_QUEUE)
+      .setRetryOptions(
+        RetryOptions.newBuilder()
+          .setInitialInterval(Duration.ofSeconds(2))
+          .setBackoffCoefficient(2.0)
+          .setMaximumInterval(Duration.ofMinutes(1))
+          .setMaximumAttempts(EXECUTOR_MAX_ATTEMPTS)
+          .build()
+      )
+      .build()
+  )
+}
 
 // bestEffort = at-most-once/fast-fail for the terminal finish (idempotent + eviction backstop); at-least-once for iteration pushes
 internal fun metricsStub(bestEffort: Boolean) = Workflow.newActivityStub(

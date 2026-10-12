@@ -12,4 +12,10 @@ dependencies {
   implementation(libs.nettyTcnative)
   implementation(project(":common:telemetry"))
   api(project(":common:server"))
+
+  testImplementation(platform(libs.junitBom))
+  testImplementation(libs.junitJupiter)
+  testImplementation(libs.temporalTesting)
+  testImplementation(project(":common:temporal"))
+  testRuntimeOnly(libs.junitPlatformLauncher)
 }

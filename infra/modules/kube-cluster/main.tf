@@ -14,8 +14,26 @@ variable "project" {
 }
 
 variable "node_count" {
-  description = "Number of nodes in the node pool"
+  description = "Initial node count; subsequent capacity is owned by the autoscaler"
   type        = number
+}
+
+variable "autoscaling" {
+  description = "Minimum and maximum node count per zone"
+  type = object({
+    min_node_count = number
+    max_node_count = number
+  })
+
+  validation {
+    condition = (
+      var.autoscaling.min_node_count >= 1 &&
+      var.autoscaling.max_node_count >= var.autoscaling.min_node_count &&
+      floor(var.autoscaling.min_node_count) == var.autoscaling.min_node_count &&
+      floor(var.autoscaling.max_node_count) == var.autoscaling.max_node_count
+    )
+    error_message = "Node counts must be positive integers, with maximum at least minimum."
+  }
 }
 
 variable "machine_type" {
@@ -135,6 +153,16 @@ resource "google_container_node_pool" "this" {
   cluster    = google_container_cluster.this.name
   location   = google_container_cluster.this.location
   node_count = var.node_count
+
+  autoscaling {
+    min_node_count = var.autoscaling.min_node_count
+    max_node_count = var.autoscaling.max_node_count
+  }
+
+  lifecycle {
+    ignore_changes = [node_count]
+  }
+
   node_config {
     machine_type = var.machine_type
     disk_size_gb = var.disk_size_gb

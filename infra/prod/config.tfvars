@@ -1,7 +1,11 @@
-environment                 = "prod"
-domain_suffix               = "ifed.jbf.app"
-kube_zone                   = "europe-west4-a"
-kube_node_count             = 6
+environment     = "prod"
+domain_suffix   = "ifed.jbf.app"
+kube_zone       = "europe-west4-a"
+kube_node_count = 3
+kube_autoscaling = {
+  min_node_count = 3
+  max_node_count = 6
+}
 kube_machine_type           = "e2-standard-8"
 kube_disk_size_gb           = 200
 kube_master_ipv4_cidr_block = "172.16.0.16/28"

@@ -6,6 +6,13 @@ variable "kube_node_count" {
   type = number
 }
 
+variable "kube_autoscaling" {
+  type = object({
+    min_node_count = number
+    max_node_count = number
+  })
+}
+
 variable "kube_machine_type" {
   type = string
 }

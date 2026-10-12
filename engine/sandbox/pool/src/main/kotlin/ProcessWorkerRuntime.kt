@@ -14,6 +14,7 @@ import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
 import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolation
 import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolationFactory
 import org.slf4j.LoggerFactory
+import java.io.IOException
 import java.nio.file.FileSystemException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -280,21 +281,26 @@ class ProcessWorkerRuntime(
     }
 
     scope.launch {
-      running.inputStream.bufferedReader().useLines { lines ->
-        lines.forEach { line ->
-          lastWorkerOutputNanos = System.nanoTime()
-          // Logback's LogstashEncoder always opens with '{'; anything else is
-          // user-emitted plan output, forwarded to the terminal in simulation
-          // mode. The line is sanitized first to keep an attacker-controlled
-          // plan from injecting terminal escape sequences (cursor moves, OSC
-          // clipboard writes, fake prompts) into the user's TTY.
-          if (simulationMode && !line.startsWith("{")) {
-            TraceSink.emit(stripTerminalControls(line))
+      try {
+        running.inputStream.bufferedReader().useLines { lines ->
+          lines.forEach { line ->
+            lastWorkerOutputNanos = System.nanoTime()
+            // Logback's LogstashEncoder always opens with '{'; anything else is
+            // user-emitted plan output, forwarded to the terminal in simulation
+            // mode. The line is sanitized first to keep an attacker-controlled
+            // plan from injecting terminal escape sequences (cursor moves, OSC
+            // clipboard writes, fake prompts) into the user's TTY.
+            if (simulationMode && !line.startsWith("{")) {
+              TraceSink.emit(stripTerminalControls(line))
+            }
+            recentOutput.addLast(line)
+            while (recentOutput.size > 20) recentOutput.pollFirst()
+            forwardWorkerLog(workerId, line)
           }
-          recentOutput.addLast(line)
-          while (recentOutput.size > 20) recentOutput.pollFirst()
-          forwardWorkerLog(workerId, line)
         }
+      } catch (error: IOException) {
+        ensureActive()
+        throw error
       }
     }
 

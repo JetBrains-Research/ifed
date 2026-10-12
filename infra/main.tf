@@ -14,14 +14,14 @@ terraform {
 }
 
 locals {
-  project                     = "jetbrains-fed-compute"
-  region                      = "europe-west4"
-  product                     = "ifed"
-  kube_subnet_cidr            = "10.0.0.0/20"
-  kube_pods_cidr              = "10.4.0.0/14"
-  kube_services_cidr          = "10.8.0.0/20"
-  kube_pods_range_name        = "pods"
-  kube_services_range_name    = "services"
+  project                  = "jetbrains-fed-compute"
+  region                   = "europe-west4"
+  product                  = "ifed"
+  kube_subnet_cidr         = "10.0.0.0/20"
+  kube_pods_cidr           = "10.4.0.0/14"
+  kube_services_cidr       = "10.8.0.0/20"
+  kube_pods_range_name     = "pods"
+  kube_services_range_name = "services"
 
   services = ["assigner", "driver", "executor", "meter", "api-gate", "temporal", "agent-hive", "oauth-forward", "oauth-bearer", "oauth-apikey"]
 }
@@ -80,6 +80,7 @@ module "kube_cluster" {
   location                   = var.kube_zone
   project                    = local.project
   node_count                 = var.kube_node_count
+  autoscaling                = var.kube_autoscaling
   machine_type               = var.kube_machine_type
   disk_size_gb               = var.kube_disk_size_gb
   network                    = module.vpc.vpc_name
@@ -176,12 +177,12 @@ output "artifact_storage" {
 }
 
 module "deps_storage" {
-  source            = "./modules/gcs"
-  project           = local.project
-  location          = local.region
-  bucket_suffix     = "deps"
-  product           = local.product
-  environment       = var.environment
+  source        = "./modules/gcs"
+  project       = local.project
+  location      = local.region
+  bucket_suffix = "deps"
+  product       = local.product
+  environment   = var.environment
   admin_service_accounts = [
     module.service_identity["assigner"],
   ]
@@ -232,10 +233,10 @@ module "load_balancer" {
   # Helm chart (api-gate/helm/defaults.yaml + {stgn,prod}/values.yaml). Stgn is
   # grandfathered in on "api-gate-neg"; prod uses an env-scoped name so the two
   # clusters can coexist in the same zone.
-  neg_name    = var.environment == "prod" ? "api-gate-neg-prod" : "api-gate-neg"
-  port        = 8000
-  domain      = var.domain_suffix
-  network     = module.vpc.vpc_name
+  neg_name = var.environment == "prod" ? "api-gate-neg-prod" : "api-gate-neg"
+  port     = 8000
+  domain   = var.domain_suffix
+  network  = module.vpc.vpc_name
 }
 
 output "load_balancer" {
@@ -247,15 +248,16 @@ output "load_balancer" {
 }
 
 module "temporal_database" {
-  source           = "./modules/postgres"
-  project          = local.project
-  region           = local.region
-  environment      = var.environment
-  instance_prefix  = "temporal"
-  tier             = var.temporal_db_tier
-  database_names   = ["temporal", "temporal_visibility"]
-  iam_users        = [module.service_identity["temporal"].service_account_email]
-  postgres_version = "POSTGRES_15"
+  source             = "./modules/postgres"
+  project            = local.project
+  region             = local.region
+  environment        = var.environment
+  instance_prefix    = "temporal"
+  tier               = var.temporal_db_tier
+  database_names     = ["temporal", "temporal_visibility"]
+  iam_users          = [module.service_identity["temporal"].service_account_email]
+  iam_user_audit_log = ["write", "ddl", "role"]
+  postgres_version   = "POSTGRES_15"
 }
 
 output "temporal_database" {
