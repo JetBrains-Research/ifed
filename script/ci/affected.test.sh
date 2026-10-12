@@ -230,11 +230,6 @@ check "a .github file outside workflows is ignored, not unowned" \
   '[.affected, .unowned]' \
   '[[],[]]'
 
-check "cloud provisioning scripts ship no runtime artifact" \
-  $'script/infra/configure-cd.sh\nscript/infra/migrate-secret-names.sh' \
-  '[.affected, .unowned]' \
-  '[[],[]]'
-
 check "a submodule change is ignored, not unowned" \
   '.gitmodules' \
   '[.affected, .unowned]' \

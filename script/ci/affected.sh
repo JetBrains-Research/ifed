@@ -42,7 +42,7 @@ IGNORED_PREFIXES='[
   "docs", ".claude", "infra", ".devcontainer", ".run", "examples", "qodana.yaml",
   ".editorconfig", ".gitignore", "test.sh", "docker-compose.yaml", ".env", ".tmp",
   "gradlew", "gradlew.bat", "gradle", "gradle.properties", "settings.gradle.kts",
-  "build.gradle.kts", "buildSrc", "script/common", "script/ci", "script/infra", ".dockerignore",
+  "build.gradle.kts", "buildSrc", "script/common", "script/ci", ".dockerignore",
   ".github", ".gitmodules",
   "engine/pytorch/python/playground", "engine/pytorch/python/pyproject.toml",
   "engine/pytorch/python/uv.lock", "engine/pytorch/python/README.md",

@@ -265,59 +265,6 @@ else:
         self.assertIn('Reused published bridge', result.stdout)
         self.assertEqual((self.directory / 'reused/osx-aarch64-cpu.tar.gz').read_bytes(), archive.read_bytes())
 
-    def test_secret_migration_preserves_payloads_and_merges_iam_on_retry(self):
-        state = self.directory / 'state'
-        state.mkdir()
-        self.env.update(CLOUDSDK_CORE_ACCOUNT='test-service-account', MIGRATE_STATE=str(state))
-        self.executable('gcloud', '''
-import json, os, pathlib, sys
-args = sys.argv[1:]
-state = pathlib.Path(os.environ['MIGRATE_STATE'])
-if args[:2] == ['secrets', 'list']:
-    for secret in state.glob('*.exists'):
-        print(secret.name.removesuffix('.exists'))
-elif args[:3] == ['secrets', 'versions', 'access']:
-    name = next(arg.split('=', 1)[1] for arg in args if arg.startswith('--secret='))
-    output = next(arg.split('=', 1)[1] for arg in args if arg.startswith('--out-file='))
-    data = (state / name).read_bytes() if name.startswith('ifed-') else b'private-test-payload'
-    pathlib.Path(output).write_bytes(data)
-elif args[:2] == ['secrets', 'create']:
-    (state / (args[2] + '.exists')).touch()
-elif args[:3] == ['secrets', 'versions', 'list']:
-    if (state / args[3]).exists(): print('enabled')
-elif args[:3] == ['secrets', 'versions', 'add']:
-    source = next(arg.split('=', 1)[1] for arg in args if arg.startswith('--data-file='))
-    (state / args[3]).write_bytes(pathlib.Path(source).read_bytes())
-    count = state / (args[3] + '.add-count')
-    count.write_text(str(int(count.read_text()) + 1 if count.exists() else 1))
-elif args[:2] == ['secrets', 'get-iam-policy']:
-    member = 'serviceAccount:new' if args[2].startswith('ifed-') else 'serviceAccount:legacy'
-    print(json.dumps({'bindings': [{'role': 'roles/secretmanager.secretAccessor', 'members': [member]}]}))
-elif args[:2] == ['secrets', 'set-iam-policy']:
-    policy = json.loads(pathlib.Path(args[3]).read_text())
-    assert set(policy['bindings'][0]['members']) == {'serviceAccount:new', 'serviceAccount:legacy'}
-    (state / (args[2] + '.policy')).write_text(json.dumps(policy))
-else:
-    raise SystemExit('unexpected gcloud call: ' + repr(args))
-''')
-        command = ['bash', str(ROOT / 'script/infra/migrate-secret-names.sh')]
-        for attempt in range(2):
-            result = subprocess.run(command, env=self.env, capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(result.stdout.count('retained'), 4)
-            self.assertNotIn('private-test-payload', result.stdout + result.stderr)
-        for env in ('stgn', 'prod'):
-            for component in ('temporal-postgres-password', 'grafana-admin'):
-                name = f'ifed-{env}-{component}'
-                self.assertEqual((state / name).read_bytes(), b'private-test-payload')
-                self.assertEqual((state / (name + '.add-count')).read_text(), '1')
-                self.assertTrue((state / (name + '.policy')).exists())
-        (state / 'ifed-stgn-grafana-admin').write_bytes(b'different')
-        result = subprocess.run(command, env=self.env, capture_output=True, text=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('different payload', result.stderr)
-        self.assertEqual((state / 'ifed-stgn-grafana-admin').read_bytes(), b'different')
-
     def test_invalid_bridge_checksum_stops_before_uploads(self):
         (self.directory / 'bridge-version.txt').write_text('12345678')
         archive = self.directory / 'linux-x86_64-cpu.tar.gz'
