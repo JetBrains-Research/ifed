@@ -1,3 +1,5 @@
+image:
+  repository: europe-west4-docker.pkg.dev/jetbrains-fed-compute/ifed/oauth-apikey
 replicas: 2
 gcpServiceAccountEmail: ifed-prod-oauth-apikey@jetbrains-fed-compute.iam.gserviceaccount.com
 resources:

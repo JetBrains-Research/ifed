@@ -1,3 +1,5 @@
+image:
+  repository: europe-west4-docker.pkg.dev/jetbrains-fed-compute/ifed/meter
 replicas: 2
 gcpServiceAccountEmail: ifed-prod-meter@jetbrains-fed-compute.iam.gserviceaccount.com
 metrics:

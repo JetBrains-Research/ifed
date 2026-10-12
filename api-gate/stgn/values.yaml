@@ -1,3 +1,5 @@
+image:
+  repository: europe-west4-docker.pkg.dev/jetbrains-fed-compute/ifed/api-gate
 replicas: 2
 gcpServiceAccountEmail: api-gate-stgn@jetbrains-fed-compute.iam.gserviceaccount.com
 resources:

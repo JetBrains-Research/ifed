@@ -24,7 +24,7 @@ generate_image_tag() {
     exit 1
   fi
 
-  IMAGE_REPO=$(grep -A2 '^image:' "${HELM_DIR}/defaults.yaml" | grep 'repository:' | awk '{print $2}')
+  IMAGE_REPO=$(grep -A2 '^image:' "$SCRIPT_DIR/values.yaml" | grep 'repository:' | awk '{print $2}')
   IMAGE_URL="${IMAGE_REPO}:${IMAGE_TAG}"
 }
 
@@ -181,7 +181,7 @@ resolve_promotion_tag() {
     echo "Promoting stgn image: $stgn_image"
   fi
 
-  IMAGE_REPO=$(grep -A2 '^image:' "${HELM_DIR}/defaults.yaml" | grep 'repository:' | awk '{print $2}')
+  IMAGE_REPO=$(grep -A2 '^image:' "$SCRIPT_DIR/values.yaml" | grep 'repository:' | awk '{print $2}')
   IMAGE_URL="${IMAGE_REPO}:${IMAGE_TAG}"
 }
 

@@ -1,3 +1,5 @@
+image:
+  repository: europe-west4-docker.pkg.dev/jetbrains-fed-compute/ifed/assigner
 replicas: 2
 gcpServiceAccountEmail: ifed-stgn-assigner@jetbrains-fed-compute.iam.gserviceaccount.com
 metrics:

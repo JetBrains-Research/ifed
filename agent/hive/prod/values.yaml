@@ -1,3 +1,5 @@
+image:
+  repository: europe-west4-docker.pkg.dev/jetbrains-fed-compute/ifed/agent-hive
 #replicas: 10 # enable for trigger datasets
 replicas: 2
 requiredAntiAffinity: true
