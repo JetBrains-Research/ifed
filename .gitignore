@@ -66,6 +66,8 @@ override.tf.json
 # Secrets
 **/.private/*
 !**/.private/.gitkeep
+temporal/certs/*
+!temporal/certs/.gitkeep
 
 # Examples
 /examples/pytorch-ifed-store/

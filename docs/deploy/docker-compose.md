@@ -6,7 +6,12 @@ Local development with the full IFED stack.
 
 ## Prerequisites
 
-TLS certificates are committed in `temporal/certs/` — no generation step needed.
+Generate local TLS certificates before starting the stack:
+
+```bash
+./temporal/generate_certs.sh
+./auth/forward/generate_local_secret.sh
+```
 
 Build the CLI tool:
 
@@ -91,7 +96,7 @@ curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $TOKEN" http://
 
 ### Testing forward auth (Temporal UI)
 
-Requires a Google OAuth client ID and secret. Create `auth/forward/.private/config.docker.env`:
+Requires a Google OAuth client ID and secret. Add these values to the generated `auth/forward/.private/config.docker.env`:
 
 ```
 PROVIDERS_GOOGLE_CLIENT_ID=<your-google-client-id>

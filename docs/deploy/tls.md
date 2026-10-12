@@ -27,8 +27,11 @@ cd temporal && ./generate_certs.sh
 ```
 
 Required before first run of any service that talks to Temporal.
+The generated files are ignored by Git. The script keeps an existing complete set and refuses to overwrite a partial set.
 
 ## Production
+
+The generated `temporal/certs/` files are for local development and tests. Kubernetes deployments use certificates supplied through their own TLS configuration; do not copy local development keys into a cluster.
 
 Staging and production use cert-manager with Google Certificate Authority Service. The Temporal deployment scripts install Reloader in the application namespace and wait for both certificates to be ready before updating Temporal:
 

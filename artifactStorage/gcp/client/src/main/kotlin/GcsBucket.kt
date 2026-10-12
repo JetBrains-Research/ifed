@@ -1,6 +1,6 @@
 package org.jetbrains.ifed.artifactStorage.gcp.client
 
-import com.google.auth.oauth2.ServiceAccountCredentials
+import com.google.auth.ServiceAccountSigner
 import com.google.cloud.NoCredentials
 import com.google.cloud.storage.*
 import kotlinx.coroutines.CancellationException
@@ -23,6 +23,8 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.URI
 import java.nio.channels.Channels
+import java.security.KeyPairGenerator
+import java.security.Signature
 import java.time.Duration
 import java.util.concurrent.TimeUnit
 
@@ -43,6 +45,18 @@ object GcsStorageProvider : StorageProvider<ArtifactStorageSpec.Gcs> {
 class GcsBucket(private val spec: ArtifactStorageSpec.Gcs) : ArtifactStorage {
   companion object {
     val log: Logger = LoggerFactory.getLogger(GcsBucket::class.java)
+    private val emulatorSigner: ServiceAccountSigner by lazy {
+      val keyPair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+      object : ServiceAccountSigner {
+        override fun getAccount() = "ifed-emulator@example.invalid"
+
+        override fun sign(bytes: ByteArray): ByteArray = Signature.getInstance("SHA256withRSA").run {
+          initSign(keyPair.private)
+          update(bytes)
+          sign()
+        }
+      }
+    }
   }
 
   override val accessStorage = ArtifactStorageSpec.Http(spec.endpoint)
@@ -61,13 +75,10 @@ class GcsBucket(private val spec: ArtifactStorageSpec.Gcs) : ArtifactStorage {
         .setHost(spec.endpoint)
         .setCredentials(NoCredentials.getInstance())
 
-      val stream = javaClass.classLoader.getResourceAsStream("gcs-emulator-service-account.json")
-        ?: throw IllegalStateException("GCS emulator service account not found in resources")
-      val creds = ServiceAccountCredentials.fromStream(stream)
       signOptionsList.addAll(
         listOf(
           Storage.SignUrlOption.withHostName(spec.endpoint),
-          Storage.SignUrlOption.signWith(creds)
+          Storage.SignUrlOption.signWith(emulatorSigner)
         )
       )
     }

@@ -24,6 +24,8 @@ The script scans every reachable commit for secrets and records paths matching p
 
 The full-history Gitleaks run found 15 matches across 10 commits: 8 private-key matches and 7 API-key-style matches. The organization-marker scan identified 123 current tracked paths and 192 historical paths, with overlap between marker categories. These are findings to resolve, not confirmed active credentials.
 
+The project owner confirmed that the committed Temporal development certificates and GCS emulator identity were never manually reused by a real deployment. Staging and production use separate certificate paths. Those development keys still need removal from the public Git history, but no deployment rotation is required for them.
+
 | Category | Representative paths | Disposition |
 |---|---|---|
 | Tracked private keys and certificates | `temporal/certs/`, `artifactStorage/gcp/client/src/main/resources/gcs-emulator-service-account.json` | Replace with generated development or emulator fixtures; determine whether any key was trusted outside tests; rotate trusted material and remove it from the public history. Track in #424 and #425. |
