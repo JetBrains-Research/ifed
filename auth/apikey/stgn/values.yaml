@@ -1,4 +1,4 @@
-replicas: 1
+replicas: 2
 gcpServiceAccountEmail: ifed-stgn-oauth-apikey@jetbrains-fed-compute.iam.gserviceaccount.com
 resources:
   requests:

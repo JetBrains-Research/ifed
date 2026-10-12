@@ -13,6 +13,7 @@ import io.temporal.serviceclient.WorkflowServiceStubs
 import io.temporal.serviceclient.WorkflowServiceStubsOptions
 import io.temporal.worker.Worker
 import io.temporal.worker.WorkerFactory
+import io.temporal.worker.WorkerFactoryOptions
 import io.temporal.worker.WorkerOptions
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.common.telemetry.AppTelemetry
@@ -35,12 +36,17 @@ abstract class WorkerService(
   abstract fun Application.httpRoutes()
   abstract fun temporalJobs(worker: Worker)
   open fun workerOptions(): WorkerOptions? = null
+  protected open val workerShutdownTimeoutSeconds: Long = 20
 
   private val appTelemetry = AppTelemetry(serviceName.lowercase())
   protected val client = createWorkflowClient(temporalEndpoint)
   private lateinit var channel: ManagedChannel
   private lateinit var telemetryScope: Scope
-  private val factory = WorkerFactory.newInstance(client)
+  private val activities = ActivityDrain()
+  private val factory = WorkerFactory.newInstance(
+    client,
+    WorkerFactoryOptions.newBuilder().setWorkerInterceptors(activities).build(),
+  )
   private val httpServer = createServer(
     port,
     responseWriteTimeoutSeconds = responseWriteTimeoutSeconds,
@@ -64,15 +70,24 @@ abstract class WorkerService(
 
   fun stop() {
     try {
-      channel.shutdown()
+      factory.suspendPolling()
       httpServer.stop().also { log.info("Http server stopped") }
+      if (!activities.drain(workerShutdownTimeoutSeconds)) {
+        log.warn("Activity drain exceeded {} seconds; handing remaining work back to Temporal", workerShutdownTimeoutSeconds)
+      }
       factory.shutdown()
-      factory.awaitTermination(10, TimeUnit.SECONDS).also { log.info("Temporal worker stopped") }
+      factory.awaitTermination(5, TimeUnit.SECONDS)
+      if (!factory.isTerminated) {
+        log.warn("Temporal worker termination exceeded five seconds; interrupting remaining activities")
+        factory.shutdownNow()
+        factory.awaitTermination(5, TimeUnit.SECONDS)
+      }
+      log.info("Temporal worker stopped: terminated={}", factory.isTerminated)
     } finally {
-      // finally so the Tally scheduler thread is released even if shutdown above throws.
+      channel.shutdown()
       telemetryScope.close()
     }
-    log.info("$serviceName stopped gracefully")
+    log.info("$serviceName stopped")
   }
 
   private fun createWorkflowClient(serverEndpoint: String): WorkflowClient {

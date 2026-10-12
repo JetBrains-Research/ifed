@@ -4,6 +4,7 @@ import io.ktor.server.application.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.temporal.worker.Worker
+import io.temporal.worker.WorkerOptions
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.common.worker.WorkerService
 import org.jetbrains.ifed.engine.api.server.ServerEngineFactory
@@ -12,6 +13,7 @@ import org.jetbrains.ifed.executor.api.Constants
 import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
 import org.jetbrains.ifed.executor.core.ExecutorCore
 import org.slf4j.LoggerFactory
+import java.time.Duration
 
 fun Routing.executorCatalogRoutes(core: ExecutorCore) {
   route("/executor/v1") {
@@ -27,8 +29,10 @@ class ExecutorService(private val ctx: ExecutorContext) : WorkerService(
   temporalEndpoint = ctx.temporalEndpoint,
   taskQueue = Constants.EXECUTION_TASK_QUEUE,
   tls = ctx.tls,
-  log = LoggerFactory.getLogger(ExecutorService::class.java)
+  log = LoggerFactory.getLogger(ExecutorService::class.java),
 ) {
+
+  override val workerShutdownTimeoutSeconds: Long = 120
 
   private var engines: ServerEngineFactory? = null
   private var activity: ExecutionActivityImpl? = null
@@ -50,9 +54,16 @@ class ExecutorService(private val ctx: ExecutorContext) : WorkerService(
     worker.registerActivitiesImplementations(impl)
   }
 
+  override fun workerOptions(): WorkerOptions = WorkerOptions.newBuilder()
+    .setMaxHeartbeatThrottleInterval(Duration.ofSeconds(5))
+    .build()
+
   override fun close() {
-    activity?.close()
-    engines?.close()
     super.close()
+    try {
+      engines?.close()
+    } finally {
+      activity?.close()
+    }
   }
 }

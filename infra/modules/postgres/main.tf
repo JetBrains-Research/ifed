@@ -33,6 +33,19 @@ variable "iam_users" {
   type        = list(string)
 }
 
+variable "iam_user_audit_log" {
+  description = "pgAudit statement classes for application IAM roles; other roles retain the instance policy"
+  type        = list(string)
+  default     = ["all"]
+
+  validation {
+    condition = length(var.iam_user_audit_log) > 0 && alltrue([
+      for class in var.iam_user_audit_log : contains(["all", "read", "write", "function", "role", "ddl", "misc", "misc_set"], class)
+    ])
+    error_message = "Provide at least one supported pgAudit statement class."
+  }
+}
+
 variable "postgres_version" {
   description = "PostgreSQL version"
   type        = string
@@ -51,9 +64,9 @@ resource "google_sql_database_instance" "this" {
   deletion_protection = var.environment == "prod"
 
   settings {
-    tier              = var.tier
-    availability_type = var.environment == "prod" ? "REGIONAL" : "ZONAL"
-    edition           = "ENTERPRISE"
+    tier                  = var.tier
+    availability_type     = var.environment == "prod" ? "REGIONAL" : "ZONAL"
+    edition               = "ENTERPRISE"
     connector_enforcement = "REQUIRED"
 
     database_flags {
@@ -72,7 +85,7 @@ resource "google_sql_database_instance" "this" {
 
     ip_configuration {
       ipv4_enabled = true
-      ssl_mode = "ENCRYPTED_ONLY"
+      ssl_mode     = "ENCRYPTED_ONLY"
     }
 
     backup_configuration {
@@ -218,6 +231,7 @@ resource "random_id" "grant_job_execution" {
   keepers = {
     iam_users = join(",", local.iam_usernames)
     databases = join(",", var.database_names)
+    audit_log = join(",", var.iam_user_audit_log)
   }
 }
 
@@ -257,13 +271,14 @@ resource "google_cloud_run_v2_job" "grant_db_permissions" {
 
           for db in "$${DBS[@]}"; do
             for user in "$${USERS[@]}"; do
-              psql "host=/cloudsql/$${CONNECTION_NAME} user=postgres dbname=$${db} sslmode=disable" -v ON_ERROR_STOP=1 <<SQL
-                GRANT ALL PRIVILEGES ON SCHEMA public TO "$${user}";
-                GRANT CREATE ON DATABASE "$${db}" TO "$${user}";
-                ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLES TO "$${user}";
-                ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO "$${user}";
-                ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO "$${user}";
-                CREATE EXTENSION pgaudit;
+              psql "host=/cloudsql/$${CONNECTION_NAME} user=postgres dbname=$${db} sslmode=disable" -v ON_ERROR_STOP=1 -v iam_user="$${user}" -v database="$${db}" -v audit_log="$${IAM_USER_AUDIT_LOG}" <<'SQL'
+                GRANT ALL PRIVILEGES ON SCHEMA public TO :"iam_user";
+                GRANT CREATE ON DATABASE :"database" TO :"iam_user";
+                ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLES TO :"iam_user";
+                ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO :"iam_user";
+                ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO :"iam_user";
+                CREATE EXTENSION IF NOT EXISTS pgaudit;
+                ALTER ROLE :"iam_user" SET pgaudit.log = :'audit_log';
 SQL
             done
           done
@@ -284,6 +299,11 @@ SQL
         env {
           name  = "IAM_USERS"
           value = join(",", local.iam_usernames)
+        }
+
+        env {
+          name  = "IAM_USER_AUDIT_LOG"
+          value = join(",", var.iam_user_audit_log)
         }
 
         env {

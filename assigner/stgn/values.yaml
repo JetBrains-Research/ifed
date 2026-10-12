@@ -1,4 +1,4 @@
-replicas: 1
+replicas: 2
 gcpServiceAccountEmail: ifed-stgn-assigner@jetbrains-fed-compute.iam.gserviceaccount.com
 metrics:
   enabled: true

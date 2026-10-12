@@ -1,4 +1,4 @@
-replicas: 1
+replicas: 2
 gcpServiceAccountEmail: api-gate-stgn@jetbrains-fed-compute.iam.gserviceaccount.com
 resources:
   requests:

@@ -51,7 +51,7 @@ waitForProxy: &waitForProxy
       while ! nc -z 127.0.0.1 5432; do sleep 1; done
       echo "Proxy is ready!"
 server:
-  replicaCount: 1
+  replicaCount: 2
   numHistoryShards: 4
   config:
     tls:

@@ -29,6 +29,13 @@ spec:
         kubernetes.io/arch: amd64
       affinity:
         podAntiAffinity:
+          {{- if .Values.requiredAntiAffinity }}
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: agent-hive
+              topologyKey: kubernetes.io/hostname
+          {{- else }}
           preferredDuringSchedulingIgnoredDuringExecution:
             - weight: 100
               podAffinityTerm:
@@ -36,6 +43,7 @@ spec:
                   matchLabels:
                     app: agent-hive
                 topologyKey: kubernetes.io/hostname
+          {{- end }}
       containers:
         - name: agent-hive
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"

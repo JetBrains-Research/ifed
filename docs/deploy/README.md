@@ -15,6 +15,7 @@ IFED ships through three deployment surfaces: local Docker for development, Kube
 - [Terraform](infra-terraform.md) — `infra/` layout, OAuth credentials, init/apply.
 - [Tool channel](tool-channel.md) — publishing the `ifed` CLI to a channel.
 - [Operations](operations.md) — cloud-sql-proxy and recurring tasks.
+- [Cost optimization](cost-optimization.md) — October comparison, staged savings plan, and rollout status.
 - [Monitoring](monitoring.md) — service logs, metrics, dashboards.
 
 ## Environments

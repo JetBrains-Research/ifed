@@ -1,0 +1,14 @@
+{{- range $name, $budget := .Values.budgets }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ifed-{{ $name }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  maxUnavailable: 1
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      {{- toYaml $budget.selector | nindent 6 }}
+{{- end }}

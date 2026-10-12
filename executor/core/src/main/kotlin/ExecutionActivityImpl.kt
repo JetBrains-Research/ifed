@@ -11,6 +11,7 @@ import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.artifactStorage.gcp.client.GcsStorageProvider
 import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.jetbrains.ifed.common.temporal.nonRetryableIfPermanent
+import org.jetbrains.ifed.common.temporal.withActivityHeartbeat
 import org.jetbrains.ifed.engine.api.server.*
 import org.jetbrains.ifed.executor.api.*
 import org.slf4j.Logger
@@ -40,7 +41,7 @@ class ExecutionActivityImpl(
     GcsStorageProvider.register()
   }
 
-  override fun init(args: InitArgs) = runBlocking(Dispatchers.IO) {
+  override fun init(args: InitArgs) = withActivityHeartbeat {
     log.debug("Executing init phase with args: {}", args)
     val tmpDir = createTmpDir("${args.taskId}/init").toPath()
     try {
@@ -72,7 +73,7 @@ class ExecutionActivityImpl(
     }
   }
 
-  override fun prepare(args: PreparationArgs): PreparationResult = runBlocking(Dispatchers.IO) {
+  override fun prepare(args: PreparationArgs): PreparationResult = withActivityHeartbeat {
     log.debug("Executing prepare phase with args: {}", args)
     val tmpDir = createTmpDir("${args.taskId}/prepared").toPath()
     try {
@@ -106,7 +107,7 @@ class ExecutionActivityImpl(
       }
       val metricsArtifact = metricsSinkPath?.takeIf { it.toFile().length() > 0L }
         ?.let { storage.upload(it, "${args.agentState}.prepare.metrics") }
-      return@runBlocking PreparationResult(
+      return@withActivityHeartbeat PreparationResult(
         interState = interRef,
         agentState = agentRef,
         metricsArtifact = metricsArtifact,
@@ -119,7 +120,7 @@ class ExecutionActivityImpl(
     }
   }
 
-  override fun finalize(args: FinalizationArgs): FinalizationResult = runBlocking(Dispatchers.IO) {
+  override fun finalize(args: FinalizationArgs): FinalizationResult = withActivityHeartbeat {
     log.debug("Executing finalize phase with args: {}", args)
     val tmpDir = createTmpDir("${args.taskId}/finalize").toPath()
     try {
@@ -147,7 +148,7 @@ class ExecutionActivityImpl(
       warnIfEmpty(serverState, "finalize", args.taskId)
       val metricsArtifact = metricsSinkPath?.takeIf { it.toFile().length() > 0L }
         ?.let { storage.upload(it, "${args.serverState}.finalize.metrics") }
-      return@runBlocking FinalizationResult(
+      return@withActivityHeartbeat FinalizationResult(
         serverState = storage.upload(serverState, args.serverState),
         metricsArtifact = metricsArtifact,
       )
@@ -159,7 +160,7 @@ class ExecutionActivityImpl(
     }
   }
 
-  override fun aggregate(args: AggregationArgs): AggregationResult = runBlocking(Dispatchers.IO) {
+  override fun aggregate(args: AggregationArgs): AggregationResult = withActivityHeartbeat {
     log.debug("Executing aggregation with args: {}", args)
     val tmpDir = createTmpDir(if (args.taskId.isEmpty()) "aggregate" else "${args.taskId}/aggregate").toPath()
     try {
