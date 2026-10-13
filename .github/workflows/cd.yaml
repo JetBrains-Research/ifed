@@ -150,7 +150,7 @@ jobs:
             "$NETRC_USER" "$NETRC_PASS" > "$HOME/.netrc"
 
       - name: Download deployable manifest
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: deployables
           path: build/ci
@@ -399,7 +399,7 @@ jobs:
           cache-dependency-glob: '**/uv.lock'
 
       - name: Download wheels
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           pattern: wheels-*
           merge-multiple: true
@@ -503,7 +503,7 @@ jobs:
         uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f
       - name: Download bridge candidates
         if: needs.affected.outputs.bridge == 'true'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: bridge-*
           merge-multiple: true
@@ -544,7 +544,7 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
 
       - name: Download deployable manifest
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: deployables
           path: build/ci
@@ -555,7 +555,7 @@ jobs:
 
       - name: Download candidate wheels
         if: needs.affected.outputs.wheels == 'true'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: wheels-*
           merge-multiple: true
@@ -563,7 +563,7 @@ jobs:
 
       - name: Download candidate bridges
         if: needs.affected.outputs.bridge == 'true'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: bridge-*
           merge-multiple: true
@@ -659,7 +659,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Download deployable manifest
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: deployables
           path: build/ci
@@ -752,7 +752,7 @@ jobs:
 
       - name: Download candidate wheels
         if: needs.affected.outputs.wheels == 'true'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: wheels-*
           merge-multiple: true
@@ -857,7 +857,7 @@ jobs:
 
       - name: Download wheels
         if: needs.affected.outputs.wheels == 'true'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           pattern: wheels-*
           merge-multiple: true
@@ -865,7 +865,7 @@ jobs:
 
       - name: Download bridge candidates
         if: needs.affected.outputs.bridge == 'true'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: bridge-*
           merge-multiple: true
@@ -886,7 +886,7 @@ jobs:
 
       - name: Download agent SDK artifacts
         if: contains(fromJSON(needs.affected.outputs.libs), 'agent-sdk')
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: agent-sdk
           path: agent/factory/build/libs
@@ -927,7 +927,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Download deployable manifest
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: deployables
           path: build/ci
@@ -935,7 +935,7 @@ jobs:
       # Only the version this run verified: prod never promotes whatever stgn points at now.
       - name: Download the published tool version
         if: matrix.target == 'tool'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: tool-version
           path: tool/build/dist
