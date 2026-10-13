@@ -598,7 +598,7 @@ jobs:
         uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f  # v2.2.1
 
       - name: Login to GCP Artifact Registry
-        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9  # v3.7.0
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
         with:
           registry: europe-west4-docker.pkg.dev
           username: oauth2accesstoken
@@ -699,7 +699,7 @@ jobs:
           install_components: gke-gcloud-auth-plugin
 
       - name: Login to GCP Artifact Registry
-        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9  # v3.7.0
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
         with:
           registry: europe-west4-docker.pkg.dev
           username: oauth2accesstoken
