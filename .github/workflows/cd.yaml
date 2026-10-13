@@ -105,7 +105,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload deployable manifest
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: deployables
           path: build/ci/deployables.json
@@ -207,7 +207,7 @@ jobs:
         run: ./engine/pytorch/agent/deploy.sh macos
 
       - name: Upload bridge candidate
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: bridge-macos
           path: ${{ runner.temp }}/bridge-candidates/*
@@ -246,7 +246,7 @@ jobs:
         run: ./engine/pytorch/agent/deploy.sh linux-x86_64
 
       - name: Upload bridge candidate
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: bridge-linux
           path: ${{ runner.temp }}/bridge-candidates/*
@@ -272,7 +272,7 @@ jobs:
         run: make -C engine/pytorch/python wheels-pure
 
       - name: Upload wheels
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: wheels-pure
           path: engine/pytorch/python/dist/*-py3-none-any.whl
@@ -327,7 +327,7 @@ jobs:
         run: make -C engine/pytorch/python wheel-native-host
 
       - name: Upload wheels
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: wheels-macos
           path: engine/pytorch/python/dist/ifed_agent_abi-*.whl
@@ -362,7 +362,7 @@ jobs:
         run: make -C engine/pytorch/python wheels-native-linux
 
       - name: Upload wheels
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: wheels-linux
           path: engine/pytorch/python/dist/ifed_agent_abi-*.whl
@@ -464,7 +464,7 @@ jobs:
         run: ./gradlew :agent:factory:shadowJar :agent:factory:sourcesJar --no-configuration-cache
 
       - name: Upload agent SDK artifacts
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: agent-sdk
           path: |
@@ -725,7 +725,7 @@ jobs:
       # The version promote-prod must promote: a matrix job cannot carry it in a job output.
       - name: Upload the published tool version
         if: matrix.target == 'tool'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: tool-version
           path: tool/build/dist/version.txt
@@ -808,7 +808,7 @@ jobs:
 
       - name: Upload example logs
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: examples-stgn
           path: |
@@ -1029,7 +1029,7 @@ jobs:
 
       - name: Upload example logs
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: examples-prod
           path: |
