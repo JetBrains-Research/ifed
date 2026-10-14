@@ -94,7 +94,7 @@ class ReleasePipelineTest(unittest.TestCase):
         self.assertNotIn('--cache-to', self.commands()[0])
 
     def test_candidate_overrides_use_exact_linux_and_pure_wheels(self):
-        names = ['ifed_sdk-6.0.4-py3-none-any.whl', 'ifed_server_abi-2.0.1-py3-none-any.whl',
+        names = ['ifed-6.0.9-py3-none-any.whl', 'ifed_server_abi-2.0.2-py3-none-any.whl',
                  'ifed_agent_abi-3.0.2-py3-none-linux_x86_64.whl',
                  'ifed_agent_abi-3.0.2-py3-none-linux_aarch64.whl',
                  'ifed_agent_abi-3.0.2-py3-none-macosx_11_0_arm64.whl']
@@ -102,7 +102,7 @@ class ReleasePipelineTest(unittest.TestCase):
             (self.directory / name).touch()
         output = CANDIDATES['requirements'](self.directory)
         self.assertEqual(len(output.splitlines()), 3)
-        self.assertIn('ifed-sdk @ file:', output)
+        self.assertIn('ifed @ file:', output)
         self.assertNotIn('aarch64', output)
         self.assertNotIn('macosx', output)
         (self.directory / names[0]).unlink()
@@ -164,7 +164,7 @@ class ReleasePipelineTest(unittest.TestCase):
         runner.chmod(0o755)
         wheels = self.directory / 'wheels'
         wheels.mkdir()
-        for name in ('ifed_sdk-6.0.7-py3-none-any.whl', 'ifed_server_abi-2.0.1-py3-none-any.whl'):
+        for name in ('ifed-6.0.9-py3-none-any.whl', 'ifed_server_abi-2.0.2-py3-none-any.whl'):
             (wheels / name).touch()
         archive = self.directory / 'cli.tar.gz'
         with tarfile.open(archive, 'w:gz') as contents:
