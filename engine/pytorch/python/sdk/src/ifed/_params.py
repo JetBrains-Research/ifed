@@ -41,7 +41,7 @@ def _register_param_ops() -> None:
     raise ImportError(
       f"torch {torch.__version__} has no 'torch.jit._builtins._register_builtin'. It is a "
       f"private torch API that IFED depends on: without it load_params() and dump_params() "
-      f"fail deep inside TorchScript compilation. Lower the torch pin in 'ifed-sdk' to a "
+      f"fail deep inside TorchScript compilation. Lower the torch pin in 'ifed' to a "
       f"version that still has it, or update the SDK to one that supports this torch."
     ) from e
 

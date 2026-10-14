@@ -754,28 +754,19 @@ def test_cancel_posts_to_the_task_specific_path_with_the_force_flag(stub, tmp_pa
   assert body == {"force": True}
 
 
-# --- resolve_server(): CLI aliases pass through, everything else needs a scheme ---
+# --- resolve_server(): explicit URLs only ---
 
-def test_resolve_server_maps_the_prod_alias_to_its_literal_url():
-  assert _client.resolve_server("prod") == "https://ifed.jbf.app"
-
-
-def test_resolve_server_maps_the_stgn_alias_to_its_literal_url():
-  assert _client.resolve_server("stgn") == "https://stgn.ifed.jbf.app"
+def test_resolve_server_normalizes_a_base_url():
+  assert _client.resolve_server("https://custom.example:8443/base/") == "https://custom.example:8443/base"
 
 
-def test_resolve_server_passes_a_bare_url_through_unchanged():
-  assert _client.resolve_server("https://custom.example:8443") == "https://custom.example:8443"
-
-
-def test_resolve_server_rejects_an_unknown_alias():
-  with pytest.raises(ValueError, match="Unknown server"):
-    _client.resolve_server("bogus")
-
-
-def test_resolve_server_rejects_simulation():
-  with pytest.raises(ValueError, match="simulation"):
-    _client.resolve_server("simulation")
+@pytest.mark.parametrize("server", ["prod", "stgn", "bogus", "simulation", "ftp://example.com",
+                                    "https://user@example.com", "https://example.com?", "https://example.com#",
+                                    "https://example.com/path with space", "https://example.com\n",
+                                    "https://example.com:99999"])
+def test_resolve_server_rejects_invalid_server(server):
+  with pytest.raises(ValueError, match="server URL|simulation"):
+    _client.resolve_server(server)
 
 
 # --- Task._repr_html_(): rendered from the last cached status, only http(s) becomes a link ---

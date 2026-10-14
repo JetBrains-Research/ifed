@@ -216,13 +216,13 @@ def test_a_federated_override_naming_an_unknown_dataset_is_rejected(run, monkeyp
     pytest.fail("Invalid dataset names must be rejected before driver submission.")
 
   monkeypatch.setattr("ifed.remote._client.submit_to_driver", unexpected_submission)
-  store = FederatedDatastore(datasets=[FederatedDataset("Petals", min_count=5)])
+  store = FederatedDatastore(server="https://ifed.example.org", datasets=[FederatedDataset("Petals", min_count=5)])
   with pytest.raises(ValueError, match="Unknown dataset"):
     run(_plan(Iris), store)
 
 
 def test_a_federated_override_carrying_the_alias_passes():
-  store = FederatedDatastore(datasets=[Iris.from_federation(name="iris_v2")])
+  store = FederatedDatastore(server="https://ifed.example.org", datasets=[Iris.from_federation(name="iris_v2")])
   _check_datasets(_plan(Iris), store, "submit")
 
 

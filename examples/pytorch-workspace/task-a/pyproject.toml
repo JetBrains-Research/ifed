@@ -4,12 +4,8 @@ version = "1.0.0"
 requires-python = "==3.13.*"
 dependencies = [
     "iris-shared",
-    "ifed-sdk==6.0.8",
+    "ifed==6.0.9",
 ]
 
 [tool.uv.sources]
 iris-shared = { workspace = true }
-
-[[tool.uv.index]]
-name = "jetbrains_fed"
-url = "https://packages.jetbrains.team/pypi/p/fed/python/simple/"

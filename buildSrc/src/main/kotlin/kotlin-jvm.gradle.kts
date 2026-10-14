@@ -17,9 +17,6 @@ kotlin {
 
 repositories {
   mavenCentral()
-  maven {
-    url = uri("https://packages.jetbrains.team/maven/p/fed/maven")
-  }
 }
 
 // Centralize gRPC version alignment for all modules applying this convention plugin.

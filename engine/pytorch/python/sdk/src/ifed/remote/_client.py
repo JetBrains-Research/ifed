@@ -5,6 +5,7 @@ import logging
 import os
 import shutil
 import tempfile
+import urllib.parse
 import warnings
 
 from ifed._progress import ProgressMode, progress_for
@@ -16,12 +17,6 @@ SERVER_PLAN_NAME = "server_plan.pt"
 AGENT_PLAN_NAME = "agent_plan.pt"
 STATE_NAME = "init_state.pt"
 _LOG = logging.getLogger(__name__)
-
-SERVERS = {
-  "prod": "https://ifed.jbf.app",
-  "stgn": "https://stgn.ifed.jbf.app",
-}
-
 
 def submit_to_driver(
   plan,
@@ -163,17 +158,24 @@ def submit_to_driver(
 
 
 def resolve_server(server: str) -> str:
-  """The CLI's aliases; anything with a scheme is used as given."""
-  if server in SERVERS:
-    return SERVERS[server]
+  """Validate and normalize an HTTP(S) server base URL."""
   if server == "simulation":
     raise ValueError(
       "'simulation' runs a local stack and is only supported by 'ifed task run'; "
       "submit to a LocalDatastore to run the plan in this process."
     )
-  if "://" not in server:
-    raise ValueError(f"Unknown server '{server}': pass {sorted(SERVERS)} or a base URL.")
-  return server
+  try:
+    url = urllib.parse.urlsplit(server)
+    valid = (all(ord(c) > 32 and ord(c) != 127 and not c.isspace() for c in server) and
+             "?" not in server and "#" not in server and
+             url.scheme in ("http", "https") and
+             url.hostname is not None and (url.port is None or 1 <= url.port <= 65535) and url.username is None and
+             url.password is None and not url.query and not url.fragment)
+  except (AttributeError, TypeError, ValueError):
+    valid = False
+  if not valid:
+    raise ValueError("Invalid server URL: pass an http:// or https:// base URL.")
+  return server.rstrip("/")
 
 
 def _compile(plan, work_dir: str):

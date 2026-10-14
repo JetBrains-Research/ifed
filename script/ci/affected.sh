@@ -40,6 +40,7 @@ EOF
 # not what it is, and each one picks the change up on the next deploy it has a reason to run.
 IGNORED_PREFIXES='[
   "docs", ".claude", "infra", ".devcontainer", ".run", "examples", "qodana.yaml",
+  "LICENSE", "SECURITY.md", "CONTRIBUTING.md",
   ".editorconfig", ".gitignore", "test.sh", "docker-compose.yaml", ".env", ".tmp",
   "gradlew", "gradlew.bat", "gradle", "gradle.properties", "settings.gradle.kts",
   "build.gradle.kts", "buildSrc", "script/common", "script/ci", "script/infra", ".dockerignore",
@@ -47,7 +48,7 @@ IGNORED_PREFIXES='[
   "engine/pytorch/python/playground", "engine/pytorch/python/pyproject.toml",
   "engine/pytorch/python/uv.lock", "engine/pytorch/python/README.md",
   "engine/pytorch/python/check_server_dependencies.py",
-  "engine/pytorch/python/Makefile", "engine/pytorch/python/deploy.sh",
+  "engine/pytorch/python/Makefile",
   "engine/pytorch/python/test-wheels.sh", "engine/pytorch/python/wheel-smoke.py",
   "engine/pytorch/python/diag-task/pyproject.toml",
   "artifactStorage/gcp/server", "engine/factory/inproc/server", "temporal/certs"
@@ -59,6 +60,7 @@ IGNORED_PREFIXES='[
 # Affected job, which runs their suites and configures the root build script.
 TEST_IRRELEVANT_PREFIXES='[
   "docs", ".claude", ".run", ".devcontainer", ".editorconfig", ".gitignore", "qodana.yaml",
+  "LICENSE", "SECURITY.md", "CONTRIBUTING.md",
   "script/ci", ".github", "build.gradle.kts"
 ]'
 

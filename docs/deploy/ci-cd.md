@@ -46,7 +46,7 @@ The verdict reads them off `needs.affected.outputs`, so a `skipped` job is pardo
 whose resolver said so — a PR that writes `if: false` on a tier still fails.
 
 **The merge queue is load-bearing.** A `pull_request` run grades a PR against its own branch
-point, so two PRs opened from the same commit can each bump `ifed-sdk` 1.0.0 → 1.0.1 and both
+point, so two PRs opened from the same commit can each bump `ifed` 1.0.0 → 1.0.1 and both
 pass. Only the `merge_group` run re-grades the second against a `main` that already carries
 1.0.1. Without a merge queue on `main`, the second merge lands, CD sees a bump against the last
 deployed sha, and `publish-dist` silently drops the duplicate wheel while the Maven publish

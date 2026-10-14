@@ -11,7 +11,7 @@ def requirements(directory):
         if name in wheels:
             raise ValueError(f'Multiple candidate wheels for {name}')
         wheels[name] = wheel
-    if not {'ifed_sdk', 'ifed_server_abi'} <= wheels.keys():
+    if not {'ifed', 'ifed_server_abi'} <= wheels.keys():
         raise ValueError('Candidate SDK and server ABI wheels are required')
     return ''.join(f'{name.replace("_", "-")} @ {wheel.resolve().as_uri()}\n'
                    for name, wheel in wheels.items())

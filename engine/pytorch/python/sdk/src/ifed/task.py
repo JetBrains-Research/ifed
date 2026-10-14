@@ -346,7 +346,7 @@ class FederatedDatastore:
   contributing, so ``1`` has it contribute to every other iteration.
   """
 
-  server: str = "prod"
+  server: str
   population: str = "/"
   cardinality: int = 1
   assign_delta: int = 0
@@ -367,7 +367,9 @@ class FederatedDatastore:
 
   def __post_init__(self) -> None:
     from ifed.remote import _spec
+    from ifed.remote._client import resolve_server
 
+    object.__setattr__(self, "server", resolve_server(self.server))
     if self.cardinality < 1:
       raise ValueError(f"cardinality must be at least 1, got {self.cardinality}.")
     if self.assign_delta < 0:

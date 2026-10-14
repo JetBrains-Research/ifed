@@ -7,4 +7,4 @@ Build and run federated PyTorch tasks from ordinary Python networks and function
 - [API reference](https://github.com/JetBrains-Research/ifed/blob/main/docs/tasks/pytorch/sdk-reference.md) — builders and execution contracts.
 - [Workspace development](https://github.com/JetBrains-Research/ifed/blob/main/engine/pytorch/python/README.md) — builds and tests.
 
-The package installs as `ifed-sdk` and imports as `ifed`. For unpublished checkout versions, use [local SDK setup](https://github.com/JetBrains-Research/ifed/blob/main/docs/dev/pytorch-local-sdk.md).
+The package installs as `ifed` and imports as `ifed`. For unpublished checkout versions, use [local SDK setup](https://github.com/JetBrains-Research/ifed/blob/main/docs/dev/pytorch-local-sdk.md).

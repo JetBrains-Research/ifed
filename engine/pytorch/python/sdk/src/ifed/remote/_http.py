@@ -106,7 +106,7 @@ class Driver:
           raise
         if attempt == 2:
           raise _auth.AuthError("The server rejected the refreshed credentials.") from None
-        self._token = _auth.bearer(rejected=self._token, deadline=deadline)
+        self._token = _auth.bearer(server=self.endpoint, rejected=self._token, deadline=deadline)
 
   def _headers(self, payload, extra: dict | None = None) -> dict:
     headers = {"Accept": "application/json"}

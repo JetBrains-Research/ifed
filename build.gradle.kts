@@ -243,7 +243,7 @@ val deployables = listOf(
       "org/jetbrains/ifed/agent/factory/agent-factory/{version}/agent-factory-{version}.jar",
   ),
   Deployable(
-    name = "ifed-sdk",
+    name = "ifed",
     kind = "py-lib",
     extraPaths = listOf("engine/pytorch/python/sdk"),
     versionFile = "engine/pytorch/python/VERSION",

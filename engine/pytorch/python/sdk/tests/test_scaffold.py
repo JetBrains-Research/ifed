@@ -29,7 +29,7 @@ def test_remote_arguments_reach_submission(scaffold, monkeypatch):
   monkeypatch.setattr(ifed, "submit", submit)
   monkeypatch.setattr(scaffold.torch, "save", Mock())
   scaffold.main([
-    "--server", "stgn", "--population", "/hive", "--cardinality", "4",
+    "--server", "https://staging.example.org", "--population", "/hive", "--cardinality", "4",
     "--version", "251.*", "--iterations", "5", "--assign-delta", "2",
     "--cpu-count", "8", "--memory-mb", "4096", "--disk-available-mb", "8192",
     "--no-gpu", "--gpu-memory-mb", "2048", "--sandbox-heap-mb", "1024",
@@ -40,7 +40,7 @@ def test_remote_arguments_reach_submission(scaffold, monkeypatch):
     "--metrics", "trackio", "--metrics-project", "iris-demo",
   ])
   expected = ifed.FederatedDatastore(
-    server="stgn", population="/hive", cardinality=4, version="251.*", assign_delta=2,
+    server="https://staging.example.org", population="/hive", cardinality=4, version="251.*", assign_delta=2,
     cpu_count=8, memory_mb=4096, disk_available_mb=8192, gpu=False,
     gpu_memory_mb=2048, sandbox_heap_mb=1024, platform=["linux", "macos"],
     arch=["amd64", "aarch64"], gpu_name=["A100", "H100"], engine_version=["3.*", "4.*"],
@@ -56,9 +56,9 @@ def test_remote_arguments_reach_submission(scaffold, monkeypatch):
 def test_omitted_options_preserve_sdk_defaults(scaffold, monkeypatch):
   received = []
   monkeypatch.setattr(scaffold, "execute", received.append)
-  assert scaffold.main(["--server", "prod"]) == 0
+  assert scaffold.main(["--server", "https://ifed.example.org"]) == 0
   args = received[0]
-  assert scaffold.datastore(args) == ifed.FederatedDatastore(server="prod")
+  assert scaffold.datastore(args) == ifed.FederatedDatastore(server="https://ifed.example.org")
   assert args.ifed.submit["metrics"] is None and args.ifed.submit["metrics_project"] is None
 
 

@@ -115,8 +115,11 @@ jobs:
     name: Versions
     needs: affected
     if: needs.affected.outputs.any == 'true'
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 360
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -138,6 +141,12 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: '**/uv.lock'
+
+      - name: Wait for verified public Python packages
+        if: needs.affected.outputs.wheels == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash script/ci/wait-python-release.sh "$GITHUB_SHA"
 
       - name: Write index credentials
         env:
@@ -855,14 +864,6 @@ jobs:
           enable-cache: true
           cache-dependency-glob: '**/uv.lock'
 
-      - name: Download wheels
-        if: needs.affected.outputs.wheels == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
-        with:
-          pattern: wheels-*
-          merge-multiple: true
-          path: engine/pytorch/python/dist
-
       - name: Download bridge candidates
         if: needs.affected.outputs.bridge == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -876,13 +877,6 @@ jobs:
         env:
           FEDOR_PUBLISH_TOKEN: ${{ secrets.FEDOR_PUBLISH_TOKEN }}
         run: bash script/ci/bridge-artifacts.sh publish "$RUNNER_TEMP/bridge-candidates"
-
-      - name: Publish wheels
-        if: needs.affected.outputs.wheels == 'true'
-        env:
-          UV_PUBLISH_USERNAME: ${{ secrets.UV_PUBLISH_USERNAME }}
-          UV_PUBLISH_PASSWORD: ${{ secrets.UV_PUBLISH_PASSWORD }}
-        run: make -C engine/pytorch/python publish-dist
 
       - name: Download agent SDK artifacts
         if: contains(fromJSON(needs.affected.outputs.libs), 'agent-sdk')

@@ -100,7 +100,7 @@ fi
 
 echo "==> uv locks"
 if [[ "${IFED_SKIP_INDEX_CHECKS:-0}" == "1" ]]; then
-  echo "  skipped (IFED_SKIP_INDEX_CHECKS=1): resolution needs private index credentials"
+  echo "  skipped (IFED_SKIP_INDEX_CHECKS=1): registry resolution disabled"
 else
   # Derived from the index, so the list cannot drift with .gitignore's uv.lock exceptions.
   lock_dirs=()

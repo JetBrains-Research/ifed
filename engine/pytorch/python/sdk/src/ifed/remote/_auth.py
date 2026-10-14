@@ -1,6 +1,7 @@
 """Noninteractive authentication from the shared CLI credential cache."""
 
 import json
+import hashlib
 import os
 import re
 import stat
@@ -25,8 +26,8 @@ class AuthError(DriverError):
   def __init__(self, message):
     super().__init__(
       message + " The Python SDK does not support interactive login. "
-      "Run 'ifed login' in a terminal and sign in with an authorized "
-      "Google account. The SDK automatically reuses ~/.ifed/credentials.json.",
+      "Run 'ifed login --server <URL>' in a terminal and sign in with an authorized "
+      "Google account. The SDK automatically reuses the CLI credential cache.",
       status=401,
     )
 
@@ -35,16 +36,18 @@ class AuthRejected(AuthError):
   """The token endpoint refused the credentials; only a fresh login recovers."""
 
 
-def credentials_path() -> str:
+def credentials_path(server: str) -> str:
   """The cache the Kotlin CLI writes, so one login serves both clients."""
-  return os.path.join(os.path.expanduser("~"), ".ifed", "credentials.json")
+  root = os.path.join(os.path.expanduser("~"), ".ifed")
+  digest = hashlib.sha256(server.rstrip("/").encode("utf-8")).hexdigest()
+  return os.path.join(root, "credentials", digest + ".json")
 
 
-def bearer(*, rejected=None, deadline=None) -> str:
+def bearer(*, server: str, rejected=None, deadline=None) -> str:
   """Reuse or refresh CLI credentials without prompting."""
   deadline = deadline or Deadline()
   deadline.remaining()
-  cached = load()
+  cached = load(server)
   if cached and cached["id_token"] != rejected and not is_expired(cached):
     return cached["id_token"]
   if cached and cached.get("refresh_token"):
@@ -54,14 +57,15 @@ def bearer(*, rejected=None, deadline=None) -> str:
       raise AuthError("The cached refresh token was rejected.") from None
     if refreshed["id_token"] == rejected:
       raise AuthError("Refreshing credentials did not replace the rejected ID token.")
-    return save(refreshed)["id_token"]
+    return save(refreshed, server)["id_token"]
   raise AuthError("No usable credentials are available.")
 
 
-def load():
+def load(server: str):
   """The cached credentials, or ``None``; a malformed file counts as absent."""
+  path = credentials_path(server)
   try:
-    with open(credentials_path(), encoding="utf-8") as handle:
+    with open(path, encoding="utf-8") as handle:
       cached = json.load(handle)
     if not isinstance(cached, dict):
       return None
@@ -76,9 +80,9 @@ def load():
     return None
 
 
-def save(credentials: dict) -> dict:
+def save(credentials: dict, server: str) -> dict:
   """Write the shared CLI credential format, owner-only."""
-  path = credentials_path()
+  path = credentials_path(server)
   os.makedirs(os.path.dirname(path), exist_ok=True)
   body = {
     "client_id": credentials["client_id"],
