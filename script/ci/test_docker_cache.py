@@ -43,18 +43,15 @@ class DockerCacheTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             docker_cache.cache_overrides({"name": "empty", "services": {}})
 
-    def test_real_bake_plan_preserves_compose_dependencies_and_secrets(self):
+    def test_real_bake_plan_preserves_compose_dependencies_without_private_credentials(self):
         def run(*args):
             return json.loads(subprocess.check_output(args, cwd=ROOT, text=True))
 
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
-            netrc = directory / "netrc"
-            netrc.touch()
-            secrets = directory / "secrets.yaml"
-            secrets.write_text(json.dumps({"secrets": {"netrc": {"file": str(netrc)}}}))
-            files = ("-f", "docker-compose.yaml", "-f", str(secrets))
+            files = ("-f", "docker-compose.yaml")
             compose = run("docker", "compose", *files, "config", "--format", "json")
+            self.assertNotIn("secrets", compose)
             baseline = run("docker", "buildx", "bake", *files, "--print")
             overrides = directory / "cache.json"
             overrides.write_text(json.dumps(docker_cache.cache_overrides(compose)))

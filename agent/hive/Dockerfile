@@ -98,7 +98,6 @@ COPY --from=seccomp-lock-arm /libseccomp_lock-aarch64.so engine/sandbox/isolatio
 COPY --from=bridge /bridge /opt/prebuilt-bridge
 # The diagnostic compiler installs the local SDK against the prepared bridge.
 RUN --mount=type=cache,id=gradle-agent-hive,target=/root/.gradle,sharing=locked \
-    --mount=type=secret,id=netrc,target=/root/.netrc \
     if [ -f /opt/prebuilt-bridge/bridge-version.txt ]; then \
       export IFED_PREBUILT_NATIVE_DIR=/opt/prebuilt-bridge/native \
         IFED_PREBUILT_NATIVE_VERSION_FILE=/opt/prebuilt-bridge/bridge-version.txt; \
