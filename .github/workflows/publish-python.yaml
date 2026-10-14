@@ -184,3 +184,36 @@ jobs:
         with:
           version: '0.11.31'
       - run: uv publish --trusted-publishing always dist/ifed-*.whl
+
+  verify-public:
+    name: Verify published packages (${{ matrix.os }})
+    if: github.ref == 'refs/heads/main'
+    needs: publish-sdk
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
+        with:
+          version: '0.11.31'
+      - name: Install and test from public indexes
+        shell: bash
+        run: |
+          uv --no-config venv --python 3.13 .venv
+          version=$(cat engine/pytorch/python/VERSION)
+          for attempt in {1..10}; do
+            if uv --no-config pip install --python .venv/bin/python --refresh \
+              --index https://download.pytorch.org/whl/cpu \
+              --default-index https://pypi.org/simple/ \
+              --index-strategy unsafe-first-match --only-binary :all: "ifed==$version"; then
+              break
+            fi
+            if [ "$attempt" -eq 10 ]; then exit 1; fi
+            sleep 30
+          done
+          uv --no-config pip check --python .venv/bin/python
+          .venv/bin/python -I engine/pytorch/python/wheel-smoke.py

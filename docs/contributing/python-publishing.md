@@ -25,6 +25,6 @@ The environment names must match on both sites. Do not enter a PyPI password or 
 2. Merge the intended release commit to `main`; verify the Python package versions and the compatible pins in `ifed`.
 3. Review [redistribution notices](redistribution-review.md) and the four built wheel payloads. The release workflow checks package versions, license files, native libraries, notices, and `twine check` before any publishing job runs.
 4. Dispatch **Publish Python packages** from `main`. Approve the three protected GitHub environments after the verification job passes. The SDK publishes after both ABI projects.
-5. Verify clean PyPI installs on the supported platforms, then record wheel filenames and checksums in the release record.
+5. Check both post-publish verification jobs, regenerate example locks against PyPI, then record wheel filenames and checksums in the release record.
 
 Published versions are immutable. If a release needs correction, increment the affected package version and its dependent SDK pin, then run a new release.
