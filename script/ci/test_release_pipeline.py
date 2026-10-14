@@ -137,7 +137,7 @@ class ReleasePipelineTest(unittest.TestCase):
         result = subprocess.run(command + ['stgn'], env=self.env, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(self.log.read_text().splitlines()[0]), {
-            'args': ['sync', '--quiet', '--reinstall-package', 'ifed-sdk', '--reinstall-package',
+            'args': ['sync', '--quiet', '--reinstall-package', 'ifed', '--reinstall-package',
                      'ifed-server-abi', '--reinstall-package', 'ifed-agent-abi'],
             'find_links': str(wheels), 'lock_exists': False,
         })
@@ -148,7 +148,7 @@ class ReleasePipelineTest(unittest.TestCase):
         self.assertEqual(json.loads(self.log.read_text().splitlines()[1])['find_links'], None)
         self.assertTrue(lock.exists())
 
-    def test_staging_candidates_resolve_published_abi_before_pypi(self):
+    def test_staging_candidates_use_public_indexes(self):
         repo = self.directory / 'repo'
         examples = repo / 'examples'
         project = examples / 'pytorch-text-session'
@@ -191,10 +191,7 @@ else:
                                 env=self.env, capture_output=True, text=True, timeout=20)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         indexes = self.commands()[0]
-        self.assertLess(indexes.index('https://download.pytorch.org/whl/cpu'),
-                        indexes.index('https://packages.jetbrains.team/pypi/p/fed/python/simple/'))
-        self.assertLess(indexes.index('https://packages.jetbrains.team/pypi/p/fed/python/simple/'),
-                        indexes.index('https://pypi.org/simple'))
+        self.assertEqual(indexes, ['https://download.pytorch.org/whl/cpu', 'https://pypi.org/simple'])
         self.assertIn('1 passed', result.stdout)
 
     def test_bridge_build_only_needs_no_cloud_or_upload_credentials(self):
