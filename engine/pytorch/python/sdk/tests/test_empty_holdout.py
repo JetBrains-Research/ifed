@@ -1,10 +1,11 @@
-"""Native regression: a filtered-out agent must not synthesize a training row."""
+"""Native regression: empty sources and holdout partitions must not synthesize rows."""
 
 from typing import Dict
 
 import pytest
 import torch
 import ifed
+from ifed._failures import AgentExecutionError
 
 
 class HoldoutRows(ifed.Dataset):
@@ -15,7 +16,7 @@ class HoldoutRows(ifed.Dataset):
 def filtered_source(rows: HoldoutRows) -> Dict[str, torch.Tensor]:
   values = rows.get_float("value").tensor()
   keep = values > 0
-  return {"x": values[keep].unsqueeze(1), "target": rows.get_float("target").tensor()[keep]}
+  return {"input": values[keep].unsqueeze(1), "target": rows.get_float("target").tensor()[keep]}
 
 
 def squared_error(output: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
@@ -26,18 +27,34 @@ def evaluate(output: torch.Tensor, target: torch.Tensor) -> Dict[str, float]:
   return {"mse": float(squared_error(output, target).item())}
 
 
-@pytest.mark.parametrize("rows_per_agent", [1, 2, 5])
-def test_holdout_preserves_empty_agents_and_nonempty_contributions(rows_per_agent):
-  plan = ifed.build_train(
-    net=torch.nn.Linear(1, 1), source=filtered_source, features=["x"], target="target",
+def make_plan():
+  return ifed.build_train(
+    net=torch.nn.Linear(1, 1), source=filtered_source, target="target",
     loss=squared_error, evaluate=ifed.Evaluate(evaluate, holdout=0.2),
-    metrics=ifed.Metrics().register_avg("mse"),
+    metrics=ifed.Metrics().register(avg=["mse"]),
   )
-  empty = HoldoutRows.from_rows([{"value": -1.0, "target": 1.0}])
-  valid = HoldoutRows.from_rows([{"value": 1.0, "target": 1.0}] * rows_per_agent)
-  with ifed.submit(plan, ifed.LocalDatastore(datasets=[empty, valid, valid]), iterations=1) as task:
-    with pytest.warns(RuntimeWarning, match="skipped 1 of 3 agent results"):
+
+
+@pytest.mark.parametrize("rows_per_agent,reason", [
+  (0, "SOURCE_EMPTY"),
+  (1, "INSUFFICIENT_ROWS_FOR_HOLDOUT"),
+])
+def test_holdout_rejects_insufficient_source_rows(rows_per_agent, reason):
+  rows = HoldoutRows.from_rows([
+    {"value": 1.0 if rows_per_agent else -1.0, "target": 1.0},
+  ])
+  with ifed.submit(make_plan(), ifed.LocalDatastore(datasets=[rows]), device="cpu") as task:
+    with pytest.raises(AgentExecutionError) as caught:
       task.wait()
+  assert caught.value.reason == reason
+  assert caught.value.stage == "SOURCE_PREPARATION"
+
+
+@pytest.mark.parametrize("rows_per_agent", [2, 5])
+def test_holdout_preserves_nonempty_contributions(rows_per_agent):
+  rows = HoldoutRows.from_rows([{"value": 1.0, "target": 1.0}] * rows_per_agent)
+  with ifed.submit(make_plan(), ifed.LocalDatastore(datasets=[rows, rows]), device="cpu") as task:
+    task.wait()
     result = task.result()
-  assert result.metrics.overall("n") == 2 * max(1, int(rows_per_agent * 0.8))
+  assert result.metrics.overall("n") == 2 * rows_per_agent
   assert all(torch.isfinite(value).all() for value in result.params.values())

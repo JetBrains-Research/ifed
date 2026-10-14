@@ -3,7 +3,7 @@ name = "pytorch-evaluate"
 version = "1.0.0"
 requires-python = "==3.13.*"
 dependencies = [
-    "ifed-sdk==6.0.7",
+    "ifed-sdk==6.0.8",
 ]
 
 [[tool.uv.index]]
