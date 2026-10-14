@@ -2,7 +2,7 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Contributing](README.md) / Python publishing
 
-The manual [Publish Python packages](../../.github/workflows/publish-python.yaml) workflow builds and checks the SDK, server ABI, and native agent ABI wheels for macOS arm64 and Linux x86_64 from any branch in this repository. Publishing jobs run only from `main`. Separate jobs publish each project to PyPI through GitHub Actions Trusted Publishing. No PyPI API token is stored in GitHub.
+The manual [Publish Python packages](../../.github/workflows/publish-python.yaml) workflow builds, checks, and smoke-tests the SDK, server ABI, and native agent ABI wheels on macOS arm64 and Linux x86_64 from any branch in this repository. Publishing jobs run only from `main`. Separate jobs publish each project to PyPI through GitHub Actions Trusted Publishing. No PyPI API token is stored in GitHub.
 
 ## One-time setup
 
