@@ -31,7 +31,7 @@ For a local simulation:
 For the existing `/hive` agents:
 
 ```bash
-./run.sh prod
+./run.sh remote https://ifed.example.org
 ```
 
 Remote totals depend on the contributing agents. `IFED_POPULATION` defaults to `/hive`; set it to select another population whose agents provide `Iris` and `Counts`.

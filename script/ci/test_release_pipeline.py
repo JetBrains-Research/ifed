@@ -23,7 +23,8 @@ class ReleasePipelineTest(unittest.TestCase):
         self.bin = self.directory / 'bin'
         self.bin.mkdir()
         self.log = self.directory / 'commands'
-        self.env = os.environ | {'PATH': f'{self.bin}:{os.environ["PATH"]}', 'COMMAND_LOG': str(self.log)}
+        self.env = os.environ | {'PATH': f'{self.bin}:{os.environ["PATH"]}', 'COMMAND_LOG': str(self.log),
+                                 'IFED_STGN_SERVER': 'https://staging.example.org'}
         for key in ('IFED_DOCKER_CACHE', 'IFED_DEPS_GCS_BUCKET', 'FEDOR_PUBLISH_TOKEN'):
             self.env.pop(key, None)
 

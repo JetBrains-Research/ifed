@@ -227,15 +227,14 @@ in `FederatedTaskStatus.errors`. The CLI renders category counts in both TUI and
 
 ### CLI server selection
 
-`ServerAliases.kt` owns target resolution. `DEFAULT_SERVER = "prod"`, so every command with a
-`-s`/`--server` option (`BaseCommand` subclasses, `BrowseCmd`, `AgentCmd`, `TaskRunCmd`) targets
-`https://ifed.jbf.app` when the option is omitted. `browse` and `agent` take the server as an
-option, not a positional; `agent`'s only positional is the datastore path. `stgn` is the other
-remote alias; `dev`/`docker` point at a local stack and `resolveServer` rejects them unless
-`IFED_DEV_MODE=1`. `SIMULATION = "simulation"` is not a `ServerTarget`: `TaskRunCmd` maps it to a
-null target and builds a `SimulationEnvironment` instead, and `resolveServer` rejects it with
-`'simulation' runs a local stack and is only supported by 'ifed task run'`. `--resume` requires a
-remote target. Scaffolded projects wire `simulate` to `ifed task run . --server simulation`.
+`ServerAliases.kt` owns target resolution. Remote commands accept HTTP(S) URLs through
+`-s`/`--server`; `BaseCommand` subclasses, `BrowseCmd`, `LoginCmd`, and `TaskRunCmd` use
+`IFED_SERVER` when the option is absent and fail if neither is set. `AgentCmd` always requires
+`--server`; its only positional is the datastore path. `dev`/`docker` point at a local stack
+and `resolveServer` rejects them unless `IFED_DEV_MODE=1`. `SIMULATION = "simulation"` is not a
+`ServerTarget`: `TaskRunCmd` maps it to a null target and builds a `SimulationEnvironment`
+instead. `--resume` requires a remote target. Scaffolded projects wire `simulate` to
+`ifed task run . --server simulation`; Python `play` explicitly selects `local`.
 
 ### CLI TUI
 

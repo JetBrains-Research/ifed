@@ -37,7 +37,7 @@ case "$mode" in
   docker)
     : "${server:?Docker server URL required}"
     ;;
-  stgn|prod|remote) server="${server:-$mode}" ;;
+  stgn|prod|remote) : "${server:?Remote server URL required}" ;;
   *) server="$mode" ;;
 esac
 if [[ "$server" == local ]]; then

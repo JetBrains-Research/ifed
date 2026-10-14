@@ -92,7 +92,7 @@ suspend fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
     listOf(
       "ifed task play $taskName" to "Run test() function from $planFile",
       "ifed task run $taskName --server $SIMULATION" to "Run task in simulated environment",
-      "ifed task run $taskName" to "Run task on production ($DEFAULT_SERVER)",
+      "ifed task run $taskName --server https://ifed.example.org" to "Run against a federation",
     )
   }
   val padTo = steps.maxOf { it.first.length } + 2

@@ -199,12 +199,12 @@ class ScaffoldTest {
   }
 
   @Test
-  fun `kotlin build gradle template contains prod task`() {
+  fun `kotlin build gradle template contains remote task`() {
     val content = checkNotNull(
       ScaffoldTest::class.java.classLoader.getResourceAsStream("templates/kotlin/build.gradle.kts")
     ) { "templates/kotlin/build.gradle.kts not found on classpath" }
       .bufferedReader().readText()
-    assertTrue(content.contains("\"prod\""))
+    assertTrue(content.contains("\"remote\""))
   }
 
   @Test

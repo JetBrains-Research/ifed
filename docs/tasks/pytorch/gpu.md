@@ -23,7 +23,7 @@ Select suitable agents through the datastore:
 
 ```python
 store = ifed.FederatedDatastore(
-    server="stgn", population="/hive", cardinality=2, gpu=True,
+    server="https://ifed.example.org", population="/hive", cardinality=2, gpu=True,
 )
 ```
 

@@ -17,17 +17,17 @@ See the [catalog](../docs/examples/README.md) for the nine PyTorch examples and 
 
 Run `./examples/test.sh test simulation docker` from the repository root. The harness shares environment and local-stack setup through `run-python.sh`; Docker is skipped if an earlier mode fails.
 
-To run a PyTorch example against staging with your locally built SDK, without publishing:
+To run a PyTorch example against a federation with your locally built SDK, without publishing:
 
 ```bash
 # From the repository root:
 make -C engine/pytorch/python wheels-pure
 cd examples/pytorch-collect
-IFED_LOCAL_SDK=true ./run.sh stgn
+IFED_LOCAL_SDK=true ./run.sh remote https://ifed.example.org
 ```
 
 `IFED_LOCAL_SDK=true` uses the wheels in `engine/pytorch/python/dist` for any target,
-including `prod` and server URLs. It requires an SDK wheel matching the checkout's
+including server URLs. It requires an SDK wheel matching the checkout's
 `engine/pytorch/python/VERSION`; rebuild after changing Python code. The runner reinstalls
 the wheels even when their versions have not changed. Nothing is published.
 

@@ -20,7 +20,7 @@ class BrowseCmd : Subcommand("browse", "Browse available agents and datasets by 
     fullName = "server",
     shortName = "s",
     description = serverOptionHelp(),
-  ).default(DEFAULT_SERVER)
+  )
   private val population by option(ArgType.String, fullName = "population", description = "Population (hierarchical)")
   private val version by option(ArgType.String, fullName = "version", description = "Version range spec (e.g. 1.4.*)")
   private val engine by option(ArgType.String, fullName = "engine", description = "Engine: pytorch | kotlin; filter by pytorch agent-abi version range as pytorch:<range> (e.g. pytorch:2.*), comma-separate for a set")
@@ -51,7 +51,7 @@ class BrowseCmd : Subcommand("browse", "Browse available agents and datasets by 
     val format = describe?.let {
       DescribeFormat.parse(it) ?: error("Invalid --describe value '$it'. Valid values: ${DescribeFormat.values}")
     }
-    val serverUrl = resolveServer(server).assigner
+    val serverUrl = resolveServer(selectedServer(server)).assigner
     val assigner = AuthenticatingAssigner(AssignerFleetClient(serverUrl), serverUrl)
     val filter = FleetFilter(
       population = population,
