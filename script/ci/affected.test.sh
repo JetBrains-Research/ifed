@@ -245,6 +245,11 @@ check "docs-only marks nothing" \
   '[.affected, .any, .unowned]' \
   '[[],false,[]]'
 
+check "public policy files need no deployment or test tier" \
+  $'LICENSE\nSECURITY.md\nCONTRIBUTING.md' \
+  '[.affected, .unowned, .tests_needed]' \
+  '[[],[],false]'
+
 check "output shape is stable" \
   $'engine/pytorch/python/sdk/ifed/__init__.py\nengine/pytorch/agent/src/main/cpp/training_loop.cpp' \
   '[(keys_unsorted | sort), .deploy, .libs, .tool, .bridge, .wheels, .bumps]' \
