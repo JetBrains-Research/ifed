@@ -2,7 +2,7 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Contributing](README.md) / Python publishing
 
-The manual [Publish Python packages](../../.github/workflows/publish-python.yaml) workflow builds and checks the SDK, server ABI, and native agent ABI wheels for macOS arm64 and Linux x86_64 from `main`. Separate jobs publish each project to PyPI through GitHub Actions Trusted Publishing. No PyPI API token is stored in GitHub.
+The manual [Publish Python packages](../../.github/workflows/publish-python.yaml) workflow builds and checks the SDK, server ABI, and native agent ABI wheels for macOS arm64 and Linux x86_64 from any branch in this repository. Publishing jobs run only from `main`. Separate jobs publish each project to PyPI through GitHub Actions Trusted Publishing. No PyPI API token is stored in GitHub.
 
 ## One-time setup
 
@@ -21,9 +21,10 @@ The environment names must match on both sites. Do not enter a PyPI password or 
 
 ## Release
 
-1. Merge the intended release commit to `main`; verify the Python package versions and the compatible pins in `ifed`.
-2. Review [redistribution notices](redistribution-review.md) and the four built wheel payloads. The release workflow checks package versions, license files, native libraries, notices, and `twine check` before any publishing job runs.
-3. Dispatch **Publish Python packages** from `main`. Approve the three protected GitHub environments after the verification job passes. The SDK publishes after both ABI projects.
-4. Verify clean PyPI installs on the supported platforms, then record wheel filenames and checksums in the release record.
+1. Dispatch the workflow from the release branch and check the build and verification jobs. The publishing jobs must be skipped.
+2. Merge the intended release commit to `main`; verify the Python package versions and the compatible pins in `ifed`.
+3. Review [redistribution notices](redistribution-review.md) and the four built wheel payloads. The release workflow checks package versions, license files, native libraries, notices, and `twine check` before any publishing job runs.
+4. Dispatch **Publish Python packages** from `main`. Approve the three protected GitHub environments after the verification job passes. The SDK publishes after both ABI projects.
+5. Verify clean PyPI installs on the supported platforms, then record wheel filenames and checksums in the release record.
 
 Published versions are immutable. If a release needs correction, increment the affected package version and its dependent SDK pin, then run a new release.
