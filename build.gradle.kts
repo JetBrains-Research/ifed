@@ -166,6 +166,7 @@ val deployables = listOf(
     extraPaths = listOf(
       "temporal/server/Dockerfile",
       "temporal/database/Dockerfile",
+      "temporal/helm",
       "temporal/client-cert.conf",
       "temporal/cluster-cert.conf",
     ),

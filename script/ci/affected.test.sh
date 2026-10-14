@@ -75,6 +75,15 @@ cat > "$FIXTURE" << 'JSON'
       "versionFormat": null,
       "tested": false
     },
+    "oauth-apikey": {
+      "kind": "service",
+      "modules": [],
+      "extraPaths": ["auth/apikey"],
+      "stgn": "auth/apikey/stgn/upgrade.sh",
+      "prod": "auth/apikey/prod/upgrade.sh",
+      "versionFile": null,
+      "versionFormat": null
+    },
     "tool": {
       "kind": "cli",
       "modules": ["common/std", "engine/pytorch/agent", "tool"],
@@ -253,19 +262,23 @@ for path in engine/pytorch/python/sdk/src/ifed/task.py \
             engine/pytorch/agent/build.gradle.kts \
             examples/pytorch-text-session/tokenizer.json \
             buildSrc/src/main/kotlin/kotlin-jvm.gradle.kts \
-            .github/workflows/ci.yaml script/ci/affected.jq; do
+            script/ci/native-bridge.py; do
   check "SDK runs for $path" "$path" '.sdk_needed' 'true'
 done
 check "Rust wrapper changes deploy the bridge" 'engine/pytorch/agent/src/main/rust/src/lib.rs' \
   '[.bridge, .sdk_needed, .unowned]' '[true,true,[]]'
 for path in docs/tasks/pytorch/README.md driver/core/src/main/kotlin/DriverCore.kt \
             engine/pytorch/agent/src/main/kotlin/PytorchAgentEngine.kt \
-            docker-compose.yaml .github/CODEOWNERS; do
+            docker-compose.yaml .github/CODEOWNERS script/ci/affected.jq \
+            script/ci/test_session_key_deploy.py; do
   check "SDK skips $path" "$path" '.sdk_needed' 'false'
 done
 check "an empty diff still runs SDK tests" '' '.sdk_needed' 'true'
-check "SDK machinery can run without the JVM build" '.github/workflows/ci.yaml' \
+check "SDK machinery can run without the JVM build" 'script/ci/native-bridge.py' \
   '[.build_needed, .sdk_needed]' '[false,true]'
+check "CI workflow edits use the always-on checks without heavy jobs" '.github/workflows/ci.yaml' \
+  '[.build_needed, .tests_needed, .huge_needed, .sdk_needed, .native_needed]' \
+  '[false,false,false,false,false]'
 ABI_FIXTURE="$TMP_DIR/abi-deployables.json"
 jq '.deployables["ifed-agent-abi"] = {kind: "py-lib", extraPaths: ["engine/pytorch/python/abi"]}' \
   "$FIXTURE" > "$ABI_FIXTURE"
