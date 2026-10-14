@@ -77,7 +77,8 @@ overrides, and checks the resulting model parameters. Only the host platform is 
 
 `--huge` ends with the example suite, run as `examples/test.sh test simulation docker --smoke`:
 the smoke set is `kotlin-counter` and `pytorch-text-session`, one example per engine, which is
-also what `stgn` and `prod` run. A plain `./examples/test.sh` runs all of them.
+also what the opt-in staging and production modes run. A plain `./examples/test.sh`
+runs local tests and simulation.
 
 The huge tier also tests recovery from a real Linux cgroup OOM kill. It runs on Linux or
 macOS through Docker, using a privileged container with a private cgroup namespace and

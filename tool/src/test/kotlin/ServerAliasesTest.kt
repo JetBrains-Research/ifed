@@ -33,14 +33,6 @@ class ServerAliasesTest {
   }
 
   @Test
-  fun `named remote aliases are uniform with server-provided storage regardless of dev mode`() {
-    val t = resolveServer("stgn", devMode = false)
-    assertEquals("https://stgn.ifed.jbf.app", t.driver)
-    assertEquals("https://stgn.ifed.jbf.app", t.assigner)
-    assertNull(t.storage)
-  }
-
-  @Test
   fun `a raw url resolves uniformly with no storage override`() {
     val t = resolveServer("http://example.com:8080", devMode = false)
     assertEquals("http://example.com:8080", t.driver)
@@ -54,13 +46,20 @@ class ServerAliasesTest {
     assertFalse(serverOptionHelp(devMode = false).contains("docker"))
   }
 
-  // Production is the environment users actually work against, so an omitted --server must
-  // land there rather than on a local stack or staging.
   @Test
-  fun `the default server is prod`() {
-    assertEquals("prod", DEFAULT_SERVER)
-    val t = resolveServer(DEFAULT_SERVER, devMode = false)
-    assertEquals("https://ifed.jbf.app", t.driver)
+  fun `explicit option wins over configured server and missing server is actionable`() {
+    assertEquals("https://explicit.example", selectedServer("https://explicit.example", "https://env.example"))
+    assertEquals("https://env.example", selectedServer(null, "https://env.example"))
+    val e = assertFailsWith<IllegalArgumentException> { selectedServer(null, null) }
+    assertTrue(e.message!!.contains("IFED_SERVER"))
+  }
+
+  @Test
+  fun `invalid remote URLs are rejected`() {
+    for (value in listOf("prod", "stgn", "ftp://example.com", "https://user@example.com", "https://example.com?", "https://example.com#", "https://example.com/path with space", "https://example.com:99999")) {
+      assertFailsWith<IllegalArgumentException>(value) { resolveServer(value, devMode = false) }
+    }
+    assertEquals("https://example.com/base", resolveServer("https://example.com/base///", devMode = false).driver)
   }
 
   @Test
@@ -69,20 +68,16 @@ class ServerAliasesTest {
     assertTrue(e.message!!.contains("task run"), "message must point at the command: ${e.message}")
   }
 
-  // `ifed agent` took the server positionally before it became an option; a stray alias in
-  // the store slot must be recognised rather than reported as a missing file.
   @Test
-  fun `looksLikeServer spots aliases and urls but not store paths`() {
-    assertTrue(looksLikeServer("prod"))
-    assertTrue(looksLikeServer("stgn"))
+  fun `looksLikeServer spots local aliases and urls but not store paths`() {
     assertTrue(looksLikeServer("docker"))
     assertTrue(looksLikeServer("http://localhost:8080"))
-    assertTrue(looksLikeServer("https://ifed.jbf.app"))
+    assertTrue(looksLikeServer("https://example.com"))
     assertFalse(looksLikeServer("./my-store"))
     assertFalse(looksLikeServer("datasets.yaml"))
     assertFalse(looksLikeServer("/var/data/store"))
     // A directory that merely starts with an alias name is still a path.
-    assertFalse(looksLikeServer("prod-store"))
+    assertFalse(looksLikeServer("remote-store"))
   }
 
   @Test

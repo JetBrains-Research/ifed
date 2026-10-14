@@ -29,7 +29,7 @@ ifed task run my_task --resume <task-id> --plain
 **Log streaming.** Forward task-scoped agent logs to Cloud Logging:
 
 ```bash
-ifed agent ./my-store --server stgn --share-log --share-log-key <gcp-api-key>
+ifed agent ./my-store --server https://ifed.example.org --share-log --share-log-key <gcp-api-key>
 # ...later...
 ifed task logs <task-id> --follow
 ```

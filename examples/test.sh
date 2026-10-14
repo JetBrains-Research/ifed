@@ -11,8 +11,6 @@ trap 'cleanup; exit 130' INT TERM
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-STGN_SERVER="https://stgn.ifed.jbf.app"
-PROD_SERVER="https://ifed.jbf.app"
 DOCKER_SERVER="http://localhost:15080"
 WARMUP_TIMEOUT=120
 NORMAL_TIMEOUT=30
@@ -50,7 +48,7 @@ while [[ $# -gt 0 ]]; do
     -h|--help)
       echo "Usage: $0 [test] [simulation] [stgn] [prod] [docker] [--filter <pattern>] [--fresh] [--smoke]"
       echo ""
-      echo "Modes (default: test, simulation, stgn — 'prod' and 'docker' must be opted in):"
+      echo "Modes (default: test, simulation; remote targets must be opted in):"
       echo "  test         Run Python scripts locally / Kotlin task play"
       echo "  simulation   Run against a local server and agents"
       echo "  stgn         Run ifed task run on staging (parallel, polled)"
@@ -67,13 +65,21 @@ while [[ $# -gt 0 ]]; do
       echo "  IFED_LOCAL_SDK      true: build this checkout for every mode; false: never build."
       echo "                      Default: build for test/simulation/docker, use the published"
       echo "                      CLI and index wheels for stgn/prod."
+      echo "  IFED_STGN_SERVER    Staging URL, required for stgn mode."
+      echo "  IFED_PROD_SERVER    Production URL, required for prod mode."
       echo "  DOCKER_BUILD_TIMEOUT  Seconds allowed for the image build (default 2700)."
       echo "  IFED_COMPOSE_PREBUILT  true: use images already built by CI; missing images fail."
       exit 0 ;;
     *) echo "Unknown arg: $1"; exit 1 ;;
   esac
 done
-[[ ${#MODES[@]} -eq 0 ]] && MODES=(test simulation stgn)
+[[ ${#MODES[@]} -eq 0 ]] && MODES=(test simulation)
+for mode in "${MODES[@]}"; do
+  case "$mode" in
+    stgn) : "${IFED_STGN_SERVER:?Set IFED_STGN_SERVER for stgn mode}" ;;
+    prod) : "${IFED_PROD_SERVER:?Set IFED_PROD_SERVER for prod mode}" ;;
+  esac
+done
 
 # Which ifed the examples run against depends on the mode: a local mode has no deployed
 # service to disagree with, so it tests this checkout; stgn and prod test what is published
@@ -668,9 +674,9 @@ for mode in "${MODES[@]}"; do
     # Don't let docker_start's local-storage override leak into later modes (e.g. stgn).
     unset IFED_STORAGE_TYPE IFED_STORAGE_HTTP_ENDPOINT
   elif [[ "$mode" == "stgn" ]]; then
-    run_remote stgn "stgn"
+    run_remote stgn "$IFED_STGN_SERVER"
   elif [[ "$mode" == "prod" ]]; then
-    run_remote prod "prod"
+    run_remote prod "$IFED_PROD_SERVER"
   else
     for name in "${EXAMPLES[@]}"; do
       [[ -n "${PLANNED[$name:$mode]:-}" ]] || continue

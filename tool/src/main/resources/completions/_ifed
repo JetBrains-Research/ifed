@@ -70,7 +70,7 @@ _ifed() {
         run)
           _arguments \
             '1:task-dir:_ifed_task_dir' \
-            '(-s --server)'{-s,--server}'[IFED server]:server:(simulation stgn prod)' \
+            '(-s --server)'{-s,--server}'[IFED server]:server:(simulation)' \
             '--wait[Wait for completion]' \
             '--no-cleanup[Keep temporary files]' \
             '(-i --input)'{-i,--input}'[Init state file]:file:_files' \
@@ -87,7 +87,7 @@ _ifed() {
         status)
           _arguments \
             '1:task-id:' \
-            '(-s --server)'{-s,--server}'[IFED server]:server:(stgn prod)' \
+            '(-s --server)'{-s,--server}'[IFED server]:server:()' \
             '--help[Show help]'
           ;;
         play)
@@ -149,7 +149,7 @@ _ifed() {
       ;;
     browse)
       _arguments \
-        '(-s --server)'{-s,--server}'[IFED server]:server:(stgn prod)' \
+        '(-s --server)'{-s,--server}'[IFED server]:server:()' \
         '--population[Population (hierarchical)]:name:' \
         '--version[Version range spec (e.g. 1.4.*)]:version:' \
         '--engine[Engine]:engine:(pytorch kotlin)' \
@@ -171,7 +171,7 @@ _ifed() {
     agent)
       _arguments \
         '1:datastore-path:_files' \
-        '(-s --server)'{-s,--server}'[IFED server]:server:(stgn prod)' \
+        '(-s --server)'{-s,--server}'[IFED server]:server:()' \
         '--population[Population name]:name:' \
         '--debug[Enable debug logging]' \
         '(-v --version)'{-v,--version}'[Agent version]:version:' \

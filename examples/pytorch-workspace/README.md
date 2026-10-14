@@ -18,7 +18,7 @@ For a local simulation:
 ./run.sh simulation
 ```
 
-For an existing federation, pass `stgn`, `prod`, or a server URL in place of `local`. Its agents must provide the declared datasets. `IFED_POPULATION` defaults to `/hive`.
+For an existing federation, pass a server URL in place of `local`. Its agents must provide the declared datasets. `IFED_POPULATION` defaults to `/hive`.
 
 Additional options:
 

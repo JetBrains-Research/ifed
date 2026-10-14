@@ -13,11 +13,11 @@ ifed browse
 ## Usage
 
 ```bash
-# All available agents on production (the default server)
-ifed browse
+# All available agents on a federation
+ifed browse --server https://ifed.example.org
+export IFED_SERVER=https://ifed.example.org
 
-# Another server: `stgn` is a built-in alias; any URL also works
-ifed browse --server stgn
+# Local server
 ifed browse --server http://localhost:15005
 
 # Narrow to a population subtree
@@ -44,13 +44,13 @@ ifed browse --dataset Iris --describe plain
 ifed browse --dataset Iris --describe pytorch
 ```
 
-Every argument is optional. Without `--server`, `browse` targets production. Filters combine with AND.
+Set `IFED_SERVER` to omit `--server`. Filters combine with AND.
 
 ## Flags
 
 | Option          | Description                                                                 |
 |-----------------|-----------------------------------------------------------------------------|
-| `--server`, `-s` | Server endpoint, default `prod`. `prod` / `stgn` alias to the hosted clusters; any URL works. `simulation` is not accepted — it only exists for [`ifed task run`](task.md#task-run). |
+| `--server`, `-s` | HTTP(S) server URL; defaults to `IFED_SERVER` when set. `simulation` is accepted only by [`ifed task run`](task.md#task-run). |
 | `--population`  | Population to scope to. Hierarchical — `/jetbrains` matches `/jetbrains/nightly`, expanded the same way the assigner matches. |
 | `--version`     | Version range spec: exact (`1.4.0`), wildcard (`1.4.*`), open (`1.2.3..`), or closed range (`1.2.3..1.5.0`). |
 | `--engine`      | Engine the agent can run: `pytorch` or `kotlin`. Pin a PyTorch bridge build by appending its id — `pytorch:9f3a1c` — and comma-separate for a set: `pytorch:9f3a1c,pytorch:a2b4` (an agent matches if its bridge is any of them). |

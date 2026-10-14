@@ -16,9 +16,9 @@ abstract class BaseCommand(name: String, description: String) : Subcommand(name,
     fullName = "server",
     shortName = "s",
     description = serverOptionHelp()
-  ).default(DEFAULT_SERVER)
+  )
 
-  protected val target: ServerTarget by lazy { resolveServer(serverEndpoint) }
+  protected val target: ServerTarget by lazy { resolveServer(selectedServer(serverEndpoint)) }
 
   val driver: DriverApi by lazy {
     AuthenticatingDriver(DriverClient(target.driver), target.driver)

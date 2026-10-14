@@ -61,7 +61,7 @@ A remote datastore describes agents to select; it does not upload your local row
 
 ```python
 store = ifed.FederatedDatastore(
-    server="stgn",
+    server="https://ifed.example.org",
     population="/hive",
     cardinality=2,
     datasets=[Iris.from_federation(min_count=30)],

@@ -187,31 +187,30 @@ class ScaffoldTest {
   }
 
   @Test
-  fun `pytorch Makefile template contains stgn target`() {
+  fun `pytorch Makefile template contains remote target`() {
     val content = pytorchMakefileTemplate()
-    assertTrue(content.contains("stgn:"), "Makefile template should declare a 'stgn' target")
+    assertTrue(content.contains("remote:"))
   }
 
   @Test
-  fun `pytorch Makefile template contains prod target`() {
+  fun `pytorch Makefile play explicitly stays local`() {
     val content = pytorchMakefileTemplate()
-    assertTrue(content.contains("prod:"), "Makefile template should declare a 'prod' target")
+    assertTrue(content.contains("uv run python plan.py --server local"))
   }
 
   @Test
-  fun `kotlin build gradle template contains prod task`() {
+  fun `kotlin build gradle template contains remote task`() {
     val content = checkNotNull(
       ScaffoldTest::class.java.classLoader.getResourceAsStream("templates/kotlin/build.gradle.kts")
     ) { "templates/kotlin/build.gradle.kts not found on classpath" }
       .bufferedReader().readText()
-    assertTrue(content.contains("\"prod\""), "build.gradle.kts template should register a 'prod' task")
+    assertTrue(content.contains("\"remote\""))
   }
 
   @Test
   fun `pytorch Makefile executes Python directly`() {
     val content = pytorchMakefileTemplate()
-    assertTrue(content.contains("uv run python plan.py --server stgn"))
-    assertTrue(content.contains("uv run python plan.py --server prod"))
+    assertTrue(content.contains("uv run python plan.py --server \"$(IFED_SERVER)\""))
     assertFalse(content.contains("task run"))
   }
 

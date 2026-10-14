@@ -5,25 +5,22 @@
 Starts an agent that connects to a running server and executes federated tasks against a local datastore.
 
 The datastore path is the only positional argument. `--server` is required: an agent joins a
-fleet and is assigned real work, so the fleet is never chosen by default. Every other
-server-taking command defaults to `prod`; this one does not.
+fleet and is assigned real work, so the fleet is never chosen by default.
 
 ## Usage
 
 ```bash
-# `prod` / `stgn` are built-in aliases; any URL also works
-ifed agent ./my-datastore --server prod
-ifed agent ./my-datastore --server stgn
+ifed agent ./my-datastore --server https://ifed.example.org
 ifed agent ./my-datastore --server http://localhost:8080
 
 # Use a YAML file as the store (creates a temporary datastore)
-ifed agent ./datasets.yaml --server stgn
+ifed agent ./datasets.yaml --server https://ifed.example.org
 
 # Specify population and version
-ifed agent ./my-datastore --server stgn --population /my/pop --version 252.0.0
+ifed agent ./my-datastore --server https://ifed.example.org --population /my/pop --version 252.0.0
 
 # Debug logging
-ifed agent ./my-datastore --server stgn --debug
+ifed agent ./my-datastore --server https://ifed.example.org --debug
 ```
 
 The agent polls the server for tasks. Press Ctrl+C to stop. When a `.yaml`/`.yml` is given as store, a temp datastore is created and cleaned up on shutdown.
@@ -33,7 +30,7 @@ The agent polls the server for tasks. Press Ctrl+C to stop. When a `.yaml`/`.yml
 | Argument/option  | Default | Description                                                      |
 |------------------|---------|------------------------------------------------------------------|
 | `store`          | —       | Datastore directory or datasets YAML file (`.yaml` / `.yml`). Positional, required. |
-| `--server`, `-s` | —       | **Required.** Server endpoint. `prod` / `stgn` alias to the hosted clusters; any URL works. `simulation` is not accepted — it only exists for [`ifed task run`](task.md#task-run). |
+| `--server`, `-s` | —       | **Required.** HTTP(S) server URL. `simulation` is accepted only by [`ifed task run`](task.md#task-run). |
 | `--population`   | `/`     | Population name.                                                 |
 | `--version`      | `1.0.0` | Agent version.                                                   |
 | `--debug`        | `false` | Enable debug logging on stdout.                                  |
@@ -47,17 +44,17 @@ Agents can forward task-scoped logs to the server for centralized debugging. Whe
 Get a GCP API key ([Console → Credentials](https://console.cloud.google.com/apis/credentials?project=jetbrains-fed-compute), or via `gcloud beta services api-keys create`).
 
 ```bash
-ifed agent ./my-store --server stgn --share-log --share-log-key <gcp-api-key>
+ifed agent ./my-store --server https://ifed.example.org --share-log --share-log-key <gcp-api-key>
 
 # DEBUG-level forwarding (local console stays at INFO)
-ifed agent ./my-store --server stgn --share-log --share-log-key <key> --share-log-level DEBUG
+ifed agent ./my-store --server https://ifed.example.org --share-log --share-log-key <key> --share-log-level DEBUG
 ```
 
 The key can also come from the `IFED_LOG_TOKEN` env var:
 
 ```bash
 export IFED_LOG_TOKEN=<gcp-api-key>
-ifed agent ./my-store --server stgn --share-log
+ifed agent ./my-store --server https://ifed.example.org --share-log
 ```
 
 ### Flags

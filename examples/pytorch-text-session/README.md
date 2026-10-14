@@ -27,7 +27,7 @@ For a local simulation:
 ./run.sh simulation
 ```
 
-For an existing federation, pass `stgn`, `prod`, or a server URL in place of `local`. Its agents must provide the declared datasets. `IFED_POPULATION` defaults to `/hive`.
+For an existing federation, pass a server URL in place of `local`. Its agents must provide the declared datasets. `IFED_POPULATION` defaults to `/hive`.
 
 Tracing can bake device constants into the graph. This example traces on the selected local device; remote runs trace on CPU and request CPU execution (`gpu=False`). Remote `--gpu` is rejected. Returning the traced model's weights to CPU for serialization does not change its captured device choices. A trace built for CPU is not guaranteed to run on MPS or CUDA, or vice versa; task writers must test each intended backend. See [traced network portability](../../docs/tasks/pytorch/gpu.md#traced-network-portability).
 
@@ -36,9 +36,9 @@ Use `.eval()` before tracing so dropout is disabled.
 ## Attach and continue
 
 ```bash
-uv run python reviews.py --server stgn --iterations 1 --no-cancel-on-exit
+uv run python reviews.py --server https://ifed.example.org --iterations 1 --no-cancel-on-exit
 # Copy the printed task ID, then continue to a total of three successful iterations:
-uv run python reviews.py --server stgn --attach-to TASK_ID --iterations 3
+uv run python reviews.py --server https://ifed.example.org --attach-to TASK_ID --iterations 3
 ```
 
 `--no-cancel-on-exit` leaves the remote session open, including when waiting is interrupted.

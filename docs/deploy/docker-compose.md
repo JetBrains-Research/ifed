@@ -45,7 +45,7 @@ See [ports](../dev/ports.md).
 
 ## Running tasks
 
-`--server` defaults to `prod`, so always pass it explicitly when targeting the local stack.
+Pass `--server` explicitly when targeting the local stack, or set `IFED_SERVER` to its URL.
 
 PyTorch examples run through Python:
 

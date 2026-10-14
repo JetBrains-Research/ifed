@@ -21,9 +21,8 @@ automatically. The previous `~/.ifed/credentials.json` file is not used; run
 
 Every invocation starts a fresh login, even when cached credentials exist. Run it
 again to switch accounts or replace revoked credentials. The existing cache is
-replaced only after successful authentication. The `--server` option currently
-defaults to `prod` for existing installations; specify the intended server
-explicitly.
+replaced only after successful authentication. Pass `--server <URL>` or set
+`IFED_SERVER` to choose the server.
 
 Each credentials file contains `client_id`, `client_secret`, `access_token`,
 `refresh_token`, `id_token`, and `expiry`. Both clients refresh using the OAuth

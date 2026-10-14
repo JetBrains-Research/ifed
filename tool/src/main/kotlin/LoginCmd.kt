@@ -13,10 +13,10 @@ class LoginCmd : Subcommand("login", "Sign in with Google and save credentials f
     fullName = "server",
     shortName = "s",
     description = serverOptionHelp(),
-  ).default(DEFAULT_SERVER)
+  )
 
   override fun execute() {
-    val serverUrl = resolveServer(server).driver
+    val serverUrl = resolveServer(selectedServer(server)).driver
     runBlocking { Authenticator.forceReauthenticate(serverUrl) }
     println("Credentials saved for $serverUrl. The CLI and Python SDK will refresh them automatically.")
   }

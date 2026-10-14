@@ -35,11 +35,11 @@ The CLI starts a local stack and the agents described by [simulation.yaml](simul
 For Kotlin:
 
 ```bash
-ifed login --server stgn
-ifed task run my_task --server stgn
+ifed login --server https://ifed.example.org
+ifed task run my_task --server https://ifed.example.org
 ```
 
-`--server` defaults to `prod`. Check that matching agents and datasets exist with [`ifed browse`](../cli/browse.md). Settings are in [task.yaml](task-yaml.md); explicit CLI flags override them.
+Set `IFED_SERVER` if you want a default URL for remote commands. Check that matching agents and datasets exist with [`ifed browse`](../cli/browse.md). Settings are in [task.yaml](task-yaml.md); explicit CLI flags override them.
 
 ## TUI vs `--plain`
 

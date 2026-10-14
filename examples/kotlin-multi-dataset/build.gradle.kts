@@ -33,14 +33,8 @@ tasks.register<Exec>("simulate") {
     commandLine(ifed, "task", "run", ".", "--server", "simulation")
 }
 
-tasks.register<Exec>("stgn") {
+tasks.register<Exec>("remote") {
     group = "ifed"
-    description = "Run task against staging server"
-    commandLine(ifed, "task", "run", ".", "--server", "stgn")
-}
-
-tasks.register<Exec>("prod") {
-    group = "ifed"
-    description = "Run task against production server"
-    commandLine(ifed, "task", "run", ".", "--server", "prod")
+    description = "Run task against the server in IFED_SERVER"
+    commandLine(ifed, "task", "run", ".")
 }

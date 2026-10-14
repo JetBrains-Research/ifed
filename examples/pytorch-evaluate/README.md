@@ -18,12 +18,12 @@ For a local simulation:
 ./run.sh simulation
 ```
 
-For an existing federation, pass `stgn`, `prod`, or a server URL in place of `local`. Its agents must provide the declared datasets. `IFED_POPULATION` defaults to `/hive`.
+For an existing federation, pass a server URL in place of `local`. Its agents must provide the declared datasets. `IFED_POPULATION` defaults to `/hive`.
 
 Additional options:
 
 ```bash
-uv run python iris.py --server stgn --metrics trackio
+uv run python iris.py --server https://ifed.example.org --metrics trackio
 ```
 
 For remote task attachment, see the [builder example](../pytorch-builder/README.md#attach-to-a-remote-task) and [session example](../pytorch-text-session/README.md#attach-and-continue).

@@ -40,5 +40,5 @@ layered architecture.
 ```bash
 ifed task play .                      # eager smoke test (runs Plan.kt:test())
 ifed task run . --server simulation   # simulate locally
-ifed task run . --server stgn         # run against staging
+ifed task run . --server https://ifed.example.org # run against a federation
 ```

@@ -96,7 +96,7 @@ Keyword-only fields:
 
 | Field | Default | Meaning |
 |---|---|---|
-| `server` | `"prod"` | Alias or server URL. |
+| `server` | required | HTTP(S) server URL. |
 | `population` | `"/"` | Agent population. |
 | `cardinality` | `1` | Agents per iteration; at least 1. |
 | `assign_delta` | `0` | Iterations an agent sits out after contributing. |

@@ -79,7 +79,7 @@ def test_unavailable_device_fails_before_compilation(monkeypatch, tmp_path, entr
 @pytest.mark.parametrize("device", ["cpu", "mps", "cuda"])
 def test_remote_calls_reject_local_device_override(entry, device):
   with pytest.raises(ValueError, match="local execution only"):
-    entry(_plan(), ifed.FederatedDatastore(), device=device)
+    entry(_plan(), ifed.FederatedDatastore(server="https://ifed.example.org"), device=device)
 
 
 @pytest.mark.parametrize("entry", ["submit", "session"])

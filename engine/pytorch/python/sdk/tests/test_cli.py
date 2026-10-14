@@ -19,11 +19,11 @@ def test_groups_forward_directly_to_the_existing_signatures():
   parser = argparse.ArgumentParser()
   parser.add_argument("--optimizer", default="adamw")
   parser.add_argument("--output", default="model.pt")
-  args = cli.parse_args(parser, ["--server", "prod", "--iterations", "10", "--progress", "false", "--no-cancel-on-exit"])
+  args = cli.parse_args(parser, ["--server", "https://ifed.example.org", "--iterations", "10", "--progress", "false", "--no-cancel-on-exit"])
   assert vars(args).keys() == {"optimizer", "output", "ifed"}
   assert args.optimizer == "adamw" and args.output == "model.pt"
   store = ifed.FederatedDatastore(**args.ifed.datastore)
-  assert store.cardinality == 1 and store.server == "prod"
+  assert store.cardinality == 1 and store.server == "https://ifed.example.org"
   assert args.ifed.submit["iterations"] == 10
   assert "iterations" not in args.ifed.session
   assert args.ifed.submit["progress"] is False
@@ -35,7 +35,7 @@ def test_groups_forward_directly_to_the_existing_signatures():
 
 
 def test_gpu_backend_option_reaches_sdk_datastore():
-  args = cli.parse_args(argv=["--server", "prod", "--gpu-device", "cuda"])
+  args = cli.parse_args(argv=["--server", "https://ifed.example.org", "--gpu-device", "cuda"])
   assert ifed.FederatedDatastore(**args.ifed.datastore).gpu_device == "cuda"
 
 
@@ -47,8 +47,8 @@ def test_attributes_and_mapping_entries_stay_in_sync():
     assert not hasattr(group, "missing")
     with pytest.raises(AttributeError):
       del group.missing
-  args.ifed.datastore.server = "stgn"
-  assert ifed.FederatedDatastore(**args.ifed.datastore).server == "stgn"
+  args.ifed.datastore.server = "https://staging.example.org"
+  assert ifed.FederatedDatastore(**args.ifed.datastore).server == "https://staging.example.org"
   args.ifed.submit.cancel_on_exit = False
   assert args.ifed.submit["cancel_on_exit"] is False
   assert args.ifed.session.cancel_on_exit is True
@@ -91,15 +91,17 @@ def test_completion_stub_matches_sdk_parameters():
 
 
 def test_defaults_environment_and_cli_precedence(monkeypatch):
-  monkeypatch.setenv("IFED_SERVER", "stgn")
+  monkeypatch.setenv("IFED_SERVER", "https://staging.example.org")
   monkeypatch.setenv("IFED_POPULATION", "/environment")
   parser = argparse.ArgumentParser()
   parser.set_defaults(server="local", population="/code", iterations=3, cardinality=4)
   args = cli.parse_args(parser, ["--population", "/cli", "--iterations", "5"])
-  assert args.ifed.datastore["server"] == "stgn"
+  assert args.ifed.datastore["server"] == "https://staging.example.org"
   assert args.ifed.datastore["population"] == "/cli"
   assert args.ifed.datastore["cardinality"] == 4
   assert args.ifed.submit["iterations"] == 5
+  explicit = cli.parse_args(argv=["--server", "https://explicit.example.org"])
+  assert explicit.ifed.datastore.server == "https://explicit.example.org"
 
 
 def test_future_typed_sdk_parameter_is_discovered(monkeypatch):
@@ -126,7 +128,7 @@ def test_new_positional_inputs_do_not_become_cli_options(monkeypatch, kind):
 
 def test_dataset_objects_and_list_filters():
   args = cli.parse_args(argv=[
-    "--server", "prod",
+    "--server", "https://ifed.example.org",
     "--datasets", '{"name":"Flowers","alias":"Iris","min_count":10,"slice":100,"version":"1.*"}',
     '{"name":"Other"}', "--engine-version", "3.*", "4.*",
     "--platform", "linux", "macos", "--arch", "amd64", "aarch64", "--no-gpu",
@@ -172,7 +174,7 @@ def test_sdk_flags_cannot_be_overridden_by_conflict_resolution(flag):
 @pytest.mark.parametrize("argv", [
   ["--unknown"], ["--iterations", "0"], ["--cardinality", "0"], ["--assign-delta", "-1"],
   ["--metrics-project", "demo"], ["--device", "gpu"], ["--progress", "maybe"],
-  ["--server", "stgn", "--device", "cpu"], ["--server", "local", "--gpu"],
+  ["--server", "https://staging.example.org", "--device", "cpu"], ["--server", "local", "--gpu"],
   ["--server", "local", "--attach-to", "task"], ["--server", "local", "--population", "/hive"],
   ["--datasets", "[]"], ["--datasets", "broken"], ["--datasets", '{"name":"Iris","unknown":1}'],
   ["--datasets", '{"name":"Iris","min_count":true}'], ["--datasets", '{"name":"Iris","slice":1.5}'],
