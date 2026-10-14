@@ -118,6 +118,41 @@ class SandboxAgentEngineTest {
   }
 
   @Test
+  fun readsMixedRecordsAfterWorkerHardening(@TempDir tempDir: Path) = runTest(timeout = 60.seconds) {
+    val identity = DatasetIdentity("MixedData", "1")
+    val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(datasetDir))
+    storage.use {
+      it.openToWrite(DatasetMetadata(identity, RetentionPolicy(), emptyMap())).use { writer ->
+        writer.write(DatasetRecord(mapOf("text" to "completion", "accepted" to true, "length" to 10L)))
+        writer.write(DatasetRecord(mapOf("text" to "suggestion", "accepted" to false, "length" to 20L)))
+      }
+    }
+    val code = """
+      data class ModelState(val weights: List<Double>, val bias: Double)
+      data class MixedDataRecord(val text: String, val accepted: Boolean, val length: Long)
+      fun federate(state: ModelState, data: Sequence<MixedDataRecord>): ModelState {
+        val total = data.sumOf { it.text.length + it.length + if (it.accepted) 1 else 0 }
+        return ModelState(state.weights, total.toDouble())
+      }
+    """
+    val planPath = compile(code, tempDir.toFile())
+    val inputPath = AgentState(listOf(1.0), 0.0).save(tempDir.toFile(), "mixed-input.state")
+    val outputPath = tempDir.resolve("mixed-output.state")
+
+    engine.federate(
+      FederateContext(
+        plan = planPath.toString(),
+        input = inputPath.toString(),
+        output = outputPath.toString(),
+        datasets = mapOf(identity.name to listOf(identity.version)),
+        taskId = "mixed-records",
+      )
+    )
+
+    assertEquals(51.0, AgentState.load(outputPath).bias)
+  }
+
+  @Test
   fun multipleConcurrentFederateCommands(@TempDir tempDir: Path) = runTest(timeout = 60.seconds) {
     val code1 = federateCode("return ModelState(state.weights, state.bias + 1)")
     val code2 = federateCode("return ModelState(state.weights, state.bias + 2)")
