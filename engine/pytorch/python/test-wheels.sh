@@ -25,7 +25,7 @@ wheels=("$sdk_wheel" "$server_wheel")
 index_args=(--index https://download.pytorch.org/whl/cpu --default-index https://pypi.org/simple)
 case "${IFED_TEST_PUBLISHED_AGENT:-0}" in
   0) wheels+=("$(one_wheel "$DIST_DIR"/ifed_agent_abi-*-py3-none-$native_tag.whl)") ;;
-  1) index_args+=(--index https://packages.jetbrains.team/pypi/p/fed/python/simple/ --only-binary ifed-agent-abi) ;;
+  1) index_args+=(--only-binary ifed-agent-abi) ;;
   *) echo "IFED_TEST_PUBLISHED_AGENT must be 0 or 1" >&2; exit 1 ;;
 esac
 test_dir=$(mktemp -d)

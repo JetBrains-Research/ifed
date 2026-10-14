@@ -9,7 +9,7 @@ PURE_PACKAGES := abi/server sdk
 STAMPED := ifed-sdk
 # ifed-agent-abi bundles the per-platform C++ bridge, so it ships one wheel per platform.
 NATIVE_WHEEL_DOCKERFILE := Dockerfile.native-wheel
-PYPI_URL := https://packages.jetbrains.team/pypi/p/fed/python/legacy/
+PYPI_URL := https://upload.pypi.org/legacy/
 export IFED_BRIDGE_PATH := $(REPO_ROOT)/engine/pytorch/agent/build/native-libs
 # sdk tests read it as a fixture; it is gitignored, so a fresh checkout has to fetch it.
 IRIS_PARQUET := $(REPO_ROOT)/examples/pytorch-builder/iris.parquet

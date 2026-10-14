@@ -6,18 +6,14 @@ Your script runs in a normal Python environment. Put its dependencies in `pyproj
 
 ## Install the SDK
 
-The scaffold pins the SDK version and configures its package index:
+The scaffold pins the SDK version and installs it from PyPI:
 
 ```toml
 [project]
 name = "my-task"
 version = "1.0.0"
 requires-python = ">=3.10,<3.14"
-dependencies = ["ifed-sdk==6.0.4"]
-
-[[tool.uv.index]]
-name = "jetbrains_fed"
-url = "https://packages.jetbrains.team/pypi/p/fed/python/simple/"
+dependencies = ["ifed-sdk==6.0.6"]
 ```
 
 For an unpublished version, use the [local SDK setup](../../dev/pytorch-local-sdk.md). Run `uv sync` for your editor, or `uv run python plan.py` to prepare the environment and run the script. The SDK already pins a compatible PyTorch version.

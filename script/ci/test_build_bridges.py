@@ -259,7 +259,7 @@ args = sys.argv[1:]
 with open(os.environ["COMMAND_LOG"], "a") as log:
     log.write(json.dumps(args) + "\\n")
 assert "--no-deps" in args and "--only-binary" in args
-assert args[args.index("--default-index") + 1] == "https://packages.jetbrains.team/pypi/p/fed/python/simple/"
+assert args[args.index("--default-index") + 1] == "https://pypi.org/simple/"
 assert args[args.index("--python-platform") + 1] == "x86_64-manylinux_2_28"
 assert args[-1].startswith("ifed-agent-abi==")
 output = pathlib.Path(args[args.index("--target") + 1]) / "ifed_agent_abi/_native"

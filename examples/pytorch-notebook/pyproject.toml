@@ -6,7 +6,3 @@ dependencies = [
     "ifed-sdk==6.0.8",
     "jupyter>=1.1",
 ]
-
-[[tool.uv.index]]
-name = "jetbrains_fed"
-url = "https://packages.jetbrains.team/pypi/p/fed/python/simple/"

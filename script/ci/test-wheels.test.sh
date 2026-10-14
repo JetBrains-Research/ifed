@@ -62,7 +62,7 @@ test ! -s "$WHEEL_TEST_LOG"
 
 export IFED_TEST_PUBLISHED_AGENT=1
 run_case "pure wheels use the published ABI" 0
-grep -q 'packages.jetbrains.team/pypi/p/fed/python/simple/' "$WHEEL_TEST_LOG"
+! grep -q 'packages.jetbrains.team' "$WHEEL_TEST_LOG"
 grep -q '^--only-binary$' "$WHEEL_TEST_LOG"
 grep -q '^ifed-agent-abi$' "$WHEEL_TEST_LOG"
 grep -q 'ifed_sdk-6.0.0-py3-none-any.whl' "$WHEEL_TEST_LOG"

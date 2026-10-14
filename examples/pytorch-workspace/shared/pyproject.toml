@@ -8,7 +8,3 @@ dependencies = [
 
 [tool.setuptools.packages.find]
 where = ["src"]
-
-[[tool.uv.index]]
-name = "jetbrains_fed"
-url = "https://packages.jetbrains.team/pypi/p/fed/python/simple/"

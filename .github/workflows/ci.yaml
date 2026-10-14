@@ -146,26 +146,8 @@ jobs:
       - name: Gate self-test
         run: ./script/ci/check-versions.test.sh
 
-      - name: Write index credentials
-        if: needs.affected.outputs.fork != 'true'
-        env:
-          NETRC_USER: ${{ secrets.UV_INDEX_USERNAME }}
-          NETRC_PASS: ${{ secrets.UV_INDEX_PASSWORD }}
-        run: |
-          umask 077
-          # Via the environment: interpolation would write the secret into the step script.
-          printf 'machine packages.jetbrains.team\nlogin %s\npassword %s\n' \
-            "$NETRC_USER" "$NETRC_PASS" > "$HOME/.netrc"
-
       - name: Check versions
-        env:
-          # Fork PRs get no index credentials, so lock resolution cannot run there.
-          IFED_SKIP_INDEX_CHECKS: ${{ needs.affected.outputs.fork == 'true' && '1' || '0' }}
         run: ./script/ci/check-versions.sh "${{ needs.affected.outputs.base }}"
-
-      - name: Drop index credentials
-        if: always()
-        run: rm -f "$HOME/.netrc"
 
   native:
     name: Prepare native bridge
@@ -423,16 +405,6 @@ jobs:
           enable-cache: true
           cache-dependency-glob: '**/uv.lock'
 
-      - name: Write index credentials
-        env:
-          NETRC_USER: ${{ secrets.UV_INDEX_USERNAME }}
-          NETRC_PASS: ${{ secrets.UV_INDEX_PASSWORD }}
-        run: |
-          umask 077
-          # Via the environment: interpolation would write the secret into the step script.
-          printf 'machine packages.jetbrains.team\nlogin %s\npassword %s\n' \
-            "$NETRC_USER" "$NETRC_PASS" > "$HOME/.netrc"
-
       - name: Allow unprivileged user namespaces
         # Ubuntu 24.04 confines them, which breaks the sandbox's `unshare --user` fallback.
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -465,10 +437,6 @@ jobs:
           path: ${{ runner.temp }}/ifed-example-*.log
           if-no-files-found: ignore
           retention-days: 14
-
-      - name: Drop index credentials
-        if: always()
-        run: rm -f "$HOME/.netrc"
 
   ci-ok:
     name: CI OK

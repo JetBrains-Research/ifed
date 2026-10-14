@@ -24,18 +24,5 @@ jobs:
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
 
-      - name: Write index credentials
-        env:
-          NETRC_USER: ${{ secrets.UV_INDEX_USERNAME }}
-          NETRC_PASS: ${{ secrets.UV_INDEX_PASSWORD }}
-        run: |
-          umask 077
-          printf 'machine packages.jetbrains.team\nlogin %s\npassword %s\n' \
-            "$NETRC_USER" "$NETRC_PASS" > "$HOME/.netrc"
-
       - name: Build CI images
         uses: ./.github/actions/build-ci-images
-
-      - name: Remove index credentials
-        if: always()
-        run: rm -f "$HOME/.netrc"

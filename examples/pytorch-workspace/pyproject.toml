@@ -12,7 +12,3 @@ members = ["shared", "task-a", "task-b"]
 
 [tool.uv.sources]
 iris-shared = { workspace = true }
-
-[[tool.uv.index]]
-name = "jetbrains_fed"
-url = "https://packages.jetbrains.team/pypi/p/fed/python/simple/"
