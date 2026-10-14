@@ -20,7 +20,7 @@ def project_version(path):
 def main(dist):
     expected = {
         f"ifed_server_abi-{project_version('abi/server')}-py3-none-any.whl",
-        f"ifed_sdk-{project_version('sdk')}-py3-none-any.whl",
+        f"ifed-{project_version('sdk')}-py3-none-any.whl",
     }
     agent_version = project_version("abi/agent")
     expected.update(

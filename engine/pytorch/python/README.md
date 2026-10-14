@@ -4,7 +4,7 @@ Task authors: start with the [PyTorch guides](../../../docs/tasks/pytorch/README
 
 | Directory | Package | Role |
 |---|---|---|
-| `sdk/` | `ifed-sdk` | Authoring, compilation, local execution and remote client |
+| `sdk/` | `ifed` | Authoring, compilation, local execution and remote client |
 | `abi/agent/` | `ifed-agent-abi` | Python binding and platform-specific native agent bridge |
 | `abi/server/` | `ifed-server-abi` | Server callback execution contract |
 

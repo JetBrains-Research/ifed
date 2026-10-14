@@ -6,22 +6,22 @@ The manual [Publish Python packages](../../.github/workflows/publish-python.yaml
 
 ## One-time setup
 
-1. In GitHub repository settings, create environments `pypi-ifed-server-abi`, `pypi-ifed-agent-abi`, and `pypi-ifed-sdk`. Restrict each environment to `main` and require an appropriate reviewer before release.
-2. In each existing PyPI project, open **Publishing → Add a new publisher → GitHub**. Enter:
+1. In GitHub repository settings, create environments `pypi-ifed-server-abi`, `pypi-ifed-agent-abi`, and `pypi-ifed`. Restrict each environment to `main` and require an appropriate reviewer before release.
+2. On PyPI, open **Account settings → Publishing → Add a new publisher → GitHub** and create a *pending* publisher for the new `ifed` project. For `ifed-agent-abi` and `ifed-server-abi`, add a publisher under each project's **Publishing** page if it still appears under **Your projects**; otherwise, use a pending publisher. Enter:
 
    | PyPI project | GitHub owner | Repository | Workflow filename | Environment |
    |---|---|---|---|---|
    | `ifed-server-abi` | `JetBrains-Research` | `ifed` | `publish-python.yaml` | `pypi-ifed-server-abi` |
    | `ifed-agent-abi` | `JetBrains-Research` | `ifed` | `publish-python.yaml` | `pypi-ifed-agent-abi` |
-   | `ifed-sdk` | `JetBrains-Research` | `ifed` | `publish-python.yaml` | `pypi-ifed-sdk` |
+   | `ifed` | `JetBrains-Research` | `ifed` | `publish-python.yaml` | `pypi-ifed` |
 
-   If a project is absent from **Your projects** after removing its placeholder release, use **Account settings → Publishing** to add a *pending* GitHub publisher with the same fields and the project name. A pending publisher creates the project at first upload; it does not reserve the name in advance. Confirm the names remain available before release.
+   A pending publisher creates its project at first upload; it does not reserve the name in advance. Confirm `ifed` remains available before release. Do not configure or publish `ifed-sdk` as part of this release.
 
 The environment names must match on both sites. Do not enter a PyPI password or token in GitHub. Add at least one additional PyPI owner or maintainer for account recovery.
 
 ## Release
 
-1. Merge the intended release commit to `main`; verify the Python package versions and the compatible pins in `ifed-sdk`.
+1. Merge the intended release commit to `main`; verify the Python package versions and the compatible pins in `ifed`.
 2. Review [redistribution notices](redistribution-review.md) and the four built wheel payloads. The release workflow checks package versions, license files, native libraries, notices, and `twine check` before any publishing job runs.
 3. Dispatch **Publish Python packages** from `main`. Approve the three protected GitHub environments after the verification job passes. The SDK publishes after both ABI projects.
 4. Verify clean PyPI installs on the supported platforms, then record wheel filenames and checksums in the release record.

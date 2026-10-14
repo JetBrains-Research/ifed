@@ -6,7 +6,7 @@ VERSION := $(shell cat VERSION)
 # Pure-python packages: one platform-independent wheel each.
 PURE_PACKAGES := abi/server sdk
 # The one package pinned to VERSION; both ABIs carry their own.
-STAMPED := ifed-sdk
+STAMPED := ifed
 # ifed-agent-abi bundles the per-platform C++ bridge, so it ships one wheel per platform.
 NATIVE_WHEEL_DOCKERFILE := Dockerfile.native-wheel
 export IFED_BRIDGE_PATH := $(REPO_ROOT)/engine/pytorch/agent/build/native-libs

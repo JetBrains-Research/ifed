@@ -3,7 +3,7 @@ requires = ["hatchling<1.27"]
 build-backend = "hatchling.build"
 
 [project]
-name = "ifed-sdk"
+name = "ifed"
 dynamic = ["version"]
 description = "IFED federated learning SDK for PyTorch: plan authoring, compiler, server phases, agent runtime and local player"
 readme = "README.md"

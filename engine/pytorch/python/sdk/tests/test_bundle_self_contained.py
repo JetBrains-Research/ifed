@@ -60,7 +60,7 @@ class Blocker:
   def find_module(self, name, path=None): return self.find_spec(name, path)
   def find_spec(self, name, path=None, target=None):
     if name.split(".")[0] == "ifed":
-      raise ImportError("no ifed-sdk on this reader: " + name)
+      raise ImportError("no ifed on this reader: " + name)
     return None
 
 sys.meta_path.insert(0, Blocker())

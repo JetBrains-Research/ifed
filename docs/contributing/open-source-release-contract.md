@@ -26,7 +26,7 @@ The local preview is the first useful public release. Compose and production sup
 
 | Artifact | Target location | Identity |
 |---|---|---|
-| Python SDK and runtime ABI packages | PyPI | `ifed-sdk`, `ifed-agent-abi`, `ifed-server-abi` |
+| Python SDK and runtime ABI packages | PyPI | `ifed`, `ifed-agent-abi`, `ifed-server-abi` |
 | JVM agent SDK | Maven Central | `org.jetbrains.ifed:agent-factory` |
 | CLI archive and native bridge archives | Releases in `JetBrains-Research/ifed` | Versioned assets with SHA-256 checksums |
 | Service images | GHCR under `jetbrains-research` | Versioned `ifed-<service>` images, deployable by digest |

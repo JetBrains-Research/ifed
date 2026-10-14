@@ -197,7 +197,7 @@ val deployables = listOf(
     versionFormat = "plain",
   ),
   Deployable(
-    name = "ifed-sdk",
+    name = "ifed",
     kind = "py-lib",
     extraPaths = listOf("engine/pytorch/python/sdk"),
     versionFile = "engine/pytorch/python/VERSION",

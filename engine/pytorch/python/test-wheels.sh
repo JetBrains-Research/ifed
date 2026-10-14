@@ -19,7 +19,7 @@ one_wheel() {
   printf '%s\n' "$1"
 }
 
-sdk_wheel=$(one_wheel "$DIST_DIR"/ifed_sdk-*-py3-none-any.whl)
+sdk_wheel=$(one_wheel "$DIST_DIR"/ifed-*-py3-none-any.whl)
 server_wheel=$(one_wheel "$DIST_DIR"/ifed_server_abi-*-py3-none-any.whl)
 wheels=("$sdk_wheel" "$server_wheel")
 index_args=(--index https://download.pytorch.org/whl/cpu --default-index https://pypi.org/simple)

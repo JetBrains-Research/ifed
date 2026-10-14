@@ -137,14 +137,14 @@ prepare_working_tree() {
     LOCAL_BRIDGE_PATH="$REPO_ROOT/engine/pytorch/agent/build/native-libs"
     # A lock resolved against published versions pins away the wheels just built, so drop it.
     rm -f "$SCRIPT_DIR"/*/uv.lock
-    # A rebuilt wheel keeps its version, so uv leaves an already-installed ifed-sdk alone and the
+    # A rebuilt wheel keeps its version, so uv leaves an already-installed ifed alone and the
     # examples keep testing the published SDK. Reinstall the three ifed packages in every venv
     # that already exists, and create the ones the planned examples are still missing.
     for project in "$SCRIPT_DIR"/*/ "$SCRIPT_DIR"/*/*/; do
       [[ -f "$project/pyproject.toml" ]] || continue
       [[ -d "$project/.venv" ]] || planned_from_working_tree "$(basename "$project")" || continue
       UV_INDEX="$LOCAL_UV_INDEX" UV_FIND_LINKS="$LOCAL_FIND_LINKS" uv sync --project "$project" -q \
-        --reinstall-package ifed-sdk --reinstall-package ifed-server-abi \
+        --reinstall-package ifed --reinstall-package ifed-server-abi \
         --reinstall-package ifed-agent-abi >>/tmp/ifed_wheels.log 2>&1 ||
         printf "${YELLOW}Warning:${NC} uv sync failed for %s. See /tmp/ifed_wheels.log\n" "$(basename "$project")"
     done

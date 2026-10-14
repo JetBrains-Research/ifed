@@ -25,7 +25,7 @@ prepare_env() {
     fi
     unset IFED_BRIDGE_PATH
     # Reinstall same-version packages left by a previous local run.
-    uv sync --quiet --reinstall-package ifed-sdk --reinstall-package ifed-server-abi \
+    uv sync --quiet --reinstall-package ifed --reinstall-package ifed-server-abi \
             --reinstall-package ifed-agent-abi
     return
   fi
@@ -33,7 +33,7 @@ prepare_env() {
   if [[ "${IFED_LOCAL_SDK:-}" == true ]]; then
     local version wheel
     version=$(cat ../../engine/pytorch/python/VERSION)
-    wheel="$dist/ifed_sdk-$version-py3-none-any.whl"
+    wheel="$dist/ifed-$version-py3-none-any.whl"
     if [[ ! -f "$wheel" ]]; then
       echo "Local SDK wheel missing: $wheel" >&2
       echo "Build it with: make -C ../../engine/pytorch/python wheels-pure" >&2
@@ -47,7 +47,7 @@ prepare_env() {
     export IFED_BRIDGE_PATH="$(cd "$bridge" && pwd)"
   fi
 
-  if ls "$dist"/ifed_sdk-*.whl >/dev/null 2>&1; then
+  if ls "$dist"/ifed-*.whl >/dev/null 2>&1; then
     echo "Using ifed wheels from $dist"
     export UV_FIND_LINKS="$dist"
     # A lock resolved against the registry pins the local build away, so drop it.
