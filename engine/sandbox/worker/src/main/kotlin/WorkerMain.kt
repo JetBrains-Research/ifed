@@ -8,6 +8,7 @@ import org.jetbrains.ifed.engine.sandbox.isolation.api.WorkerHardening
 import org.jetbrains.ifed.sandbox.SandboxEngineGrpcKt
 import org.slf4j.LoggerFactory
 import java.nio.file.Path
+import java.util.Properties
 import kotlin.io.path.createFile
 import kotlin.system.exitProcess
 
@@ -15,6 +16,9 @@ private val SAFE_PROPERTIES = setOf(
   "os.name",
   "os.arch",
   "os.version",
+  // Chronicle uses this value to select 64-bit memory access.
+  "sun.arch.data.model",
+  "com.ibm.vm.bitmode",
   "file.separator",
   "path.separator",
   "line.separator",
@@ -34,11 +38,11 @@ private val SAFE_PROPERTIES = setOf(
   "ifed.worker.memoryLimitEnforced",
 )
 
-private fun sanitizeSystemProperties() {
-  val keys = System.getProperties().stringPropertyNames().toSet()
+internal fun sanitizeSystemProperties(properties: Properties = System.getProperties()) {
+  val keys = properties.stringPropertyNames().toSet()
   for (key in keys) {
     if (key !in SAFE_PROPERTIES) {
-      System.clearProperty(key)
+      properties.remove(key)
     }
   }
 }
