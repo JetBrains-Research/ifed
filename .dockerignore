@@ -21,6 +21,8 @@ examples/
 docs/
 **/*.md
 !engine/pytorch/python/sdk/README.md
+!engine/pytorch/python/abi/agent/README.md
+!engine/pytorch/python/abi/server/README.md
 gha-creds-*.json
 .ci/
 .codex-output/

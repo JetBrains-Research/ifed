@@ -44,7 +44,9 @@ RUN cmake -B /tmp/bridge -S engine/pytorch/agent \
 # Cheap layer: only the wheel packaging depends on the python sources.
 ENV IFED_BRIDGE_PATH=/workspace/engine/pytorch/agent/build/native-libs
 COPY engine/pytorch/python engine/pytorch/python
-RUN cd engine/pytorch/python && uv build --no-sources abi/agent --out-dir /wheels
+COPY script/ci/generate-agent-wheel-notices.py script/ci/generate-agent-wheel-notices.py
+RUN python3 script/ci/generate-agent-wheel-notices.py --check && \
+    cd engine/pytorch/python && uv build --wheel --no-sources abi/agent --out-dir /wheels
 
 FROM scratch AS export
 COPY --from=build /wheels/ /

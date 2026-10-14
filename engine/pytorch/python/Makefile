@@ -9,12 +9,11 @@ PURE_PACKAGES := abi/server sdk
 STAMPED := ifed-sdk
 # ifed-agent-abi bundles the per-platform C++ bridge, so it ships one wheel per platform.
 NATIVE_WHEEL_DOCKERFILE := Dockerfile.native-wheel
-PYPI_URL := https://upload.pypi.org/legacy/
 export IFED_BRIDGE_PATH := $(REPO_ROOT)/engine/pytorch/agent/build/native-libs
 # sdk tests read it as a fixture; it is gitignored, so a fresh checkout has to fetch it.
 IRIS_PARQUET := $(REPO_ROOT)/examples/pytorch-builder/iris.parquet
 
-.PHONY: check-torch-versions sync compile play test test-tokenizers test-wheels clean clean-dist build-native wheels-pure wheel-agent-abi wheel-native-host wheels-native-linux wheels publish publish-dist
+.PHONY: check-torch-versions sync compile play test test-tokenizers test-wheels clean clean-dist build-native wheels-pure wheel-agent-abi wheel-native-host wheels-native-linux wheels
 
 sync: check-torch-versions
 	uv sync --all-packages
@@ -78,8 +77,9 @@ wheels-pure: check-torch-versions stamp-version
 # The wheel build alone. Gradle calls this directly: it already built the native libs, and
 # build-native would shell back into gradle and deadlock on the project lock.
 wheel-agent-abi: check-torch-versions
+	python3 $(REPO_ROOT)/script/ci/generate-agent-wheel-notices.py --check
 	@mkdir -p $(DIST)
-	uv build abi/agent --out-dir $(DIST)
+	uv build --wheel abi/agent --out-dir $(DIST)
 
 # ifed-agent-abi wheel for the host platform (the only way to produce a macOS wheel).
 wheel-native-host: stamp-version build-native
@@ -101,18 +101,3 @@ wheels: clean-dist wheels-pure wheel-native-host wheels-native-linux
 clean-dist:
 	@rm -rf $(DIST)
 	@mkdir -p $(DIST)
-
-publish: wheels
-	$(MAKE) publish-dist
-
-# Uploads whatever dist holds; --skip-existing because a build target covers every package it
-# owns, so dist can carry a version the index already has (see deploy.sh).
-publish-dist:
-ifndef UV_PUBLISH_USERNAME
-	$(error UV_PUBLISH_USERNAME is not set)
-endif
-ifndef UV_PUBLISH_PASSWORD
-	$(error UV_PUBLISH_PASSWORD is not set)
-endif
-	@TWINE_USERNAME="$(UV_PUBLISH_USERNAME)" TWINE_PASSWORD="$(UV_PUBLISH_PASSWORD)" \
-	  uv tool run --from 'twine>=5.0,<6' twine upload --skip-existing $(DIST)/* --repository-url $(PYPI_URL)

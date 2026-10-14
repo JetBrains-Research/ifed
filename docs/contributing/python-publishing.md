@@ -1,0 +1,29 @@
+# Python release publishing
+
+[IFED](../../README.md) / [Docs](../README.md) / [Contributing](README.md) / Python publishing
+
+The manual [Publish Python packages](../../.github/workflows/publish-python.yaml) workflow builds and checks the SDK, server ABI, and native agent ABI wheels for macOS arm64 and Linux x86_64 from `main`. Separate jobs publish each project to PyPI through GitHub Actions Trusted Publishing. No PyPI API token is stored in GitHub.
+
+## One-time setup
+
+1. In GitHub repository settings, create environments `pypi-ifed-server-abi`, `pypi-ifed-agent-abi`, and `pypi-ifed-sdk`. Restrict each environment to `main` and require an appropriate reviewer before release.
+2. In each existing PyPI project, open **Publishing → Add a new publisher → GitHub**. Enter:
+
+   | PyPI project | GitHub owner | Repository | Workflow filename | Environment |
+   |---|---|---|---|---|
+   | `ifed-server-abi` | `JetBrains-Research` | `ifed` | `publish-python.yaml` | `pypi-ifed-server-abi` |
+   | `ifed-agent-abi` | `JetBrains-Research` | `ifed` | `publish-python.yaml` | `pypi-ifed-agent-abi` |
+   | `ifed-sdk` | `JetBrains-Research` | `ifed` | `publish-python.yaml` | `pypi-ifed-sdk` |
+
+   If a project is absent from **Your projects** after removing its placeholder release, use **Account settings → Publishing** to add a *pending* GitHub publisher with the same fields and the project name. A pending publisher creates the project at first upload; it does not reserve the name in advance. Confirm the names remain available before release.
+
+The environment names must match on both sites. Do not enter a PyPI password or token in GitHub. Add at least one additional PyPI owner or maintainer for account recovery.
+
+## Release
+
+1. Merge the intended release commit to `main`; verify the Python package versions and the compatible pins in `ifed-sdk`.
+2. Review [redistribution notices](redistribution-review.md) and the four built wheel payloads. The release workflow checks package versions, license files, native libraries, notices, and `twine check` before any publishing job runs.
+3. Dispatch **Publish Python packages** from `main`. Approve the three protected GitHub environments after the verification job passes. The SDK publishes after both ABI projects.
+4. Verify clean PyPI installs on the supported platforms, then record wheel filenames and checksums in the release record.
+
+Published versions are immutable. If a release needs correction, increment the affected package version and its dependent SDK pin, then run a new release.

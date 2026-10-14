@@ -38,7 +38,7 @@ make wheel-native-host
 
 These build into `dist` without publishing. `make wheels-native-linux` uses Docker for Linux variants; `make wheels` rebuilds the full set. Use [local SDK setup](../../../docs/dev/pytorch-local-sdk.md) to exercise packaged wheels from a fresh task directory.
 
-`make publish` and `make publish-dist` publish packages and are separate release actions.
+PyPI releases use the manual [Trusted Publishing workflow](../../../docs/contributing/python-publishing.md).
 
 ## Implementation
 

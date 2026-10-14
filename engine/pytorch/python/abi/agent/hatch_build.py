@@ -24,6 +24,10 @@ class CustomBuildHook(BuildHookInterface):
         if not os.path.isfile(lib):
             raise RuntimeError(f"bridge lib not found: {lib}")
         build_data["force_include"][lib] = f"ifed_agent_abi/_native/{libname}"
+        notices = Path(self.root) / "THIRD_PARTY_NOTICES.txt"
+        if not notices.is_file():
+            raise RuntimeError(f"native notices not found: {notices}")
+        build_data["force_include"][str(notices)] = "ifed_agent_abi/THIRD_PARTY_NOTICES.txt"
         # The bridge is loaded via ctypes, so it's Python-version agnostic but
         # platform specific: tag the wheel py3-none-<platform>, not the CPython ABI.
         plat = sysconfig.get_platform().replace("-", "_").replace(".", "_")
