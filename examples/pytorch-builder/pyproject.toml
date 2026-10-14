@@ -3,5 +3,5 @@ name = "pytorch-builder"
 version = "1.0.0"
 requires-python = "==3.13.*"
 dependencies = [
-    "ifed==6.0.6",
+    "ifed==6.0.8",
 ]
