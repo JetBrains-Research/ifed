@@ -30,6 +30,9 @@ class CustomBuildHook(BuildHookInterface):
         build_data["force_include"][str(notices)] = "ifed_agent_abi/THIRD_PARTY_NOTICES.txt"
         # The bridge is loaded via ctypes, so it's Python-version agnostic but
         # platform specific: tag the wheel py3-none-<platform>, not the CPython ABI.
-        plat = sysconfig.get_platform().replace("-", "_").replace(".", "_")
+        if sys.platform == "darwin":
+            plat = "macosx_11_0_arm64"
+        else:
+            plat = sysconfig.get_platform().replace("-", "_").replace(".", "_")
         build_data["pure_python"] = False
         build_data["tag"] = f"py3-none-{plat}"
