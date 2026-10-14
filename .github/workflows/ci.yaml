@@ -104,8 +104,6 @@ jobs:
       - name: Wheel installer self-test
         run: ./script/ci/test-wheels.test.sh
 
-      - name: Artifact publisher self-test
-        run: ./script/ci/publish-artifacts.test.sh
 
       - name: Native artifact self-test
         run: python3 -m unittest discover -s script/ci -p 'test_native_bridge.py'

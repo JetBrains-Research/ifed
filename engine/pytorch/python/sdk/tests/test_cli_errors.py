@@ -74,9 +74,9 @@ def test_network_failures_name_actual_server_without_secrets(cause, description,
                                            (400, 'Server request failed'), (503, 'Server request failed')])
 def test_http_failures_omit_response_body(status, message, capsys):
   error = DriverError('SECRET', status, 'SECRET')
-  assert cli.run(failing(error), argv=['--server', 'prod']) == 1
+  assert cli.run(failing(error), argv=['--server', 'https://ifed.example.org']) == 1
   output = capsys.readouterr().err
-  assert message in output and 'https://ifed.jbf.app' in output
+  assert message in output and 'https://ifed.example.org' in output
   assert 'SECRET' not in output and 'Traceback' not in output
   assert (f'HTTP {status}' in output) == (status not in (401, 403))
 

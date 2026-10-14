@@ -4,7 +4,7 @@ version = "0.0.0"
 requires-python = ">=3.10,<3.14"
 dependencies = [
     "ifed-server-abi",
-    "ifed-sdk",
+    "ifed",
     "ifed-agent-abi",
     "cloudpickle>=3.0",
     "pytest>=7.0",
@@ -23,7 +23,7 @@ members = [
 ]
 [tool.uv.sources]
 ifed-server-abi = { workspace = true }
-ifed-sdk = { workspace = true }
+ifed = { workspace = true }
 ifed-agent-abi = { workspace = true }
 
 # Resolve torch from the CPU index (avoids the multi-GB CUDA wheel and keeps the

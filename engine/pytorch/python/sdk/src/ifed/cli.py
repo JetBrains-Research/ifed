@@ -39,7 +39,7 @@ class _Options(dict):
 
 
 _HELP = {
-  "server": "prod, stgn, a server URL, or local",
+  "server": "an HTTP(S) server URL, or local",
   "population": "agent population",
   "cardinality": "agents per iteration",
   "assign_delta": "iterations an agent sits out after contributing",

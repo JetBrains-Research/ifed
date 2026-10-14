@@ -114,7 +114,7 @@ tasks.withType<Test> {
   if (tierNeedsVenv) {
     dependsOn(rootProject.tasks.named("setupPytorchVenv"))
     dependsOn(preparePytorchTestHome)
-    // A scaffolded task's own venv resolves `ifed-sdk` by version, which the index may not have yet.
+    // A scaffolded task's own venv resolves `ifed` by version, which the index may not have yet.
     dependsOn(rootProject.tasks.named("buildPytorchWheels"), rootProject.tasks.named("buildPytorchAgentAbiWheel"))
     environment("UV_FIND_LINKS", rootProject.file("engine/pytorch/python/dist").absolutePath)
     // Resolve public dependencies before the scaffold's private index, with CPU PyTorch first.
@@ -173,7 +173,7 @@ val generateBuildInfo by tasks.registering {
   val outputDir = layout.buildDirectory.dir("generated/buildInfo")
   val buildTimeFile = outputDir.map { it.file("buildTime.txt") }
   val versionFile = outputDir.map { it.file("version.txt") }
-  val sdkVersionFile = outputDir.map { it.file("ifed-sdk-version.txt") }
+  val sdkVersionFile = outputDir.map { it.file("ifed-version.txt") }
   val sdkVersionSource = rootProject.file("engine/pytorch/python/VERSION")
 
   outputs.file(buildTimeFile)

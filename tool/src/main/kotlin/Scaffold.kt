@@ -54,7 +54,7 @@ suspend fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
       File(taskDir, "Makefile").writeText(makefile)
       createdFiles.add("plan.py" to "Build and execute a federated plan")
       createdFiles.add("pyproject.toml" to "Python dependencies")
-      createdFiles.add("Makefile" to "Run shortcuts: make play | stgn | prod")
+      createdFiles.add("Makefile" to "Run shortcuts: make play | remote")
       createdFiles.add("README.md" to "Documentation")
     }
 
@@ -86,8 +86,7 @@ suspend fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
     listOf(
       "cd $taskName" to "Enter the task directory",
       "uv run python plan.py" to "Run locally with sample data",
-      "uv run python plan.py --server stgn" to "Run against staging",
-      "uv run python plan.py --server prod" to "Run against production",
+      "uv run python plan.py --server https://ifed.example.org" to "Run against a federation",
     )
   } else {
     listOf(

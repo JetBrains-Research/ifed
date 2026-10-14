@@ -93,7 +93,7 @@ cat > "$FIXTURE" << 'JSON'
       "versionFile": null,
       "versionFormat": null
     },
-    "ifed-sdk": {
+    "ifed": {
       "kind": "py-lib",
       "modules": [],
       "extraPaths": ["engine/pytorch/python/sdk"],
@@ -248,7 +248,7 @@ check "docs-only marks nothing" \
 check "output shape is stable" \
   $'engine/pytorch/python/sdk/ifed/__init__.py\nengine/pytorch/agent/src/main/cpp/training_loop.cpp' \
   '[(keys_unsorted | sort), .deploy, .libs, .tool, .bridge, .wheels, .bumps]' \
-  '[["affected","any","bridge","build_needed","bumps","changed","deploy","huge_needed","libs","native_needed","native_wheels","sdk_needed","session_key_test_needed","shadowed","tests_needed","tool","unowned","wheels"],["tool"],["ifed-sdk"],true,true,true,[{"name":"ifed-sdk","file":"engine/pytorch/python/VERSION","format":"plain","paths":["engine/pytorch/python/sdk/ifed/__init__.py"]}]]'
+  '[["affected","any","bridge","build_needed","bumps","changed","deploy","huge_needed","libs","native_needed","native_wheels","sdk_needed","session_key_test_needed","shadowed","tests_needed","tool","unowned","wheels"],["tool"],["ifed"],true,true,true,[{"name":"ifed","file":"engine/pytorch/python/VERSION","format":"plain","paths":["engine/pytorch/python/sdk/ifed/__init__.py"]}]]'
 
 # SDK gating is independent of the JVM/deployment closure.
 for path in engine/pytorch/python/sdk/src/ifed/task.py \
@@ -294,7 +294,7 @@ check "the deploy matrix holds the tool and the services together" \
 check "a library alone deploys nothing" \
   'engine/pytorch/python/sdk/ifed/__init__.py' \
   '[.deploy, .libs]' \
-  '[[],["ifed-sdk"]]'
+  '[[],["ifed"]]'
 
 check "ignored paths mark nothing and are not unowned" \
   $'README.md\ndocs/deploy/ci-cd.md\nengine/pytorch/python/uv.lock\ntemporal/certs/ca.cert' \
@@ -595,7 +595,7 @@ else
   exit 1
 fi
 
-for path in Makefile deploy.sh test-wheels.sh wheel-smoke.py; do
+for path in Makefile test-wheels.sh wheel-smoke.py; do
   check "Python orchestration tests without publishing packages: $path" \
     "engine/pytorch/python/$path" \
     '[.affected, .bumps, .unowned, .sdk_needed]' \

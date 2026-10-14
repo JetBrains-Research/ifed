@@ -4,6 +4,11 @@
 
 Day-to-day workflow for IFED contributors.
 
+The [open source release contract](open-source-release-contract.md) defines the publication milestones, artifact locations, and initial support boundary.
+The [redistribution review](redistribution-review.md) lists bundled third-party components that need license and notice checks before public release.
+The [Python publishing guide](python-publishing.md) records PyPI Trusted Publisher setup and the release workflow.
+The [publication safety audit](publication-audit.md) records private bindings and the full-history scan required before changing repository visibility.
+
 ## Branch, build, test, PR
 
 1. **Branch** off `main`:
@@ -60,7 +65,6 @@ When touching specific subsystems, also read their dev page (engine factories, s
 ## Tips
 
 - **Don't ship without `./gradlew test`** — even when CI runs the same.
-- **Don't update production directly** — prod deploys promote from staging. See [prod-promote](../deploy/prod-promote.md).
 - **Document task-writer-visible changes** in `docs/tasks/` and dev-visible changes in `docs/dev/`.
 - **Examples are runnable docs** — keep them in sync with the engine. If you change the API, update the relevant example READMEs and code.
 

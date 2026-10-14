@@ -17,11 +17,11 @@ Open `plan.py` to change the network, loss, optimizer or data. Each invocation s
 Sign in, then select a server and population:
 
 ```bash
-ifed login
-uv run python plan.py --server stgn --population /hive --cardinality 2 --iterations 5
+ifed login --server https://ifed.example.org
+uv run python plan.py --server https://ifed.example.org --population /hive --cardinality 2 --iterations 5
 ```
 
-This requires two available agents in that population with compatible Iris data. Use the population supplied by your deployment. `--server prod` selects production; a server URL is also accepted.
+This requires two available agents in that population with compatible Iris data. Use the population supplied by your deployment. Set `IFED_SERVER` to your deployment URL to avoid repeating `--server`.
 
 ## Find task options
 

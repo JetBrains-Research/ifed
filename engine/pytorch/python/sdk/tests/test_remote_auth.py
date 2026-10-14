@@ -1,4 +1,5 @@
 import io
+import hashlib
 import json
 import os
 import stat
@@ -9,6 +10,12 @@ import pytest
 
 from ifed.remote import _auth
 
+SERVER = "https://server.example"
+
+
+def _save(credentials):
+  return _auth.save(credentials, SERVER)
+
 
 @pytest.fixture(autouse=True)
 def home(monkeypatch, tmp_path):
@@ -17,7 +24,7 @@ def home(monkeypatch, tmp_path):
 
 
 def _write_raw(text):
-  path = _auth.credentials_path()
+  path = _auth.credentials_path(SERVER)
   os.makedirs(os.path.dirname(path), exist_ok=True)
   with open(path, "w", encoding="utf-8") as handle:
     handle.write(text)
@@ -36,24 +43,34 @@ def _credentials(**overrides):
 # --- credentials_path() / save() / load(): the cache shared with the Kotlin CLI ---
 
 def test_credentials_path_is_under_home_dot_ifed():
-  assert _auth.credentials_path() == os.path.join(os.path.expanduser("~"), ".ifed", "credentials.json")
+  assert _auth.credentials_path(SERVER).startswith(os.path.join(os.path.expanduser("~"), ".ifed", "credentials"))
+
+
+def test_server_credentials_are_isolated_from_other_servers():
+  first = "https://one.example"
+  second = "https://two.example"
+  digest = hashlib.sha256(first.encode("utf-8")).hexdigest()
+  assert _auth.credentials_path(first).endswith("/credentials/" + digest + ".json")
+  _auth.save(_credentials(), first)
+  assert _auth.load(first) == _credentials()
+  assert _auth.load(second) is None
 
 
 def test_save_writes_the_shared_cli_credential_format():
-  _auth.save(_credentials())
-  with open(_auth.credentials_path(), encoding="utf-8") as handle:
+  _save(_credentials())
+  with open(_auth.credentials_path(SERVER), encoding="utf-8") as handle:
     on_disk = json.load(handle)
   assert set(on_disk) == {"client_id", "client_secret", "access_token", "refresh_token", "id_token", "expiry"}
 
 
 def test_save_sets_owner_only_file_permissions():
-  _auth.save(_credentials())
-  mode = stat.S_IMODE(os.stat(_auth.credentials_path()).st_mode)
+  _save(_credentials())
+  mode = stat.S_IMODE(os.stat(_auth.credentials_path(SERVER)).st_mode)
   assert mode == stat.S_IRUSR | stat.S_IWUSR
 
 
 def test_save_leaves_no_window_where_the_file_is_group_or_other_readable(monkeypatch):
-  path = _auth.credentials_path()
+  path = _auth.credentials_path(SERVER)
   real_chmod = os.chmod
 
   def spy_chmod(target, mode, *args, **kwargs):
@@ -63,61 +80,61 @@ def test_save_leaves_no_window_where_the_file_is_group_or_other_readable(monkeyp
     return real_chmod(target, mode, *args, **kwargs)
 
   monkeypatch.setattr(_auth.os, "chmod", spy_chmod)
-  _auth.save(_credentials())
+  _save(_credentials())
   mode = stat.S_IMODE(os.stat(path).st_mode)
   assert mode == stat.S_IRUSR | stat.S_IWUSR
 
 
 def test_save_through_a_symlinked_path_raises_instead_of_writing_through_it(tmp_path):
   target = tmp_path / "elsewhere.json"
-  path = _auth.credentials_path()
+  path = _auth.credentials_path(SERVER)
   os.makedirs(os.path.dirname(path), exist_ok=True)
   os.symlink(str(target), path)
   with pytest.raises(OSError):
-    _auth.save(_credentials())
+    _save(_credentials())
   assert not target.exists()
 
 
 def test_save_then_load_round_trips_the_same_values():
   original = _credentials()
-  _auth.save(original)
-  assert _auth.load() == original
+  _save(original)
+  assert _auth.load(SERVER) == original
 
 
 def test_load_returns_none_when_no_file_exists():
-  assert _auth.load() is None
+  assert _auth.load(SERVER) is None
 
 
 # --- load(): a malformed cache is absent, not an error (mirrors the Kotlin CLI's catch-and-null) ---
 
 def test_load_returns_none_for_non_json_content():
   _write_raw("not json at all {{{")
-  assert _auth.load() is None
+  assert _auth.load(SERVER) is None
 
 
 def test_load_returns_none_for_truncated_json():
   _write_raw('{"access_token": "a", "id_token": "i", "expi')
-  assert _auth.load() is None
+  assert _auth.load(SERVER) is None
 
 
 def test_load_returns_none_when_id_token_is_missing():
   _write_raw(json.dumps(_credentials(id_token=None)))
-  assert _auth.load() is None
+  assert _auth.load(SERVER) is None
 
 
 def test_load_returns_none_when_expiry_is_missing():
   _write_raw(json.dumps(_credentials(expiry=None)))
-  assert _auth.load() is None
+  assert _auth.load(SERVER) is None
 
 
 def test_load_returns_none_for_an_unparsable_expiry_string():
   _write_raw(json.dumps(_credentials(expiry="not-a-date")))
-  assert _auth.load() is None
+  assert _auth.load(SERVER) is None
 
 
 def test_load_returns_none_for_a_top_level_json_array():
   _write_raw("[]")
-  assert _auth.load() is None
+  assert _auth.load(SERVER) is None
 
 
 # --- parse_instant(): the ISO-8601 forms Jackson emits ---
@@ -178,8 +195,8 @@ def test_refresh_retains_refresh_token_when_response_omits_it(monkeypatch):
   assert refreshed["id_token"] == "NEW_ID"
   assert refreshed["refresh_token"] == "OLD_REFRESH"
   assert refreshed["access_token"] == "NEW_ACCESS"
-  _auth.save(refreshed)
-  saved = _auth.load()
+  _save(refreshed)
+  saved = _auth.load(SERVER)
   assert saved["client_id"] == "CLIENT"
   assert saved["client_secret"] == "CLIENT_SECRET"
 
@@ -208,48 +225,48 @@ def _past_credentials(**overrides):
 
 
 def test_bearer_uses_the_cached_valid_id_token_without_any_network_call(monkeypatch):
-  _auth.save(_future_credentials())
+  _save(_future_credentials())
   monkeypatch.setattr(_auth, "_refresh", lambda cached, **kwargs: pytest.fail("must not refresh a valid token"))
-  assert _auth.bearer() == "ID"
+  assert _auth.bearer(server=SERVER) == "ID"
 
 
 def test_bearer_refreshes_an_expired_token_using_the_refresh_token(monkeypatch):
-  _auth.save(_past_credentials())
+  _save(_past_credentials())
   monkeypatch.setattr(_auth, "_refresh", lambda cached, **kwargs: _future_credentials(id_token="REFRESHED_ID"))
-  assert _auth.bearer() == "REFRESHED_ID"
+  assert _auth.bearer(server=SERVER) == "REFRESHED_ID"
 
 
 def test_bearer_propagates_a_network_fault_during_refresh(monkeypatch):
-  _auth.save(_past_credentials())
+  _save(_past_credentials())
 
   def fake_refresh(cached, **kwargs):
     raise urllib.error.URLError("connection refused")
 
   monkeypatch.setattr(_auth, "_refresh", fake_refresh)
   with pytest.raises(urllib.error.URLError):
-    _auth.bearer()
+    _auth.bearer(server=SERVER)
 
 
 def test_bearer_reports_rejected_refresh_without_replacing_cache(monkeypatch):
   cached = _past_credentials()
-  _auth.save(cached)
+  _save(cached)
 
   def fake_refresh(cached, **kwargs):
     raise _auth.AuthRejected("secret server response")
 
   monkeypatch.setattr(_auth, "_refresh", fake_refresh)
   with pytest.raises(_auth.AuthError, match="cached refresh token was rejected") as caught:
-    _auth.bearer()
+    _auth.bearer(server=SERVER)
   assert "secret server response" not in str(caught.value)
-  assert _auth.load() == cached
+  assert _auth.load(SERVER) == cached
 
 
 def test_missing_credentials_fail_with_setup_instructions_without_network(monkeypatch, capsys):
   monkeypatch.setattr(_auth, "_post", lambda *args, **kwargs: pytest.fail("must not contact OAuth"))
   with pytest.raises(_auth.AuthError) as caught:
-    _auth.bearer()
+    _auth.bearer(server=SERVER)
   message = str(caught.value)
-  for instruction in ("ifed login", "~/.ifed/credentials.json"):
+  for instruction in ("ifed login --server <URL>", "CLI credential cache"):
     assert instruction in message
   assert caught.value.status == 401
   assert capsys.readouterr() == ("", "")
@@ -263,7 +280,7 @@ def test_invalid_client_metadata_requires_login_without_refresh(monkeypatch, fie
   _write_raw(json.dumps(cached))
   monkeypatch.setattr(_auth, "_post", lambda *args, **kwargs: pytest.fail("must not refresh invalid credentials"))
   with pytest.raises(_auth.AuthError, match="ifed login"):
-    _auth.bearer()
+    _auth.bearer(server=SERVER)
 
 
 def test_old_credentials_require_login():
@@ -272,27 +289,27 @@ def test_old_credentials_require_login():
   del cached["client_secret"]
   _write_raw(json.dumps(cached))
   with pytest.raises(_auth.AuthError, match="ifed login"):
-    _auth.bearer()
+    _auth.bearer(server=SERVER)
 
 
 def test_rejected_cached_token_is_refreshed_before_recorded_expiry(monkeypatch):
-  _auth.save(_future_credentials())
+  _save(_future_credentials())
   monkeypatch.setattr(_auth, "_refresh", lambda cached, **kwargs: _future_credentials(id_token="NEW"))
-  assert _auth.bearer(rejected="ID") == "NEW"
-  assert _auth.load()["id_token"] == "NEW"
+  assert _auth.bearer(server=SERVER, rejected="ID") == "NEW"
+  assert _auth.load(SERVER)["id_token"] == "NEW"
 
 
 def test_refresh_cannot_reuse_rejected_token(monkeypatch):
-  _auth.save(_future_credentials())
+  _save(_future_credentials())
   monkeypatch.setattr(_auth, "_refresh", lambda cached, **kwargs: _future_credentials())
   with pytest.raises(_auth.AuthError, match="did not replace"):
-    _auth.bearer(rejected="ID")
+    _auth.bearer(server=SERVER, rejected="ID")
 
 
 def test_expired_cache_without_refresh_fails():
-  _auth.save(_past_credentials(refresh_token=None))
+  _save(_past_credentials(refresh_token=None))
   with pytest.raises(_auth.AuthError, match="No usable credentials"):
-    _auth.bearer()
+    _auth.bearer(server=SERVER)
 
 
 @pytest.mark.parametrize("status", [400, 401, 500])

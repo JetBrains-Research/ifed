@@ -133,41 +133,49 @@ def test_replacing_a_field_drops_the_state_the_plan_had_run():
 # --- FederatedDatastore: the agents and what they must hold ---
 
 def test_federated_datastore_defaults_match_the_driver_defaults():
-  store = FederatedDatastore()
-  assert (store.server, store.population, store.cardinality) == ("prod", "/", 1)
+  store = FederatedDatastore(server="https://ifed.example.org")
+  assert (store.server, store.population, store.cardinality) == ("https://ifed.example.org", "/", 1)
   assert store.assign_delta == 0
   assert store.runtime_version == "*"
   assert store.datasets is None
 
 
+def test_federated_datastore_requires_a_server_url():
+  with pytest.raises(TypeError, match="server"):
+    FederatedDatastore()
+  with pytest.raises(ValueError, match="server URL"):
+    FederatedDatastore(server="prod")
+  assert FederatedDatastore(server="https://ifed.example.org/base/").server == "https://ifed.example.org/base"
+
+
 def test_federated_datastore_is_frozen():
-  store = FederatedDatastore()
+  store = FederatedDatastore(server="https://ifed.example.org")
   with pytest.raises(dataclasses.FrozenInstanceError):
     store.cardinality = 5
 
 
 def test_federated_datastore_takes_no_positional_arguments():
   with pytest.raises(TypeError):
-    FederatedDatastore("stgn")
+    FederatedDatastore("https://ifed.example.org")
 
 
 def test_federated_datastore_rejects_a_cardinality_below_one():
   with pytest.raises(ValueError, match="cardinality"):
-    FederatedDatastore(cardinality=0)
+    FederatedDatastore(server="https://ifed.example.org", cardinality=0)
 
 
 def test_federated_datastore_rejects_a_negative_assignment_separation():
   with pytest.raises(ValueError, match="assign_delta"):
-    FederatedDatastore(assign_delta=-1)
+    FederatedDatastore(server="https://ifed.example.org", assign_delta=-1)
 
 
 def test_federated_datastore_validates_its_datasets():
   with pytest.raises(ValueError, match="minCount"):
-    FederatedDatastore(datasets=[FederatedDataset(name="Iris", min_count=-1)])
+    FederatedDatastore(server="https://ifed.example.org", datasets=[FederatedDataset(name="Iris", min_count=-1)])
 
 
 def test_federated_datastore_carries_the_agent_requirements():
-  store = FederatedDatastore(gpu=True, memory_mb=4096, platform="linux")
+  store = FederatedDatastore(server="https://ifed.example.org", gpu=True, memory_mb=4096, platform="linux")
   assert (store.gpu, store.memory_mb, store.platform) == (True, 4096, "linux")
 
 
