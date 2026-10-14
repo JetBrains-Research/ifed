@@ -231,6 +231,11 @@ check "docs-only marks nothing" \
   '[.affected, .any, .unowned]' \
   '[[],false,[]]'
 
+check "public release and local setup files have no deployable" \
+  $'LICENSE\nscript/use-deployment-overlay.sh\ntemporal/generate_certs.sh' \
+  '[.affected, .unowned]' \
+  '[[],[]]'
+
 check "output shape is stable" \
   $'engine/pytorch/python/sdk/ifed/__init__.py\nengine/pytorch/agent/src/main/cpp/training_loop.cpp' \
   '[(keys_unsorted | sort), .deploy, .libs, .tool, .bridge, .wheels, .bumps]' \
