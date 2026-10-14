@@ -192,6 +192,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
       "PyTorch tasks must now be run directly as Python scripts. " +
         "Run 'uv run python plan.py' from the task directory, using ifed.submit() or ifed.session()."
     }
+    val isSimulation = target == null
     runDir.createDirectories()
     setLogDir(runDir)
     val tmpDir = taskDir.resolve(".build").also {
@@ -203,7 +204,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     println("Logs: ${runDir.resolve("ifed.log")}")
     // Print upfront on its own line — not lazily, which would land mid "Uploading artifacts..." phase line.
     storageOverride?.let { println("${YELLOW}Artifact storage: $it${RESET}") }
-    if (selectedServer == SIMULATION && plan.simulationHint.isNotEmpty()) println("$YELLOW${plan.simulationHint}$RESET")
+    if (isSimulation && plan.simulationHint.isNotEmpty()) println("$YELLOW${plan.simulationHint}$RESET")
     TaskRunningScreen(plain = plain, grafanaUrl = grafanaUrl).use { screen ->
       val env = makeEnv(taskDir)
       val controller = TaskAbortController(screen)
