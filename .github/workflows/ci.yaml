@@ -104,6 +104,8 @@ jobs:
       - name: Wheel installer self-test
         run: ./script/ci/test-wheels.test.sh
 
+      - name: Python release gate self-test
+        run: python3 -m unittest discover -s script/ci -p 'test_wait_python_release.py'
 
       - name: Native artifact self-test
         run: python3 -m unittest discover -s script/ci -p 'test_native_bridge.py'
