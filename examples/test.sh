@@ -670,9 +670,9 @@ for mode in "${MODES[@]}"; do
     # Don't let docker_start's local-storage override leak into later modes (e.g. stgn).
     unset IFED_STORAGE_TYPE IFED_STORAGE_HTTP_ENDPOINT
   elif [[ "$mode" == "stgn" ]]; then
-    run_remote stgn "stgn"
+    run_remote stgn "$STGN_SERVER"
   elif [[ "$mode" == "prod" ]]; then
-    run_remote prod "prod"
+    run_remote prod "$PROD_SERVER"
   else
     for name in "${EXAMPLES[@]}"; do
       [[ -n "${PLANNED[$name:$mode]:-}" ]] || continue
