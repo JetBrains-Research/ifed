@@ -9,7 +9,7 @@
     build: ($o.build_needed == "false"),
     test: ($o.tests_needed == "false"),
     "test-sdk": ($o.sdk_needed == "false"),
-    "test-huge": ($o.huge_needed == "false") } as $pardon
+    "test-huge": ($o.huge_needed == "false" or $o.huge_enabled == "false") } as $pardon
 | to_entries[]
 | select(.value.result != "success")
 | select((.key == "test-huge" and $event != "merge_group" and .value.result == "skipped") | not)

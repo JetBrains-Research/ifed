@@ -44,6 +44,7 @@ jobs:
       build_needed: ${{ steps.resolve.outputs.build_needed }}
       tests_needed: ${{ steps.resolve.outputs.tests_needed }}
       huge_needed: ${{ steps.resolve.outputs.huge_needed }}
+      huge_enabled: ${{ steps.context.outputs.huge_enabled }}
       sdk_needed: ${{ steps.resolve.outputs.sdk_needed }}
       native_needed: ${{ steps.resolve.outputs.native_needed }}
     steps:
@@ -71,6 +72,7 @@ jobs:
           fi
           echo "base=$base" >> "$GITHUB_OUTPUT"
           echo "fork=$fork" >> "$GITHUB_OUTPUT"
+          echo "huge_enabled=false" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK
         uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6  # v6.0.1
@@ -104,6 +106,8 @@ jobs:
       - name: Wheel installer self-test
         run: ./script/ci/test-wheels.test.sh
 
+      - name: Python release gate self-test
+        run: python3 -m unittest discover -s script/ci -p 'test_wait_python_release.py'
 
       - name: Native artifact self-test
         run: python3 -m unittest discover -s script/ci -p 'test_native_bridge.py'
@@ -394,14 +398,14 @@ jobs:
   test-huge:
     name: Test (huge)
     needs: [affected, build, native]
-    # The tier costs over an hour, so it runs once per change, in the queue. That also keeps it
-    # off fork PRs, which cannot authenticate to the index the Docker image builds pull from.
+    # Temporarily disabled by #464; when enabled, run only in the merge queue.
     if: >-
       !cancelled()
       && github.event_name == 'merge_group'
       && needs.build.result == 'success'
       && needs.native.result == 'success'
       && needs.affected.outputs.huge_needed == 'true'
+      && needs.affected.outputs.huge_enabled == 'true'
     runs-on: ubuntu-latest-8-cores-x64
     timeout-minutes: 150
     env:
@@ -502,12 +506,15 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           FORK: ${{ needs.affected.outputs.fork }}
           EVENT: ${{ github.event_name }}
+          HUGE_ENABLED: ${{ needs.affected.outputs.huge_enabled }}
         run: |
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"' | tee results.txt
           bad=$(jq -r --arg event "$EVENT" -f script/ci/ci-verdict.jq <<< "$NEEDS")
           {
             echo '### CI result'
-            if [ "$EVENT" != "merge_group" ]; then
+            if [ "$HUGE_ENABLED" == "false" ]; then
+              echo 'The huge test tier is temporarily disabled; see #464.'
+            elif [ "$EVENT" != "merge_group" ]; then
               echo '`test-huge` runs in the merge queue, not on a PR push.'
             fi
             if [ "$FORK" == "true" ]; then

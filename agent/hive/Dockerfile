@@ -72,8 +72,8 @@ RUN printf '%s  /tmp/bridge.tar.gz\n' "$(cat /tmp/bridge.sha256)" | sha256sum -c
 
 FROM bridge-${IFED_BRIDGE} AS bridge
 
-FROM gradle:9.1.0-jdk17 AS build
-RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ python3-pip curl ca-certificates && rm -rf /var/lib/apt/lists/*
+FROM eclipse-temurin:17-jdk-noble AS build
+RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ python3-pip curl ca-certificates git && rm -rf /var/lib/apt/lists/*
 # Rust toolchain — the tokenizers FFI staticlib is built via cargo during the cmake build.
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.91.1
 ENV PATH="/root/.cargo/bin:${PATH}"
@@ -103,7 +103,7 @@ RUN --mount=type=cache,id=gradle-agent-hive,target=/root/.gradle,sharing=locked 
       export IFED_PREBUILT_NATIVE_DIR=/opt/prebuilt-bridge/native \
         IFED_PREBUILT_NATIVE_VERSION_FILE=/opt/prebuilt-bridge/bridge-version.txt; \
     fi; \
-    gradle :agent:hive:shadowJar --no-daemon -x compileSeccomp_x86_64 -x compileSeccomp_aarch64 -x compileSeccompLock_x86_64 -x compileSeccompLock_aarch64
+    ./gradlew :agent:hive:shadowJar --no-daemon -x compileSeccomp_x86_64 -x compileSeccomp_aarch64 -x compileSeccompLock_x86_64 -x compileSeccompLock_aarch64
 
 FROM eclipse-temurin:21-jre-noble AS runtime
 WORKDIR /app

@@ -760,6 +760,11 @@ test (skipped)'
 check_verdict "test-huge skipped in the queue does not pass" merge_group \
   "$(jq -c '.["test-huge"] = "skipped"' <<< "$ALL_GREEN")" 'test-huge (skipped)'
 
+WAIVED_HUGE=$(jq -c '.affected = {"result":"success","outputs":{"huge_needed":"true","huge_enabled":"false"}} | .["test-huge"] = "skipped"' <<< "$ALL_GREEN")
+check_verdict "the temporary waiver permits only a skipped huge tier" merge_group "$WAIVED_HUGE" ''
+check_verdict "a failed huge tier still blocks CI during the waiver" merge_group \
+  "$(jq -c '.["test-huge"] = "failure"' <<< "$WAIVED_HUGE")" 'test-huge (failure)'
+
 check_verdict "a PR cannot skip anything but test-huge" pull_request \
   "$(jq -c '.versions = "skipped"' <<< "$ALL_GREEN")" 'versions (skipped)'
 
