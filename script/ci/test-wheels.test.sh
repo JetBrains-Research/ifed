@@ -75,12 +75,12 @@ run_case "published ABI install failure fails the job" 9
 unset WHEEL_TEST_FAIL_INSTALL
 
 export IFED_TEST_PUBLISHED_AGENT=0
-touch "$TMP_DIR/dist/ifed_agent_abi-3.0.1-py3-none-linux_x86_64.whl"
-touch "$TMP_DIR/dist/ifed_agent_abi-3.0.1-py3-none-linux_aarch64.whl"
+touch "$TMP_DIR/dist/ifed_agent_abi-3.0.1-py3-none-manylinux_2_39_x86_64.whl"
+touch "$TMP_DIR/dist/ifed_agent_abi-3.0.1-py3-none-manylinux_2_39_aarch64.whl"
 touch "$TMP_DIR/dist/ifed_agent_abi-3.0.1-py3-none-macosx_11_0_arm64.whl"
 run_case "Linux selects its local native wheel" 0
-grep -q 'ifed_agent_abi-3.0.1-py3-none-linux_x86_64.whl' "$WHEEL_TEST_LOG"
-! grep -q 'linux_aarch64.whl\|macosx_11_0_arm64.whl\|packages.jetbrains.team' "$WHEEL_TEST_LOG"
+grep -q 'ifed_agent_abi-3.0.1-py3-none-manylinux_2_39_x86_64.whl' "$WHEEL_TEST_LOG"
+! grep -q 'manylinux_2_39_aarch64.whl\|macosx_11_0_arm64.whl\|packages.jetbrains.team' "$WHEEL_TEST_LOG"
 
 export WHEEL_TEST_OS=Darwin WHEEL_TEST_ARCH=arm64
 run_case "macOS selects its local native wheel" 0

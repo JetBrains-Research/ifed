@@ -6,7 +6,7 @@ def requirements(directory):
     wheels = {}
     for wheel in sorted(directory.glob('*.whl')):
         name, _, _, _, platform = wheel.stem.rsplit('-', 4)
-        if platform != 'any' and platform != 'linux_x86_64':
+        if platform != 'any' and platform != 'manylinux_2_39_x86_64':
             continue
         if name in wheels:
             raise ValueError(f'Multiple candidate wheels for {name}')

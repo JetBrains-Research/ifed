@@ -4,6 +4,8 @@
 
 The manual [Publish Python packages](../../.github/workflows/publish-python.yaml) workflow builds, checks, and smoke-tests the SDK, server ABI, and native agent ABI wheels on macOS arm64 and Linux x86_64 from any branch in this repository. Publishing jobs run only from `main`. Separate jobs publish each project to PyPI through GitHub Actions Trusted Publishing. No PyPI API token is stored in GitHub.
 
+The first Linux agent ABI wheel targets `manylinux_2_39_x86_64` (glibc 2.39 or newer). The macOS wheel targets arm64 on macOS 11 or newer. The pinned `torch` dependency supplies the three libtorch shared libraries used by the agent bridge.
+
 ## One-time setup
 
 1. In GitHub repository settings, create environments `pypi-ifed-server-abi`, `pypi-ifed-agent-abi`, and `pypi-ifed`. Restrict each environment to `main` and require an appropriate reviewer before release.

@@ -25,7 +25,7 @@ def main(dist):
     agent_version = project_version("abi/agent")
     expected.update(
         f"ifed_agent_abi-{agent_version}-py3-none-{platform}.whl"
-        for platform in ("macosx_11_0_arm64", "linux_x86_64")
+        for platform in ("macosx_11_0_arm64", "manylinux_2_39_x86_64")
     )
     wheels = list(Path(dist).glob("*.whl"))
     actual = {wheel.name for wheel in wheels}
@@ -38,7 +38,7 @@ def main(dist):
             names = archive.namelist()
             if not any(name.endswith(".dist-info/licenses/LICENSE") for name in names):
                 raise SystemExit(f"Missing IFED license: {wheel}")
-            native = [name for name in names if "/_native/" in name]
+            native = [name for name in names if "/_native/" in name and not name.endswith("/")]
             if wheel.name.startswith("ifed_agent_abi-"):
                 if len(native) != 1 or not native[0].endswith((".dylib", ".so")):
                     raise SystemExit(f"Unexpected native payload: {wheel}: {native}")
