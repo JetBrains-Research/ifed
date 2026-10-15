@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "ifed-agent-abi"
 # versioned independently of the shared VERSION: the agent-side ABI moves rarely
-version = "3.0.3"
+version = "3.0.4"
 description = "IFED agent-side ABI: the ctypes bridge to the compiled C++ libtorch runtime"
 readme = "README.md"
 license = "Apache-2.0"
