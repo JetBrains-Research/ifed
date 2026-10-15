@@ -24,7 +24,7 @@ abi_version=$(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1
 find_links=()
 [[ -n "${IFED_CANDIDATE_WHEELS:-}" ]] && find_links=(--find-links "$IFED_CANDIDATE_WHEELS")
 uv pip install "${find_links[@]}" --no-deps --only-binary :all: --target "$work/abi" \
-  --python-version 3.13 --python-platform x86_64-manylinux_2_28 \
+  --python-version 3.13 --python-platform x86_64-manylinux_2_39 \
   --default-index https://pypi.org/simple/ \
   "ifed-agent-abi==$abi_version"
 cp "$work/abi/ifed_agent_abi/_native/libpytorch_agent_bridge_play-linux-x86_64.so" "$work/native/"
