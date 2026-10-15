@@ -151,7 +151,7 @@ jobs:
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
         with:
           version: '0.11.31'
-      - run: uv publish --trusted-publishing always dist/ifed_server_abi-*.whl
+      - run: uv publish --trusted-publishing always --check-url https://pypi.org/simple/ifed-server-abi/ dist/ifed_server_abi-*.whl
 
   publish-agent:
     if: github.ref == 'refs/heads/main'

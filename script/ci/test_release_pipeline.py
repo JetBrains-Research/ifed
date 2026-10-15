@@ -95,8 +95,8 @@ class ReleasePipelineTest(unittest.TestCase):
 
     def test_candidate_overrides_use_exact_linux_and_pure_wheels(self):
         names = ['ifed-6.0.9-py3-none-any.whl', 'ifed_server_abi-2.0.2-py3-none-any.whl',
-                 'ifed_agent_abi-3.0.2-py3-none-linux_x86_64.whl',
-                 'ifed_agent_abi-3.0.2-py3-none-linux_aarch64.whl',
+                 'ifed_agent_abi-3.0.2-py3-none-manylinux_2_39_x86_64.whl',
+                 'ifed_agent_abi-3.0.2-py3-none-manylinux_2_39_aarch64.whl',
                  'ifed_agent_abi-3.0.2-py3-none-macosx_11_0_arm64.whl']
         for name in names:
             (self.directory / name).touch()

@@ -6,8 +6,8 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 DIST_DIR=$(cd "${1:-$SCRIPT_DIR/dist}" && pwd)
 case "$(uname -s)/$(uname -m)" in
   Darwin/arm64) native_tag='macosx_*_arm64' ;;
-  Linux/x86_64) native_tag='linux_x86_64' ;;
-  Linux/aarch64) native_tag='linux_aarch64' ;;
+  Linux/x86_64) native_tag='manylinux_2_39_x86_64' ;;
+  Linux/aarch64) native_tag='manylinux_2_39_aarch64' ;;
   *) echo "Unsupported wheel test platform: $(uname -sm)" >&2; exit 1 ;;
 esac
 
