@@ -51,7 +51,8 @@ class BrowseCmd : Subcommand("browse", "Browse available agents and datasets by 
     val format = describe?.let {
       DescribeFormat.parse(it) ?: error("Invalid --describe value '$it'. Valid values: ${DescribeFormat.values}")
     }
-    val assigner = AuthenticatingAssigner(AssignerFleetClient(resolveServer(server).assigner))
+    val serverUrl = resolveServer(server).assigner
+    val assigner = AuthenticatingAssigner(AssignerFleetClient(serverUrl), serverUrl)
     val filter = FleetFilter(
       population = population,
       version = version,

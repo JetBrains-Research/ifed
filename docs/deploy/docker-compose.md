@@ -59,7 +59,7 @@ IFED_DEV_MODE=1 java -jar tool/build/libs/tool-*-all.jar \
   task run examples/kotlin-counter --server docker
 ```
 
-On first use through the gateway, the tool gets a 401 from the bearer middleware, triggers Google device flow (one-time browser prompt to sign in with your JetBrains account), caches the token to `~/.ifed/credentials.json`, and retries. Subsequent runs reuse the cached token.
+On first use through the gateway, the tool gets a 401 from the bearer middleware, triggers Google device flow (one-time browser prompt to sign in with your JetBrains account), caches the token under `~/.ifed/credentials/` for that server URL, and retries. Subsequent runs reuse the cached token.
 
 ## Auth in Docker
 
@@ -85,7 +85,7 @@ Verify manually:
 curl -s -o /dev/null -w "%{http_code}" http://localhost:15080/driver/v1/task
 
 # Should return 200 (requires prior 'ifed task run --server http://localhost:15080')
-TOKEN=$(python3 -c "import json; print(json.load(open('$HOME/.ifed/credentials.json'))['id_token'])")
+TOKEN=$(python3 -c "import hashlib,json,pathlib; server='http://localhost:15080'; path=pathlib.Path.home()/'.ifed'/'credentials'/(hashlib.sha256(server.encode()).hexdigest()+'.json'); print(json.loads(path.read_text())['id_token'])")
 curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $TOKEN" http://localhost:15080/executor/v1/catalog
 ```
 
