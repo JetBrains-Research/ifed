@@ -118,6 +118,9 @@ jobs:
           python3 -m unittest discover -s script/ci -p 'test_release_pipeline.py'
           python3 engine/pytorch/python/check_server_dependencies.py
 
+      - name: CLI release archive self-test
+        run: python3 -m unittest discover -s script/release -p 'test_cli.py'
+
       - name: Docker cache self-test
         run: python3 -m unittest discover -s script/ci -p 'test_docker_cache.py'
 

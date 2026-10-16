@@ -207,6 +207,11 @@ check "a workflow change deploys nothing" \
   '[.affected, .any, .unowned]' \
   '[[],false,[]]'
 
+check "release packaging runs in the always-on CI job" \
+  $'script/release/package-cli.sh\nscript/release/check-cli.py' \
+  '[.affected, .unowned, .build_needed, .tests_needed]' \
+  '[[],[],false,false]'
+
 for path in engine/pytorch/python/test-wheels.sh engine/pytorch/python/wheel-smoke.py; do
   check "wheel test tooling triggers SDK tests without deployment: $path" \
     "$path" \
