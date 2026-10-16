@@ -21,10 +21,10 @@ abstract class BaseCommand(name: String, description: String) : Subcommand(name,
   protected val target: ServerTarget by lazy { resolveServer(serverEndpoint) }
 
   val driver: DriverApi by lazy {
-    AuthenticatingDriver(DriverClient(target.driver))
+    AuthenticatingDriver(DriverClient(target.driver), target.driver)
   }
 
   val assigner: AssignerFleetApi by lazy {
-    AuthenticatingAssigner(AssignerFleetClient(target.assigner))
+    AuthenticatingAssigner(AssignerFleetClient(target.assigner), target.assigner)
   }
 }

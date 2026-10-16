@@ -5,9 +5,12 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.nio.file.Files
+import java.nio.file.Path
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.stream.Stream
+import org.junit.jupiter.api.io.TempDir
 import kotlin.test.*
 
 private class TerminationProcess : Process() {
@@ -48,13 +51,14 @@ private class TerminationProcess : Process() {
 private class TerminationChild : ProcessHandle by ProcessHandle.current() {
   var running = true
   var killFailure = false
+  var staysZombie = false
   var killCalls = 0
   override fun isAlive() = running
   override fun destroy() = destroyForcibly()
   override fun destroyForcibly(): Boolean {
     killCalls++
     if (killFailure) throw IllegalStateException("child signal failed")
-    running = false
+    if (!staysZombie) running = false
     return true
   }
   override fun onExit(): CompletableFuture<ProcessHandle> = if (running)
@@ -62,6 +66,25 @@ private class TerminationChild : ProcessHandle by ProcessHandle.current() {
 }
 
 class ProcessTerminationTest {
+  @Test
+  fun `unreaped zombie is treated as stopped`(@TempDir dir: Path) {
+    Files.createDirectories(dir.resolve("self"))
+    Files.writeString(dir.resolve("self/stat"), "self")
+    val child = TerminationChild().apply { staysZombie = true }
+    val childDir = Files.createDirectory(dir.resolve(child.pid().toString()))
+    Files.writeString(childDir.resolve("stat"), "${child.pid()} (java worker) S 1")
+    assertTrue(isWorkerProcessRunning(child, dir))
+    Files.writeString(childDir.resolve("stat"), "${child.pid()} (java worker) Z 1")
+    assertFalse(isWorkerProcessRunning(child, dir))
+    val process = TerminationProcess().apply { children.add(child) }
+    val retained = mutableSetOf<ProcessHandle>()
+
+    terminateWorkerProcess(process, retained, "test", dir)
+
+    assertTrue(child.isAlive)
+    assertTrue(retained.isEmpty())
+  }
+
   @ParameterizedTest
   @ValueSource(strings = ["inspection", "graceful", "wait"])
   fun `inspection signal and wait failures do not prevent termination`(failure: String) {

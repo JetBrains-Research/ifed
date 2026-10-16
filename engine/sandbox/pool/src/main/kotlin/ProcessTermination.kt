@@ -1,11 +1,34 @@
 package org.jetbrains.ifed.engine.sandbox.pool
 
 import org.slf4j.LoggerFactory
+import java.nio.file.Files
+import java.nio.file.NoSuchFileException
+import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 
 private val terminationLog = LoggerFactory.getLogger("org.jetbrains.ifed.engine.sandbox.pool.ProcessTermination")
+private val workerProcRoot = Path.of("/proc").takeIf { Files.exists(it.resolve("self/stat")) }
 
-internal fun terminateWorkerProcess(process: Process, descendants: MutableSet<ProcessHandle>, workerId: String) {
+internal fun isWorkerProcessRunning(handle: ProcessHandle, procRoot: Path? = workerProcRoot): Boolean {
+  if (!handle.isAlive) return false
+  if (procRoot == null) return true
+  return try {
+    val state = Files.readString(procRoot.resolve("${handle.pid()}/stat"))
+      .substringAfterLast(") ", "").firstOrNull()
+    state == null || state !in setOf('Z', 'X', 'x')
+  } catch (_: NoSuchFileException) {
+    false
+  } catch (_: Exception) {
+    handle.isAlive
+  }
+}
+
+internal fun terminateWorkerProcess(
+  process: Process,
+  descendants: MutableSet<ProcessHandle>,
+  workerId: String,
+  procRoot: Path? = workerProcRoot,
+) {
   val failures = mutableListOf<Exception>()
   fun attempt(action: () -> Unit) {
     try {
@@ -27,13 +50,15 @@ internal fun terminateWorkerProcess(process: Process, descendants: MutableSet<Pr
   }
 
   for (child in descendants) attempt { child.destroyForcibly() }
-  val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+  val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
   val children = descendants.iterator()
   while (children.hasNext()) {
     val child = children.next()
     attempt {
-      if (child.isAlive) child.onExit().get(maxOf(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS)
-      if (!child.isAlive) children.remove()
+      while (isWorkerProcessRunning(child, procRoot) && System.nanoTime() < deadline) {
+        Thread.sleep(50)
+      }
+      if (!isWorkerProcessRunning(child, procRoot)) children.remove()
     }
   }
 

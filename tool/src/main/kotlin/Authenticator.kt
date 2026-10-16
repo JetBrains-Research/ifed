@@ -2,6 +2,8 @@ package org.jetbrains.ifed.tool
 
 import kotlinx.coroutines.time.delay
 import java.io.File
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.time.Duration
 import java.time.Instant
 
@@ -14,11 +16,18 @@ object Authenticator {
   private const val GOOGLE_CLIENT_ID = "291466669625-n7tsou4n40g5leqri9krc8av2d6oqhg3.apps.googleusercontent.com"
   private const val GOOGLE_CLIENT_SECRET = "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"
 
-  private val credentialsFile = File(System.getProperty("user.home"), ".ifed/credentials.json")
+  internal fun credentialsFile(serverUrl: String): File {
+    val digest = MessageDigest.getInstance("SHA-256")
+      .digest(serverUrl.trimEnd('/').toByteArray(StandardCharsets.UTF_8))
+      .joinToString("") { "%02x".format(it) }
+    return File(System.getProperty("user.home"), ".ifed/credentials/$digest.json")
+  }
+
   private val auth by lazy { AuthClient(GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET) }
 
-  suspend fun getCredentials(): Credentials {
-    val existing = Credentials.load(credentialsFile)
+  suspend fun getCredentials(serverUrl: String): Credentials {
+    val file = credentialsFile(serverUrl)
+    val existing = Credentials.load(file)
     if (existing != null) {
       if (!existing.isExpired()) {
         return existing
@@ -28,26 +37,26 @@ object Authenticator {
         val refreshed = AuthClient(existing.clientId, existing.clientSecret).use {
           it.refresh(existing.refreshToken, existing.idToken)
         }
-        refreshed.save(credentialsFile)
+        refreshed.save(file)
         return refreshed
       }
     }
 
-    return authenticate()
+    return authenticate(serverUrl)
   }
 
-  suspend fun forceReauthenticate(): Credentials {
-    return authenticate()
+  suspend fun forceReauthenticate(serverUrl: String): Credentials {
+    return authenticate(serverUrl)
   }
 
-  private suspend fun authenticate(): Credentials {
+  private suspend fun authenticate(serverUrl: String): Credentials {
     val deviceCodeResponse = auth.getDeviceCode()
     println()
     println("Authentication required, visit: ${deviceCodeResponse.verificationUrl}")
     println("And enter code: ${deviceCodeResponse.userCode}")
     println()
     val credentials = pollForTokens(deviceCodeResponse)
-    credentials.save(credentialsFile)
+    credentials.save(credentialsFile(serverUrl))
     println("Authentication successful!")
     return credentials
   }
