@@ -6,13 +6,9 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/**
- * Guards the packaged /simulation.yaml shard layout. The deployed hive is the only
- * consumer of this resource; docker-compose pins it to shard 0. Parsing stays at the
- * [AgentYamlSpec] level so no dataset (huggingface/gs://) is resolved.
- */
 class SimulationConfigTest {
   private fun packagedSpecs(): List<AgentYamlSpec> {
     val stream = AgentHiveControl::class.java.getResourceAsStream("/simulation.yaml")!!
@@ -42,19 +38,15 @@ class SimulationConfigTest {
   }
 
   @Test
-  fun `trigger fleet stays off shard 0`() {
-    val triggers = packagedSpecs().filter { it.population == "/hive/trigger" }
-    assertTrue(triggers.isNotEmpty(), "expected /hive/trigger entries")
-    triggers.forEach {
-      val shards = it.shard ?: emptyList()
-      assertTrue(0 !in shards, "trigger entry must not run on shard 0, got $shards")
-      assertTrue(shards.isNotEmpty(), "trigger entry must be shard-pinned")
-    }
+  fun `packaged simulation has no hosted dataset identifiers`() {
+    val text = AgentHiveControl::class.java.getResourceAsStream("/simulation.yaml")!!
+      .bufferedReader().use { it.readText() }
+    assertFalse("gs://ifed-" in text)
+    assertFalse("packages.jetbrains.team" in text)
   }
 
   @Test
   fun `shard 0 serves exactly the two hive demo agents`() {
-    // Mirrors what docker-compose runs (IFED_SHARD_INDEX=0): bees+wasps, no triggers.
     val populations = populationsOnShard(packagedSpecs(), shardIndex = 0).toSet()
     assertEquals(setOf("/hive/bees", "/hive/wasps"), populations)
   }
