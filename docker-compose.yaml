@@ -1,11 +1,6 @@
 networks:
   local:
     driver: bridge
-secrets:
-  # Authenticates uv to the private package index during image builds that pull
-  # the published ifed packages (executor runtime venv, agent-hive diag-plan compile).
-  netrc:
-    file: ${HOME}/.netrc
 services:
   api-gate:
     networks:
@@ -75,8 +70,6 @@ services:
       dockerfile: executor/server/Dockerfile
       args:
         IFED_WHEELS: ${IFED_WHEELS:-local}
-      secrets:
-        - netrc
     env_file:
       - executor/server/config.docker.env
     volumes:
@@ -175,8 +168,6 @@ services:
         IFED_BRIDGE: ${IFED_BRIDGE:-seeded}
       additional_contexts:
         seedbridge: service:bridge-seed
-      secrets:
-        - netrc
     healthcheck:
       test: [ "CMD-SHELL", "test -f /tmp/agent-hive-engines-ready" ]
       start_period: 5s

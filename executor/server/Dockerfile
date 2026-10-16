@@ -115,10 +115,8 @@ COPY --from=ghcr.io/astral-sh/uv:0.11.31 /uv /uvx /bin/
 COPY engine/pytorch/server/src/main/resources/pyproject.toml /tmp/pyproject.toml
 # find-links is additive, so the default empty directory falls through to the index.
 COPY --from=wheels /wheels /wheels
-# netrc secret authenticates uv to the private index for the published ifed packages.
 # uv provisions the interpreter too, so the minor is pinned rather than inherited.
-RUN --mount=type=secret,id=netrc,target=/root/.netrc \
-    --mount=type=cache,target=/root/.cache/uv,id=uv-cache-executor \
+RUN --mount=type=cache,target=/root/.cache/uv,id=uv-cache-executor \
     UV_FIND_LINKS=/wheels UV_PROJECT_ENVIRONMENT=/opt/pytorch-venv \
     UV_PYTHON_INSTALL_DIR=/opt/python uv sync --project /tmp --managed-python && \
     chmod -R a+rX /opt/pytorch-venv /opt/python && \
