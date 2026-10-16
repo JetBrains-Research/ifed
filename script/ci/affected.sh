@@ -43,7 +43,7 @@ IGNORED_PREFIXES='[
   "LICENSE", "SECURITY.md", "CONTRIBUTING.md",
   ".editorconfig", ".gitignore", "test.sh", "docker-compose.yaml", ".env", ".tmp",
   "gradlew", "gradlew.bat", "gradle", "gradle.properties", "settings.gradle.kts",
-  "build.gradle.kts", "buildSrc", "script/common", "script/ci", "script/infra", ".dockerignore",
+  "build.gradle.kts", "buildSrc", "script/common", "script/ci", "script/release", "script/infra", ".dockerignore",
   ".github", ".gitmodules",
   "engine/pytorch/python/playground", "engine/pytorch/python/pyproject.toml",
   "engine/pytorch/python/uv.lock", "engine/pytorch/python/README.md",
@@ -61,7 +61,7 @@ IGNORED_PREFIXES='[
 TEST_IRRELEVANT_PREFIXES='[
   "docs", ".claude", ".run", ".devcontainer", ".editorconfig", ".gitignore", "qodana.yaml",
   "LICENSE", "SECURITY.md", "CONTRIBUTING.md",
-  "script/ci", ".github", "build.gradle.kts"
+  "script/ci", "script/release", ".github", "build.gradle.kts"
 ]'
 
 # These decide what compiles and nothing else, so `build` proves them and no tier adds to that.
