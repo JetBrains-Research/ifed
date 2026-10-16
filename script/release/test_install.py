@@ -91,6 +91,12 @@ esac
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Invalid checksum file", result.stderr)
 
+    def test_reports_when_no_tool_release_exists(self):
+        self.releases.write_text('[{"tag_name":"bridge-v999"}]')
+        result = self.install()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("No valid tool-v<version> release found", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

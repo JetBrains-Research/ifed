@@ -40,7 +40,7 @@ else
     fi
     VERSION=$(awk '{gsub(/"tag_name"/, "\n\"tag_name\""); print}' "$WORK_DIR/releases.json" |
         sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"tool-v\([0-9][0-9]*\.[0-9a-f][0-9a-f]*\)".*/\1/p' |
-        grep -E '^[0-9]{6}\.[0-9a-f]{8}$' | head -n 1)
+        grep -E '^[0-9]{6}\.[0-9a-f]{8}$' | head -n 1) || true
 fi
 
 if ! printf '%s\n' "$VERSION" | grep -Eq '^[0-9]{6}\.[0-9a-f]{8}$'; then
