@@ -183,7 +183,6 @@ _ifed() {
     upgrade)
       _arguments \
         '(-f --force)'{-f,--force}'[Force reinstall]' \
-        '(-c --channel)'{-c,--channel}'[Upgrade channel]:channel:' \
         '(-V --version)'{-V,--version}'[Version to install]:version:' \
         '--help[Show help]'
       ;;

@@ -1,7 +1,8 @@
 #!/bin/sh
 set -e
 
-BASE_URL="https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool/${IFED_CHANNEL:-stable}"
+RELEASES_API_URL="${IFED_RELEASES_API_URL:-https://api.github.com/repos/JetBrains-Research/ifed/releases?per_page=100}"
+RELEASE_DOWNLOAD_BASE="${IFED_RELEASE_DOWNLOAD_BASE:-https://github.com/JetBrains-Research/ifed/releases/download}"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -15,29 +16,41 @@ echo "║   Installation Script                  ║"
 echo "╚════════════════════════════════════════╝"
 echo ""
 
-echo "${BLUE}Fetching latest version...${NC}"
-LATEST_URL="$BASE_URL/latest.txt"
-if command -v curl > /dev/null 2>&1; then
-    VERSION=$(curl -fsSL "$LATEST_URL" 2>/dev/null)
-elif command -v wget > /dev/null 2>&1; then
-    VERSION=$(wget -qO- "$LATEST_URL" 2>/dev/null)
+fetch() {
+    if command -v curl > /dev/null 2>&1; then
+        curl -fsSL -o "$2" "$1"
+    elif command -v wget > /dev/null 2>&1; then
+        wget -q -O "$2" "$1"
+    else
+        echo "${RED}✗ Neither curl nor wget found${NC}" >&2
+        return 1
+    fi
+}
+
+WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/ifed-install.XXXXXXXX")
+trap 'rm -rf "$WORK_DIR"' EXIT HUP INT TERM
+
+if [ -n "${IFED_VERSION:-}" ]; then
+    VERSION="$IFED_VERSION"
 else
-    echo "${RED}✗ Neither curl nor wget found${NC}"
-    exit 1
+    echo "${BLUE}Fetching newest published tool release...${NC}"
+    if ! fetch "$RELEASES_API_URL" "$WORK_DIR/releases.json"; then
+        echo "${RED}✗ Failed to query GitHub Releases${NC}" >&2
+        exit 1
+    fi
+    VERSION=$(awk '{gsub(/"tag_name"/, "\n\"tag_name\""); print}' "$WORK_DIR/releases.json" |
+        sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"tool-v\([0-9][0-9]*\.[0-9a-f][0-9a-f]*\)".*/\1/p' |
+        grep -E '^[0-9]{6}\.[0-9a-f]{8}$' | head -n 1)
 fi
 
-if [ -z "$VERSION" ]; then
-    echo "${RED}✗ Failed to fetch latest version${NC}"
-    echo ""
-    echo "Unable to determine the latest version."
-    echo "Please check your internet connection or try again later."
+if ! printf '%s\n' "$VERSION" | grep -Eq '^[0-9]{6}\.[0-9a-f]{8}$'; then
+    echo "${RED}✗ No valid tool-v<version> release found${NC}" >&2
     exit 1
 fi
+echo "${GREEN}✓ Tool version: $VERSION${NC}"
 
-echo "${GREEN}✓ Latest version: $VERSION${NC}"
-
-DEFAULT_DOWNLOAD_URL="$BASE_URL/$VERSION/ifed.tar.gz"
-DOWNLOAD_URL="${IFED_DOWNLOAD_URL:-$DEFAULT_DOWNLOAD_URL}"
+ARCHIVE_NAME="ifed-$VERSION.tar.gz"
+DOWNLOAD_URL="${RELEASE_DOWNLOAD_BASE%/}/tool-v$VERSION/$ARCHIVE_NAME"
 INSTALL_DIR="${IFED_INSTALL_DIR:-$HOME/.local/ifed}"
 
 echo "${BLUE}Download URL: $DOWNLOAD_URL${NC}"
@@ -61,41 +74,34 @@ else
     echo "${GREEN}✓ Java found:${NC} $(java -version 2>&1 | head -n 1)"
 fi
 
-TARBALL="/tmp/ifed-$$.tar.gz"
-if command -v curl > /dev/null 2>&1; then
-    if ! curl -fsSL -o "$TARBALL" "$DOWNLOAD_URL"; then
-        echo "${RED}✗ Download failed${NC}"
-        echo ""
-        echo "Possible reasons:"
-        echo "  1. Version $VERSION is not available"
-        echo "  2. Server is not accessible"
-        echo "  3. Network issues"
-        echo ""
-        echo "Current URL: $DOWNLOAD_URL"
-        echo ""
-        echo "To use a specific version or URL:"
-        echo "  IFED_DOWNLOAD_URL=http://your-server/ifed.tar.gz curl -fsSL $BASE_URL/install.sh | sh"
-        echo ""
-        echo "Manual installation:"
-        echo "  1. Download ifed.tar.gz from your build machine"
-        echo "  2. Run: tar -xzf ifed.tar.gz && ./ifed/ifed"
-        exit 1
-    fi
-elif command -v wget > /dev/null 2>&1; then
-    if ! wget -q -O "$TARBALL" "$DOWNLOAD_URL"; then
-        echo "${RED}✗ Download failed${NC}"
-        exit 1
-    fi
-else
-    echo "${RED}✗ Neither curl nor wget found${NC}"
+TARBALL="$WORK_DIR/$ARCHIVE_NAME"
+if ! fetch "$DOWNLOAD_URL" "$TARBALL" || ! fetch "$DOWNLOAD_URL.sha256" "$WORK_DIR/$ARCHIVE_NAME.sha256"; then
+    echo "${RED}✗ Download failed: $DOWNLOAD_URL${NC}" >&2
     exit 1
 fi
 
-echo "${GREEN}✓ Downloaded successfully${NC}"
+CHECKSUM_LINE=$(cat "$WORK_DIR/$ARCHIVE_NAME.sha256")
+CHECKSUM_HASH=${CHECKSUM_LINE%% *}
+if ! printf '%s\n' "$CHECKSUM_HASH" | grep -Eq '^[0-9a-f]{64}$' || [ "$CHECKSUM_LINE" != "$CHECKSUM_HASH  $ARCHIVE_NAME" ]; then
+    echo "${RED}✗ Invalid checksum file or archive name${NC}" >&2
+    exit 1
+fi
+if command -v sha256sum > /dev/null 2>&1; then
+    ACTUAL_HASH=$(sha256sum "$TARBALL" | cut -d ' ' -f 1)
+elif command -v shasum > /dev/null 2>&1; then
+    ACTUAL_HASH=$(shasum -a 256 "$TARBALL" | cut -d ' ' -f 1)
+else
+    echo "${RED}✗ sha256sum or shasum is required${NC}" >&2
+    exit 1
+fi
+if [ "$ACTUAL_HASH" != "$CHECKSUM_HASH" ]; then
+    echo "${RED}✗ SHA-256 mismatch for $ARCHIVE_NAME${NC}" >&2
+    exit 1
+fi
+echo "${GREEN}✓ SHA-256 verified${NC}"
 
 mkdir -p "$INSTALL_DIR"
 tar -xzf "$TARBALL" -C "$INSTALL_DIR" --strip-components=1
-rm -f "$TARBALL"
 chmod +x "$INSTALL_DIR/ifed"
 
 

@@ -15,11 +15,9 @@ import kotlin.system.exitProcess
 private fun printVersion() {
   val version = VersionChecker.getCurrentVersion()
   val buildTime = getBuildTime()
-  val channel = VersionChecker.getChannel()
   // Bundled ifed-agent-abi version — what `task run` auto-pins and `browse --engine pytorch:<v>` matches.
   val bridge = resourceOrNull(object {}.javaClass.classLoader, "agent-abi-version.txt")
   println("Version: $version")
-  println("Channel: $channel")
   println("Built: $buildTime")
   println("Engines:")
   println("  ${bridge?.let { "pytorch:$it" } ?: "pytorch"}")
@@ -107,11 +105,9 @@ private fun checkForUpdate() {
     if (status is VersionChecker.UpdateStatus.UpdateAvailable) {
       val yellow = "\u001B[33m"
       val reset = "\u001B[0m"
-      val channel = VersionChecker.getChannel()
-      val channelFlag = if (channel != VersionChecker.DEFAULT_CHANNEL) " -c $channel" else ""
       println("\n${yellow}╔════════════════════════════════════════════════════════╗")
       println("║  New version available: ${status.newVersion.padEnd(30)} ║")
-      println("║  Run 'ifed upgrade${channelFlag}' to update${" ".repeat(25 - channelFlag.length)} ║")
+      println("║  Run 'ifed upgrade' to update${" ".repeat(25)} ║")
       println("╚════════════════════════════════════════════════════════╝${reset}\n")
     }
   } catch (_: Exception) {

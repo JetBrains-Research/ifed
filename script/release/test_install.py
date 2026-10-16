@@ -1,0 +1,96 @@
+import hashlib
+import io
+import json
+import os
+import subprocess
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2]
+INSTALL = ROOT / "tool/install.sh"
+VERSION = "261016.a1b2c3d4"
+
+
+class InstallTest(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.directory = Path(self.temporary.name)
+        self.home = self.directory / "home"
+        self.home.mkdir()
+        self.assets = self.directory / "assets" / f"tool-v{VERSION}"
+        self.assets.mkdir(parents=True)
+        self.archive = self.assets / f"ifed-{VERSION}.tar.gz"
+        with tarfile.open(self.archive, "w:gz") as bundle:
+            launcher = b"#!/bin/sh\nexit 0\n"
+            entry = tarfile.TarInfo("ifed/ifed")
+            entry.mode = 0o755
+            entry.size = len(launcher)
+            bundle.addfile(entry, io.BytesIO(launcher))
+        digest = hashlib.sha256(self.archive.read_bytes()).hexdigest()
+        self.checksum = self.assets / (self.archive.name + ".sha256")
+        self.checksum.write_text(f"{digest}  {self.archive.name}\n")
+        self.releases = self.directory / "releases.json"
+        self.releases.write_text(json.dumps([
+            {"tag_name": "bridge-v999", "draft": False},
+            {"tag_name": f"tool-v{VERSION}", "draft": False},
+            {"tag_name": "tool-v261015.12345678", "draft": False},
+        ]))
+        self.bin = self.directory / "bin"
+        self.bin.mkdir()
+        curl = self.bin / "curl"
+        curl.write_text("""#!/bin/sh
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -o) output=$2; shift 2 ;;
+    -*) shift ;;
+    *) url=$1; shift ;;
+  esac
+done
+case "$url" in
+  "$IFED_RELEASES_API_URL") cp "$IFED_TEST_RELEASES" "$output" ;;
+  "$IFED_RELEASE_DOWNLOAD_BASE"/*) cp "$IFED_TEST_ASSETS/${url##*/}" "$output" ;;
+  *) exit 1 ;;
+esac
+""")
+        curl.chmod(0o755)
+        java = self.bin / "java"
+        java.write_text("#!/bin/sh\necho 'openjdk version \"17.0.1\"' >&2\n")
+        java.chmod(0o755)
+
+    def install(self, **overrides):
+        env = os.environ | {
+            "HOME": str(self.home),
+            "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
+            "SHELL": "/bin/sh",
+            "IFED_RELEASES_API_URL": "https://example.test/releases",
+            "IFED_RELEASE_DOWNLOAD_BASE": "https://example.test/download",
+            "IFED_TEST_RELEASES": str(self.releases),
+            "IFED_TEST_ASSETS": str(self.assets),
+        } | overrides
+        return subprocess.run(["sh", str(INSTALL)], env=env, capture_output=True, text=True)
+
+    def test_installs_latest_tool_release(self):
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((self.home / ".local/ifed/version.txt").read_text().strip(), VERSION)
+
+    def test_rejects_bad_checksum_before_install(self):
+        self.checksum.write_text("0" * 64 + f"  {self.archive.name}\n")
+        result = self.install()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("SHA-256 mismatch", result.stderr)
+        self.assertFalse((self.home / ".local/ifed").exists())
+
+    def test_rejects_wrong_archive_name(self):
+        self.checksum.write_text("0" * 64 + "  ifed-wrong.tar.gz\n")
+        result = self.install(IFED_VERSION=VERSION)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Invalid checksum file", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

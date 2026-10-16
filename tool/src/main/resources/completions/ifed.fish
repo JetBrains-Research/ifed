@@ -123,7 +123,6 @@ complete -c ifed -n "__fish_seen_subcommand_from agent" -F
 
 # upgrade
 complete -c ifed -n "__fish_seen_subcommand_from upgrade" -s f -l force -d "Force reinstall"
-complete -c ifed -n "__fish_seen_subcommand_from upgrade" -s c -l channel -d "Upgrade channel"
 complete -c ifed -n "__fish_seen_subcommand_from upgrade" -s V -l version -d "Version to install"
 
 # completions

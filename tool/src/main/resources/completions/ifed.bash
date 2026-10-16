@@ -157,7 +157,7 @@ _ifed() {
       ;;
     upgrade)
       case "$cur" in
-        -*) _ifed_words "-f --force -c --channel -V --version --help" ;;
+        -*) _ifed_words "-f --force -V --version --help" ;;
       esac
       ;;
     completions)
