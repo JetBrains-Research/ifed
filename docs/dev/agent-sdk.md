@@ -6,50 +6,17 @@ The agent SDK is the JVM API a host application (e.g., the IDE) uses to push typ
 
 ## Add as a dependency
 
-The SDK publishes to the JetBrains Space `intellij-dependencies` repository as a shadowed fat jar with all transitive runtime dependencies bundled. Coordinates: `org.jetbrains.ifed.agent.factory:agent-factory:<version>`. The current version lives in [`agent/VERSION`](../../agent/VERSION).
+The public SDK target is Maven Central at `org.jetbrains.ifed:agent-factory`.
+Until that artifact is published, build the shaded JAR from this checkout:
 
-### Gradle (Kotlin DSL)
-
-```kotlin
-repositories {
-  maven("https://packages.jetbrains.team/maven/p/ij/intellij-dependencies")
-}
-
-dependencies {
-  implementation("org.jetbrains.ifed.agent.factory:agent-factory:2.0.27")
-}
+```bash
+./gradlew :agent:factory:shadowJar
 ```
 
-### Gradle (Groovy)
-
-```groovy
-repositories {
-  maven { url 'https://packages.jetbrains.team/maven/p/ij/intellij-dependencies' }
-}
-
-dependencies {
-  implementation 'org.jetbrains.ifed.agent.factory:agent-factory:2.0.27'
-}
-```
-
-### Maven
-
-```xml
-<repositories>
-  <repository>
-    <id>jetbrains-intellij-dependencies</id>
-    <url>https://packages.jetbrains.team/maven/p/ij/intellij-dependencies</url>
-  </repository>
-</repositories>
-
-<dependencies>
-  <dependency>
-    <groupId>org.jetbrains.ifed.agent.factory</groupId>
-    <artifactId>agent-factory</artifactId>
-    <version>2.0.27</version>
-  </dependency>
-</dependencies>
-```
+The result is `agent/factory/build/libs/agent-factory-<version>-all.jar`, where
+`<version>` comes from [`agent/VERSION`](../../agent/VERSION). Add that JAR to
+your host application's classpath. The public Maven installation snippet will
+be added after the first Central release is verified.
 
 The shadowed jar excludes IntelliJ-platform-provided groups (`org.jetbrains.kotlin`, `org.jetbrains.kotlinx`, `org.slf4j`, `ch.qos.logback`, `net.java.dev.jna`) — bring those in yourself if your runtime doesn't already provide them.
 
