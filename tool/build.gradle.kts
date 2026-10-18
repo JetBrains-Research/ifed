@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import java.nio.file.Files
 
 plugins {
@@ -257,6 +258,25 @@ tasks.shadowJar {
   }
 
   finalizedBy(addLogbackToShadowJar)
+}
+
+val thirdPartyRuntimeArtifacts = configurations.runtimeClasspath.get().incoming.artifactView {
+  componentFilter { it is ModuleComponentIdentifier }
+}.artifacts
+
+tasks.register("writeThirdPartyRuntimeInventory") {
+  notCompatibleWithConfigurationCache("Reads resolved module metadata for release review")
+  val outputFile = layout.buildDirectory.file("reports/third-party-runtime.txt")
+  outputs.file(outputFile)
+  doLast {
+    val coordinates = thirdPartyRuntimeArtifacts.artifacts.mapNotNull { artifact ->
+      (artifact.id.componentIdentifier as? ModuleComponentIdentifier)?.let { "${it.group}:${it.module}:${it.version}" }
+    }.distinct().sorted()
+    outputFile.get().asFile.apply {
+      parentFile.mkdirs()
+      writeText(coordinates.joinToString("\n", postfix = "\n"))
+    }
+  }
 }
 
 val compileKotlin: KotlinCompile by tasks

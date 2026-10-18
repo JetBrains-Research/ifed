@@ -121,6 +121,11 @@ jobs:
       - name: CLI release archive self-test
         run: python3 -m unittest discover -s script/release -p 'test_cli.py'
 
+      - name: CLI dependency license inventory
+        run: |
+          ./gradlew :tool:writeThirdPartyRuntimeInventory --no-configuration-cache
+          python3 script/release/check_cli_inventory.py
+
       - name: Docker cache self-test
         run: python3 -m unittest discover -s script/ci -p 'test_docker_cache.py'
 
