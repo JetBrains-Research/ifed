@@ -1,0 +1,19 @@
+gradle.afterProject { project, state ->
+    if (project.path != ':tool') return
+    project.tasks.register('writeThirdPartyRuntimeInventory') {
+        def outputFile = project.layout.buildDirectory.file('reports/third-party-runtime.txt')
+        outputs.file(outputFile)
+        doLast {
+            def artifacts = project.configurations.runtimeClasspath.incoming.artifactView {
+                componentFilter { it instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+            }.artifacts.artifacts
+            def coordinates = artifacts.collect { artifact ->
+                def id = artifact.id.componentIdentifier
+                "${id.group}:${id.module}:${id.version}"
+            }.unique().sort()
+            def output = outputFile.get().asFile
+            output.parentFile.mkdirs()
+            output.text = coordinates.join('\n') + '\n'
+        }
+    }
+}

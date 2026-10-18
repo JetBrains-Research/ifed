@@ -62,27 +62,6 @@ tasks.register<SetupUvVenv>("setupMeterVenv") {
   lockFile = layout.projectDirectory.file("meter/python/uv.lock")
 }
 
-gradle.projectsEvaluated {
-  val toolProject = project(":tool")
-  val artifacts = toolProject.configurations.getByName("runtimeClasspath").incoming.artifactView {
-      componentFilter { it is ModuleComponentIdentifier }
-  }.artifacts
-  toolProject.tasks.register("writeThirdPartyRuntimeInventory") {
-    notCompatibleWithConfigurationCache("Reads resolved module metadata for release review")
-    val outputFile = toolProject.layout.buildDirectory.file("reports/third-party-runtime.txt")
-    outputs.file(outputFile)
-    doLast {
-      val coordinates = artifacts.artifacts.mapNotNull { artifact ->
-        (artifact.id.componentIdentifier as? ModuleComponentIdentifier)?.let { "${it.group}:${it.module}:${it.version}" }
-      }.distinct().sorted()
-      outputFile.get().asFile.apply {
-        parentFile.mkdirs()
-        writeText(coordinates.joinToString("\n", postfix = "\n"))
-      }
-    }
-  }
-}
-
 // CI deployable manifest — see docs/deploy/ci-cd.md and script/ci/affected.sh.
 // extraPaths are repo-relative path PREFIXES the JVM dependency graph cannot see.
 data class Deployable(

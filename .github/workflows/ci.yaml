@@ -123,7 +123,7 @@ jobs:
 
       - name: CLI dependency license inventory
         run: |
-          ./gradlew :tool:writeThirdPartyRuntimeInventory --no-configuration-cache
+          ./gradlew --init-script script/release/cli-inventory.init.gradle :tool:writeThirdPartyRuntimeInventory --no-configuration-cache
           python3 script/release/check_cli_inventory.py
 
       - name: Docker cache self-test

@@ -2,7 +2,7 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Contributing](README.md) / CLI redistribution review
 
-This review tracks the exact dependencies resolved for `:tool:runtimeClasspath` on 2026-10-18. The [inventory](cli-license-inventory.json) records 283 distinct third-party Maven coordinates, their declared license terms, and the Maven POM or source file used as evidence. Six platform variants resolved under duplicate coordinates and are listed once. CI runs `:tool:writeThirdPartyRuntimeInventory` and `script/release/check_cli_inventory.py` to reject changed dependencies until the inventory is reviewed again. The inventory is evidence for notice preparation; it is not a redistribution approval.
+This review tracks the exact dependencies resolved for `:tool:runtimeClasspath` on 2026-10-18. The [inventory](cli-license-inventory.json) records 283 distinct third-party Maven coordinates, their declared license terms, and the Maven POM or source file used as evidence. Six platform variants resolved under duplicate coordinates and are listed once. CI runs `./gradlew --init-script script/release/cli-inventory.init.gradle :tool:writeThirdPartyRuntimeInventory` and `script/release/check_cli_inventory.py` to reject changed dependencies until the inventory is reviewed again. The inventory is evidence for notice preparation; it is not a redistribution approval.
 
 ## License families
 
