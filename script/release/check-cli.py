@@ -56,6 +56,9 @@ def check(archive: Path) -> None:
             if hashlib.file_digest(source, "sha256").hexdigest()[:8] != match.group(2):
                 raise ValueError("CLI JAR does not match the archive version")
         with zipfile.ZipFile(jar_path) as shaded:
+            for bridge in ("libpytorch_bridge-osx-aarch64.dylib", "libpytorch_bridge-linux-x86_64.so"):
+                if bridge not in shaded.namelist() or not shaded.getinfo(bridge).file_size:
+                    raise ValueError(f"Missing server bridge in CLI JAR: {bridge}")
             for entry in shaded.infolist():
                 if entry.is_dir():
                     continue

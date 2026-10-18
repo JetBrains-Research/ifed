@@ -47,6 +47,8 @@ Versions use `YYMMDD.hash` format (e.g., `260320.a1b2c3d4`):
 - `YYMMDD` — date of build.
 - `hash` — first 8 hex chars of SHA-256 of the JAR.
 
+The public release candidate uses `script/release/package-cli.sh` to add the macOS arm64 and Linux x86_64 server bridges to one JAR. Its version hash covers that assembled JAR. `script/release/check-cli.py` checks both bridges and the archive checksum before publication.
+
 ## Channels
 
 | Channel  | Convention                                          |
