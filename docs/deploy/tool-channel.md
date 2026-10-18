@@ -10,7 +10,7 @@ The public CLI release contract uses GitHub Releases in `JetBrains-Research/ifed
 | Archive asset | `ifed-<version>.tar.gz` |
 | Checksum asset | `ifed-<version>.tar.gz.sha256` |
 
-The version is `YYMMDD.hash`, where `hash` is the first eight SHA-256 hex characters of the shaded CLI JAR. `script/release/package-cli.sh` creates the archive and checksum; `script/release/check-cli.py` validates the release candidate. The checksum file contains exactly `<64 lowercase hex characters>  ifed-<version>.tar.gz` followed by a newline.
+The version is `YYMMDD.hash`, where `hash` is the first eight SHA-256 hex characters of the published CLI JAR. `script/release/package-cli.sh` adds the macOS arm64 and Linux x86_64 server bridges to one JAR, then creates the archive and checksum; `script/release/check-cli.py` validates that both bridges are present. The checksum file contains exactly `<64 lowercase hex characters>  ifed-<version>.tar.gz` followed by a newline.
 
 The installer and `ifed upgrade` query the GitHub Releases API, select the first published release whose tag matches `tool-v<version>`, and download the two assets from that release. They verify the checksum before extraction. Pinned installs use the same asset names under the explicit release tag.
 

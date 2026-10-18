@@ -20,12 +20,17 @@ class CliArchiveTest(unittest.TestCase):
         self.jar = self.directory / "cli.jar"
         self.notices = self.directory / "notices.txt"
         self.notices.write_text("Reviewed fixture dependency notice\n")
+        self.mac_bridge = self.directory / "libpytorch_bridge-osx-aarch64.dylib"
+        self.mac_bridge.write_bytes(b"mac bridge")
+        self.linux_bridge = self.directory / "libpytorch_bridge-linux-x86_64.so"
+        self.linux_bridge.write_bytes(b"linux bridge")
 
     def package(self, payload=b"public code"):
         with zipfile.ZipFile(self.jar, "w") as jar:
             jar.writestr("org/example/Main.class", payload)
         return subprocess.run(
-            ["bash", str(PACKAGE), str(self.jar), str(self.notices), str(self.directory / "dist")],
+            ["bash", str(PACKAGE), str(self.jar), str(self.mac_bridge), str(self.linux_bridge),
+             str(self.notices), str(self.directory / "dist")],
             cwd=ROOT, capture_output=True, text=True,
         )
 
@@ -35,12 +40,15 @@ class CliArchiveTest(unittest.TestCase):
         archive = Path(result.stdout.strip())
         version = (archive.parent / "version.txt").read_text().strip()
         self.assertRegex(version, r"^\d{6}\.[0-9a-f]{8}$")
-        self.assertEqual(version.split(".")[1], hashlib.sha256(self.jar.read_bytes()).hexdigest()[:8])
         with tarfile.open(archive) as bundle:
             self.assertEqual(
                 {member.name for member in bundle if member.isfile()},
                 {"ifed/ifed", "ifed/ifed.jar", "ifed/LICENSE", "ifed/THIRD_PARTY_NOTICES.txt"},
             )
+            with zipfile.ZipFile(bundle.extractfile("ifed/ifed.jar")) as jar:
+                self.assertEqual(jar.read("libpytorch_bridge-osx-aarch64.dylib"), b"mac bridge")
+                self.assertEqual(jar.read("libpytorch_bridge-linux-x86_64.so"), b"linux bridge")
+                self.assertEqual(version.split(".")[1], hashlib.sha256(bundle.extractfile("ifed/ifed.jar").read()).hexdigest()[:8])
 
     def test_rejects_private_endpoint_in_jar(self):
         result = self.package(b"https://packages.jetbrains.team/private")
@@ -62,6 +70,12 @@ class CliArchiveTest(unittest.TestCase):
         result = self.package()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Missing reviewed third-party notices", result.stderr)
+
+    def test_requires_both_bridges(self):
+        self.linux_bridge.unlink()
+        result = self.package()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Missing server bridge", result.stderr)
 
 
 if __name__ == "__main__":
