@@ -19,7 +19,7 @@ Most artifacts declare Apache-2.0, MIT, or BSD terms. The following terms requir
 | `jakarta.activation:jakarta.activation-api:1.2.2` | EDL-1.0 | Include the license text and any upstream notices. |
 | `org.bouncycastle:bcprov-jdk18on:1.78.1` | Bouncy Castle Licence | Include the upstream license and attribution. |
 
-The runtime inventory includes many server-side libraries because the CLI embeds local simulation services. The release JAR embeds macOS and Linux PyTorch server bridges, Linux seccomp binaries, and native binaries from Netty, JNA, Snappy, Jansi, and Kotlin compiler dependencies. These are not fully described by Maven POM metadata alone.
+The runtime inventory includes many server-side libraries because the CLI embeds local simulation services. The planned release JAR must include macOS and Linux PyTorch server bridges. It also contains Linux seccomp binaries and native binaries from Netty, JNA, Snappy, Jansi, and Kotlin compiler dependencies. These are not fully described by Maven POM metadata alone.
 
 ## Before the first GitHub Release
 
