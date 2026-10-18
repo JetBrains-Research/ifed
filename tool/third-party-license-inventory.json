@@ -1,0 +1,2613 @@
+{
+  "format": 1,
+  "source": "Gradle :tool runtimeClasspath on 2026-10-18",
+  "artifacts": {
+    "aopalliance:aopalliance:1.0": {
+      "licenses": [
+        {
+          "name": "Public Domain",
+          "url": ""
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/aopalliance/aopalliance/1.0/aopalliance-1.0.pom"
+    },
+    "ch.qos.logback:logback-classic:1.5.26": {
+      "licenses": [
+        {
+          "name": "Eclipse Public License - v 1.0",
+          "url": "http://www.eclipse.org/legal/epl-v10.html"
+        },
+        {
+          "name": "GNU Lesser General Public License",
+          "url": "http://www.gnu.org/licenses/old-licenses/lgpl-2.1.html"
+        }
+      ],
+      "evidence": "ch.qos.logback:logback-parent:1.5.26"
+    },
+    "ch.qos.logback:logback-core:1.5.26": {
+      "licenses": [
+        {
+          "name": "Eclipse Public License - v 1.0",
+          "url": "http://www.eclipse.org/legal/epl-v10.html"
+        },
+        {
+          "name": "GNU Lesser General Public License",
+          "url": "http://www.gnu.org/licenses/old-licenses/lgpl-2.1.html"
+        }
+      ],
+      "evidence": "ch.qos.logback:logback-parent:1.5.26"
+    },
+    "ch.qos.reload4j:reload4j:1.2.22": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/ch/qos/reload4j/reload4j/1.2.22/reload4j-1.2.22.pom"
+    },
+    "com.cronutils:cron-utils:9.2.1": {
+      "licenses": [
+        {
+          "name": "Apache 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.html"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/cronutils/cron-utils/9.2.1/cron-utils-9.2.1.pom"
+    },
+    "com.fasterxml.jackson.core:jackson-annotations:2.20": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-annotations/2.20/jackson-annotations-2.20.pom"
+    },
+    "com.fasterxml.jackson.core:jackson-core:2.20.0": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-core/2.20.0/jackson-core-2.20.0.pom"
+    },
+    "com.fasterxml.jackson.core:jackson-databind:2.20.0": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-databind/2.20.0/jackson-databind-2.20.0.pom"
+    },
+    "com.fasterxml.jackson.dataformat:jackson-dataformat-toml:2.20.0": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/dataformat/jackson-dataformat-toml/2.20.0/jackson-dataformat-toml-2.20.0.pom"
+    },
+    "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.20.0": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "com.fasterxml.jackson.dataformat:jackson-dataformats-text:2.20.0"
+    },
+    "com.fasterxml.jackson.datatype:jackson-datatype-jdk8:2.20.0": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "com.fasterxml.jackson.module:jackson-modules-java8:2.20.0"
+    },
+    "com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.20.0": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "com.fasterxml.jackson.module:jackson-modules-java8:2.20.0"
+    },
+    "com.fasterxml.jackson.jaxrs:jackson-jaxrs-base:2.20.0": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/jaxrs/jackson-jaxrs-base/2.20.0/jackson-jaxrs-base-2.20.0.pom"
+    },
+    "com.fasterxml.jackson.jaxrs:jackson-jaxrs-json-provider:2.20.0": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/jaxrs/jackson-jaxrs-json-provider/2.20.0/jackson-jaxrs-json-provider-2.20.0.pom"
+    },
+    "com.fasterxml.jackson.module:jackson-module-jaxb-annotations:2.20.0": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/module/jackson-module-jaxb-annotations/2.20.0/jackson-module-jaxb-annotations-2.20.0.pom"
+    },
+    "com.fasterxml.jackson.module:jackson-module-kotlin:2.20.0": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/module/jackson-module-kotlin/2.20.0/jackson-module-kotlin-2.20.0.pom"
+    },
+    "com.fasterxml.woodstox:woodstox-core:5.4.0": {
+      "licenses": [
+        {
+          "name": "The Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/fasterxml/woodstox/woodstox-core/5.4.0/woodstox-core-5.4.0.pom"
+    },
+    "com.github.ajalt.colormath:colormath-jvm:3.6.0": {
+      "licenses": [
+        {
+          "name": "The MIT License",
+          "url": "https://opensource.org/licenses/MIT"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/github/ajalt/colormath/colormath-jvm/3.6.0/colormath-jvm-3.6.0.pom"
+    },
+    "com.github.ajalt.mordant:mordant-core-jvm:3.0.2": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/github/ajalt/mordant/mordant-core-jvm/3.0.2/mordant-core-jvm-3.0.2.pom"
+    },
+    "com.github.ajalt.mordant:mordant-jvm-ffm-jvm:3.0.2": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/github/ajalt/mordant/mordant-jvm-ffm-jvm/3.0.2/mordant-jvm-ffm-jvm-3.0.2.pom"
+    },
+    "com.github.ajalt.mordant:mordant-jvm-graal-ffi-jvm:3.0.2": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/github/ajalt/mordant/mordant-jvm-graal-ffi-jvm/3.0.2/mordant-jvm-graal-ffi-jvm-3.0.2.pom"
+    },
+    "com.github.ajalt.mordant:mordant-jvm-jna-jvm:3.0.2": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/github/ajalt/mordant/mordant-jvm-jna-jvm/3.0.2/mordant-jvm-jna-jvm-3.0.2.pom"
+    },
+    "com.github.ajalt.mordant:mordant-jvm:3.0.2": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/github/ajalt/mordant/mordant-jvm/3.0.2/mordant-jvm-3.0.2.pom"
+    },
+    "com.github.jnr:jffi:1.3.12": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        },
+        {
+          "name": "GNU Lesser General Public License version 3",
+          "url": "https://www.gnu.org/licenses/lgpl-3.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/github/jnr/jffi/1.3.12/jffi-1.3.12.pom"
+    },
+    "com.github.jnr:jnr-a64asm:1.0.0": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/github/jnr/jnr-a64asm/1.0.0/jnr-a64asm-1.0.0.pom"
+    },
+    "com.github.jnr:jnr-constants:0.10.4": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/github/jnr/jnr-constants/0.10.4/jnr-constants-0.10.4.pom"
+    },
+    "com.github.jnr:jnr-ffi:2.2.15": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/github/jnr/jnr-ffi/2.2.15/jnr-ffi-2.2.15.pom"
+    },
+    "com.github.jnr:jnr-x86asm:1.0.2": {
+      "licenses": [
+        {
+          "name": "MIT License",
+          "url": "http://www.opensource.org/licenses/mit-license.php"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/github/jnr/jnr-x86asm/1.0.2/jnr-x86asm-1.0.2.pom"
+    },
+    "com.github.luben:zstd-jni:1.5.6-6": {
+      "licenses": [
+        {
+          "name": "BSD 2-Clause License",
+          "url": "https://opensource.org/licenses/BSD-2-Clause"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/github/luben/zstd-jni/1.5.6-6/zstd-jni-1.5.6-6.pom"
+    },
+    "com.github.oshi:oshi-core:6.9.2": {
+      "licenses": [
+        {
+          "name": "MIT",
+          "url": "https://opensource.org/licenses/MIT"
+        }
+      ],
+      "evidence": "com.github.oshi:oshi-parent:6.9.2"
+    },
+    "com.github.pjfanning:jersey-json:1.22.0": {
+      "licenses": [
+        {
+          "name": "CDDL 1.1",
+          "url": "http://glassfish.java.net/public/CDDL+GPL_1_1.html"
+        },
+        {
+          "name": "GPL2 w/ CPE",
+          "url": "http://glassfish.java.net/public/CDDL+GPL_1_1.html"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/github/pjfanning/jersey-json/1.22.0/jersey-json-1.22.0.pom"
+    },
+    "com.github.stephenc.jcip:jcip-annotations:1.0-1": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/github/stephenc/jcip/jcip-annotations/1.0-1/jcip-annotations-1.0-1.pom"
+    },
+    "com.google.android:annotations:4.1.1.4": {
+      "licenses": [
+        {
+          "name": "Apache 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/google/android/annotations/4.1.1.4/annotations-4.1.1.4.pom"
+    },
+    "com.google.api-client:google-api-client:2.7.2": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "com.google.api-client:google-api-client-parent:2.7.2"
+    },
+    "com.google.api.grpc:gapic-google-cloud-storage-v2:2.58.0": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "com.google.cloud:google-cloud-storage-parent:2.58.0"
+    },
+    "com.google.api.grpc:grpc-google-cloud-storage-v2:2.58.0": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "com.google.cloud:google-cloud-storage-parent:2.58.0"
+    },
+    "com.google.api.grpc:proto-google-cloud-logging-v2:0.112.5": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/google/api/grpc/proto-google-cloud-logging-v2/0.112.5/proto-google-cloud-logging-v2-0.112.5.pom"
+    },
+    "com.google.api.grpc:proto-google-cloud-monitoring-v3:3.76.0": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/google/api/grpc/proto-google-cloud-monitoring-v3/3.76.0/proto-google-cloud-monitoring-v3-3.76.0.pom"
+    },
+    "com.google.api.grpc:proto-google-cloud-storage-v2:2.58.0": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "com.google.cloud:google-cloud-storage-parent:2.58.0"
+    },
+    "com.google.api.grpc:proto-google-common-protos:2.63.2": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/google/api/grpc/proto-google-common-protos/2.63.2/proto-google-common-protos-2.63.2.pom"
+    },
+    "com.google.api.grpc:proto-google-iam-v1:1.56.2": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/google/api/grpc/proto-google-iam-v1/1.56.2/proto-google-iam-v1-1.56.2.pom"
+    },
+    "com.google.api:api-common:2.53.2": {
+      "licenses": [
+        {
+          "name": "BSD-3-Clause",
+          "url": "https://github.com/googleapis/api-common-java/blob/main/LICENSE"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/google/api/api-common/2.53.2/api-common-2.53.2.pom"
+    },
+    "com.google.api:gax-grpc:2.70.2": {
+      "licenses": [
+        {
+          "name": "BSD-3-Clause",
+          "url": "https://github.com/googleapis/gax-java/blob/master/LICENSE"
+        }
+      ],
+      "evidence": "com.google.api:gax-parent:2.70.2"
+    },
+    "com.google.api:gax-httpjson:2.70.2": {
+      "licenses": [
+        {
+          "name": "BSD-3-Clause",
+          "url": "https://github.com/googleapis/gax-java/blob/master/LICENSE"
+        }
+      ],
+      "evidence": "com.google.api:gax-parent:2.70.2"
+    },
+    "com.google.api:gax:2.70.2": {
+      "licenses": [
+        {
+          "name": "BSD-3-Clause",
+          "url": "https://github.com/googleapis/gax-java/blob/master/LICENSE"
+        }
+      ],
+      "evidence": "com.google.api:gax-parent:2.70.2"
+    },
+    "com.google.apis:google-api-services-storage:v1-rev20250815-2.0.0": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/google/apis/google-api-services-storage/v1-rev20250815-2.0.0/google-api-services-storage-v1-rev20250815-2.0.0.pom"
+    },
+    "com.google.auth:google-auth-library-credentials:1.39.1": {
+      "licenses": [
+        {
+          "name": "BSD New license",
+          "url": "http://opensource.org/licenses/BSD-3-Clause"
+        }
+      ],
+      "evidence": "com.google.auth:google-auth-library-parent:1.39.1"
+    },
+    "com.google.auth:google-auth-library-oauth2-http:1.39.1": {
+      "licenses": [
+        {
+          "name": "BSD New license",
+          "url": "http://opensource.org/licenses/BSD-3-Clause"
+        }
+      ],
+      "evidence": "com.google.auth:google-auth-library-parent:1.39.1"
+    },
+    "com.google.auto.value:auto-value-annotations:1.11.0": {
+      "licenses": [
+        {
+          "name": "Apache 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "com.google.auto.value:auto-value-parent:1.11.0"
+    },
+    "com.google.cloud.opentelemetry:detector-resources-support:0.33.0": {
+      "licenses": [
+        {
+          "name": "The Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/google/cloud/opentelemetry/detector-resources-support/0.33.0/detector-resources-support-0.33.0.pom"
+    },
+    "com.google.cloud.opentelemetry:exporter-metrics:0.33.0": {
+      "licenses": [
+        {
+          "name": "The Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/google/cloud/opentelemetry/exporter-metrics/0.33.0/exporter-metrics-0.33.0.pom"
+    },
+    "com.google.cloud.opentelemetry:shared-resourcemapping:0.33.0": {
+      "licenses": [
+        {
+          "name": "The Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/google/cloud/opentelemetry/shared-resourcemapping/0.33.0/shared-resourcemapping-0.33.0.pom"
+    },
+    "com.google.cloud:google-cloud-core-grpc:2.60.2": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "com.google.cloud:google-cloud-core-parent:2.60.2"
+    },
+    "com.google.cloud:google-cloud-core-http:2.60.2": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "com.google.cloud:google-cloud-core-parent:2.60.2"
+    },
+    "com.google.cloud:google-cloud-core:2.60.2": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "com.google.cloud:google-cloud-core-parent:2.60.2"
+    },
+    "com.google.cloud:google-cloud-logging:3.23.5": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/google/cloud/google-cloud-logging/3.23.5/google-cloud-logging-3.23.5.pom"
+    },
+    "com.google.cloud:google-cloud-monitoring:3.76.0": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/google/cloud/google-cloud-monitoring/3.76.0/google-cloud-monitoring-3.76.0.pom"
+    },
+    "com.google.cloud:google-cloud-storage:2.58.0": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/google/cloud/google-cloud-storage/2.58.0/google-cloud-storage-2.58.0.pom"
+    },
+    "com.google.code.findbugs:jsr305:3.0.2": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.pom"
+    },
+    "com.google.code.gson:gson:2.12.1": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.12.1/gson-2.12.1.pom"
+    },
+    "com.google.errorprone:error_prone_annotations:2.45.0": {
+      "licenses": [
+        {
+          "name": "Apache 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/google/errorprone/error_prone_annotations/2.45.0/error_prone_annotations-2.45.0.pom"
+    },
+    "com.google.guava:failureaccess:1.0.3": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "com.google.guava:guava-parent:33.4.0-android"
+    },
+    "com.google.guava:guava:33.5.0-jre": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "com.google.guava:guava-parent:33.5.0-jre"
+    },
+    "com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "com.google.guava:guava-parent:26.0-android"
+    },
+    "com.google.http-client:google-http-client-apache-v2:1.47.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "com.google.http-client:google-http-client-parent:1.47.1"
+    },
+    "com.google.http-client:google-http-client-appengine:1.47.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "com.google.http-client:google-http-client-parent:1.47.1"
+    },
+    "com.google.http-client:google-http-client-gson:1.47.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "com.google.http-client:google-http-client-parent:1.47.1"
+    },
+    "com.google.http-client:google-http-client-jackson2:1.47.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "com.google.http-client:google-http-client-parent:1.47.1"
+    },
+    "com.google.http-client:google-http-client:1.47.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "com.google.http-client:google-http-client-parent:1.47.1"
+    },
+    "com.google.inject.extensions:guice-servlet:4.2.3": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "com.google.inject.extensions:extensions-parent:4.2.3"
+    },
+    "com.google.inject:guice:4.2.3": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "com.google.inject:guice-parent:4.2.3"
+    },
+    "com.google.j2objc:j2objc-annotations:3.1": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/google/j2objc/j2objc-annotations/3.1/j2objc-annotations-3.1.pom"
+    },
+    "com.google.oauth-client:google-oauth-client:1.39.0": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "com.google.oauth-client:google-oauth-client-parent:1.39.0"
+    },
+    "com.google.protobuf:protobuf-java-util:4.29.4": {
+      "licenses": [
+        {
+          "name": "BSD-3-Clause",
+          "url": "https://opensource.org/licenses/BSD-3-Clause"
+        }
+      ],
+      "evidence": "com.google.protobuf:protobuf-parent:4.29.4"
+    },
+    "com.google.protobuf:protobuf-java:4.32.1": {
+      "licenses": [
+        {
+          "name": "BSD-3-Clause",
+          "url": "https://opensource.org/licenses/BSD-3-Clause"
+        }
+      ],
+      "evidence": "com.google.protobuf:protobuf-parent:4.32.1"
+    },
+    "com.google.protobuf:protobuf-kotlin:4.32.1": {
+      "licenses": [
+        {
+          "name": "BSD-3-Clause",
+          "url": "https://opensource.org/licenses/BSD-3-Clause"
+        }
+      ],
+      "evidence": "com.google.protobuf:protobuf-parent:4.32.1"
+    },
+    "com.google.re2j:re2j:1.8": {
+      "licenses": [
+        {
+          "name": "Go License",
+          "url": "https://golang.org/LICENSE"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/google/re2j/re2j/1.8/re2j-1.8.pom"
+    },
+    "com.jayway.jsonpath:json-path:2.9.0": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/jayway/jsonpath/json-path/2.9.0/json-path-2.9.0.pom"
+    },
+    "com.jcraft:jsch:0.1.55": {
+      "licenses": [
+        {
+          "name": "Revised BSD",
+          "url": "http://www.jcraft.com/jsch/LICENSE.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/jcraft/jsch/0.1.55/jsch-0.1.55.pom"
+    },
+    "com.nimbusds:nimbus-jose-jwt:9.37.2": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/nimbusds/nimbus-jose-jwt/9.37.2/nimbus-jose-jwt-9.37.2.pom"
+    },
+    "com.sun.jersey.contribs:jersey-guice:1.19.4": {
+      "licenses": [
+        {
+          "name": "CDDL 1.1",
+          "url": "http://glassfish.java.net/public/CDDL+GPL_1_1.html"
+        },
+        {
+          "name": "GPL2 w/ CPE",
+          "url": "http://glassfish.java.net/public/CDDL+GPL_1_1.html"
+        }
+      ],
+      "evidence": "com.sun.jersey.contribs:jersey-contribs:1.19.4"
+    },
+    "com.sun.xml.bind:jaxb-impl:2.2.3-1": {
+      "licenses": [
+        {
+          "name": "CDDL 1.1",
+          "url": "https://glassfish.java.net/public/CDDL+GPL_1_1.html"
+        },
+        {
+          "name": "GPL2 w/ CPE",
+          "url": "https://glassfish.java.net/public/CDDL+GPL_1_1.html"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/sun/xml/bind/jaxb-impl/2.2.3-1/jaxb-impl-2.2.3-1.pom"
+    },
+    "com.typesafe:config:1.4.3": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/typesafe/config/1.4.3/config-1.4.3.pom"
+    },
+    "com.uber.m3:tally-core:0.13.0": {
+      "licenses": [
+        {
+          "name": "The MIT License (MIT)",
+          "url": "https://github.com/uber-java/tally/blob/master/LICENSE.md"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/com/uber/m3/tally-core/0.13.0/tally-core-0.13.0.pom"
+    },
+    "commons-beanutils:commons-beanutils:1.9.4": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.commons:commons-parent:47"
+    },
+    "commons-cli:commons-cli:1.5.0": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.commons:commons-parent:52"
+    },
+    "commons-codec:commons-codec:1.19.0": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.commons:commons-parent:85"
+    },
+    "commons-collections:commons-collections:3.2.2": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.commons:commons-parent:39"
+    },
+    "commons-io:commons-io:2.20.0": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.commons:commons-parent:85"
+    },
+    "commons-logging:commons-logging:1.3.0": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.commons:commons-parent:65"
+    },
+    "commons-net:commons-net:3.9.0": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.commons:commons-parent:54"
+    },
+    "commons-pool:commons-pool:1.6": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.commons:commons-parent:22"
+    },
+    "dnsjava:dnsjava:3.6.1": {
+      "licenses": [
+        {
+          "name": "BSD-3-Clause",
+          "url": "https://opensource.org/licenses/BSD-3-Clause"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/dnsjava/dnsjava/3.6.1/dnsjava-3.6.1.pom"
+    },
+    "io.airlift:aircompressor:2.0.2": {
+      "licenses": [
+        {
+          "name": "Apache License 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.html"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/airlift/aircompressor/2.0.2/aircompressor-2.0.2.pom"
+    },
+    "io.dropwizard.metrics:metrics-core:3.2.4": {
+      "licenses": [
+        {
+          "name": "Apache License 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.html"
+        }
+      ],
+      "evidence": "io.dropwizard.metrics:metrics-parent:3.2.4"
+    },
+    "io.grpc:grpc-alts:1.79.0": {
+      "licenses": [
+        {
+          "name": "Apache 2.0",
+          "url": "https://opensource.org/licenses/Apache-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/grpc/grpc-alts/1.79.0/grpc-alts-1.79.0.pom"
+    },
+    "io.grpc:grpc-api:1.79.0": {
+      "licenses": [
+        {
+          "name": "Apache 2.0",
+          "url": "https://opensource.org/licenses/Apache-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/grpc/grpc-api/1.79.0/grpc-api-1.79.0.pom"
+    },
+    "io.grpc:grpc-auth:1.79.0": {
+      "licenses": [
+        {
+          "name": "Apache 2.0",
+          "url": "https://opensource.org/licenses/Apache-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/grpc/grpc-auth/1.79.0/grpc-auth-1.79.0.pom"
+    },
+    "io.grpc:grpc-context:1.79.0": {
+      "licenses": [
+        {
+          "name": "Apache 2.0",
+          "url": "https://opensource.org/licenses/Apache-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/grpc/grpc-context/1.79.0/grpc-context-1.79.0.pom"
+    },
+    "io.grpc:grpc-core:1.79.0": {
+      "licenses": [
+        {
+          "name": "Apache 2.0",
+          "url": "https://opensource.org/licenses/Apache-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/grpc/grpc-core/1.79.0/grpc-core-1.79.0.pom"
+    },
+    "io.grpc:grpc-googleapis:1.79.0": {
+      "licenses": [
+        {
+          "name": "Apache 2.0",
+          "url": "https://opensource.org/licenses/Apache-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/grpc/grpc-googleapis/1.79.0/grpc-googleapis-1.79.0.pom"
+    },
+    "io.grpc:grpc-grpclb:1.79.0": {
+      "licenses": [
+        {
+          "name": "Apache 2.0",
+          "url": "https://opensource.org/licenses/Apache-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/grpc/grpc-grpclb/1.79.0/grpc-grpclb-1.79.0.pom"
+    },
+    "io.grpc:grpc-inprocess:1.79.0": {
+      "licenses": [
+        {
+          "name": "Apache 2.0",
+          "url": "https://opensource.org/licenses/Apache-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/grpc/grpc-inprocess/1.79.0/grpc-inprocess-1.79.0.pom"
+    },
+    "io.grpc:grpc-kotlin-stub:1.5.0": {
+      "licenses": [
+        {
+          "name": "Apache 2.0",
+          "url": "https://opensource.org/licenses/Apache-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/grpc/grpc-kotlin-stub/1.5.0/grpc-kotlin-stub-1.5.0.pom"
+    },
+    "io.grpc:grpc-netty-shaded:1.79.0": {
+      "licenses": [
+        {
+          "name": "Apache 2.0",
+          "url": "https://opensource.org/licenses/Apache-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/grpc/grpc-netty-shaded/1.79.0/grpc-netty-shaded-1.79.0.pom"
+    },
+    "io.grpc:grpc-netty:1.79.0": {
+      "licenses": [
+        {
+          "name": "Apache 2.0",
+          "url": "https://opensource.org/licenses/Apache-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/grpc/grpc-netty/1.79.0/grpc-netty-1.79.0.pom"
+    },
+    "io.grpc:grpc-opentelemetry:1.79.0": {
+      "licenses": [
+        {
+          "name": "Apache 2.0",
+          "url": "https://opensource.org/licenses/Apache-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/grpc/grpc-opentelemetry/1.79.0/grpc-opentelemetry-1.79.0.pom"
+    },
+    "io.grpc:grpc-protobuf-lite:1.79.0": {
+      "licenses": [
+        {
+          "name": "Apache 2.0",
+          "url": "https://opensource.org/licenses/Apache-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/grpc/grpc-protobuf-lite/1.79.0/grpc-protobuf-lite-1.79.0.pom"
+    },
+    "io.grpc:grpc-protobuf:1.79.0": {
+      "licenses": [
+        {
+          "name": "Apache 2.0",
+          "url": "https://opensource.org/licenses/Apache-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/grpc/grpc-protobuf/1.79.0/grpc-protobuf-1.79.0.pom"
+    },
+    "io.grpc:grpc-rls:1.79.0": {
+      "licenses": [
+        {
+          "name": "Apache 2.0",
+          "url": "https://opensource.org/licenses/Apache-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/grpc/grpc-rls/1.79.0/grpc-rls-1.79.0.pom"
+    },
+    "io.grpc:grpc-services:1.79.0": {
+      "licenses": [
+        {
+          "name": "Apache 2.0",
+          "url": "https://opensource.org/licenses/Apache-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/grpc/grpc-services/1.79.0/grpc-services-1.79.0.pom"
+    },
+    "io.grpc:grpc-stub:1.79.0": {
+      "licenses": [
+        {
+          "name": "Apache 2.0",
+          "url": "https://opensource.org/licenses/Apache-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/grpc/grpc-stub/1.79.0/grpc-stub-1.79.0.pom"
+    },
+    "io.grpc:grpc-util:1.79.0": {
+      "licenses": [
+        {
+          "name": "Apache 2.0",
+          "url": "https://opensource.org/licenses/Apache-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/grpc/grpc-util/1.79.0/grpc-util-1.79.0.pom"
+    },
+    "io.grpc:grpc-xds:1.79.0": {
+      "licenses": [
+        {
+          "name": "Apache 2.0",
+          "url": "https://opensource.org/licenses/Apache-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/grpc/grpc-xds/1.79.0/grpc-xds-1.79.0.pom"
+    },
+    "io.ktor:ktor-call-id-jvm:3.0.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/ktor/ktor-call-id-jvm/3.0.1/ktor-call-id-jvm-3.0.1.pom"
+    },
+    "io.ktor:ktor-client-cio-jvm:3.0.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/ktor/ktor-client-cio-jvm/3.0.1/ktor-client-cio-jvm-3.0.1.pom"
+    },
+    "io.ktor:ktor-client-content-negotiation-jvm:3.0.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/ktor/ktor-client-content-negotiation-jvm/3.0.1/ktor-client-content-negotiation-jvm-3.0.1.pom"
+    },
+    "io.ktor:ktor-client-core-jvm:3.0.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/ktor/ktor-client-core-jvm/3.0.1/ktor-client-core-jvm-3.0.1.pom"
+    },
+    "io.ktor:ktor-events-jvm:3.0.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/ktor/ktor-events-jvm/3.0.1/ktor-events-jvm-3.0.1.pom"
+    },
+    "io.ktor:ktor-http-cio-jvm:3.0.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/ktor/ktor-http-cio-jvm/3.0.1/ktor-http-cio-jvm-3.0.1.pom"
+    },
+    "io.ktor:ktor-http-jvm:3.0.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/ktor/ktor-http-jvm/3.0.1/ktor-http-jvm-3.0.1.pom"
+    },
+    "io.ktor:ktor-io-jvm:3.0.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/ktor/ktor-io-jvm/3.0.1/ktor-io-jvm-3.0.1.pom"
+    },
+    "io.ktor:ktor-network-jvm:3.0.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/ktor/ktor-network-jvm/3.0.1/ktor-network-jvm-3.0.1.pom"
+    },
+    "io.ktor:ktor-network-tls-jvm:3.0.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/ktor/ktor-network-tls-jvm/3.0.1/ktor-network-tls-jvm-3.0.1.pom"
+    },
+    "io.ktor:ktor-serialization-jackson-jvm:3.0.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/ktor/ktor-serialization-jackson-jvm/3.0.1/ktor-serialization-jackson-jvm-3.0.1.pom"
+    },
+    "io.ktor:ktor-serialization-jvm:3.0.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/ktor/ktor-serialization-jvm/3.0.1/ktor-serialization-jvm-3.0.1.pom"
+    },
+    "io.ktor:ktor-serialization-kotlinx-jvm:3.0.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/ktor/ktor-serialization-kotlinx-jvm/3.0.1/ktor-serialization-kotlinx-jvm-3.0.1.pom"
+    },
+    "io.ktor:ktor-serialization-kotlinx-protobuf-jvm:3.0.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/ktor/ktor-serialization-kotlinx-protobuf-jvm/3.0.1/ktor-serialization-kotlinx-protobuf-jvm-3.0.1.pom"
+    },
+    "io.ktor:ktor-server-call-id-jvm:3.0.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/ktor/ktor-server-call-id-jvm/3.0.1/ktor-server-call-id-jvm-3.0.1.pom"
+    },
+    "io.ktor:ktor-server-call-logging-jvm:3.0.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/ktor/ktor-server-call-logging-jvm/3.0.1/ktor-server-call-logging-jvm-3.0.1.pom"
+    },
+    "io.ktor:ktor-server-compression-jvm:3.0.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/ktor/ktor-server-compression-jvm/3.0.1/ktor-server-compression-jvm-3.0.1.pom"
+    },
+    "io.ktor:ktor-server-content-negotiation-jvm:3.0.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/ktor/ktor-server-content-negotiation-jvm/3.0.1/ktor-server-content-negotiation-jvm-3.0.1.pom"
+    },
+    "io.ktor:ktor-server-core-jvm:3.0.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/ktor/ktor-server-core-jvm/3.0.1/ktor-server-core-jvm-3.0.1.pom"
+    },
+    "io.ktor:ktor-server-metrics-micrometer-jvm:3.0.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/ktor/ktor-server-metrics-micrometer-jvm/3.0.1/ktor-server-metrics-micrometer-jvm-3.0.1.pom"
+    },
+    "io.ktor:ktor-server-netty-jvm:3.0.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/ktor/ktor-server-netty-jvm/3.0.1/ktor-server-netty-jvm-3.0.1.pom"
+    },
+    "io.ktor:ktor-server-status-pages-jvm:3.0.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/ktor/ktor-server-status-pages-jvm/3.0.1/ktor-server-status-pages-jvm-3.0.1.pom"
+    },
+    "io.ktor:ktor-sse-jvm:3.0.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/ktor/ktor-sse-jvm/3.0.1/ktor-sse-jvm-3.0.1.pom"
+    },
+    "io.ktor:ktor-utils-jvm:3.0.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/ktor/ktor-utils-jvm/3.0.1/ktor-utils-jvm-3.0.1.pom"
+    },
+    "io.ktor:ktor-websocket-serialization-jvm:3.0.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/ktor/ktor-websocket-serialization-jvm/3.0.1/ktor-websocket-serialization-jvm-3.0.1.pom"
+    },
+    "io.ktor:ktor-websockets-jvm:3.0.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/ktor/ktor-websockets-jvm/3.0.1/ktor-websockets-jvm-3.0.1.pom"
+    },
+    "io.micrometer:micrometer-commons:1.13.6": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/micrometer/micrometer-commons/1.13.6/micrometer-commons-1.13.6.pom"
+    },
+    "io.micrometer:micrometer-core:1.13.6": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/micrometer/micrometer-core/1.13.6/micrometer-core-1.13.6.pom"
+    },
+    "io.micrometer:micrometer-observation:1.13.6": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/micrometer/micrometer-observation/1.13.6/micrometer-observation-1.13.6.pom"
+    },
+    "io.micrometer:micrometer-registry-prometheus:1.13.6": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/micrometer/micrometer-registry-prometheus/1.13.6/micrometer-registry-prometheus-1.13.6.pom"
+    },
+    "io.netty:netty-all:4.1.100.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/netty/netty-all/4.1.100.Final/netty-all-4.1.100.Final.pom"
+    },
+    "io.netty:netty-buffer:4.1.130.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.130.Final"
+    },
+    "io.netty:netty-codec-dns:4.1.100.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.100.Final"
+    },
+    "io.netty:netty-codec-haproxy:4.1.100.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.100.Final"
+    },
+    "io.netty:netty-codec-http2:4.1.130.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.130.Final"
+    },
+    "io.netty:netty-codec-http:4.1.130.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.130.Final"
+    },
+    "io.netty:netty-codec-memcache:4.1.100.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.100.Final"
+    },
+    "io.netty:netty-codec-mqtt:4.1.100.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.100.Final"
+    },
+    "io.netty:netty-codec-redis:4.1.100.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.100.Final"
+    },
+    "io.netty:netty-codec-smtp:4.1.100.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.100.Final"
+    },
+    "io.netty:netty-codec-socks:4.1.130.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.130.Final"
+    },
+    "io.netty:netty-codec-stomp:4.1.100.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.100.Final"
+    },
+    "io.netty:netty-codec-xml:4.1.100.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.100.Final"
+    },
+    "io.netty:netty-codec:4.1.130.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.130.Final"
+    },
+    "io.netty:netty-common:4.1.130.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.130.Final"
+    },
+    "io.netty:netty-handler-proxy:4.1.130.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.130.Final"
+    },
+    "io.netty:netty-handler-ssl-ocsp:4.1.100.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.100.Final"
+    },
+    "io.netty:netty-handler:4.1.130.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.130.Final"
+    },
+    "io.netty:netty-resolver-dns-classes-macos:4.1.100.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.100.Final"
+    },
+    "io.netty:netty-resolver-dns-native-macos:4.1.100.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.100.Final"
+    },
+    "io.netty:netty-resolver-dns:4.1.100.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.100.Final"
+    },
+    "io.netty:netty-resolver:4.1.130.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.130.Final"
+    },
+    "io.netty:netty-tcnative-boringssl-static:2.0.68.Final": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/netty/netty-tcnative-boringssl-static/2.0.68.Final/netty-tcnative-boringssl-static-2.0.68.Final.pom"
+    },
+    "io.netty:netty-tcnative-classes:2.0.68.Final": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "io.netty:netty-tcnative-parent:2.0.68.Final"
+    },
+    "io.netty:netty-transport-classes-epoll:4.1.119.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.119.Final"
+    },
+    "io.netty:netty-transport-classes-kqueue:4.1.119.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.119.Final"
+    },
+    "io.netty:netty-transport-native-epoll:4.1.119.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.119.Final"
+    },
+    "io.netty:netty-transport-native-kqueue:4.1.119.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.119.Final"
+    },
+    "io.netty:netty-transport-native-unix-common:4.1.130.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.130.Final"
+    },
+    "io.netty:netty-transport-rxtx:4.1.100.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.100.Final"
+    },
+    "io.netty:netty-transport-sctp:4.1.100.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.100.Final"
+    },
+    "io.netty:netty-transport-udt:4.1.100.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.100.Final"
+    },
+    "io.netty:netty-transport:4.1.130.Final": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "io.netty:netty-parent:4.1.130.Final"
+    },
+    "io.nexusrpc:nexus-sdk:0.4.0-alpha": {
+      "licenses": [
+        {
+          "name": "MIT License",
+          "url": "https://opensource.org/license/mit"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/nexusrpc/nexus-sdk/0.4.0-alpha/nexus-sdk-0.4.0-alpha.pom"
+    },
+    "io.opencensus:opencensus-api:0.31.1": {
+      "licenses": [
+        {
+          "name": "The Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/opencensus/opencensus-api/0.31.1/opencensus-api-0.31.1.pom"
+    },
+    "io.opencensus:opencensus-contrib-http-util:0.31.1": {
+      "licenses": [
+        {
+          "name": "The Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/opencensus/opencensus-contrib-http-util/0.31.1/opencensus-contrib-http-util-0.31.1.pom"
+    },
+    "io.opentelemetry.contrib:opentelemetry-gcp-resources:1.37.0-alpha": {
+      "licenses": [
+        {
+          "name": "The Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/opentelemetry/contrib/opentelemetry-gcp-resources/1.37.0-alpha/opentelemetry-gcp-resources-1.37.0-alpha.pom"
+    },
+    "io.opentelemetry.semconv:opentelemetry-semconv:1.29.0-alpha": {
+      "licenses": [
+        {
+          "name": "The Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/opentelemetry/semconv/opentelemetry-semconv/1.29.0-alpha/opentelemetry-semconv-1.29.0-alpha.pom"
+    },
+    "io.opentelemetry:opentelemetry-api:1.47.0": {
+      "licenses": [
+        {
+          "name": "The Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/opentelemetry/opentelemetry-api/1.47.0/opentelemetry-api-1.47.0.pom"
+    },
+    "io.opentelemetry:opentelemetry-context:1.47.0": {
+      "licenses": [
+        {
+          "name": "The Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/opentelemetry/opentelemetry-context/1.47.0/opentelemetry-context-1.47.0.pom"
+    },
+    "io.opentelemetry:opentelemetry-sdk-common:1.47.0": {
+      "licenses": [
+        {
+          "name": "The Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/opentelemetry/opentelemetry-sdk-common/1.47.0/opentelemetry-sdk-common-1.47.0.pom"
+    },
+    "io.opentelemetry:opentelemetry-sdk-extension-autoconfigure-spi:1.47.0": {
+      "licenses": [
+        {
+          "name": "The Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/opentelemetry/opentelemetry-sdk-extension-autoconfigure-spi/1.47.0/opentelemetry-sdk-extension-autoconfigure-spi-1.47.0.pom"
+    },
+    "io.opentelemetry:opentelemetry-sdk-logs:1.47.0": {
+      "licenses": [
+        {
+          "name": "The Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/opentelemetry/opentelemetry-sdk-logs/1.47.0/opentelemetry-sdk-logs-1.47.0.pom"
+    },
+    "io.opentelemetry:opentelemetry-sdk-metrics:1.47.0": {
+      "licenses": [
+        {
+          "name": "The Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/opentelemetry/opentelemetry-sdk-metrics/1.47.0/opentelemetry-sdk-metrics-1.47.0.pom"
+    },
+    "io.opentelemetry:opentelemetry-sdk-trace:1.47.0": {
+      "licenses": [
+        {
+          "name": "The Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/opentelemetry/opentelemetry-sdk-trace/1.47.0/opentelemetry-sdk-trace-1.47.0.pom"
+    },
+    "io.opentelemetry:opentelemetry-sdk:1.47.0": {
+      "licenses": [
+        {
+          "name": "The Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/opentelemetry/opentelemetry-sdk/1.47.0/opentelemetry-sdk-1.47.0.pom"
+    },
+    "io.perfmark:perfmark-api:0.27.0": {
+      "licenses": [
+        {
+          "name": "Apache 2.0",
+          "url": "https://opensource.org/licenses/Apache-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/perfmark/perfmark-api/0.27.0/perfmark-api-0.27.0.pom"
+    },
+    "io.prometheus:prometheus-metrics-config:1.2.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/prometheus/prometheus-metrics-config/1.2.1/prometheus-metrics-config-1.2.1.pom"
+    },
+    "io.prometheus:prometheus-metrics-core:1.2.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/prometheus/prometheus-metrics-core/1.2.1/prometheus-metrics-core-1.2.1.pom"
+    },
+    "io.prometheus:prometheus-metrics-exposition-formats:1.2.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/prometheus/prometheus-metrics-exposition-formats/1.2.1/prometheus-metrics-exposition-formats-1.2.1.pom"
+    },
+    "io.prometheus:prometheus-metrics-model:1.2.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/prometheus/prometheus-metrics-model/1.2.1/prometheus-metrics-model-1.2.1.pom"
+    },
+    "io.prometheus:prometheus-metrics-shaded-protobuf:1.2.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/prometheus/prometheus-metrics-shaded-protobuf/1.2.1/prometheus-metrics-shaded-protobuf-1.2.1.pom"
+    },
+    "io.prometheus:prometheus-metrics-tracer-common:1.2.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/prometheus/prometheus-metrics-tracer-common/1.2.1/prometheus-metrics-tracer-common-1.2.1.pom"
+    },
+    "io.temporal:temporal-sdk:1.32.1": {
+      "licenses": [
+        {
+          "name": "The Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/temporal/temporal-sdk/1.32.1/temporal-sdk-1.32.1.pom"
+    },
+    "io.temporal:temporal-serviceclient:1.32.1": {
+      "licenses": [
+        {
+          "name": "The Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/temporal/temporal-serviceclient/1.32.1/temporal-serviceclient-1.32.1.pom"
+    },
+    "io.temporal:temporal-test-server:1.32.1": {
+      "licenses": [
+        {
+          "name": "The Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/temporal/temporal-test-server/1.32.1/temporal-test-server-1.32.1.pom"
+    },
+    "io.temporal:temporal-testing:1.32.1": {
+      "licenses": [
+        {
+          "name": "The Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/io/temporal/temporal-testing/1.32.1/temporal-testing-1.32.1.pom"
+    },
+    "jakarta.activation:jakarta.activation-api:1.2.2": {
+      "licenses": [
+        {
+          "name": "EDL 1.0",
+          "url": "http://www.eclipse.org/org/documents/edl-v10.php"
+        }
+      ],
+      "evidence": "com.sun.activation:all:1.2.2"
+    },
+    "javax.annotation:javax.annotation-api:1.3.2": {
+      "licenses": [
+        {
+          "name": "CDDL + GPLv2 with classpath exception",
+          "url": "https://github.com/javaee/javax.annotation/blob/master/LICENSE"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/javax/annotation/javax.annotation-api/1.3.2/javax.annotation-api-1.3.2.pom"
+    },
+    "javax.inject:javax.inject:1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/javax/inject/javax.inject/1/javax.inject-1.pom"
+    },
+    "javax.servlet.jsp:jsp-api:2.1": {
+      "licenses": [
+        {
+          "name": "CDDL-1.0",
+          "url": "https://repo.maven.apache.org/maven2/javax/servlet/jsp/jsp-api/2.1/jsp-api-2.1-sources.jar"
+        }
+      ],
+      "evidence": "Source header: javax/servlet/jsp/JspPage.java in jsp-api-2.1-sources.jar"
+    },
+    "javax.xml.bind:jaxb-api:2.2.12": {
+      "licenses": [
+        {
+          "name": "CDDL 1.1",
+          "url": "https://glassfish.java.net/public/CDDL+GPL_1_1.html"
+        },
+        {
+          "name": "GPL2 w/ CPE",
+          "url": "https://glassfish.java.net/public/CDDL+GPL_1_1.html"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/javax/xml/bind/jaxb-api/2.2.12/jaxb-api-2.2.12.pom"
+    },
+    "net.java.dev.jna:jna-platform:5.18.1": {
+      "licenses": [
+        {
+          "name": "LGPL-2.1-or-later",
+          "url": "https://www.gnu.org/licenses/old-licenses/lgpl-2.1"
+        },
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/net/java/dev/jna/jna-platform/5.18.1/jna-platform-5.18.1.pom"
+    },
+    "net.java.dev.jna:jna:5.18.1": {
+      "licenses": [
+        {
+          "name": "LGPL-2.1-or-later",
+          "url": "https://www.gnu.org/licenses/old-licenses/lgpl-2.1"
+        },
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/net/java/dev/jna/jna/5.18.1/jna-5.18.1.pom"
+    },
+    "net.logstash.logback:logstash-logback-encoder:8.0": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0"
+        },
+        {
+          "name": "MIT License",
+          "url": "http://www.slf4j.org/license.html"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/net/logstash/logback/logstash-logback-encoder/8.0/logstash-logback-encoder-8.0.pom"
+    },
+    "net.minidev:accessors-smart:2.5.0": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/net/minidev/accessors-smart/2.5.0/accessors-smart-2.5.0.pom"
+    },
+    "net.minidev:json-smart:2.5.0": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/net/minidev/json-smart/2.5.0/json-smart-2.5.0.pom"
+    },
+    "net.openhft:affinity:3.27ea1": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "net.openhft:java-parent-pom:1.27ea1"
+    },
+    "net.openhft:chronicle-analytics:2.27ea1": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "net.openhft:java-parent-pom:1.27ea1"
+    },
+    "net.openhft:chronicle-bytes:2.27ea9": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "net.openhft:java-parent-pom:1.27ea1"
+    },
+    "net.openhft:chronicle-core:2.27ea9": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "net.openhft:java-parent-pom:1.27ea1"
+    },
+    "net.openhft:chronicle-queue:5.27ea11": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "net.openhft:java-parent-pom:1.27ea1"
+    },
+    "net.openhft:chronicle-threads:2.27ea4": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "net.openhft:java-parent-pom:1.27ea1"
+    },
+    "net.openhft:chronicle-wire:2.27ea13": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "net.openhft:java-parent-pom:1.27ea1"
+    },
+    "net.openhft:compiler:2.27ea3": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "net.openhft:java-parent-pom:1.27ea1"
+    },
+    "net.openhft:posix:2.27ea3": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "net.openhft:java-parent-pom:1.27ea1"
+    },
+    "org.apache.avro:avro:1.11.4": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.avro:avro-parent:1.11.4"
+    },
+    "org.apache.commons:commons-compress:1.28.0": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.commons:commons-parent:85"
+    },
+    "org.apache.commons:commons-configuration2:2.10.1": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.commons:commons-parent:67"
+    },
+    "org.apache.commons:commons-lang3:3.20.0": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.commons:commons-parent:92"
+    },
+    "org.apache.commons:commons-math3:3.6.1": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.commons:commons-parent:39"
+    },
+    "org.apache.commons:commons-text:1.15.0": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.commons:commons-parent:93"
+    },
+    "org.apache.hadoop.thirdparty:hadoop-shaded-guava:1.3.0": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.hadoop.thirdparty:hadoop-thirdparty:1.3.0"
+    },
+    "org.apache.hadoop.thirdparty:hadoop-shaded-protobuf_3_25:1.3.0": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.hadoop.thirdparty:hadoop-thirdparty:1.3.0"
+    },
+    "org.apache.hadoop:hadoop-annotations:3.4.1": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.hadoop:hadoop-project:3.4.1"
+    },
+    "org.apache.hadoop:hadoop-auth:3.4.1": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.hadoop:hadoop-project:3.4.1"
+    },
+    "org.apache.hadoop:hadoop-common:3.4.1": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.hadoop:hadoop-project-dist:3.4.1"
+    },
+    "org.apache.hadoop:hadoop-hdfs-client:3.4.1": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.hadoop:hadoop-project-dist:3.4.1"
+    },
+    "org.apache.hadoop:hadoop-mapreduce-client-core:3.4.1": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.hadoop:hadoop-mapreduce-client:3.4.1"
+    },
+    "org.apache.hadoop:hadoop-yarn-api:3.4.1": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.hadoop:hadoop-yarn:3.4.1"
+    },
+    "org.apache.hadoop:hadoop-yarn-client:3.4.1": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.hadoop:hadoop-yarn:3.4.1"
+    },
+    "org.apache.hadoop:hadoop-yarn-common:3.4.1": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.hadoop:hadoop-yarn:3.4.1"
+    },
+    "org.apache.httpcomponents:httpclient:4.5.14": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.httpcomponents:httpcomponents-client:4.5.14"
+    },
+    "org.apache.httpcomponents:httpcore:4.4.16": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.httpcomponents:httpcomponents-core:4.4.16"
+    },
+    "org.apache.parquet:parquet-avro:1.15.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.parquet:parquet:1.15.1"
+    },
+    "org.apache.parquet:parquet-column:1.15.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.parquet:parquet:1.15.1"
+    },
+    "org.apache.parquet:parquet-common:1.15.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.parquet:parquet:1.15.1"
+    },
+    "org.apache.parquet:parquet-encoding:1.15.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.parquet:parquet:1.15.1"
+    },
+    "org.apache.parquet:parquet-format-structures:1.15.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.parquet:parquet:1.15.1"
+    },
+    "org.apache.parquet:parquet-hadoop:1.15.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.parquet:parquet:1.15.1"
+    },
+    "org.apache.parquet:parquet-jackson:1.15.1": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "org.apache.parquet:parquet:1.15.1"
+    },
+    "org.bouncycastle:bcprov-jdk18on:1.78.1": {
+      "licenses": [
+        {
+          "name": "Bouncy Castle Licence",
+          "url": "https://www.bouncycastle.org/licence.html"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/bouncycastle/bcprov-jdk18on/1.78.1/bcprov-jdk18on-1.78.1.pom"
+    },
+    "org.checkerframework:checker-qual:3.49.0": {
+      "licenses": [
+        {
+          "name": "The MIT License",
+          "url": "http://opensource.org/licenses/MIT"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/checkerframework/checker-qual/3.49.0/checker-qual-3.49.0.pom"
+    },
+    "org.codehaus.jettison:jettison:1.5.4": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/codehaus/jettison/jettison/1.5.4/jettison-1.5.4.pom"
+    },
+    "org.codehaus.mojo:animal-sniffer-annotations:1.26": {
+      "licenses": [
+        {
+          "name": "MIT license",
+          "url": "https://spdx.org/licenses/MIT.txt"
+        }
+      ],
+      "evidence": "org.codehaus.mojo:animal-sniffer-parent:1.26"
+    },
+    "org.codehaus.woodstox:stax2-api:4.2.1": {
+      "licenses": [
+        {
+          "name": "The BSD License",
+          "url": "http://www.opensource.org/licenses/bsd-license.php"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/codehaus/woodstox/stax2-api/4.2.1/stax2-api-4.2.1.pom"
+    },
+    "org.conscrypt:conscrypt-openjdk-uber:2.5.2": {
+      "licenses": [
+        {
+          "name": "Apache 2",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/conscrypt/conscrypt-openjdk-uber/2.5.2/conscrypt-openjdk-uber-2.5.2.pom"
+    },
+    "org.eclipse.jetty.alpn:alpn-api:1.1.3.v20160715": {
+      "licenses": [
+        {
+          "name": "Apache Software License - Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0"
+        },
+        {
+          "name": "Eclipse Public License - Version 1.0",
+          "url": "http://www.eclipse.org/org/documents/epl-v10.php"
+        }
+      ],
+      "evidence": "org.eclipse.jetty:jetty-parent:21"
+    },
+    "org.eclipse.jetty.websocket:websocket-api:9.4.53.v20231009": {
+      "licenses": [
+        {
+          "name": "Apache Software License - Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0"
+        },
+        {
+          "name": "Eclipse Public License - Version 1.0",
+          "url": "https://www.eclipse.org/org/documents/epl-v10.php"
+        }
+      ],
+      "evidence": "org.eclipse.jetty.websocket:websocket-parent:9.4.53.v20231009"
+    },
+    "org.eclipse.jetty.websocket:websocket-client:9.4.53.v20231009": {
+      "licenses": [
+        {
+          "name": "Apache Software License - Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0"
+        },
+        {
+          "name": "Eclipse Public License - Version 1.0",
+          "url": "https://www.eclipse.org/org/documents/epl-v10.php"
+        }
+      ],
+      "evidence": "org.eclipse.jetty.websocket:websocket-parent:9.4.53.v20231009"
+    },
+    "org.eclipse.jetty.websocket:websocket-common:9.4.53.v20231009": {
+      "licenses": [
+        {
+          "name": "Apache Software License - Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0"
+        },
+        {
+          "name": "Eclipse Public License - Version 1.0",
+          "url": "https://www.eclipse.org/org/documents/epl-v10.php"
+        }
+      ],
+      "evidence": "org.eclipse.jetty.websocket:websocket-parent:9.4.53.v20231009"
+    },
+    "org.fusesource.jansi:jansi:2.4.1": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/fusesource/jansi/jansi/2.4.1/jansi-2.4.1.pom"
+    },
+    "org.hdrhistogram:HdrHistogram:2.2.2": {
+      "licenses": [
+        {
+          "name": "Public Domain, per Creative Commons CC0",
+          "url": "http://creativecommons.org/publicdomain/zero/1.0/"
+        },
+        {
+          "name": "BSD-2-Clause",
+          "url": "https://opensource.org/licenses/BSD-2-Clause"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/hdrhistogram/HdrHistogram/2.2.2/HdrHistogram-2.2.2.pom"
+    },
+    "org.jetbrains.kotlin:kotlin-compiler-embeddable:2.2.20": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-compiler-embeddable/2.2.20/kotlin-compiler-embeddable-2.2.20.pom"
+    },
+    "org.jetbrains.kotlin:kotlin-daemon-embeddable:2.2.20": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-daemon-embeddable/2.2.20/kotlin-daemon-embeddable-2.2.20.pom"
+    },
+    "org.jetbrains.kotlin:kotlin-reflect:2.2.20": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-reflect/2.2.20/kotlin-reflect-2.2.20.pom"
+    },
+    "org.jetbrains.kotlin:kotlin-script-runtime:2.2.20": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-script-runtime/2.2.20/kotlin-script-runtime-2.2.20.pom"
+    },
+    "org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.9.10": {
+      "licenses": [
+        {
+          "name": "The Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.9.10/kotlin-stdlib-jdk7-1.9.10.pom"
+    },
+    "org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.10": {
+      "licenses": [
+        {
+          "name": "The Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.9.10/kotlin-stdlib-jdk8-1.9.10.pom"
+    },
+    "org.jetbrains.kotlin:kotlin-stdlib:2.2.20": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.2.20/kotlin-stdlib-2.2.20.pom"
+    },
+    "org.jetbrains.kotlinx:kotlinx-cli-jvm:0.3.6": {
+      "licenses": [
+        {
+          "name": "The Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-cli-jvm/0.3.6/kotlinx-cli-jvm-0.3.6.pom"
+    },
+    "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.10.2": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.10.2/kotlinx-coroutines-core-jvm-1.10.2.pom"
+    },
+    "org.jetbrains.kotlinx:kotlinx-coroutines-slf4j:1.10.2": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-slf4j/1.10.2/kotlinx-coroutines-slf4j-1.10.2.pom"
+    },
+    "org.jetbrains.kotlinx:kotlinx-datetime-jvm:0.6.2": {
+      "licenses": [
+        {
+          "name": "The Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-datetime-jvm/0.6.2/kotlinx-datetime-jvm-0.6.2.pom"
+    },
+    "org.jetbrains.kotlinx:kotlinx-io-bytestring-jvm:0.8.0": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-io-bytestring-jvm/0.8.0/kotlinx-io-bytestring-jvm-0.8.0.pom"
+    },
+    "org.jetbrains.kotlinx:kotlinx-io-core-jvm:0.8.0": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-io-core-jvm/0.8.0/kotlinx-io-core-jvm-0.8.0.pom"
+    },
+    "org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.9.0": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-serialization-core-jvm/1.9.0/kotlinx-serialization-core-jvm-1.9.0.pom"
+    },
+    "org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.9.0": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-serialization-json-jvm/1.9.0/kotlinx-serialization-json-jvm-1.9.0.pom"
+    },
+    "org.jetbrains.kotlinx:kotlinx-serialization-protobuf-jvm:1.9.0": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-serialization-protobuf-jvm/1.9.0/kotlinx-serialization-protobuf-jvm-1.9.0.pom"
+    },
+    "org.jetbrains:annotations:23.0.0": {
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/jetbrains/annotations/23.0.0/annotations-23.0.0.pom"
+    },
+    "org.jline:jline:3.9.0": {
+      "licenses": [
+        {
+          "name": "The BSD License",
+          "url": "http://www.opensource.org/licenses/bsd-license.php"
+        }
+      ],
+      "evidence": "org.jline:jline-parent:3.9.0"
+    },
+    "org.jspecify:jspecify:1.0.0": {
+      "licenses": [
+        {
+          "name": "The Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/jspecify/jspecify/1.0.0/jspecify-1.0.0.pom"
+    },
+    "org.latencyutils:LatencyUtils:2.0.3": {
+      "licenses": [
+        {
+          "name": "Public Domain, per Creative Commons CC0",
+          "url": "http://creativecommons.org/publicdomain/zero/1.0/"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/latencyutils/LatencyUtils/2.0.3/LatencyUtils-2.0.3.pom"
+    },
+    "org.ow2.asm:asm:9.3": {
+      "licenses": [
+        {
+          "name": "BSD-3-Clause",
+          "url": "https://asm.ow2.io/license.html"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm/9.3/asm-9.3.pom"
+    },
+    "org.slf4j:slf4j-api:2.0.17": {
+      "licenses": [
+        {
+          "name": "MIT",
+          "url": "https://opensource.org/license/mit"
+        }
+      ],
+      "evidence": "org.slf4j:slf4j-parent:2.0.17"
+    },
+    "org.slf4j:slf4j-reload4j:1.7.36": {
+      "licenses": [
+        {
+          "name": "MIT License",
+          "url": "http://www.opensource.org/licenses/mit-license.php"
+        }
+      ],
+      "evidence": "org.slf4j:slf4j-parent:1.7.36"
+    },
+    "org.threeten:threetenbp:1.7.0": {
+      "licenses": [
+        {
+          "name": "BSD-3-Clause",
+          "url": "https://raw.githubusercontent.com/ThreeTen/threetenbp/main/LICENSE.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/threeten/threetenbp/1.7.0/threetenbp-1.7.0.pom"
+    },
+    "org.xerial.snappy:snappy-java:1.1.10.7": {
+      "licenses": [
+        {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.html"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/xerial/snappy/snappy-java/1.1.10.7/snappy-java-1.1.10.7.pom"
+    },
+    "org.yaml:snakeyaml:2.4": {
+      "licenses": [
+        {
+          "name": "Apache License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "evidence": "https://repo.maven.apache.org/maven2/org/yaml/snakeyaml/2.4/snakeyaml-2.4.pom"
+    }
+  }
+}
