@@ -31,7 +31,7 @@ if __name__ == "__main__":
     try:
         check(
             Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "tool/build/reports/third-party-runtime.txt",
-            Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "tool/third-party-license-inventory.json",
+            Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "docs/contributing/cli-license-inventory.json",
         )
     except (IndexError, OSError, ValueError) as error:
         raise SystemExit(str(error)) from error
