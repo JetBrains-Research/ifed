@@ -26,7 +26,7 @@ The runtime inventory includes many server-side libraries because the CLI embeds
 1. Compare the inventory with the final shaded JAR and regenerate it if dependencies change.
 2. Extract per-artifact `META-INF/NOTICE`, license files, and native notices before shading merges files with the same path.
 3. Bundle full required license texts, copyright attributions, and the covered-source location for CDDL components in `THIRD_PARTY_NOTICES.txt`.
-4. Review the exact macOS and Linux native payloads, including PyTorch and bundled compiler native libraries.
+4. Review the exact macOS and Linux native payloads, including the IFED server bridge and bundled compiler native libraries.
 5. Package the archive with `script/release/package-cli.sh` and run `script/release/check-cli.py` before uploading either asset.
 
 Do not substitute a fixture notice file for the release notice file. `package-cli.sh` only checks that a nonempty notice is present; it does not prove license completeness.
