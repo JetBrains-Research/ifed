@@ -1,0 +1,99 @@
+name: Release driver pilot
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Driver pilot release tag (driver-pilot-vN)
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: driver-pilot-${{ inputs.release_tag }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'JetBrains-Research/ifed' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - name: Check out release source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Validate pilot release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^driver-pilot-v[1-9][0-9]*$ ]]
+          test -s driver/server/THIRD_PARTY_NOTICES.txt
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Release already exists: $RELEASE_TAG" >&2
+            exit 1
+          fi
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ github.token }}
+
+      - name: Build and publish driver image
+        env:
+          IMAGE: ghcr.io/jetbrains-research/ifed-driver
+        run: |
+          docker buildx build --platform linux/amd64 --push \
+            --tag "$IMAGE:$GITHUB_SHA" \
+            --metadata-file "$RUNNER_TEMP/driver-image.json" \
+            --file driver/server/Dockerfile .
+
+      - name: Require anonymous image access
+        id: image
+        env:
+          IMAGE: ghcr.io/jetbrains-research/ifed-driver
+        run: |
+          digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/driver-image.json")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          token=$(curl -fsSL 'https://ghcr.io/token?scope=repository:jetbrains-research/ifed-driver:pull&service=ghcr.io' | jq -er '.token')
+          curl -fsS -o /dev/null \
+            -H "Authorization: Bearer $token" \
+            -H 'Accept: application/vnd.oci.image.index.v1+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.docker.distribution.manifest.v2+json' \
+            "https://ghcr.io/v2/jetbrains-research/ifed-driver/manifests/$digest"
+          echo "ref=$IMAGE@$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Create pinned pilot manifest
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          IMAGE_REF: ${{ steps.image.outputs.ref }}
+        run: |
+          jq -n --arg ref "$IMAGE_REF" '{files: [], images: [{name: "driver", version: "pilot", ref: $ref}]}' > "$RUNNER_TEMP/driver-spec.json"
+          python3 script/release/manifest.py create "$RUNNER_TEMP/driver-spec.json" \
+            --release "$RELEASE_TAG" --source-commit "$GITHUB_SHA" \
+            --output release-manifest.json | tee manifest.sha256
+          python3 script/release/manifest.py verify release-manifest.json \
+            --sha256 "$(cat manifest.sha256)"
+
+      - name: Publish pilot release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          gh release create "$RELEASE_TAG" release-manifest.json \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "Driver deployment pilot $RELEASE_TAG" \
+            --notes "Driver image only. Verify release-manifest.json with the SHA-256 recorded in this run before staging deployment."
+          {
+            echo "Driver pilot: $RELEASE_TAG"
+            echo "Manifest SHA-256: $(cat manifest.sha256)"
+            echo "Image: ${{ steps.image.outputs.ref }}"
+          } >> "$GITHUB_STEP_SUMMARY"
