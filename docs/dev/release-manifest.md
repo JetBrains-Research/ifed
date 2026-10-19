@@ -1,0 +1,37 @@
+# Public release manifest
+
+The release manifest identifies the exact public artifacts for one IFED source commit. A private deployment selects a manifest by its SHA-256 digest. It verifies that digest before reading artifact locations, then uses file checksums and OCI image digests to pin the payloads. A release can be selected again for rollback.
+
+`script/release/manifest.py` creates schema version 1 from a JSON artifact specification:
+
+```json
+{
+  "files": [
+    {
+      "name": "cli",
+      "version": "260101.12345678",
+      "path": "dist/ifed-260101.12345678.tar.gz",
+      "url": "https://github.com/JetBrains-Research/ifed/releases/download/tool-v260101.12345678/ifed-260101.12345678.tar.gz"
+    }
+  ],
+  "images": [
+    {
+      "name": "driver",
+      "version": "260101.12345678",
+      "ref": "ghcr.io/jetbrains-research/ifed-driver@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    }
+  ]
+}
+```
+
+```bash
+python3 script/release/manifest.py create artifacts.json \
+  --release release-v1 --source-commit "$(git rev-parse HEAD)" \
+  --output release-manifest.json
+python3 script/release/manifest.py verify release-manifest.json \
+  --sha256 <digest-printed-by-create>
+```
+
+The creator calculates each file's checksum and size from the bytes to be uploaded. Each image must already have a GHCR digest; tags are rejected. The manifest is deterministic for the same input bytes. The release workflow must publish the manifest and record its digest after every listed artifact is publicly available. A consumer must verify the supplied manifest digest and each selected artifact before deployment.
+
+The format allows the release workflow to add CLI, wheel, Maven, native bridge, and service image entries as those public publication jobs become available. The publication workflow and complete artifact set are tracked in [#430](https://github.com/JetBrains-Research/ifed/issues/430); the private consumer is tracked in [#454](https://github.com/JetBrains-Research/ifed/issues/454).
