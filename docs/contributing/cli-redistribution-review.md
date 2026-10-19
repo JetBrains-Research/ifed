@@ -2,7 +2,7 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Contributing](README.md) / CLI redistribution review
 
-This review tracks the exact dependencies resolved for `:tool:runtimeClasspath` on 2026-10-18. The [inventory](cli-license-inventory.json) records 283 distinct third-party Maven coordinates, their declared license terms, and the Maven POM or source file used as evidence. Six platform variants resolved under duplicate coordinates and are listed once. CI runs `./gradlew --init-script script/release/cli-inventory.init.gradle :tool:writeThirdPartyRuntimeInventory` and `script/release/check_cli_inventory.py` to reject changed dependencies until the inventory is reviewed again. The inventory is evidence for notice preparation; it is not a redistribution approval.
+This review tracks the exact dependencies resolved for `:tool:runtimeClasspath` on 2026-10-18. The [inventory](cli-license-inventory.json) records 283 distinct third-party Maven coordinates, their declared license terms, and the Maven POM or source file used as evidence. Six platform variants resolved under duplicate coordinates and are listed once. CI runs `./gradlew --init-script script/release/cli-inventory.init.gradle :tool:writeThirdPartyRuntimeInventory` and `script/release/check_cli_inventory.py` to reject changed dependencies until the inventory is reviewed again. The [primary-source review](cli-license-primary-sources.md) covers the redistribution terms requiring a release decision. The inventory is evidence for notice preparation; it is not a redistribution approval.
 
 ## License families
 
@@ -19,7 +19,7 @@ Most artifacts declare Apache-2.0, MIT, or BSD terms. The following terms requir
 | `jakarta.activation:jakarta.activation-api:1.2.2` | EDL-1.0 | Include the license text and any upstream notices. |
 | `org.bouncycastle:bcprov-jdk18on:1.78.1` | Bouncy Castle Licence | Include the upstream license and attribution. |
 
-The runtime inventory includes many server-side libraries because the CLI embeds local simulation services. The planned release JAR must include macOS and Linux PyTorch server bridges. It also contains Linux seccomp binaries and native binaries from Netty, JNA, Snappy, Jansi, and Kotlin compiler dependencies. These are not fully described by Maven POM metadata alone.
+The runtime inventory includes many server-side libraries because the CLI embeds local simulation services. The [embedded license and notice texts](cli-embedded-notices.txt) preserve the texts found in the resolved binary JARs before shading; many dependencies provide no such file. The planned release JAR must include macOS and Linux PyTorch server bridges. It also contains Linux seccomp binaries and native binaries from Netty, JNA, Snappy, Jansi, and Kotlin compiler dependencies. These are not fully described by Maven POM metadata alone.
 
 ## Before the first GitHub Release
 
