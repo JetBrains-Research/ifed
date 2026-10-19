@@ -9,7 +9,14 @@ import zipfile
 from pathlib import Path
 
 
-PRIVATE_MARKERS = (b"packages.jetbrains.team", b"ifed-stgn", b"ifed-prod")
+PRIVATE_MARKERS = (
+    b"packages.jetbrains.team",
+    b"ifed.jbf.app",
+    b"jetbrains-fed-compute",
+    b"gke-dev-dws-jbr",
+    b"ifed-stgn",
+    b"ifed-prod",
+)
 REQUIRED = {"ifed/ifed", "ifed/ifed.jar", "ifed/LICENSE", "ifed/THIRD_PARTY_NOTICES.txt"}
 
 
