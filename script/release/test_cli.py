@@ -48,6 +48,12 @@ class CliArchiveTest(unittest.TestCase):
         self.assertIn("Private endpoint in CLI JAR", result.stderr)
         self.assertEqual(list((self.directory / "dist").iterdir()), [])
 
+    def test_rejects_hosted_server_domain_in_jar(self):
+        result = self.package(b"https://stgn.ifed.jbf.app")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Private endpoint in CLI JAR", result.stderr)
+        self.assertEqual(list((self.directory / "dist").iterdir()), [])
+
     def test_rejects_tampered_archive(self):
         result = self.package()
         self.assertEqual(result.returncode, 0, result.stderr)
