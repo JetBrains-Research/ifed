@@ -29,62 +29,67 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
   build:
     name: Build DevContainer
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    permissions:
-      contents: read
-      packages: write
-      id-token: write  # Required for Workload Identity Federation
-
     steps:
-      - name: Prepare
-        run: |
-          # Check if this is a fork PR (no push access)
-          if [ "${{ github.event_name }}" == "pull_request" ] && [ "${{ github.event.pull_request.head.repo.full_name }}" != "${{ github.repository }}" ]; then
-            echo "IS_FORK_PR=true" >> $GITHUB_ENV
-          else
-            echo "IS_FORK_PR=false" >> $GITHUB_ENV
-          fi
-
-          # Determine image tag based on branch/PR
-          if [ "${{ github.event_name }}" == "pull_request" ]; then
-            # For PRs: use pr-NUMBER tag
-            IMAGE_TAG="pr-${{ github.event.pull_request.number }}"
-          elif [ "${{ github.ref }}" == "refs/heads/main" ]; then
-            # For main branch: use commit SHA and update latest
-            IMAGE_TAG="${GITHUB_SHA:0:7}"
-            echo "UPDATE_LATEST=true" >> $GITHUB_ENV
-          else
-            # For other branches: use sanitized branch name + SHA
-            # Replace / with - and remove any other invalid Docker tag characters
-            BRANCH_NAME="${{ github.ref_name }}"
-            SANITIZED_BRANCH=$(echo "$BRANCH_NAME" | sed 's/\//-/g' | sed 's/[^a-zA-Z0-9._-]/-/g')
-            IMAGE_TAG="${SANITIZED_BRANCH}-${GITHUB_SHA:0:7}"
-          fi
-
-          echo "IMAGE_TAG=${IMAGE_TAG}" >> $GITHUB_ENV
-          echo "CONTAINER_NAME=ifed-devcontainer" >> $GITHUB_ENV
-          echo "GHCR_IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ifed-devcontainer" >> $GITHUB_ENV
-          echo "GAR_IMAGE=europe-west4-docker.pkg.dev/gke-dev-dws-jbr/ml/ifed-devcontainer" >> $GITHUB_ENV
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+
+      - name: Build devcontainer image
+        run: |
+          npm install -g @devcontainers/cli
+          devcontainer build \
+            --image-name devcontainer:build \
+            --platform linux/amd64 \
+            --workspace-folder .
+
+      - name: Test devcontainer
+        run: |
+          devcontainer up --workspace-folder .
+          devcontainer exec --workspace-folder . echo "Devcontainer smoke test passed"
+
+  publish:
+    name: Publish DevContainer
+    needs: build
+    if: >-
+      github.repository == 'JetBrains-Research/ifed'
+      && github.ref == 'refs/heads/main'
+      && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Prepare image names
+        run: |
+          echo "IMAGE_TAG=${GITHUB_SHA:0:7}" >> "$GITHUB_ENV"
+          echo "GHCR_IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ifed-devcontainer" >> "$GITHUB_ENV"
+          echo "GAR_IMAGE=europe-west4-docker.pkg.dev/gke-dev-dws-jbr/ml/ifed-devcontainer" >> "$GITHUB_ENV"
+
       - name: Login to GitHub Container Registry
-        if: env.IS_FORK_PR == 'false'
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
         with:
           registry: ghcr.io
           username: ${{ github.repository_owner }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          password: ${{ github.token }}
 
       - name: Authenticate to Google Cloud
-        if: env.IS_FORK_PR == 'false'
         id: auth
         uses: google-github-actions/auth@71f986410dfbc7added4569d411d040a91dc6935  # v2.1.8
         with:
@@ -93,7 +98,6 @@ jobs:
           token_format: 'access_token'
 
       - name: Login to GCP Artifact Registry
-        if: env.IS_FORK_PR == 'false'
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
         with:
           registry: europe-west4-docker.pkg.dev
@@ -112,40 +116,27 @@ jobs:
             --workspace-folder . \
             --cache-from ${{ env.GHCR_IMAGE }}:latest
 
-      - name: Test devcontainer
-        run: |
-          devcontainer up --workspace-folder . 
-          devcontainer exec --workspace-folder . echo "Devcontainer smoke test passed"
+      - name: Test image
+        run: docker run --rm devcontainer:build echo "DevContainer smoke test passed"
 
       - name: Tag and push to GitHub Container Registry
-        if: env.IS_FORK_PR == 'false'
         run: |
           docker tag devcontainer:build ${{ env.GHCR_IMAGE }}:${{ env.IMAGE_TAG }}
           docker push ${{ env.GHCR_IMAGE }}:${{ env.IMAGE_TAG }}
-
-          # Update latest tag only on main branch
-          if [ "${{ env.UPDATE_LATEST }}" == "true" ]; then
-            docker tag devcontainer:build ${{ env.GHCR_IMAGE }}:latest
-            docker push ${{ env.GHCR_IMAGE }}:latest
-          fi
+          docker tag devcontainer:build ${{ env.GHCR_IMAGE }}:latest
+          docker push ${{ env.GHCR_IMAGE }}:latest
 
       - name: Tag and push to GCP Artifact Registry
-        if: env.IS_FORK_PR == 'false'
         run: |
           docker tag devcontainer:build ${{ env.GAR_IMAGE }}:${{ env.IMAGE_TAG }}
           docker push ${{ env.GAR_IMAGE }}:${{ env.IMAGE_TAG }}
-
-          # Update latest tag only on main branch
-          if [ "${{ env.UPDATE_LATEST }}" == "true" ]; then
-            docker tag devcontainer:build ${{ env.GAR_IMAGE }}:latest
-            docker push ${{ env.GAR_IMAGE }}:latest
-          fi
+          docker tag devcontainer:build ${{ env.GAR_IMAGE }}:latest
+          docker push ${{ env.GAR_IMAGE }}:latest
 
       - name: Prune old GHCR image versions (keep last 8)
-        if: github.ref == 'refs/heads/main'
         uses: actions/delete-package-versions@e5bc658cc4c965c472efe991f8beea3981499c55  # v5.0.0
         with:
-          package-name: ${{ env.CONTAINER_NAME }}
+          package-name: ifed-devcontainer
           package-type: container
           min-versions-to-keep: 8
           ignore-versions: '^latest$'
