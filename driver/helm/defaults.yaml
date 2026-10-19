@@ -1,6 +1,7 @@
 image:
   repository: europe-west4-docker.pkg.dev/jetbrains-fed-compute/ifed/driver
   tag: ""
+  digest: ""
 metrics:
   enabled: false
   releaseLabel: monitoring

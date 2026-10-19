@@ -35,3 +35,5 @@ python3 script/release/manifest.py verify release-manifest.json \
 The creator calculates each file's checksum and size from the bytes to be uploaded. Each image must already have a GHCR digest; tags are rejected. The manifest is deterministic for the same input bytes. The release workflow must publish the manifest and record its digest after every listed artifact is publicly available. A consumer must verify the supplied manifest digest and each selected artifact before deployment.
 
 The format allows the release workflow to add CLI, wheel, Maven, native bridge, and service image entries as those public publication jobs become available. The publication workflow and complete artifact set are tracked in [#430](https://github.com/JetBrains-Research/ifed/issues/430); the private consumer is tracked in [#454](https://github.com/JetBrains-Research/ifed/issues/454).
+
+Service Helm charts accept `image.repository` plus either `image.tag` or a 64-character `image.digest`. When both are set, the digest takes precedence and the rendered image is `repository@sha256:digest`. This lets the private deployment use the exact image reference recorded in the manifest.
