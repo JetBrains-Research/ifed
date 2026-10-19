@@ -1,0 +1,48 @@
+Third-party notices for the IFED driver image
+
+IFED is licensed under Apache-2.0. Its license is at /app/LICENSE.
+The exact third-party runtime coordinates, declared licenses, and upstream evidence
+are at /app/licenses/driver-license-inventory.json. License and notice texts extracted
+from dependency JARs before shading are at /app/licenses/driver-embedded-notices.txt.
+These files are distributed with the image because shading creates duplicate
+META-INF/LICENSE and META-INF/NOTICE entries that cannot identify each component.
+
+The following additional upstream notices and canonical license texts are at
+/app/licenses/. Their source URLs
+and text SHA-256 values are recorded in /app/licenses/SOURCES.txt:
+
+  protobuf-LICENSE.txt                 Protobuf 4.29.4 and 4.32.1 (BSD-3-Clause)
+  google-auth-LICENSE.txt              Google Auth Library 1.39.1 (BSD-3-Clause)
+  google-gax-LICENSE.txt               GAX 2.70.2 (BSD-3-Clause)
+  google-api-common-LICENSE.txt        API Common 2.53.2 (BSD-3-Clause)
+  re2j-LICENSE.txt                     RE2/J 1.8 (Go/BSD terms)
+  tally-LICENSE.txt                    Tally 0.13.0 (MIT)
+  nexus-sdk-LICENSE.txt                Nexus SDK 0.4.0-alpha (MIT)
+  slf4j-LICENSE.txt                    SLF4J API 2.0.17 (MIT)
+  threetenbp-LICENSE.txt               ThreeTenBP 1.7.0 (BSD-3-Clause)
+  checker-qual-LICENSE.txt             Checker Qual 3.49.0 (MIT)
+  animal-sniffer-LICENSE.txt           Animal Sniffer annotations 1.26 (MIT)
+  hdrhistogram-LICENSE.txt             HdrHistogram 2.2.2 (BSD-2-Clause / CC0)
+  latencyutils-LICENSE.txt             LatencyUtils 2.0.3 (BSD-2-Clause / CC0)
+  logback-LICENSE.txt                  Logback 1.5.26 dual-license statement
+  EPL-1.0.txt                          Eclipse Public License 1.0
+  javax-annotation-api-LICENSE.txt     javax.annotation-api 1.3.2 dual-license text
+  netty-NOTICE.txt                     Netty 4.1.114.Final notices
+  conscrypt-NOTICE.txt                 Conscrypt 2.5.2 notices
+
+Logback classic and core 1.5.26 are distributed under EPL-1.0. Their exact
+covered source is available without authentication at:
+  https://repo.maven.apache.org/maven2/ch/qos/logback/logback-classic/1.5.26/logback-classic-1.5.26-sources.jar
+  https://repo.maven.apache.org/maven2/ch/qos/logback/logback-core/1.5.26/logback-core-1.5.26-sources.jar
+
+javax.annotation-api 1.3.2 is distributed under CDDL 1.0, as stated in the
+binary JAR's META-INF/LICENSE.txt. Its exact covered source is available at:
+  https://repo.maven.apache.org/maven2/javax/annotation/javax.annotation-api/1.3.2/javax.annotation-api-1.3.2-sources.jar
+The source JAR contains the original file-level copyright and license headers.
+
+The shaded JAR contains native libraries from gRPC shaded Netty, Netty epoll,
+Jansi, and Conscrypt. Their applicable embedded notices are in
+/app/licenses/driver-embedded-notices.txt; Netty and Conscrypt upstream notices
+are also provided separately above. The image retains Ubuntu package copyright
+files under /usr/share/doc and OpenJDK legal files under /opt/java/openjdk/legal.
+The installed tini copyright file is /usr/share/doc/tini/copyright.

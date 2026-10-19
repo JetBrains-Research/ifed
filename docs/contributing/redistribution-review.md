@@ -13,6 +13,8 @@ This inventory identifies artifacts that IFED builds or redistributes. Record th
 | JVM CLI and agent SDK | `tool/build.gradle.kts`, `agent/factory/build.gradle.kts` | [CLI runtime license inventory and review](cli-redistribution-review.md); the agent SDK needs a separate shaded-JAR review. |
 | Service images | Service Dockerfiles | Base image licenses, copied packages and native libraries, and image notice delivery |
 
+The driver image pilot has a [driver-specific review](driver-redistribution-review.md) and a notice bundle delivered inside the image. Other service images remain separate reviews.
+
 For each artifact, retain the dependency inventory and license evidence used for review with the release record. Resolve any incompatible or unclear redistribution term before the public artifact is published. Repeat the review when dependency versions or bundled contents change.
 
 The source-level checks above do not clear a binary for redistribution. The exact native archives, shaded JARs, wheels, and container images need a release-content review and any required third-party notices before public upload.
