@@ -15,9 +15,7 @@
 name: CD
 
 on:
-  push:
-    branches:
-      - main
+  workflow_dispatch:
 
 concurrency:
   group: cd-main
