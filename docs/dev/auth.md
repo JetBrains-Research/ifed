@@ -27,7 +27,7 @@ IFED uses three Traefik forwardAuth services: two for human-facing routes and on
 - Use case: browser-based access to the Temporal UI.
 - Flow: redirects unauthenticated users to Google login; sets a session cookie on success.
 - Protected routes: `/temporal/*`, `/_oauth`.
-- Cookie names are environment-scoped (`COOKIE_NAME`/`CSRF_COOKIE_NAME`: `_forward_auth_{prod,stgn}`). The prod cookie's `Domain=ifed.jbf.app` is also sent to the `stgn.ifed.jbf.app` subdomain; without distinct names, staging reads the prod cookie, fails to validate it, and returns a hard 401 (`AuthHandler` only redirects on a *missing* cookie, not an invalid one) instead of showing the login dialog.
+- Use distinct cookie names for installations sharing a parent domain.
 - Switching account: picking a non-`jetbrains.com` account still mints a valid session cookie (the callback defers the domain check to `AuthHandler`), leaving you stuck on a 401. Recover via `/_oauth/logout`, which clears the cookie and (with `LOGOUT_REDIRECT` set to the Temporal UI) bounces back through Google's `select_account` chooser.
 
 ## OAuth bearer (CLI / API auth)
@@ -131,31 +131,9 @@ key. Hive agents using GCP API keys are unaffected.
 
 ### Signing key provisioning
 
-`IFED_SESSION_SIGNING_KEY` is the one high-value secret: it can mint session tokens for any user, so
-only the `oauth-apikey` service ever holds it. It is **not** stored in git or `values.yaml`. Instead it
-lives in GCP Secret Manager (one per environment) and is synced into a k8s Secret at deploy time by
-`auth/apikey/{stgn,prod}/upgrade.sh` (`sync_gcp_secret`), which the deployment reads via `secretKeyRef`
-(`sessionSigningSecret` in `values.yaml`). No other service needs it; the same `oauth-apikey` service
-validates tokens with the public half.
-
-Generate a key and store it (PKCS#8 PEM; the service accepts PEM or single-line JWK JSON):
-
-```bash
-openssl genrsa 2048 | openssl pkcs8 -topk8 -nocrypt -out ifed-session.pem
-
-# stgn and prod get SEPARATE keys
-gcloud secrets create ifed-stgn-session-signing-key --data-file=ifed-session.pem --project=jetbrains-fed-compute
-# (repeat with a fresh key for ifed-prod-session-signing-key)
-
-rm ifed-session.pem   # the private key now lives only in Secret Manager
-```
-
-Deploying `oauth-apikey` then syncs it automatically. Staging and production deployments require
-this key: failures to fetch or sync it stop deployment, and the pod requires the Kubernetes Secret.
-**Access:** whoever runs the deploy needs
-`roles/secretmanager.secretAccessor` on the secret; rotation needs `secretVersionAdder`. The pod itself
-reads the value from the in-cluster k8s Secret and never calls GCP. Rotate by adding a new secret
-version and redeploying; existing tokens age out within the refresh TTL.
+`IFED_SESSION_SIGNING_KEY` is a private key held only by `auth/apikey`. Supply it through
+a deployment secret and expose it as `sessionSigningSecret` in the Helm values. Use a
+separate key per environment and rotate it through your secret manager.
 
 ## Routing through Traefik
 
@@ -171,18 +149,7 @@ assigner-route:               # PathPrefix /assigner/
 
 ## OAuth credentials
 
-OAuth client credentials for the *browser* and *Google-OIDC* flows are stored as a single JSON secret in GCP Secret Manager (one per environment):
-
-```bash
-echo '{"client_id":"...","client_secret":"...","allowed_email_domain":"jetbrains.com","cookie_secret":"..."}' | \
-  gcloud secrets versions add ifed-stgn-oauth-credentials --data-file=- --project=jetbrains-fed-compute
-```
-
-After updating the secret, redeploy `auth/forward/`:
-
-```bash
-./auth/forward/stgn/upgrade.sh
-```
+Provide OAuth credentials through deployment secrets for hosted installations.
 
 ## See also
 

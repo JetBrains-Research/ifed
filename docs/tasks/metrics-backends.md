@@ -2,7 +2,7 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Tasks](README.md) / Metrics backends
 
-Choose a reporting backend when you want to send a remote task's metrics to a service. This is separate from the metrics in the task's result: a PyTorch plan can still return `state.metrics` when no reporting backend is selected. It is also separate from [Prometheus and Grafana service monitoring](../deploy/monitoring.md#metrics).
+Choose a reporting backend when you want to send a remote task's metrics to a service. This is separate from the metrics in the task's result: a PyTorch plan can still return `state.metrics` when no reporting backend is selected. It is also separate from Prometheus and Grafana service monitoring.
 
 | Backend | What it does | Where to view it |
 |---|---|---|

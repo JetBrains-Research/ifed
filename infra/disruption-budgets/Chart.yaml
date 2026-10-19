@@ -1,5 +1,0 @@
-apiVersion: v2
-name: ifed-disruption-budgets
-description: Disruption budgets for IFED services and Temporal
-type: application
-version: 0.1.0

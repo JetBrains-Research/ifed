@@ -18,7 +18,6 @@ spec:
         app: meter
     spec:
       serviceAccountName: meter
-      # Images are built and pushed single-arch (linux/amd64) by script/common/upgrade.sh.
       nodeSelector:
         kubernetes.io/arch: amd64
       containers:

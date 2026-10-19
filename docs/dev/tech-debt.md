@@ -13,7 +13,7 @@ Open work items, grouped by area. Items already resolved have been dropped from 
   
 ## Observability
 
-- Traces — deferred (Phase 4: self-hosted Grafana Tempo + OTel Collector). Metrics are done: Micrometer `/metrics` + Prometheus + Grafana, local (docker-compose) and prod (self-hosted kube-prometheus-stack); see [telemetry-design.md](telemetry-design.md).
+- Traces — deferred. Metrics use Micrometer `/metrics` with Prometheus and Grafana in the local Docker stack.
 - Setup [Temporal visibility](https://docs.temporal.io/self-hosted-guide/visibility).
 
 ## Correctness and resilience

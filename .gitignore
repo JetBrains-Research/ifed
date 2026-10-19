@@ -66,6 +66,24 @@ override.tf.json
 # Secrets
 **/.private/*
 !**/.private/.gitkeep
+.ifed-private/
+/.ifed-deployment.json
+# Deployment overlay paths stay untracked after extraction.
+/infra/
+**/stgn/
+**/prod/
+/script/common/
+/script/infra/
+/tool/deploy.sh
+/agent/deploy.sh
+/engine/pytorch/agent/deploy.sh
+/engine/pytorch/python/deploy.sh
+/script/ci/build-cd-image.sh
+/script/ci/bridge-artifacts.sh
+/script/ci/publish-agent-sdk.sh
+/.github/workflows/cd.yaml
+temporal/certs/*
+!temporal/certs/.gitkeep
 
 # Examples
 /examples/pytorch-ifed-store/

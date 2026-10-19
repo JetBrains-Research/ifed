@@ -1,5 +1,5 @@
 image:
-  repository: europe-west4-docker.pkg.dev/jetbrains-fed-compute/ifed/executor
+  repository: ""
   tag: ""
 terminationGracePeriodSeconds: 150
 metrics:

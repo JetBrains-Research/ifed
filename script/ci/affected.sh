@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Resolve which deployables a change set touches. Design notes: docs/deploy/ci-cd.md.
+# Resolve which deployables a change set touches.
 #
 set -euo pipefail
 

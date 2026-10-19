@@ -300,7 +300,8 @@ data class WorkflowTask(
 Each service has `config.{env-type}.env` files:
 - `docker` — Services communicating on Docker internal network
 - `dev` — Services running locally or communicating with external endpoints
-- `prod` — Kubernetes/Helm (via `{service}/stgn/values.yaml` or `{service}/prod/values.yaml` under `env:` key)
+
+Hosted Kubernetes values are supplied by an optional deployment overlay.
 
 ### Docker
 

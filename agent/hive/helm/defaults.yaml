@@ -1,6 +1,6 @@
 requiredAntiAffinity: false
 image:
-  repository: europe-west4-docker.pkg.dev/jetbrains-fed-compute/ifed/agent-hive
+  repository: ""
   tag: ""
 metrics:
   enabled: false
