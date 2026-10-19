@@ -1,6 +1,7 @@
 image:
   repository: europe-west4-docker.pkg.dev/jetbrains-fed-compute/ifed/oauth-apikey
   tag: ""
+  digest: ""
 replicas: 1
 resources:
   requests:

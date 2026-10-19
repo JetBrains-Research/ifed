@@ -1,6 +1,7 @@
 image:
   repository: europe-west4-docker.pkg.dev/jetbrains-fed-compute/ifed/executor
   tag: ""
+  digest: ""
 terminationGracePeriodSeconds: 150
 metrics:
   enabled: false

@@ -1,5 +1,9 @@
-{{- if not .Values.image.tag }}
-{{ fail "image.tag is required. Use: --set image.tag=<sha>" }}
+{{- if .Values.image.digest }}
+{{- if not (regexMatch "^[0-9a-f]{64}$" .Values.image.digest) }}
+{{ fail "image.digest must be a SHA-256 hex digest" }}
+{{- end }}
+{{- else if not .Values.image.tag }}
+{{ fail "image.tag or image.digest is required" }}
 {{- end }}
 apiVersion: apps/v1
 kind: Deployment
@@ -24,7 +28,7 @@ spec:
         kubernetes.io/arch: amd64
       containers:
         - name: executor
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          image: "{{ .Values.image.repository }}{{ if .Values.image.digest }}@sha256:{{ .Values.image.digest }}{{ else }}:{{ .Values.image.tag }}{{ end }}"
           securityContext:
             capabilities:
               add: [ "SYS_ADMIN" ]
