@@ -28,17 +28,17 @@ PyTorch tasks now run directly as Python scripts: from the task directory, use
 
 Execute a task against a remote server or in a local simulation.
 
-`--server` defaults to `prod`, so a bare `ifed task run my_task` submits a real task to production. Pass `--server simulation` to run the whole stack locally instead — embedded Temporal plus the agents declared in [`simulation.yaml`](../tasks/simulation-yaml.md).
+Pass a server URL or set `IFED_SERVER` for remote runs. Use `--server simulation` to run the whole stack locally — embedded Temporal plus the agents declared in [`simulation.yaml`](../tasks/simulation-yaml.md).
 
 ```bash
-# Production (the default server)
-ifed task run my_task
+# Remote federation
+ifed task run my_task --server https://ifed.example.org
 
 # Local simulation — embedded Temporal + simulated agents
 ifed task run my_task --server simulation
 
-# Staging — `prod` and `stgn` are built-in aliases; any URL also works.
-ifed task run my_task --server stgn
+# Use one URL for subsequent remote commands
+export IFED_SERVER=https://ifed.example.org
 
 # Local driver (with HTTP storage env vars)
 IFED_STORAGE_TYPE=http \
@@ -116,8 +116,8 @@ PyTorch's eager `federate()` runs end-to-end against synthetic data; Kotlin's `t
 ## `task status`
 
 ```bash
-ifed task status <task-id>                              # production, the default server
-ifed task status <task-id> --server stgn
+ifed task status <task-id>                              # uses IFED_SERVER
+ifed task status <task-id> --server https://ifed.example.org
 ifed task status <task-id> --server http://localhost:15004
 ifed task status <task-id> --plain                      # one-line output
 ```

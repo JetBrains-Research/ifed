@@ -16,7 +16,7 @@ Omit the reporting setting to disable remote metric pushes. TensorBoard is not a
 Pass the backend to `ifed.submit()` or `ifed.session()` with a `FederatedDatastore`:
 
 ```python
-store = ifed.FederatedDatastore(server="stgn", population="/hive", cardinality=2)
+store = ifed.FederatedDatastore(server="https://ifed.example.org", population="/hive", cardinality=2)
 with ifed.submit(plan, store, iterations=5,
                  metrics="trackio", metrics_project="iris-demo") as task:
     print(task.metrics_url)

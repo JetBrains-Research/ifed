@@ -24,7 +24,7 @@ The CLI writes the downloaded result and invokes the plan's export callback when
 Both engines expose remote task status:
 
 ```bash
-ifed task status <task-id> --server stgn
+ifed task status <task-id> --server https://ifed.example.org
 ```
 
 Use the task's original server. The status includes iteration progress and agent failure counts. `--plain` selects simple output.

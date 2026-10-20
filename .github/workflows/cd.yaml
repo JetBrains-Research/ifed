@@ -797,6 +797,7 @@ jobs:
           IFED_SERVER_HASH=$(printf '%s' "$IFED_SERVER_URL" | sha256sum | cut -d ' ' -f 1)
           # Via the environment: interpolation would write the secret into the step script.
           printf '%s' "$IFED_CREDENTIALS" > "$HOME/.ifed/credentials/$IFED_SERVER_HASH.json"
+          echo "IFED_STGN_SERVER=$IFED_SERVER_URL" >> "$GITHUB_ENV"
 
       - name: Run the example suite against stgn
         shell: bash  # the default shell has no pipefail, so tee would mask a suite failure
@@ -1006,6 +1007,7 @@ jobs:
           IFED_SERVER_HASH=$(printf '%s' "$IFED_SERVER_URL" | sha256sum | cut -d ' ' -f 1)
           # Via the environment: interpolation would write the secret into the step script.
           printf '%s' "$IFED_CREDENTIALS" > "$HOME/.ifed/credentials/$IFED_SERVER_HASH.json"
+          echo "IFED_PROD_SERVER=$IFED_SERVER_URL" >> "$GITHUB_ENV"
 
       - name: Run the example suite against prod
         shell: bash  # the default shell has no pipefail, so tee would mask a suite failure

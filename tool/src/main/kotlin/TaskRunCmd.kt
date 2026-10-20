@@ -109,7 +109,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     fullName = "server",
     shortName = "s",
     description = serverOptionHelp(simulation = true),
-  ).default(DEFAULT_SERVER)
+  )
 
   private val workspace by option(
     ArgType.String,
@@ -177,9 +177,10 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
   private val runId = UUID.randomUUID().toString().take(7)
   private val runDir by lazy { Path.of(taskDirPath, "runs", runId) }
   // null target == run the whole stack locally; every other value resolves to a remote.
-  private val target by lazy { if (server == SIMULATION) null else resolveServer(server) }
+  private val selectedServer by lazy { selectedServer(server) }
+  private val target by lazy { if (selectedServer == SIMULATION) null else resolveServer(selectedServer) }
   private val storageOverride by lazy { parseStorageFromEnv() ?: target?.storage }
-  // Grafana rides the same gateway as the server; only uniform targets (stgn/prod/docker/URL) route /grafana.
+  // Grafana rides the same gateway as the server when the target uses one URL.
   private val grafanaUrl by lazy {
     target?.takeIf { it.driver == it.assigner }
       ?.let { "${it.driver}/grafana/d/ifed-overview" }
@@ -202,7 +203,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     println("Logs: ${runDir.resolve("ifed.log")}")
     // Print upfront on its own line — not lazily, which would land mid "Uploading artifacts..." phase line.
     storageOverride?.let { println("${YELLOW}Artifact storage: $it${RESET}") }
-    if (server == SIMULATION && plan.simulationHint.isNotEmpty()) println("$YELLOW${plan.simulationHint}$RESET")
+    if (selectedServer == SIMULATION && plan.simulationHint.isNotEmpty()) println("$YELLOW${plan.simulationHint}$RESET")
     TaskRunningScreen(plain = plain, grafanaUrl = grafanaUrl).use { screen ->
       val env = makeEnv(taskDir)
       val controller = TaskAbortController(screen)

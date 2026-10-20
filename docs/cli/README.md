@@ -30,19 +30,17 @@ To install from a different channel (e.g. `beta`) or pin a specific version, see
 
 ## Choosing a server
 
-Four commands talk to a server — `task run`, `task status`, `agent`, `browse`. Each takes `-s` /
-`--server`. It defaults to `prod` (`https://ifed.jbf.app`), so a bare `ifed task run my_task`
-submits a real task to production. [`ifed agent`](agent.md) is the exception: it has no default,
-because an agent joins a fleet and takes real work, so the fleet must be named.
+Remote commands take `-s` / `--server` with an HTTP(S) URL. Set `IFED_SERVER` as a shared
+default for `task run`, `task status`, `login`, and `browse`. An explicit `--server` wins.
+Without either setting, these commands fail with guidance. [`ifed agent`](agent.md)
+always requires an explicit `--server` because it joins a fleet and takes work.
 
 | Value | Target |
 |-------|--------|
-| `prod` | `https://ifed.jbf.app` — the default. |
-| `stgn` | `https://stgn.ifed.jbf.app`. |
-| a URL | Any driver/assigner endpoint, e.g. `http://localhost:15004`. |
+| a URL | Any driver/assigner endpoint, e.g. `https://ifed.example.org`. |
 | `simulation` | A whole stack run locally: embedded Temporal plus the agents in `simulation.yaml`. Accepted by [`ifed task run`](task.md#task-run) only. |
 
-Use `--server simulation` while you develop a plan; switch to `stgn` or `prod` when it works.
+Use `--server simulation` while you develop a Kotlin plan; then use your deployment's URL.
 
 Two more aliases, `dev` and `docker`, point at a locally running stack. They are rejected unless `IFED_DEV_MODE=1` is set — see [docker-compose](../deploy/docker-compose.md).
 

@@ -19,7 +19,7 @@ uv run python plan.py
 Sign in once from a terminal:
 
 ```bash
-ifed login
+ifed login --server https://ifed.example.org
 ```
 
 The SDK uses the saved credentials and refreshes them automatically. It never opens an interactive login prompt. See [login](../../cli/login.md) for account and CI setup.
@@ -27,15 +27,15 @@ The SDK uses the saved credentials and refreshes them automatically. It never op
 The scaffold accepts remote settings as script arguments:
 
 ```bash
-uv run python plan.py --server stgn --population /hive --cardinality 2 --iterations 5
+uv run python plan.py --server https://ifed.example.org --population /hive --cardinality 2 --iterations 5
 ```
 
-This requires two available agents in `/hive` with compatible Iris data. Use the population provided by your deployment; [`ifed browse`](../../cli/browse.md) helps check availability. `prod`, `stgn` and explicit server URLs are supported. Run `uv run python plan.py --help` for all scaffold options.
+This requires two available agents in `/hive` with compatible Iris data. Use the population provided by your deployment; [`ifed browse`](../../cli/browse.md) helps check availability. Set `IFED_SERVER` to use the same URL across commands. Run `uv run python plan.py --help` for all scaffold options.
 
 In your own script, the corresponding setup is:
 
 ```python
-store = ifed.FederatedDatastore(server="stgn", population="/hive", cardinality=2)
+store = ifed.FederatedDatastore(server="https://ifed.example.org", population="/hive", cardinality=2)
 with ifed.submit(plan, store, iterations=5) as task:
     print("Task:", task.task_id)
     state = task.result()
@@ -55,7 +55,7 @@ import ifed
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--optimizer", default="adamw")
-parser.set_defaults(server="stgn", iterations=3, population="/hive")
+parser.set_defaults(iterations=3, population="/hive")
 
 def main(args):
     store = ifed.FederatedDatastore(**args.ifed.datastore)

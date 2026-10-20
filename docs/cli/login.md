@@ -5,7 +5,7 @@
 Sign in with Google and save credentials for the CLI and Python SDK:
 
 ```bash
-ifed login --server stgn
+ifed login --server https://ifed.example.org
 ```
 
 The command prints a Google sign-in URL and a device code. Open the URL in your
@@ -14,8 +14,8 @@ for the hosted servers). The command waits for sign-in to finish, then saves
 credentials to `~/.ifed/credentials/<sha256-of-server-url>.json`.
 
 The CLI and Python SDK reuse credentials for the selected server and refresh
-expired ID tokens automatically. `ifed login` defaults to production; use
-`--server stgn` or a full server URL for another deployment.
+expired ID tokens automatically. Pass `--server <URL>` or set `IFED_SERVER` to
+choose the server.
 
 Every invocation starts a fresh login, even when cached credentials exist. Run it
 again to switch accounts or replace revoked credentials. The existing cache is

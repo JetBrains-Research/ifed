@@ -42,7 +42,7 @@ For `from_rows` and `from_columns`, values are validated and materialized using 
 ```python
 store = ifed.LocalDatastore(datasets=[Iris.from_parquet("iris.parquet")] * 2)
 store = ifed.LocalDatastore(datasets=[Iris.from_rows(rows), Iris.from_rows(rows)])
-store = ifed.FederatedDatastore(server="stgn", population="/hive", cardinality=2,
+store = ifed.FederatedDatastore(server="https://ifed.example.org", population="/hive", cardinality=2,
                                 datasets=[Iris.from_federation(min_count=100)])
 ```
 

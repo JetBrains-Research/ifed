@@ -47,9 +47,6 @@ private val log = LoggerFactory.getLogger("org.jetbrains.ifed.tool.Main")
 
 @OptIn(ExperimentalCli::class)
 fun run(args: Array<String>) {
-  // Skip the "new version available" banner when the user is already running
-  // upgrade — printing it there is noise.
-  if (args.firstOrNull() != "upgrade") checkForUpdate()
   val effectiveArgs = withDescribeDefault(args.ifEmpty { arrayOf("--help") })
   if (effectiveArgs.firstOrNull() == "completions") {
     Completions.run(effectiveArgs.drop(1))
@@ -97,23 +94,5 @@ private fun getBuildTime(): String? {
     }
   } catch (_: Exception) {
     null
-  }
-}
-
-
-private fun checkForUpdate() {
-  try {
-    val status = VersionChecker.checkSilently()
-    if (status is VersionChecker.UpdateStatus.UpdateAvailable) {
-      val yellow = "\u001B[33m"
-      val reset = "\u001B[0m"
-      val channel = VersionChecker.getChannel()
-      val channelFlag = if (channel != VersionChecker.DEFAULT_CHANNEL) " -c $channel" else ""
-      println("\n${yellow}╔════════════════════════════════════════════════════════╗")
-      println("║  New version available: ${status.newVersion.padEnd(30)} ║")
-      println("║  Run 'ifed upgrade${channelFlag}' to update${" ".repeat(25 - channelFlag.length)} ║")
-      println("╚════════════════════════════════════════════════════════╝${reset}\n")
-    }
-  } catch (_: Exception) {
   }
 }

@@ -57,7 +57,7 @@ _ifed() {
           ;;
         run)
           case "$prev" in
-            -s|--server) _ifed_words "simulation stgn prod"; return ;;
+            -s|--server) _ifed_words "simulation"; return ;;
           esac
           case "$cur" in
             -*) _ifed_words "-s --server --no-cleanup --no-wait --plain --resume -i --input -o --output --help" ;;
@@ -133,7 +133,7 @@ _ifed() {
       ;;
     browse)
       case "$prev" in
-        -s|--server) _ifed_words "stgn prod"; return ;;
+        -s|--server) _ifed_words ""; return ;;
         --describe) _ifed_words "plain kotlin pytorch"; return ;;
       esac
       case "$cur" in
@@ -148,7 +148,7 @@ _ifed() {
       ;;
     agent)
       case "$prev" in
-        -s|--server) _ifed_words "stgn prod"; return ;;
+        -s|--server) _ifed_words ""; return ;;
       esac
       case "$cur" in
         -*) _ifed_words "-s --server --population --debug -v --version --share-log --share-log-key --share-log-level --help" ;;

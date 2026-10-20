@@ -21,8 +21,8 @@ A federated learning task using the IFED Kotlin DSL engine.
 # Run end-to-end in a local simulation
 ./gradlew simulate
 
-# Run against staging
-./gradlew stgn
+# Run against a configured federation
+IFED_SERVER=https://ifed.example.org ./gradlew remote
 ```
 
 Equivalent CLI commands:
@@ -30,8 +30,7 @@ Equivalent CLI commands:
 ```bash
 ifed task play .
 ifed task run . --server simulation
-ifed task run .                      # production (the default)
-ifed task run . --server stgn
+ifed task run . --server https://ifed.example.org
 ```
 
 ## Documentation

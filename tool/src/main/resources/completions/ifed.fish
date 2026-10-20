@@ -47,7 +47,7 @@ complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subco
 complete -c ifed -n "__fish_seen_subcommand_from kotlin pytorch" -F
 
 # task run
-complete -c ifed -n "__fish_seen_subcommand_from run" -s s -l server -d "IFED server" -xa "simulation stgn prod"
+complete -c ifed -n "__fish_seen_subcommand_from run" -s s -l server -d "IFED server" -xa "simulation"
 complete -c ifed -n "__fish_seen_subcommand_from run" -l wait -d "Wait for completion"
 complete -c ifed -n "__fish_seen_subcommand_from run" -l no-cleanup -d "Keep temporary files"
 complete -c ifed -n "__fish_seen_subcommand_from run" -s i -l in -d "Init state file" -F
@@ -59,7 +59,7 @@ complete -c ifed -n "__fish_seen_subcommand_from wait" -l server -d "IFED server
 complete -c ifed -n "__fish_seen_subcommand_from wait" -l out -d "Result file path" -F
 
 # task status
-complete -c ifed -n "__fish_seen_subcommand_from status" -s s -l server -d "IFED server" -xa "stgn prod"
+complete -c ifed -n "__fish_seen_subcommand_from status" -s s -l server -d "IFED server" -xa ""
 
 # task play
 complete -c ifed -n "__fish_seen_subcommand_from play" -f -a '(__ifed_task_dirs)'
@@ -104,7 +104,7 @@ complete -c ifed -n "__fish_seen_subcommand_from browse" -l arch -d "Architectur
 complete -c ifed -n "__fish_seen_subcommand_from browse" -l runtime-version -d "Agent runtime version range"
 complete -c ifed -n "__fish_seen_subcommand_from browse" -l dataset -d "Only agents holding this dataset"
 complete -c ifed -n "__fish_seen_subcommand_from browse" -l describe -d "Also print selected schemas" -xa "plain kotlin pytorch"
-complete -c ifed -n "__fish_seen_subcommand_from browse" -s s -l server -d "IFED server" -xa "stgn prod"
+complete -c ifed -n "__fish_seen_subcommand_from browse" -s s -l server -d "IFED server" -xa ""
 
 # server
 complete -c ifed -n "__fish_seen_subcommand_from server" -s p -l port -d "HTTP port"
@@ -118,7 +118,7 @@ complete -c ifed -n "__fish_seen_subcommand_from agent" -s v -l version -d "Agen
 complete -c ifed -n "__fish_seen_subcommand_from agent" -l share-log -d "Enable log sharing with server"
 complete -c ifed -n "__fish_seen_subcommand_from agent" -l share-log-key -d "API key for log sharing"
 complete -c ifed -n "__fish_seen_subcommand_from agent" -l share-log-level -d "Min log level to share" -xa "TRACE DEBUG INFO WARN ERROR"
-complete -c ifed -n "__fish_seen_subcommand_from agent" -s s -l server -d "IFED server" -xa "stgn prod"
+complete -c ifed -n "__fish_seen_subcommand_from agent" -s s -l server -d "IFED server" -xa ""
 complete -c ifed -n "__fish_seen_subcommand_from agent" -F
 
 # upgrade

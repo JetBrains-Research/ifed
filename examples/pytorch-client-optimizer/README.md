@@ -18,15 +18,15 @@ For a local simulation:
 ./run.sh simulation
 ```
 
-For an existing federation, pass `stgn`, `prod`, or a server URL in place of `local`. Its agents must provide the declared datasets. `IFED_POPULATION` defaults to `/hive`.
+For an existing federation, pass a server URL in place of `local`. Its agents must provide the declared datasets. `IFED_POPULATION` defaults to `/hive`.
 
 
 ## Attach and continue
 
 ```bash
-uv run python iris.py --server stgn --iterations 1 --no-cancel-on-exit
+uv run python iris.py --server https://ifed.example.org --iterations 1 --no-cancel-on-exit
 # Copy the printed task ID, then continue to a total of three successful iterations:
-uv run python iris.py --server stgn --attach-to TASK_ID --iterations 3
+uv run python iris.py --server https://ifed.example.org --attach-to TASK_ID --iterations 3
 ```
 
 `--no-cancel-on-exit` leaves the remote session open, including when waiting is interrupted.
