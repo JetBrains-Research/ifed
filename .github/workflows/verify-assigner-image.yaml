@@ -1,0 +1,58 @@
+name: Verify assigner image
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/verify-assigner-image.yaml'
+      - 'assigner/**'
+      - 'script/release/assigner-inventory.init.gradle'
+      - 'script/release/check_assigner_inventory.py'
+      - 'script/release/collect_assigner_embedded_notices.py'
+      - 'docs/contributing/assigner-redistribution-review.md'
+      - 'docs/contributing/redistribution-review.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build Linux image
+        run: docker build --platform linux/amd64 --file assigner/server/Dockerfile --tag ifed-assigner-review .
+      - name: Inspect image contents
+        run: |
+          docker run --rm --entrypoint sh ifed-assigner-review -c '
+            test -s /app/LICENSE
+            test -s /app/THIRD_PARTY_NOTICES.txt
+            test -s /app/licenses/assigner-license-inventory.json
+            test -s /app/licenses/assigner-embedded-notices.txt
+            test -s /app/licenses/SOURCES.txt
+            test -s /usr/share/doc/tini/copyright
+            test -d /opt/java/openjdk/legal
+          '
+          container=$(docker create ifed-assigner-review)
+          trap 'docker rm -f "$container" >/dev/null' EXIT
+          docker cp "$container:/app" "$RUNNER_TEMP/assigner-app"
+          python3 - "$RUNNER_TEMP/assigner-app" <<'PY'
+          import sys
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          app = Path(sys.argv[1])
+          markers = (b'ifed.jbf.app', b'packages.jetbrains.team')
+          for path in app.rglob('*'):
+              if not path.is_file():
+                  continue
+              if path.suffix == '.jar':
+                  with ZipFile(path) as jar:
+                      contents = ((name, jar.read(name)) for name in jar.namelist() if not name.endswith('/'))
+                      for name, data in contents:
+                          if any(marker in data for marker in markers):
+                              raise SystemExit(f'Hosted marker in {path.name}: {name}')
+              elif any(marker in path.read_bytes() for marker in markers):
+                  raise SystemExit(f'Hosted marker in {path}')
+          PY
