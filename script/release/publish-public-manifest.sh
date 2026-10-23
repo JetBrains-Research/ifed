@@ -4,8 +4,12 @@ set -euo pipefail
 release_tag=$1
 manifest_file=$2
 expected_sha256=$3
-repository=ghcr.io/jetbrains-research/ifed-manifests
-tag_ref="$repository:$release_tag"
+case "$release_tag" in
+  driver-pilot-v*) repository=ghcr.io/jetbrains-research/ifed-driver ;;
+  assigner-pilot-v*) repository=ghcr.io/jetbrains-research/ifed-assigner ;;
+  *) echo "Unsupported pilot release: $release_tag" >&2; exit 1 ;;
+esac
+tag_ref="$repository:manifest-$release_tag"
 artifact_type=application/vnd.ifed.release-manifest.v1+json
 work_dir="${RUNNER_TEMP:?}/public-manifest-$release_tag"
 
@@ -21,7 +25,8 @@ if digest=$(oras resolve "$tag_ref" 2>/dev/null); then
   oras pull "$tag_ref" --output "$work_dir/existing" >/dev/null
   cmp "$manifest_file" "$work_dir/existing/release-manifest.json"
 else
-  (cd "$work_dir/source" && oras push --artifact-type "$artifact_type" --format json \
+  (cd "$work_dir/source" && oras push --artifact-type "$artifact_type" \
+    --annotation org.opencontainers.image.source=https://github.com/JetBrains-Research/ifed --format json \
     "$tag_ref" "release-manifest.json:$artifact_type") > "$work_dir/push.json"
   digest=$(jq -er '.digest' "$work_dir/push.json")
   [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
