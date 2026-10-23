@@ -1,0 +1,58 @@
+name: Publish public pilot manifest
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing driver-pilot-vN or assigner-pilot-vN release
+        required: true
+      manifest_sha256:
+        description: Expected SHA-256 from the original release run
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: public-pilot-manifest-${{ inputs.release_tag }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'JetBrains-Research/ifed' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download and verify existing release manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          EXPECTED_SHA256: ${{ inputs.manifest_sha256 }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^(driver|assigner)-pilot-v[1-9][0-9]*$ ]]
+          [[ "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          gh release download "$RELEASE_TAG" --pattern release-manifest.json --dir "$RUNNER_TEMP/source"
+          asset_digest=$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[] | select(.name == "release-manifest.json") | .digest')
+          [[ "$asset_digest" == "sha256:$EXPECTED_SHA256" ]]
+          source_commit=$(jq -er '.sourceCommit' "$RUNNER_TEMP/source/release-manifest.json")
+          target_commit=$(gh release view "$RELEASE_TAG" --json targetCommitish --jq .targetCommitish)
+          [[ "$source_commit" == "$target_commit" ]]
+          python3 script/release/manifest.py verify "$RUNNER_TEMP/source/release-manifest.json" --sha256 "$EXPECTED_SHA256"
+
+      - uses: oras-project/setup-oras@005458ad77f1c8facd38a094e4af2e69e5607ff4 # v2.0.2
+        with:
+          version: 1.3.5
+
+      - name: Publish and verify public OCI manifest
+        id: public_manifest
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          EXPECTED_SHA256: ${{ inputs.manifest_sha256 }}
+        run: |
+          bash script/release/publish-public-manifest.sh "$RELEASE_TAG" \
+            "$RUNNER_TEMP/source/release-manifest.json" "$EXPECTED_SHA256"
+          echo "Release: $RELEASE_TAG" >> "$GITHUB_STEP_SUMMARY"
