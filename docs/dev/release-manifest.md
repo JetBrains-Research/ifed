@@ -36,12 +36,17 @@ The creator calculates each file's checksum and size from the bytes to be upload
 
 ## Public pilot manifests
 
-Pilot manifests are published as OCI artifacts in `ghcr.io/jetbrains-research/ifed-manifests`. This makes them anonymously readable while the source repository and its GitHub Release assets remain internal. The private GitHub Release asset continues to serve existing deployment consumers.
+Pilot manifests are published as OCI artifacts in the corresponding public service image package. This makes them anonymously readable while the source repository and its GitHub Release assets remain internal. The private GitHub Release asset continues to serve existing deployment consumers.
+
+| Pilot release | Public manifest tag |
+|---|---|
+| `driver-pilot-vN` | `ghcr.io/jetbrains-research/ifed-driver:manifest-driver-pilot-vN` |
+| `assigner-pilot-vN` | `ghcr.io/jetbrains-research/ifed-assigner:manifest-assigner-pilot-vN` |
 
 Install [ORAS](https://oras.land/docs/installation/) and fetch a pilot manifest by release tag:
 
 ```bash
-oras pull ghcr.io/jetbrains-research/ifed-manifests:assigner-pilot-v1 --output ifed-release
+oras pull ghcr.io/jetbrains-research/ifed-assigner:manifest-assigner-pilot-v1 --output ifed-release
 sha256sum ifed-release/release-manifest.json
 ```
 
