@@ -9,6 +9,7 @@ on:
       - 'script/release/check_assigner_inventory.py'
       - 'script/release/collect_assigner_embedded_notices.py'
       - 'script/release/ScanHostedMarkers.java'
+      - 'script/release/verify-assigner-image.sh'
       - 'docs/contributing/assigner-redistribution-review.md'
       - 'docs/contributing/redistribution-review.md'
   workflow_dispatch:
@@ -29,22 +30,4 @@ jobs:
       - name: Build Linux image
         run: docker build --platform linux/amd64 --file assigner/server/Dockerfile --tag ifed-assigner-review .
       - name: Inspect image contents
-        run: |
-          docker run --rm --entrypoint sh ifed-assigner-review -c '
-            test -s /app/LICENSE
-            test -s /app/THIRD_PARTY_NOTICES.txt
-            test -s /app/licenses/assigner-license-inventory.json
-            test -s /app/licenses/assigner-embedded-notices.txt
-            test -s /app/licenses/SOURCES.txt
-            test -s /usr/share/doc/tini/copyright
-            test -d /opt/java/openjdk/legal
-          '
-          container=$(docker create ifed-assigner-review)
-          trap 'docker rm -f "$container" >/dev/null' EXIT
-          docker cp "$container:/app" "$RUNNER_TEMP/assigner-app"
-          app="$RUNNER_TEMP/assigner-app"
-          java script/release/ScanHostedMarkers.java "$app/app.jar"
-          if grep -aREq 'ifed\.jbf\.app|packages\.jetbrains\.team' "$app/LICENSE" "$app/THIRD_PARTY_NOTICES.txt" "$app/licenses"; then
-            echo 'Hosted marker in assigner legal files' >&2
-            exit 1
-          fi
+        run: bash script/release/verify-assigner-image.sh ifed-assigner-review

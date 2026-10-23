@@ -15,3 +15,5 @@ The locally built shaded JAR contains 26 native libraries and 43 `LICENSE`/`NOTI
 | Base image | `eclipse-temurin:21-jre-noble` retains OpenJDK legal files under `/opt/java/openjdk/legal` and Ubuntu package copyright files under `/usr/share/doc`, including `tini`. |
 
 The inventory and extracted notices were checked against a fresh local Gradle build on 2026-10-20. Before public upload, build the final `linux/amd64` image, verify the `/app` notice files and base legal files, scan the image for hosted identifiers or credentials, and record its digest and source commit. This review clears only the assigner image; other artifact types need their own reviews.
+
+The manually dispatched `release-assigner-pilot.yaml` workflow accepts an `assigner-pilot-vN` tag on `main`. It checks the built image's legal files and hosted markers before pushing that same image to GHCR, requires anonymous access to its immutable digest, and then publishes a prerelease manifest containing that digest and source commit. The pilot does not select or update a deployment.
