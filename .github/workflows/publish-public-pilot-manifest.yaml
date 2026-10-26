@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Existing driver-pilot-vN or assigner-pilot-vN release
+        description: Existing driver, assigner, or executor pilot release
         required: true
       manifest_sha256:
         description: Expected SHA-256 from the original release run
@@ -32,7 +32,7 @@ jobs:
           RELEASE_TAG: ${{ inputs.release_tag }}
           EXPECTED_SHA256: ${{ inputs.manifest_sha256 }}
         run: |
-          [[ "$RELEASE_TAG" =~ ^(driver|assigner)-pilot-v[1-9][0-9]*$ ]]
+          [[ "$RELEASE_TAG" =~ ^(driver|assigner|executor)-pilot-v[1-9][0-9]*$ ]]
           [[ "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]]
           gh release download "$RELEASE_TAG" --pattern release-manifest.json --dir "$RUNNER_TEMP/source"
           asset_digest=$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[] | select(.name == "release-manifest.json") | .digest')
