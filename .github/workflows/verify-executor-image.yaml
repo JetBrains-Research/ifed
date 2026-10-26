@@ -1,0 +1,40 @@
+name: Verify executor image
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/verify-executor-image.yaml'
+      - 'executor/**'
+      - 'engine/pytorch/server/**'
+      - 'engine/sandbox/isolation/linux/**'
+      - 'script/native/compile-python-bridge.sh'
+      - 'script/release/executor-inventory.init.gradle'
+      - 'script/release/check_executor_inventory.py'
+      - 'script/release/check_executor_sources.py'
+      - 'script/release/collect_executor_embedded_notices.py'
+      - 'script/release/check_executor_python_inventory.py'
+      - 'script/release/ScanHostedMarkers.java'
+      - 'script/release/verify-executor-image.sh'
+      - 'docs/contributing/executor-redistribution-review.md'
+      - 'docs/contributing/redistribution-review.md'
+      - 'gradle/**'
+      - 'buildSrc/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build Linux image
+        run: docker build --platform linux/amd64 --file executor/server/Dockerfile --tag ifed-executor-review .
+      - name: Inspect image contents
+        run: bash script/release/verify-executor-image.sh ifed-executor-review

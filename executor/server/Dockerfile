@@ -4,6 +4,7 @@ ARG IFED_WHEELS=none
 
 FROM --platform=linux/amd64 alpine:3 AS seccomp-x86-amd64
 RUN apk add --no-cache gcc musl-dev linux-headers
+RUN apk list --installed musl | grep -Eq '^musl-1\.2\.6-r3 '
 COPY engine/sandbox/isolation/linux/src/main/c/seccomp-exec.c /src/seccomp-exec.c
 RUN cc -O2 -static -o /seccomp-exec-x86_64 /src/seccomp-exec.c
 
@@ -99,7 +100,46 @@ COPY --from=seccomp-lock-arm /libseccomp_lock-aarch64.so engine/sandbox/isolatio
 COPY --from=bridge-x86 /libpytorch_bridge-linux-x86_64.so engine/pytorch/server/build/generated-resources/libpytorch_bridge-linux-x86_64.so
 COPY --from=bridge-arm /libpytorch_bridge-linux-aarch64.so engine/pytorch/server/build/generated-resources/libpytorch_bridge-linux-aarch64.so
 RUN --mount=type=cache,id=gradle-executor,target=/root/.gradle,sharing=locked \
-    gradle :executor:server:shadowJar --no-daemon -x compileSeccomp_x86_64 -x compileSeccomp_aarch64 -x compileSeccompLock_x86_64 -x compileSeccompLock_aarch64 -x compileServerBridge_linux_x86_64 -x compileServerBridge_linux_aarch64 -x compileServerBridge_osx_aarch64
+    gradle -I script/release/executor-inventory.init.gradle \
+      :executor:server:writeExecutorRuntimeInventory :executor:server:shadowJar \
+      --no-daemon --no-configuration-cache \
+      -x compileSeccomp_x86_64 -x compileSeccomp_aarch64 \
+      -x compileSeccompLock_x86_64 -x compileSeccompLock_aarch64 \
+      -x compileServerBridge_linux_x86_64 -x compileServerBridge_linux_aarch64 \
+      -x compileServerBridge_osx_aarch64 && \
+    python3 script/release/check_executor_inventory.py && \
+    python3 script/release/collect_executor_embedded_notices.py --check && \
+    python3 script/release/check_executor_sources.py
+
+FROM eclipse-temurin:21-jre-noble AS python-runtime
+ARG IFED_WHEELS
+COPY --from=ghcr.io/astral-sh/uv:0.11.31 /uv /uvx /bin/
+# The lockfile pins the public executor Python environment.
+COPY engine/pytorch/server/src/main/resources/pyproject.toml /tmp/pyproject.toml
+COPY executor/server/executor-python.lock /tmp/uv.lock
+COPY script/release/check_executor_python_inventory.py /tmp/check_executor_python_inventory.py
+COPY executor/server/licenses/executor-python-inventory.json /tmp/executor-python-inventory.json
+# find-links is additive, so the default empty directory falls through to the index.
+COPY --from=wheels /wheels /wheels
+# Provision the reviewed Python 3.13.14 runtime.
+RUN --mount=type=cache,target=/root/.cache/uv,id=uv-cache-executor \
+    export UV_FIND_LINKS=/wheels UV_PROJECT_ENVIRONMENT=/opt/pytorch-venv \
+      UV_PYTHON_INSTALL_DIR=/opt/python && \
+    if [ "$IFED_WHEELS" = none ]; then \
+      uv sync --project /tmp --python 3.13.14 --managed-python --locked; \
+    else \
+      rm /tmp/uv.lock && uv sync --project /tmp --python 3.13.14 --managed-python; \
+    fi && \
+    if [ "$IFED_WHEELS" = none ]; then \
+      /opt/pytorch-venv/bin/python /tmp/check_executor_python_inventory.py \
+        /tmp/executor-python-inventory.json; \
+    else \
+      /opt/pytorch-venv/bin/python /tmp/check_executor_python_inventory.py \
+        /tmp/executor-python-inventory.json --snapshot \
+        > /tmp/executor-python-inventory.json; \
+    fi && \
+    chmod -R a+rX /opt/pytorch-venv /opt/python && \
+    rm /tmp/pyproject.toml /tmp/check_executor_python_inventory.py
 
 FROM eclipse-temurin:21-jre-noble AS runtime
 ENV PORT=8000
@@ -107,24 +147,17 @@ EXPOSE 8000
 RUN apt-get update && apt-get install -y --no-install-recommends \
     tini util-linux iproute2 && \
     rm -rf /var/lib/apt/lists/*
-# uv is not packaged in apt; pull the static binary from the official image.
-COPY --from=ghcr.io/astral-sh/uv:0.11.31 /uv /uvx /bin/
-# Provision the pytorch venv from the engine's pyproject.toml dependencies.
-# The single source of truth is engine/pytorch/server/src/main/resources/pyproject.toml.
-# Adding/upgrading a package = edit that pyproject.toml only.
-COPY engine/pytorch/server/src/main/resources/pyproject.toml /tmp/pyproject.toml
-# find-links is additive, so the default empty directory falls through to the index.
-COPY --from=wheels /wheels /wheels
-# uv provisions the interpreter too, so the minor is pinned rather than inherited.
-RUN --mount=type=cache,target=/root/.cache/uv,id=uv-cache-executor \
-    UV_FIND_LINKS=/wheels UV_PROJECT_ENVIRONMENT=/opt/pytorch-venv \
-    UV_PYTHON_INSTALL_DIR=/opt/python uv sync --project /tmp --managed-python && \
-    chmod -R a+rX /opt/pytorch-venv /opt/python && \
-    rm /tmp/pyproject.toml
+COPY --from=python-runtime /opt/pytorch-venv /opt/pytorch-venv
+COPY --from=python-runtime /opt/python /opt/python
 ENV IFED_PYTORCH_VENV_DIR=/opt/pytorch-venv
 WORKDIR /app
 COPY --from=build /workspace/executor/server/build/libs/*-all.jar /app/app.jar
 COPY executor/server/entrypoint.sh /app/entrypoint.sh
+COPY LICENSE /app/LICENSE
+COPY executor/server/THIRD_PARTY_NOTICES.txt /app/THIRD_PARTY_NOTICES.txt
+COPY executor/server/licenses/ /app/licenses/
+COPY --from=python-runtime /tmp/executor-python-inventory.json /app/licenses/executor-python-inventory.json
+COPY --from=python-runtime /tmp/uv.lock /app/licenses/executor-uv.lock
 RUN chmod +x /app/entrypoint.sh
 ENTRYPOINT [ "/usr/bin/tini", "--", "/app/entrypoint.sh" ]
 CMD ["java", "-jar", "/app/app.jar"]

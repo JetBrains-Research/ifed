@@ -1,0 +1,155 @@
+Upstream sources for executor image license and notice files
+
+Each SHA-256 is for the text file shipped in this image. JAR entry selectors after ! identify extracted files.
+
+EPL-1.0.txt
+  SHA-256: f3d8dc494be2e7ea9cd31ac2fb902e35dce7ff8181b9b30d05861b47c339cb25
+  Source: https://spdx.org/licenses/EPL-1.0.html
+
+animal-sniffer-LICENSE.txt
+  SHA-256: 32d66e2183bf8e7435b702284b960a4803f1df6eb138a02b3fb81f6c6a5e1351
+  Source: https://repo.maven.apache.org/maven2/org/codehaus/mojo/animal-sniffer-annotations/1.26/animal-sniffer-annotations-1.26-sources.jar!/org/codehaus/mojo/animal_sniffer/IgnoreJRERequirement.java
+
+checker-qual-LICENSE.txt
+  SHA-256: e90eaa08dea089df10f2bf7f9dba63a5f6237c01562c4741e2e86773e78582d5
+  Source: https://repo.maven.apache.org/maven2/org/checkerframework/checker-qual/3.49.0/checker-qual-3.49.0-sources.jar!/META-INF/LICENSE.txt
+
+conscrypt-NOTICE.txt
+  SHA-256: 378a858f72823759ec0cff19b32e70b7d355dbf8f5810df484dc5e3d60ea8dbd
+  Source: https://github.com/google/conscrypt/blob/2.5.2/NOTICE
+
+google-api-common-LICENSE.txt
+  SHA-256: 27f5248b7e8a41f2c687adce9b2719cf203e618d6773989640fca5eae037ece1
+  Source: https://github.com/googleapis/api-common-java/blob/ab2a266a80664699976422254b24b8769f91ae40/LICENSE
+
+google-auth-LICENSE.txt
+  SHA-256: b42ab23e81b855c025453a25d1f1eab7387839b0fcbb153921fd858cde4a7c53
+  Source: https://github.com/googleapis/google-auth-library-java/blob/v1.39.1/LICENSE
+
+google-gax-LICENSE.txt
+  SHA-256: f3096c48a05a56e6c4f85ea75d4784fe32954768473eae3c33df6714257fbd4d
+  Source: https://github.com/googleapis/gax-java/blob/7e3518db860090d4130c92bb9d040cd0eb7f644c/LICENSE
+
+hdrhistogram-LICENSE.txt
+  SHA-256: ba550515c77c9e6f8b6a400381eacd3c47569297f8f27884801a95dff5309483
+  Source: https://repo.maven.apache.org/maven2/org/hdrhistogram/HdrHistogram/2.2.2/HdrHistogram-2.2.2-sources.jar!/META-INF/LICENSE.txt
+
+javax-annotation-api-LICENSE.txt
+  SHA-256: a4c80869daf4350b6773bd5e6ee1d0a6cc52b63db3a3d2dc20961b0cdd272a5c
+  Source: https://repo.maven.apache.org/maven2/javax/annotation/javax.annotation-api/1.3.2/javax.annotation-api-1.3.2.jar!/META-INF/LICENSE.txt
+
+latencyutils-LICENSE.txt
+  SHA-256: 50b43424ea5a8855c49f89e4d3a00fd55fb572ecd0c872f4215f63f654983c6c
+  Source: https://github.com/LatencyUtils/LatencyUtils/blob/LatencyUtils-2.0.3/LICENSE
+
+logback-LICENSE.txt
+  SHA-256: 39a40e634ad63b550cc3e9e20d5a8dd740bed89f22650150b55fc298b9be736e
+  Source: https://github.com/qos-ch/logback/blob/v_1.5.26/LICENSE.txt
+
+netty-NOTICE.txt
+  SHA-256: 64e368e79be71463922ebb102b33088667cf975edeed8df7f68efe9f89835ca1
+  Source: https://github.com/netty/netty/blob/netty-4.1.130.Final/NOTICE.txt
+
+nexus-sdk-LICENSE.txt
+  SHA-256: a05c524de7daaa9d7f2eb5c3944009e85cbb7b382b3f282427ba96d8d17611da
+  Source: https://github.com/nexus-rpc/sdk-java/blob/v0.4.0-alpha/LICENSE
+
+protobuf-LICENSE.txt
+  SHA-256: 6e5e117324afd944dcf67f36cf329843bc1a92229a8cd9bb573d7a83130fea7d
+  Source: https://github.com/protocolbuffers/protobuf/blob/v29.4/LICENSE
+
+re2j-LICENSE.txt
+  SHA-256: 26a6133577cc8e48d7c002ac4d4a554786e7c0e1732e10f2db205e5e494c411b
+  Source: https://github.com/google/re2j/blob/re2j-1.8/LICENSE
+
+slf4j-LICENSE.txt
+  SHA-256: 6fbe2eaf44b193b8a40eed9208f52848572224ad8d7672dd09418aa174847e73
+  Source: https://github.com/qos-ch/slf4j/blob/v_2.0.17/LICENSE.txt
+
+tally-LICENSE.txt
+  SHA-256: 4c337795490383b8a7f6e01eeac598bfa9f7ad86e61e6092f1d1aca859e4c29f
+  Source: https://github.com/uber-java/tally/blob/v0.13.0/LICENSE.md
+
+threetenbp-LICENSE.txt
+  SHA-256: d1bc53b493a3ab387b42717ed5c4b1976a5048996f81154278100bff86d39331
+  Source: https://github.com/ThreeTen/threetenbp/blob/v1.7.0/LICENSE.txt
+
+musl-COPYRIGHT.txt
+  SHA-256: b870108ec5e7790e9f9919064f1b9421d62d5f9b0e6c230c6adf7ea2da62e97b
+  Source: https://github.com/ifduyue/musl/blob/v1.2.6/COPYRIGHT
+
+cpython-LICENSE.txt
+  SHA-256: 78b12c3a81360b357002334f0e70ea0e92eebf7a9b358805c03c48484945f3bb
+  Source: https://github.com/python/cpython/blob/v3.13.14/LICENSE
+
+python-build-standalone/LICENSE.bdb.txt
+  SHA-256: 3bdff06e69991c94664f2ef5c5f8096f60b7dbec071756ea6cc26b445e06ec5b
+  Source: https://github.com/astral-sh/python-build-standalone/blob/20260718/LICENSE.bdb.txt
+
+python-build-standalone/LICENSE.bzip2.txt
+  SHA-256: 1f38bbc7caacafd65169276d759c0d88c991b753b643ce35d0e45ea1971dd441
+  Source: https://github.com/astral-sh/python-build-standalone/blob/20260718/LICENSE.bzip2.txt
+
+python-build-standalone/LICENSE.cpython.txt
+  SHA-256: 86e61415828a8b5b06ec8d024e6f086ce155a8b85fd0c419c0ba4dc004e74fdd
+  Source: https://github.com/astral-sh/python-build-standalone/blob/20260718/LICENSE.cpython.txt
+
+python-build-standalone/LICENSE.expat.txt
+  SHA-256: 122f2c27000472a201d337b9b31f7eb2b52d091b02857061a8880371612d9534
+  Source: https://github.com/astral-sh/python-build-standalone/blob/20260718/LICENSE.expat.txt
+
+python-build-standalone/LICENSE.libX11.txt
+  SHA-256: 2daec087a88e7c9b8082557cdeebad5bbb8155a4137472f0b22e269cd99d0c1e
+  Source: https://github.com/astral-sh/python-build-standalone/blob/20260718/LICENSE.libX11.txt
+
+python-build-standalone/LICENSE.libXau.txt
+  SHA-256: 56abe29bb1d9806a9e04fa9f80fed2c0f18027594df3f098148d814aef6bddfa
+  Source: https://github.com/astral-sh/python-build-standalone/blob/20260718/LICENSE.libXau.txt
+
+python-build-standalone/LICENSE.libedit.txt
+  SHA-256: 29cea33c32bbc9785142386377915612a2fa786482c46843383384aded2e09b1
+  Source: https://github.com/astral-sh/python-build-standalone/blob/20260718/LICENSE.libedit.txt
+
+python-build-standalone/LICENSE.libffi.txt
+  SHA-256: deaf3a42effb551a5b140fa9afefed183a27f1341c6d1bf430d106a5e6931fc0
+  Source: https://github.com/astral-sh/python-build-standalone/blob/20260718/LICENSE.libffi.txt
+
+python-build-standalone/LICENSE.liblzma.txt
+  SHA-256: 9a4062de0a2c388a98cf35a35d348b62fa97c838a71c3c28ee1a2d7d0a565b02
+  Source: https://github.com/astral-sh/python-build-standalone/blob/20260718/LICENSE.liblzma.txt
+
+python-build-standalone/LICENSE.libuuid.txt
+  SHA-256: 122ee1f7e258f2c3c0e538a75c037684f420454bf3850ddc74ce750bbf5fe86b
+  Source: https://github.com/astral-sh/python-build-standalone/blob/20260718/LICENSE.libuuid.txt
+
+python-build-standalone/LICENSE.libxcb.txt
+  SHA-256: c5ffbfeaa501071ceeb97b7de2c0d703fdaa35de01c0fb6cbac1c28453a3e9fd
+  Source: https://github.com/astral-sh/python-build-standalone/blob/20260718/LICENSE.libxcb.txt
+
+python-build-standalone/LICENSE.mpdecimal.txt
+  SHA-256: 669512af7219f58be03a398766d7c9da11a3b3df9d3f05cb74c5ceca25c8da3b
+  Source: https://github.com/astral-sh/python-build-standalone/blob/20260718/LICENSE.mpdecimal.txt
+
+python-build-standalone/LICENSE.ncurses.txt
+  SHA-256: 87a4c4442337b8968ef956031c406b74f9cb7149b7ba87311bdaba534816201c
+  Source: https://github.com/astral-sh/python-build-standalone/blob/20260718/LICENSE.ncurses.txt
+
+python-build-standalone/LICENSE.openssl-3.txt
+  SHA-256: 7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a
+  Source: https://github.com/astral-sh/python-build-standalone/blob/20260718/LICENSE.openssl-3.txt
+
+python-build-standalone/LICENSE.sqlite.txt
+  SHA-256: 38bef3d28b24f145ea293bd3b6eb4b20396982abc8303128fb493986ea5bc719
+  Source: https://github.com/astral-sh/python-build-standalone/blob/20260718/LICENSE.sqlite.txt
+
+python-build-standalone/LICENSE.tcl.txt
+  SHA-256: c0a69a2bfd757361ec7e6143973b103c90409316b49e9c88db26ad6388e79f16
+  Source: https://github.com/astral-sh/python-build-standalone/blob/20260718/LICENSE.tcl.txt
+
+python-build-standalone/LICENSE.tix.txt
+  SHA-256: 3ac5cdd0bef6c43ce34c6a7ced452081d9e5a0bf94082b9f9147d23ec9e214f5
+  Source: https://github.com/astral-sh/python-build-standalone/blob/20260718/LICENSE.tix.txt
+
+python-build-standalone/LICENSE.zlib.txt
+  SHA-256: 818922b2620f12801a12bf78e399644a30990e66824abd8ca8ec24d451d6f92c
+  Source: https://github.com/astral-sh/python-build-standalone/blob/20260718/LICENSE.zlib.txt
