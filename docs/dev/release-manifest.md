@@ -42,6 +42,7 @@ Pilot manifests are published as OCI artifacts in the corresponding public servi
 |---|---|
 | `driver-pilot-vN` | `ghcr.io/jetbrains-research/ifed-driver:manifest-driver-pilot-vN` |
 | `assigner-pilot-vN` | `ghcr.io/jetbrains-research/ifed-assigner:manifest-assigner-pilot-vN` |
+| `executor-pilot-vN` | `ghcr.io/jetbrains-research/ifed-executor:manifest-executor-pilot-vN` |
 
 Install [ORAS](https://oras.land/docs/installation/) and fetch a pilot manifest by release tag:
 
@@ -50,7 +51,11 @@ oras pull ghcr.io/jetbrains-research/ifed-assigner:manifest-assigner-pilot-v1 --
 sha256sum ifed-release/release-manifest.json
 ```
 
+For the executor pilot, use `ghcr.io/jetbrains-research/ifed-executor:manifest-executor-pilot-v1` with the same commands after its release run succeeds.
+
 Compare the file SHA-256 with the value recorded for that release. Pin the OCI artifact by the digest returned by `oras resolve` when automating downloads. The pilot workflows publish and anonymously pull the OCI artifact before creating the GitHub Release; `publish-public-pilot-manifest.yaml` backfills existing pilot releases after verifying their original asset checksum and source commit.
+
+The executor pilot uses `prepare-executor-pilot-image.yaml` to build, inspect, and push one Linux x86_64 image with a unique build tag. Its run summary records the immutable digest. `release-executor-pilot.yaml` takes that digest, verifies the same image without rebuilding, requires anonymous access, and then publishes the manifest and prerelease. If the first push creates a private GHCR package, make the package public before dispatching the release workflow with the recorded digest.
 
 The format allows the release workflow to add CLI, wheel, Maven, native bridge, and service image entries as those public publication jobs become available. The publication workflow and complete artifact set are tracked in [#430](https://github.com/JetBrains-Research/ifed/issues/430); the private consumer is tracked in [#454](https://github.com/JetBrains-Research/ifed/issues/454).
 
