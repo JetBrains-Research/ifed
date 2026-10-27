@@ -1,4 +1,6 @@
 requiredAntiAffinity: false
+agentConfig:
+  existingConfigMap: ""
 image:
   repository: europe-west4-docker.pkg.dev/jetbrains-fed-compute/ifed/agent-hive
   tag: ""
