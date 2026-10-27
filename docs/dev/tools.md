@@ -14,21 +14,15 @@ Build:
 ./gradlew :agent:hive:shadowJar
 ```
 
-Prepare (downloads agent native deps):
-
-```bash
-java -jar ./agent/hive/build/libs/agent-hive-shadowJar-1.0.0-all.jar prepare 0.0.14 agent-bin
-```
-
 Start:
 
 ```bash
-export POPULATION_BASE_DIR="/path/to/populations"
 export IFED_SERVER_ENDPOINT="http://localhost:1234"
-java -jar ./agent/hive/build/libs/agent-hive-shadowJar-1.0.0-all.jar start agent-bin
+export IFED_HIVE_CONFIG="/path/to/agents.yaml"
+java -jar ./agent/hive/build/libs/agent-hive-*-all.jar start
 ```
 
-The hive reads a YAML simulation file (default [`agent/hive/src/main/resources/simulation.yaml`](../../agent/hive/src/main/resources/simulation.yaml)) and spawns one agent per spec.
+`IFED_HIVE_CONFIG` selects a YAML file of agent specifications. Without it, the hive uses the bundled [public demo config](../../agent/hive/src/main/resources/simulation.yaml). The Agent SDK resolves and downloads the matching PyTorch bridge from the server during startup; the archive is cached and checked against the checksum returned by the server.
 
 ## See also
 

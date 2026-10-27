@@ -5,15 +5,16 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
+import kotlin.io.path.writeText
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/**
- * Guards the packaged /simulation.yaml shard layout. The deployed hive is the only
- * consumer of this resource; docker-compose pins it to shard 0. Parsing stays at the
- * [AgentYamlSpec] level so no dataset (huggingface/gs://) is resolved.
- */
 class SimulationConfigTest {
+  @TempDir
+  lateinit var directory: Path
+
   private fun packagedSpecs(): List<AgentYamlSpec> {
     val stream = AgentHiveControl::class.java.getResourceAsStream("/simulation.yaml")!!
     val parser = ObjectMapper(YAMLFactory())
@@ -42,20 +43,35 @@ class SimulationConfigTest {
   }
 
   @Test
-  fun `trigger fleet stays off shard 0`() {
-    val triggers = packagedSpecs().filter { it.population == "/hive/trigger" }
-    assertTrue(triggers.isNotEmpty(), "expected /hive/trigger entries")
-    triggers.forEach {
-      val shards = it.shard ?: emptyList()
-      assertTrue(0 !in shards, "trigger entry must not run on shard 0, got $shards")
-      assertTrue(shards.isNotEmpty(), "trigger entry must be shard-pinned")
-    }
+  fun `packaged config contains only public demo agents`() {
+    assertEquals(setOf("/hive/bees", "/hive/wasps"), packagedSpecs().map { it.population }.toSet())
   }
 
   @Test
   fun `shard 0 serves exactly the two hive demo agents`() {
-    // Mirrors what docker-compose runs (IFED_SHARD_INDEX=0): bees+wasps, no triggers.
     val populations = populationsOnShard(packagedSpecs(), shardIndex = 0).toSet()
     assertEquals(setOf("/hive/bees", "/hive/wasps"), populations)
+  }
+
+  @Test
+  fun `external config provides an isolated shard population`() {
+    val path = directory.resolve("agents.yaml")
+    path.writeText(
+      """
+      - version: "1.0.0"
+        population: /hive/pilot
+        shard: [4]
+        datasets:
+          - name: Counts
+            schema: { count: int32 }
+            values: [{ count: 11 }]
+      """.trimIndent()
+    )
+
+    val control = AgentHiveControl()
+    val agents = control.loadConfigs(path, shardIndex = 4)
+    assertEquals(1, agents.size)
+    assertEquals("/hive/pilot", agents.single().population)
+    assertEquals(emptyList<HiveAgentConfig>(), control.loadConfigs(path, shardIndex = 0))
   }
 }

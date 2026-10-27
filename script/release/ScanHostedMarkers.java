@@ -15,7 +15,8 @@ class ScanHostedMarkers {
                 try (var input = archive.getInputStream(entry)) {
                     content = new String(input.readAllBytes(), StandardCharsets.ISO_8859_1);
                 }
-                if (content.contains("ifed.jbf.app") || content.contains("packages.jetbrains.team")) {
+                if (content.contains("ifed.jbf.app") || content.contains("packages.jetbrains.team")
+                        || content.contains("gs://ifed-stgn-") || content.contains("gs://ifed-prod-")) {
                     throw new IllegalStateException("Hosted marker in " + entry.getName());
                 }
             }
