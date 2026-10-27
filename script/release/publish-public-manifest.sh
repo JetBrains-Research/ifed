@@ -8,6 +8,7 @@ case "$release_tag" in
   driver-pilot-v*) repository=ghcr.io/jetbrains-research/ifed-driver ;;
   assigner-pilot-v*) repository=ghcr.io/jetbrains-research/ifed-assigner ;;
   executor-pilot-v*) repository=ghcr.io/jetbrains-research/ifed-executor ;;
+  agent-hive-pilot-v*) repository=ghcr.io/jetbrains-research/ifed-agent-hive ;;
   *) echo "Unsupported pilot release: $release_tag" >&2; exit 1 ;;
 esac
 tag_ref="$repository:manifest-$release_tag"

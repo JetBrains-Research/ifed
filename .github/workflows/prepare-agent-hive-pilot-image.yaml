@@ -1,0 +1,101 @@
+name: Prepare agent-hive pilot image
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Agent-hive pilot release tag (agent-hive-pilot-vN)
+        required: true
+      source_commit:
+        description: Full source commit SHA reachable from main
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: agent-hive-pilot-${{ inputs.release_tag }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.repository == 'JetBrains-Research/ifed' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Check out pinned release source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_commit }}
+          fetch-depth: 0
+
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Validate pilot source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^agent-hive-pilot-v[1-9][0-9]*$ ]]
+          [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$SOURCE_COMMIT" ]]
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$SOURCE_COMMIT" FETCH_HEAD
+          test -s .github/workflows/release-agent-hive-pilot.yaml
+          test -s agent/hive/THIRD_PARTY_NOTICES.txt
+          if git show-ref --verify --quiet "refs/tags/$RELEASE_TAG"; then
+            echo "Release tag already exists: $RELEASE_TAG" >&2
+            exit 1
+          fi
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists: $RELEASE_TAG" >&2
+            exit 1
+          fi
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ github.token }}
+
+      - name: Build and verify reviewed image
+        id: image
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+          IMAGE: ghcr.io/jetbrains-research/ifed-agent-hive
+        run: |
+          tag="$IMAGE:build-$SOURCE_COMMIT-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker buildx build --platform linux/amd64 --load \
+            --build-arg IFED_BRIDGE=none \
+            --label "org.opencontainers.image.revision=$SOURCE_COMMIT" \
+            --label "org.opencontainers.image.source=https://github.com/JetBrains-Research/ifed" \
+            --tag "$tag" --file agent/hive/Dockerfile .
+          bash script/release/verify-agent-hive-image.sh "$tag"
+          [[ "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$tag")" == "$SOURCE_COMMIT" ]]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Push image and record immutable digest
+        env:
+          IMAGE_TAG: ${{ steps.image.outputs.tag }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+        run: |
+          docker push "$IMAGE_TAG" | tee "$RUNNER_TEMP/agent-hive-push.log"
+          digest=$(sed -nE 's/^.*digest: (sha256:[0-9a-f]{64}).*/\1/p' "$RUNNER_TEMP/agent-hive-push.log" | tail -n 1)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          {
+            echo "Agent-hive pilot image prepared: $RELEASE_TAG"
+            echo "Source commit: $SOURCE_COMMIT"
+            echo "Image: ${IMAGE_TAG%%:*}@$digest"
+            echo "Finalize this exact digest after anonymous GHCR access is enabled."
+          } >> "$GITHUB_STEP_SUMMARY"
