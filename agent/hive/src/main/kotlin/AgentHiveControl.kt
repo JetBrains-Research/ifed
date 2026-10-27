@@ -259,12 +259,10 @@ class AgentHiveControl {
     storageOverride: ArtifactStorageSpec? = null,
     accessToken: String? = null,
     shardIndex: Int? = null,
+    configPath: Path? = null,
   ) =
     withContext(Dispatchers.IO) {
-      val resourceStream = AgentHiveControl::class.java.getResourceAsStream("/simulation.yaml")
-        ?: error("simulation.yaml not found in resources")
-
-      val agentConfigs = resourceStream.use { parseAgents(it, shardIndex = shardIndex) }
+      val agentConfigs = loadConfigs(configPath, shardIndex)
       agentConfigs.mapIndexed { index, config ->
         // population is "/"-prefixed (server format); strip it so it nests under tmpDir, not the filesystem root
         val cacheDir = tmpDir
@@ -274,6 +272,16 @@ class AgentHiveControl {
         createAgentRuntime(config, serverEndpoint, cacheDir, storageOverride, accessToken = accessToken)
       }
     }.toList()
+
+  internal fun loadConfigs(configPath: Path?, shardIndex: Int?): List<HiveAgentConfig> {
+    if (configPath != null) {
+      val absolutePath = configPath.toAbsolutePath()
+      return Files.newInputStream(absolutePath).use { parseAgents(it, absolutePath.parent, shardIndex) }
+    }
+    val resourceStream = AgentHiveControl::class.java.getResourceAsStream("/simulation.yaml")
+      ?: error("simulation.yaml not found in resources")
+    return resourceStream.use { parseAgents(it, shardIndex = shardIndex) }
+  }
 
   suspend fun prepareRuntimes(
     serverEndpoint: String,

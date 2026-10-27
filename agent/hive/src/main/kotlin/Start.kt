@@ -56,6 +56,7 @@ class Start : Subcommand("start", "Start agents") {
         storageOverride = parseStorageFromEnv(),
         accessToken = System.getenv("IFED_ACCESS_TOKEN"),
         shardIndex = shardIndex,
+        configPath = System.getenv("IFED_HIVE_CONFIG")?.takeIf { it.isNotBlank() }?.let(Path::of),
       )
     }.take(agentLimit)
 
