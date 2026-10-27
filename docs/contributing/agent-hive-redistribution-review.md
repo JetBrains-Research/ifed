@@ -38,6 +38,11 @@ docker build --platform linux/amd64 -f agent/hive/Dockerfile -t ifed-agent-hive-
 bash script/release/verify-agent-hive-image.sh ifed-agent-hive-review
 ```
 
-Before a public upload, record the image digest and source commit, verify
-anonymous access by immutable digest, and publish a checked release manifest.
-That is a separate step of [#430](https://github.com/JetBrains-Research/ifed/issues/430).
+For a public pilot, dispatch `Prepare agent-hive pilot image` on main with a
+unique `agent-hive-pilot-vN` tag and the full main source commit. It builds and
+verifies the image, pushes a temporary GHCR tag, and records its immutable
+digest without creating a release. Make the new `ifed-agent-hive` GHCR package
+public if GitHub created it privately. Then dispatch `Release agent-hive pilot`
+with that tag, source commit, and digest. It requires an anonymous pull of the
+exact image, verifies the image again, and publishes a checked public manifest
+and a prerelease. Neither workflow deploys the image.
