@@ -5,6 +5,9 @@
 {{- else if not .Values.image.tag }}
 {{ fail "image.tag or image.digest is required" }}
 {{- end }}
+{{- if and .Values.agentConfig.existingConfigMap (hasKey (.Values.env | default dict) "IFED_HIVE_CONFIG") }}
+{{ fail "Set agentConfig.existingConfigMap without env.IFED_HIVE_CONFIG; the chart sets it" }}
+{{- end }}
 apiVersion: apps/v1
 kind: {{ if .Values.sharded }}StatefulSet{{ else }}Deployment{{ end }}
 metadata:
@@ -48,6 +51,15 @@ spec:
                     app: agent-hive
                 topologyKey: kubernetes.io/hostname
           {{- end }}
+      {{- if .Values.agentConfig.existingConfigMap }}
+      volumes:
+        - name: agent-config
+          configMap:
+            name: {{ .Values.agentConfig.existingConfigMap | quote }}
+            items:
+              - key: agents.yaml
+                path: agents.yaml
+      {{- end }}
       containers:
         - name: agent-hive
           image: "{{ .Values.image.repository }}{{ if .Values.image.digest }}@sha256:{{ .Values.image.digest }}{{ else }}:{{ .Values.image.tag }}{{ end }}"
@@ -78,6 +90,16 @@ spec:
             - name: IFED_TELEMETRY_PORT
               value: "8000"
             {{- end }}
+            {{- if .Values.agentConfig.existingConfigMap }}
+            - name: IFED_HIVE_CONFIG
+              value: /etc/ifed/agents.yaml
+            {{- end }}
+          {{- if .Values.agentConfig.existingConfigMap }}
+          volumeMounts:
+            - name: agent-config
+              mountPath: /etc/ifed
+              readOnly: true
+          {{- end }}
           resources:
             {{ toYaml .Values.resources | nindent 12 }}
           # Readiness gate: only Ready once every agent reports its engines

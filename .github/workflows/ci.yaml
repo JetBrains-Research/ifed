@@ -125,7 +125,9 @@ jobs:
         uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310  # v5.0.1
 
       - name: Helm image reference self-test
-        run: bash script/ci/test-helm-image-references.sh
+        run: |
+          bash script/ci/test-helm-image-references.sh
+          bash script/ci/test-agent-hive-configmap.sh
 
       - name: Release manifest self-test
         run: python3 -m unittest discover -s script/release -p 'test_manifest.py'
