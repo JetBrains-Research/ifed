@@ -1,0 +1,37 @@
+name: Verify agent-hive image
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/verify-agent-hive-image.yaml'
+      - 'agent/**'
+      - 'engine/pytorch/agent/**'
+      - 'engine/sandbox/isolation/linux/**'
+      - 'script/release/agent-hive-inventory.init.gradle'
+      - 'script/release/check_agent_hive_inventory.py'
+      - 'script/release/check_agent_hive_sources.py'
+      - 'script/release/collect_agent_hive_embedded_notices.py'
+      - 'script/release/ScanHostedMarkers.java'
+      - 'script/release/verify-agent-hive-image.sh'
+      - 'docs/contributing/agent-hive-redistribution-review.md'
+      - 'gradle/**'
+      - 'buildSrc/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build Linux image
+        run: docker build --platform linux/amd64 --file agent/hive/Dockerfile --tag ifed-agent-hive-review .
+      - name: Inspect image contents
+        run: bash script/release/verify-agent-hive-image.sh ifed-agent-hive-review

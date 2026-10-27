@@ -1,0 +1,60 @@
+Third-party notices for the IFED agent-hive Linux amd64 image
+
+IFED is licensed under Apache-2.0. Its license is at /app/LICENSE.
+
+The resolved JVM runtime coordinates and license evidence are at
+/app/licenses/agent-hive-license-inventory.json. License and notice texts
+extracted from input JARs before shading are at
+/app/licenses/agent-hive-embedded-notices.txt. Additional upstream terms,
+copyrights, and notices are in /app/licenses/. Their exact source URLs and
+SHA-256 values are recorded in /app/licenses/SOURCES.txt.
+
+Logback classic and core 1.5.26 are distributed under EPL-1.0. The license is
+/app/licenses/EPL-1.0.txt; their exact covered source is available at:
+  https://repo.maven.apache.org/maven2/ch/qos/logback/logback-classic/1.5.26/logback-classic-1.5.26-sources.jar
+  https://repo.maven.apache.org/maven2/ch/qos/logback/logback-core/1.5.26/logback-core-1.5.26-sources.jar
+
+The following components are distributed under CDDL. Their corresponding
+source JARs, including the original copyright and license headers, are
+available without authentication at these exact-version locations:
+  javax.annotation-api 1.3.2 (CDDL 1.0, as bundled in its binary JAR):
+    https://repo.maven.apache.org/maven2/javax/annotation/javax.annotation-api/1.3.2/javax.annotation-api-1.3.2-sources.jar
+  jersey-json 1.22.0 (CDDL 1.1):
+    https://repo.maven.apache.org/maven2/com/github/pjfanning/jersey-json/1.22.0/jersey-json-1.22.0-sources.jar
+  jersey-guice 1.19.4 (CDDL 1.1):
+    https://repo.maven.apache.org/maven2/com/sun/jersey/contribs/jersey-guice/1.19.4/jersey-guice-1.19.4-sources.jar
+  jaxb-impl 2.2.3-1 (CDDL 1.1):
+    https://repo.maven.apache.org/maven2/com/sun/xml/bind/jaxb-impl/2.2.3-1/jaxb-impl-2.2.3-1-sources.jar
+  jaxb-api 2.2.12 (CDDL 1.1):
+    https://repo.maven.apache.org/maven2/javax/xml/bind/jaxb-api/2.2.12/jaxb-api-2.2.12-sources.jar
+  jsp-api 2.1 (CDDL 1.0):
+    https://repo.maven.apache.org/maven2/javax/servlet/jsp/jsp-api/2.1/jsp-api-2.1-sources.jar
+The CDDL 1.0 and 1.1 texts are at /app/licenses/CDDL-1.0.txt and
+/app/licenses/CDDL-1.1.txt. javax.annotation-api also includes its upstream
+dual-license text at /app/licenses/javax-annotation-api-LICENSE.txt.
+
+JNA 5.18.1, JNA Platform 5.18.1, and jffi 1.3.12 are distributed under their
+Apache-2.0 options. JNA's bundled libffi copyright and permission notice is
+at /app/licenses/jna-libffi-LICENSE.txt. The input JAR's dual-license statement
+is preserved in the embedded notice file.
+
+ASM 9.2 is distributed under BSD-3-Clause; its license text is at
+/app/licenses/asm-LICENSE.txt. Netty 4.1.100.Final and 4.1.130.Final notices
+are at /app/licenses/netty-4.1.100-NOTICE.txt and
+/app/licenses/netty-NOTICE.txt. The upstream terms for zstd-jni, OSHI,
+JSch, JLine, jnr-x86asm, SLF4J reload4j, and Bouncy Castle are also shipped
+as individual files in /app/licenses/. The bundled zstd and Snappy native
+code is covered by /app/licenses/zstd-LICENSE.txt and
+/app/licenses/snappy-COPYING.txt. Other separately retained upstream
+texts cover Protobuf, Google libraries, RE2/J, SLF4J, Checker Qual, Animal
+Sniffer, HdrHistogram, LatencyUtils, Tally, Nexus SDK, ThreeTenBP, and
+Conscrypt.
+
+The static seccomp-exec helper built from IFED source contains musl 1.2.6.
+Its copyright and license text is at /app/licenses/musl-COPYRIGHT.txt. The
+seccomp-lock helper and any agent bridge built in this image are IFED source.
+The agent's fetched runtime bridge archive is a separate artifact.
+
+The Eclipse Temurin base retains OpenJDK legal files under
+/opt/java/openjdk/legal and Ubuntu package copyright files under
+/usr/share/doc, including tini, iproute2, and util-linux.

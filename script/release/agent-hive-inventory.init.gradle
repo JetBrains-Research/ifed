@@ -1,0 +1,22 @@
+gradle.afterProject { project, state ->
+    if (project.path != ':agent:hive') return
+    project.tasks.register('writeAgentHiveRuntimeInventory') {
+        def outputFile = project.layout.buildDirectory.file('reports/agent-hive-third-party-runtime.txt')
+        def artifactFile = project.layout.buildDirectory.file('reports/agent-hive-third-party-artifacts.tsv')
+        outputs.files(outputFile, artifactFile)
+        doLast {
+            def artifacts = project.configurations.runtimeClasspath.incoming.artifactView {
+                componentFilter { it instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+            }.artifacts.artifacts
+            def entries = artifacts.collect { artifact ->
+                def id = artifact.id.componentIdentifier
+                ["${id.group}:${id.module}:${id.version}", artifact.file.absolutePath]
+            }.sort { a, b -> (a[0] + '\t' + a[1]) <=> (b[0] + '\t' + b[1]) }
+            def coordinates = entries.collect { it[0] }.unique()
+            def output = outputFile.get().asFile
+            output.parentFile.mkdirs()
+            output.text = coordinates.join('\n') + '\n'
+            artifactFile.get().asFile.text = entries.collect { it.join('\t') }.join('\n') + '\n'
+        }
+    }
+}

@@ -73,7 +73,7 @@ RUN printf '%s  /tmp/bridge.tar.gz\n' "$(cat /tmp/bridge.sha256)" | sha256sum -c
 FROM bridge-${IFED_BRIDGE} AS bridge
 
 FROM eclipse-temurin:17-jdk-noble AS build
-RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ python3-pip curl ca-certificates git && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ make python3-pip curl ca-certificates git unzip && rm -rf /var/lib/apt/lists/*
 # Rust toolchain — the tokenizers FFI staticlib is built via cargo during the cmake build.
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.91.1
 ENV PATH="/root/.cargo/bin:${PATH}"
@@ -102,7 +102,14 @@ RUN --mount=type=cache,id=gradle-agent-hive,target=/root/.gradle,sharing=locked 
       export IFED_PREBUILT_NATIVE_DIR=/opt/prebuilt-bridge/native \
         IFED_PREBUILT_NATIVE_VERSION_FILE=/opt/prebuilt-bridge/bridge-version.txt; \
     fi; \
-    ./gradlew :agent:hive:shadowJar --no-daemon -x compileSeccomp_x86_64 -x compileSeccomp_aarch64 -x compileSeccompLock_x86_64 -x compileSeccompLock_aarch64
+    ./gradlew -I script/release/agent-hive-inventory.init.gradle \
+      :agent:hive:writeAgentHiveRuntimeInventory :agent:hive:shadowJar \
+      --no-daemon --no-configuration-cache \
+      -x compileSeccomp_x86_64 -x compileSeccomp_aarch64 \
+      -x compileSeccompLock_x86_64 -x compileSeccompLock_aarch64 && \
+    python3 script/release/check_agent_hive_inventory.py && \
+    python3 script/release/collect_agent_hive_embedded_notices.py --check && \
+    python3 script/release/check_agent_hive_sources.py
 
 FROM eclipse-temurin:21-jre-noble AS runtime
 WORKDIR /app
@@ -112,6 +119,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY --from=build /workspace/agent/hive/build/libs/*-all.jar /app/app.jar
 COPY agent/hive/entrypoint.sh /app/entrypoint.sh
+COPY LICENSE /app/LICENSE
+COPY agent/hive/THIRD_PARTY_NOTICES.txt /app/THIRD_PARTY_NOTICES.txt
+COPY agent/hive/licenses/ /app/licenses/
 RUN chmod +x /app/entrypoint.sh
 
 ENTRYPOINT [ "/usr/bin/tini", "--", "/app/entrypoint.sh" ]
