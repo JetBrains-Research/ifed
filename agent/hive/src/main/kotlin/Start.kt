@@ -2,6 +2,9 @@ package org.jetbrains.ifed.agent.hive
 
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.agent.api.AgentApi
 import org.jetbrains.ifed.artifactStorage.factory.parseStorageFromEnv
@@ -56,8 +59,6 @@ class Start : Subcommand("start", "Start agents") {
       )
     }.take(agentLimit)
 
-    publishReadiness(agents)
-
     Runtime.getRuntime().addShutdownHook(Thread {
       log.info("Shutting down agent hive")
       READY_MARKER.deleteIfExists()
@@ -66,31 +67,37 @@ class Start : Subcommand("start", "Start agents") {
 
     runBlocking {
       manager.runAll(agents)
-      manager.wait()
+      val readiness = launch { awaitReadiness(agents) }
+      try {
+        manager.wait()
+      } finally {
+        readiness.cancelAndJoin()
+        READY_MARKER.deleteIfExists()
+      }
     }
   }
 
-  /**
-   * Touch [READY_MARKER] iff every agent reports both Kotlin and PyTorch engines
-   * available. Kubernetes mounts the marker via the readiness probe, so a hive
-   * pod with a missing libtorch bridge (or any other engine-init failure)
-   * stays NotReady and a rolling deploy won't promote it over a healthy pod.
-   */
-  private fun publishReadiness(agents: List<AgentApi>) {
+  internal suspend fun awaitReadiness(agents: List<AgentApi>, marker: Path = READY_MARKER, pollMillis: Long = 1000) {
+    require(pollMillis > 0)
     if (agents.isEmpty()) {
       log.warn("No agents created — leaving readiness marker absent")
       return
     }
     val required = setOf(ExecutionEngineType.KOTLIN, ExecutionEngineType.PYTORCH)
-    val notReady = agents.withIndex().mapNotNull { (i, a) ->
-      val missing = required - a.status().engines
-      if (missing.isNotEmpty()) "agent[$i] missing=${missing.joinToString(",")}" else null
+    var previousMissing: List<String>? = null
+    while (true) {
+      val notReady = agents.withIndex().mapNotNull { (i, a) ->
+        val missing = required - a.status().engines
+        if (missing.isNotEmpty()) "agent[$i] missing=${missing.joinToString(",")}" else null
+      }
+      if (notReady.isEmpty()) break
+      if (notReady != previousMissing) {
+        log.warn("Waiting for agent engines: {}", notReady.joinToString("; "))
+        previousMissing = notReady
+      }
+      delay(pollMillis)
     }
-    if (notReady.isNotEmpty()) {
-      log.error("Engine readiness failed: {}", notReady.joinToString("; "))
-      return
-    }
-    Files.writeString(READY_MARKER, "ok\n")
-    log.info("All ${agents.size} agents have kotlin+pytorch ready; touched $READY_MARKER")
+    Files.writeString(marker, "ok\n")
+    log.info("All ${agents.size} agents have kotlin+pytorch ready; touched $marker")
   }
 }
