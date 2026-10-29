@@ -13,7 +13,7 @@ IFED ships through three deployment surfaces: local Docker for development, Kube
 - [Prod promote](prod-promote.md) — promote-from-staging deploy model.
 - [CI/CD](ci-cd.md) — GitHub Actions pipeline, affected detection, version gate.
 - [Terraform](infra-terraform.md) — `infra/` layout, OAuth credentials, init/apply.
-- [Tool channel](tool-channel.md) — publishing the `ifed` CLI to a channel.
+- [Tool releases](tool-channel.md) — versioned CLI archives on GitHub Releases.
 - [Operations](operations.md) — cloud-sql-proxy and recurring tasks.
 - [Cost optimization](cost-optimization.md) — October comparison, staged savings plan, and rollout status.
 - [Monitoring](monitoring.md) — service logs, metrics, dashboards.

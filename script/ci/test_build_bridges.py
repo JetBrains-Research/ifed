@@ -281,6 +281,15 @@ output.mkdir(parents=True)
         self.assertEqual(len(commands), 3)
         self.assertIn("--retry-all-errors", commands[0])
         self.assertIn("https://deps.test/ifed/deps/pytorch-agent-bridge/7c4b0c80/linux-x86_64-cpu.tar.gz", commands[0])
+        without_source = self.env.copy()
+        without_source.pop("IFED_DEPS_BASE_URL")
+        missing_source = subprocess.run(
+            ["bash", str(scripts / "prepare-hive-bridge.sh"), str(self.directory / "missing-source")],
+            env=without_source, capture_output=True, text=True,
+        )
+        self.assertNotEqual(missing_source.returncode, 0)
+        self.assertIn("Set IFED_DEPS_BASE_URL", missing_source.stderr)
+        self.assertEqual(len(self.commands()), 3)
         checksum.write_text("0" * 64)
         failed = subprocess.run(["bash", str(scripts / "prepare-hive-bridge.sh"), str(self.directory / "bad-context")],
                                 env=self.env, capture_output=True, text=True)

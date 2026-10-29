@@ -6,15 +6,15 @@
 
 ## Installation
 
-First-time install (stable channel):
+First-time install:
 
 ```bash
-curl -fsSL https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool/stable/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/JetBrains-Research/ifed/main/tool/install.sh | sh
 ```
 
-The script downloads the latest `ifed` binary, places it on your `PATH`, and records the version under `~/.ifed/`. After install, `ifed --help` lists every command.
+The script selects the newest published `tool-v<version>` GitHub Release, verifies the archive checksum, places `ifed` on your `PATH`, and records the version under `~/.local/ifed/`. After install, `ifed --help` lists every command.
 
-To install from a different channel (e.g. `beta`) or pin a specific version, see [upgrade](upgrade.md).
+To pin a specific version, see [upgrade](upgrade.md).
 
 ## Commands
 
@@ -26,7 +26,7 @@ To install from a different channel (e.g. `beta`) or pin a specific version, see
 | [task](task.md)       | Create, run, test, and monitor federated tasks. Subcommands: `kotlin`, `pytorch`, `run`, `play`, `status`, `logs`. |
 | [data](data.md)       | Manage typed datasets. Subcommands: `new`, `store`, `list`, `info`, `read`.                     |
 | [browse](browse.md)   | Count available agents on a server by population, version, engine, GPU, OS.                     |
-| [upgrade](upgrade.md) | Upgrade the IFED tool. Channel selection and version pinning.                                   |
+| [upgrade](upgrade.md) | Upgrade the IFED tool or install a pinned version.                                            |
 
 ## Choosing a server
 

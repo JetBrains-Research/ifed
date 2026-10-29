@@ -11,19 +11,14 @@ import java.time.temporal.ChronoUnit
 
 object VersionChecker {
   private const val UPDATE_CHECK_INTERVAL_HOURS = 1L
-  private const val REPO_URL = "https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool"
-  const val DEFAULT_CHANNEL = "stable"
-
-  fun channelUrl(channel: String = DEFAULT_CHANNEL): String = "$REPO_URL/$channel"
-  fun latestUrl(channel: String = DEFAULT_CHANNEL): String = "${channelUrl(channel)}/latest.txt"
 
   private val ifedDir = File(System.getProperty("user.home"), ".ifed")
   private val updateCheckFile = File(ifedDir, "update-check")
   private val updateCheckDisabledFile = File(ifedDir, "update-check-disabled")
-  private val channelFile = File(ifedDir, "channel")
   val versionHistoryFile = File(ifedDir, "version_history")
   private val httpClient by lazy {
     HttpClient(CIO) {
+      expectSuccess = true
       engine {
         requestTimeout = 5000 // 5-second timeout
       }
@@ -44,18 +39,6 @@ object VersionChecker {
     }
 
     return "dev"
-  }
-
-  fun getChannel(): String = try {
-    if (channelFile.exists()) channelFile.readText().trim() else DEFAULT_CHANNEL
-  } catch (_: Exception) {
-    DEFAULT_CHANNEL
-  }
-
-  fun setChannel(channel: String) {
-    ifedDir.mkdirs()
-    if (channel == DEFAULT_CHANNEL) channelFile.delete()
-    else channelFile.writeText(channel)
   }
 
   fun disableUpdateCheck() {
@@ -95,7 +78,7 @@ object VersionChecker {
   fun checkForUpdate(): UpdateStatus = runBlocking {
     try {
       updateCheckFile.parentFile?.mkdirs()
-      val latestVersion = httpClient.get(latestUrl(getChannel())).bodyAsText().trim()
+      val latestVersion = ToolReleases.latestVersion(httpClient.get(ToolReleases.apiUrl).bodyAsText())
       val currentVersion = getCurrentVersion()
       updateCheckFile.writeText(Instant.now().toEpochMilli().toString())
       when {

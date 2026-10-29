@@ -239,7 +239,7 @@ val deployables = listOf(
     extraPaths = listOf("agent/deploy.sh", "engine/pytorch/python/diag-task/plan.py"),
     versionFile = "agent/VERSION",
     versionFormat = "plain",
-    artifactUrl = "https://packages.jetbrains.team/maven/p/ij/intellij-dependencies/" +
+    artifactUrl = "https://repo.maven.apache.org/maven2/" +
       "org/jetbrains/ifed/agent/factory/agent-factory/{version}/agent-factory-{version}.jar",
   ),
   Deployable(

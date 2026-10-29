@@ -2,69 +2,37 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [CLI](README.md) / upgrade
 
-The `ifed` tool ships through a versioned channel-based delivery system at `https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool/`.
+The CLI is distributed as versioned archives attached to GitHub Releases tagged `tool-v<version>`. Install and upgrade select the newest published tool release, skipping unrelated releases.
 
 ## Install
 
 ```bash
-curl -fsSL https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool/stable/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/JetBrains-Research/ifed/main/tool/install.sh | sh
 ```
 
-To install from a specific channel:
+To install a specific version:
 
 ```bash
-IFED_CHANNEL=beta curl -fsSL https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool/beta/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/JetBrains-Research/ifed/main/tool/install.sh | IFED_VERSION=261016.a1b2c3d4 sh
 ```
+
+The script needs Java 17 or newer, `curl` or `wget`, `tar`, and `sha256sum` or `shasum`. It verifies the exact archive name and SHA-256 before extracting.
 
 ## Upgrade
 
-To upgrade to the latest in the current channel:
-
 ```bash
 ifed upgrade
-```
-
-To upgrade from a specific channel:
-
-```bash
-ifed upgrade --channel beta
-```
-
-To install a specific version (disables automatic update checks):
-
-```bash
-ifed upgrade --version 260320.a1b2c3d4
-```
-
-To re-enable automatic update checks, upgrade without `--version`:
-
-```bash
-ifed upgrade
-```
-
-To force a reinstall (even if already on the target version):
-
-```bash
+ifed upgrade --version 261016.a1b2c3d4
 ifed upgrade --force
 ```
 
-## Flags
+`--version` pins a version and disables automatic update checks. Running `ifed upgrade` without it re-enables update checks. `--force` reinstalls the selected version even when it is already installed. Version history is recorded at `~/.ifed/version_history`.
 
-| Option              | Description                                          |
-|---------------------|------------------------------------------------------|
-| `--version, -V`     | Install a specific version (disables update checks). |
-| `--channel, -c`     | Channel to upgrade from (default `stable`).          |
-| `--force, -f`       | Force reinstall even if on target version.           |
+Versions use `YYMMDD.hash` format: the build date followed by the first eight SHA-256 hex characters of the CLI JAR. Archives use `ifed-<version>.tar.gz`, accompanied by `ifed-<version>.tar.gz.sha256` in the same release.
 
-## Update checks
-
-The tool automatically checks for updates on each run and notifies if a newer version is available. Pinning a specific version via `--version` disables these checks until you `ifed upgrade` without `--version`.
-
-Version history is recorded at `~/.ifed/version_history`.
-
-Versions use `YYMMDD.hash` format (e.g., `260320.a1b2c3d4`) — date of build + 8-char SHA256 of the JAR.
+For a mirror or local test fixture, set `IFED_RELEASES_API_URL` and `IFED_RELEASE_DOWNLOAD_BASE` to the release API and asset download base URLs.
 
 ## See also
 
-- [Tool channel deploy](../deploy/tool-channel.md) — how versions are published.
-- [Quickstart](../tasks/quickstart.md) — first-run install + scaffold.
+- [Tool releases](../deploy/tool-channel.md) — archive and release layout.
+- [Quickstart](../tasks/quickstart.md) — first-run install and scaffold.

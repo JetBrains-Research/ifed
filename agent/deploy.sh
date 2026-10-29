@@ -50,6 +50,7 @@ build_and_publish() {
 echo "===== Agent SDK Deployment ====="
 echo ""
 
+: "${IFED_MAVEN_REPOSITORY_URL:?Set IFED_MAVEN_REPOSITORY_URL to the publishing repository URL}"
 check_credentials
 version=$(get_version)
 build_and_publish
@@ -66,7 +67,7 @@ echo "===== Deployment Successful ====="
 echo "Published modules:"
 echo "  - agent:factory (and all transitive dependencies)"
 echo ""
-echo "Repository: https://packages.jetbrains.team/maven/p/ij/intellij-dependencies"
+echo "Repository: $IFED_MAVEN_REPOSITORY_URL"
 echo "Group ID: org.jetbrains.ifed.*"
 echo "Version: $version"
 echo "SHA-256: $sha256"

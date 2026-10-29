@@ -5,8 +5,6 @@ repo_root=$(cd "$(dirname "$0")/../.." && pwd)
 output=$1
 version=$(cat "$repo_root/engine/pytorch/agent/build/generated-resources/bridge-version.txt")
 [[ "$version" =~ ^[0-9a-f]{8}$ ]] || { echo 'Invalid bridge version' >&2; exit 1; }
-base_url=${IFED_DEPS_BASE_URL:-https://packages.jetbrains.team/files/p/fed/fedor/ifed}
-uri="${base_url%/}/deps/pytorch-agent-bridge/$version/linux-x86_64-cpu.tar.gz"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -15,6 +13,8 @@ if [[ -f "${IFED_CANDIDATE_BRIDGES:-}/linux-x86_64-cpu.tar.gz" ]]; then
   cp "$IFED_CANDIDATE_BRIDGES/linux-x86_64-cpu.tar.gz" "$work/bridge.tar.gz"
   cp "$IFED_CANDIDATE_BRIDGES/linux-x86_64-cpu.tar.gz.sha256" "$work/bridge.sha256"
 else
+  base_url=${IFED_DEPS_BASE_URL:?Set IFED_DEPS_BASE_URL or provide IFED_CANDIDATE_BRIDGES}
+  uri="${base_url%/}/deps/pytorch-agent-bridge/$version/linux-x86_64-cpu.tar.gz"
   curl -fsSL --retry 3 --retry-all-errors --connect-timeout 15 "$uri" -o "$work/bridge.tar.gz"
   curl -fsSL --retry 3 --retry-all-errors --connect-timeout 15 "$uri.sha256" -o "$work/bridge.sha256"
 fi

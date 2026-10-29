@@ -92,7 +92,7 @@ class Simulator(
   private val driver = DriverCore(workflowClient, storageSpec)
   private val dependencyStorage = System.getenv("IFED_DEPS_BASE_DIR")?.
     let { ArtifactStorageSpec.Fs(Path.of(it)) }
-    ?: ArtifactStorageSpec.Http("https://packages.jetbrains.team/files/p/fed/fedor/ifed")
+    ?: ArtifactStorageSpec.Fs(workDir)
 
   // Local dev: point agents at an already-built bridge dir (e.g. engine/pytorch/agent/build/native-libs).
   private val localBridgeDir = envPath("IFED_BRIDGE_PATH")

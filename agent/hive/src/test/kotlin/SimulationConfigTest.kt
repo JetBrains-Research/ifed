@@ -9,6 +9,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import kotlin.io.path.writeText
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class SimulationConfigTest {
@@ -45,6 +46,14 @@ class SimulationConfigTest {
   @Test
   fun `packaged config contains only public demo agents`() {
     assertEquals(setOf("/hive/bees", "/hive/wasps"), packagedSpecs().map { it.population }.toSet())
+  }
+
+  @Test
+  fun `packaged simulation has no hosted dataset identifiers`() {
+    val text = AgentHiveControl::class.java.getResourceAsStream("/simulation.yaml")!!
+      .bufferedReader().use { it.readText() }
+    assertFalse("gs://ifed-" in text)
+    assertFalse("packages.jetbrains.team" in text)
   }
 
   @Test
