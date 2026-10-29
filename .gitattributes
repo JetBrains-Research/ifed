@@ -1,0 +1,2 @@
+tool/THIRD_PARTY_NOTICES.txt -whitespace
+tool/licenses/*.txt -whitespace

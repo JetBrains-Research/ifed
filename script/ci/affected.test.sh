@@ -307,7 +307,7 @@ check "a library alone deploys nothing" \
   '[[],["ifed"]]'
 
 check "ignored paths mark nothing and are not unowned" \
-  $'README.md\ndocs/deploy/ci-cd.md\nengine/pytorch/python/uv.lock\ntemporal/certs/ca.cert' \
+  $'README.md\ndocs/deploy/ci-cd.md\nengine/pytorch/python/uv.lock\ntemporal/certs/ca.cert\n.gitattributes' \
   '[.affected, .any, .unowned]' \
   '[[],false,[]]'
 
@@ -315,6 +315,11 @@ check "a docs-only change needs no test tier" \
   $'docs/deploy/README.md\n.claude/plans/ci-cd.md\nqodana.yaml\n.gitignore' \
   '[.any, .tests_needed]' \
   '[false,false]'
+
+check "reviewed CLI notices run only the always-on release gate" \
+  $'tool/THIRD_PARTY_NOTICES.txt\ntool/licenses/SOURCES.txt' \
+  '[.affected, .build_needed, .tests_needed, .huge_needed]' \
+  '[["tool"],false,false,false]'
 
 # `examples` and `test.sh` deploy nothing, so the ignore list holds them - but the suite reads them.
 check "a change the deploy graph ignores can still need the tiers" \
