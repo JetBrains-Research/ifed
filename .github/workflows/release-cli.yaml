@@ -41,6 +41,9 @@ jobs:
     needs: mac-bridge
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    env:
+      IFED_CMAKE_JOBS: '2'
+      CARGO_BUILD_JOBS: '2'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad  # v6.1.0
@@ -54,7 +57,7 @@ jobs:
           path: mac-bridge
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
       - name: Build CLI and Linux server bridge
-        run: ./gradlew :tool:shadowJar --no-configuration-cache
+        run: ./gradlew :tool:shadowJar --no-configuration-cache --max-workers=2
       - name: Verify reviewed notices
         run: |
           ./gradlew --init-script script/release/cli-inventory.init.gradle :tool:writeThirdPartyRuntimeInventory --no-configuration-cache
