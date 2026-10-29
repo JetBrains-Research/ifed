@@ -7,6 +7,7 @@ Day-to-day workflow for IFED contributors.
 The [open source release contract](open-source-release-contract.md) defines the publication milestones, artifact locations, and initial support boundary.
 The [redistribution review](redistribution-review.md) lists bundled third-party components that need license and notice checks before public release.
 The [Python publishing guide](python-publishing.md) records PyPI Trusted Publisher setup and the release workflow.
+The [CLI release guide](cli-release.md) describes candidate checks and GitHub Release publication.
 The [publication safety audit](publication-audit.md) records private bindings and the full-history scan required before changing repository visibility.
 
 ## Branch, build, test, PR
