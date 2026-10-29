@@ -307,7 +307,7 @@ check "a library alone deploys nothing" \
   '[[],["ifed"]]'
 
 check "ignored paths mark nothing and are not unowned" \
-  $'README.md\ndocs/deploy/ci-cd.md\nengine/pytorch/python/uv.lock\ntemporal/certs/ca.cert' \
+  $'README.md\ndocs/deploy/ci-cd.md\nengine/pytorch/python/uv.lock\ntemporal/certs/ca.cert\n.gitattributes' \
   '[.affected, .any, .unowned]' \
   '[[],false,[]]'
 

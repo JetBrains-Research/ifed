@@ -41,7 +41,7 @@ EOF
 IGNORED_PREFIXES='[
   "docs", ".claude", "infra", ".devcontainer", ".run", "examples", "qodana.yaml",
   "LICENSE", "SECURITY.md", "CONTRIBUTING.md",
-  ".editorconfig", ".gitignore", "test.sh", "docker-compose.yaml", ".env", ".tmp",
+  ".editorconfig", ".gitattributes", ".gitignore", "test.sh", "docker-compose.yaml", ".env", ".tmp",
   "gradlew", "gradlew.bat", "gradle", "gradle.properties", "settings.gradle.kts",
   "build.gradle.kts", "buildSrc", "script/common", "script/ci", "script/release", "script/infra", ".dockerignore",
   ".github", ".gitmodules",
@@ -59,7 +59,7 @@ IGNORED_PREFIXES='[
 # nothing but do decide test outcomes. The last three entries are instead covered by the always-on
 # Affected job, which runs their suites and configures the root build script.
 TEST_IRRELEVANT_PREFIXES='[
-  "docs", ".claude", ".run", ".devcontainer", ".editorconfig", ".gitignore", "qodana.yaml",
+  "docs", ".claude", ".run", ".devcontainer", ".editorconfig", ".gitattributes", ".gitignore", "qodana.yaml",
   "LICENSE", "SECURITY.md", "CONTRIBUTING.md",
   "script/ci", "script/release", ".github", "build.gradle.kts"
 ]'
