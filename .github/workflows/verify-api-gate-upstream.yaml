@@ -1,0 +1,25 @@
+name: Verify upstream API gateway image
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/verify-api-gate-upstream.yaml'
+      - 'api-gate/upstream-image.json'
+      - 'script/release/verify-api-gate-upstream.sh'
+      - 'script/release/manifest.py'
+      - 'script/release/test_manifest.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Verify anonymous pinned image pull
+        run: bash script/release/verify-api-gate-upstream.sh
+      - name: Verify release manifest contract
+        run: python3 -m unittest discover -s script/release -p 'test_manifest.py'

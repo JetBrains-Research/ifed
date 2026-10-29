@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "script/release/manifest.py"
 SOURCE = "a" * 40
 IMAGE = "ghcr.io/jetbrains-research/ifed-driver@sha256:" + "b" * 64
+TRAEFIK = "docker.io/library/traefik@sha256:" + "c" * 64
 
 
 class ReleaseManifestTest(unittest.TestCase):
@@ -57,6 +58,24 @@ class ReleaseManifestTest(unittest.TestCase):
 
     def test_rejects_mutable_image_tag(self):
         self.spec["images"][0]["ref"] = "ghcr.io/jetbrains-research/ifed-driver:v1"
+        result = self.create()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("immutable digest", result.stderr)
+
+    def test_accepts_pinned_upstream_api_gateway(self):
+        self.spec["images"] = [{"name": "api-gate", "version": "3.6.13", "ref": TRAEFIK}]
+        result = self.create()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(self.output.read_text())["artifacts"][0]["ref"], TRAEFIK)
+
+    def test_rejects_upstream_traefik_for_other_services(self):
+        self.spec["images"][0]["ref"] = TRAEFIK
+        result = self.create()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("immutable digest", result.stderr)
+
+    def test_rejects_mutable_upstream_gateway_tag(self):
+        self.spec["images"] = [{"name": "api-gate", "version": "3.6.13", "ref": "docker.io/library/traefik:v3.6.13"}]
         result = self.create()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("immutable digest", result.stderr)
