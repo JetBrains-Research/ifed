@@ -247,10 +247,13 @@ def test_declared_scalar_reduction_wins_over_a_bad_majority(strategy):
     plan.aggregate([bad, bad])
 
 
-@pytest.mark.parametrize("key", ["accuracy", "target_sum"])
-def test_declared_scalar_without_a_reduction_suffix_is_rejected(key):
+@pytest.mark.parametrize("key,reason", [
+  ("accuracy", "without a reduction suffix"),
+  ("target_sum", "reduction different from the plan"),
+])
+def test_declared_scalar_without_a_reduction_suffix_is_rejected(key, reason):
   plan = _plan(ifed.FedAvg(), metrics=ifed.Metrics().register(avg=[key]))
-  with pytest.warns(RuntimeWarning, match="reduction different from the plan"):
+  with pytest.warns(RuntimeWarning, match=reason):
     result = plan.aggregate([_scalar_agent(100, key), _scalar_agent(2, key + "_avg")])
   assert result.params["w"].item() == 2.0
 

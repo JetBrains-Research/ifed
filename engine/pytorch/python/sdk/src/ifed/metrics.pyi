@@ -375,6 +375,15 @@ def aggregate_metrics(
 
   Scalars merge by suffix:
   ``_sum`` -> sum, ``_avg`` -> average, ``_min`` -> min, ``_max`` -> max.
+  Every input scalar key must have one of these suffixes. A missing suffix
+  skips the entire bundle with a ``RuntimeWarning`` identifying its index and
+  key, and a zero returned weight; no valid bundles raises ``ValueError``.
+  Use ``Metrics.track_sum`` / ``track_avg`` and ``collect()``, or supply keys
+  such as ``n_sum`` and ``loss_avg`` manually. Built-in strategies apply the
+  same validation, exclude skipped parameters, and enforce ``max_skipped_share``.
+  Histogram names need no reduction suffix. Aggregated and derived bundles
+  contain output scalars with suffixes stripped; they are not unreduced agent
+  inputs for another call to this helper.
   ``_avg`` pools as ``sum(value * weight) / sum(weight)`` over the bundles'
   ``avg_weights``; a bundle with no weight for a key counts as weight ``1.0``.
   A non-finite or negative weight skips its entire bundle with a ``RuntimeWarning``.

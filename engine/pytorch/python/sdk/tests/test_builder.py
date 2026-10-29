@@ -1483,12 +1483,11 @@ def test_fedavg_weighted_averages_by_n_sum():
   assert float(out.params["b"]) == pytest.approx(17.5)
 
 
-def test_fedavg_reads_the_row_count_through_the_bundle_not_a_literal_suffix():
-  # the reduction suffix is the bundle's business: FedAvg asks for 'n' and takes what it gets
+def test_fedavg_rejects_row_counts_without_a_reduction_suffix():
   light = AgentState(params=_p(0.0), metrics=MetricsBundle(scalars={"n": 1.0}, histograms={}))
   heavy = AgentState(params=_p(4.0), metrics=MetricsBundle(scalars={"n": 3.0}, histograms={}))
-  out = FedAvg().aggregate([light, heavy], agent_schema=ifed.AgentSchema(AgentState))
-  assert float(out.params["w"]) == pytest.approx(3.0)
+  with pytest.raises(ValueError, match="'n' without a reduction suffix"):
+    FedAvg().aggregate([light, heavy], agent_schema=ifed.AgentSchema(AgentState))
 
 
 def test_fedavg_unweighted_weights_equally_when_no_agent_reports_n_sum():
@@ -1949,15 +1948,14 @@ def test_metric_agg_skips_an_agent_reporting_a_negative_n_sum():
 def test_strategies_invalid_counts_do_not_outvote_a_valid_metric_schema(count, key, strategy):
   agents = [
     _bundled(100.0, {key: count, "other_avg": 9.0}),
-    _bundled(1.0, {key: 10.0, "acc_avg": 0.6}),
+    _bundled(1.0, {"n_sum": 10.0, "acc_avg": 0.6}),
     _bundled(100.0, {key: count, "other_avg": 9.0}),
   ]
   with pytest.warns(RuntimeWarning, match=r"0: .*'n'.*2: .*'n'"):
     out = strategy(max_skipped_share=2 / 3).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
   assert out.metrics.scalars["acc"] == pytest.approx(0.6)
   assert "other" not in out.metrics.scalars
-  if key == "n_sum":
-    assert out.metrics.scalars["n"] == 10.0
+  assert out.metrics.scalars["n"] == 10.0
   if out.params is not None:
     assert out.params["w"].item() == pytest.approx(1.0)
 

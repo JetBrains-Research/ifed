@@ -950,6 +950,13 @@ def _metric_schema_problem(bundle: MetricsBundle, expected: Optional[dict]) -> O
       if raw.endswith(suffix):
         name, reduction = raw[:-len(suffix)], suffix[1:]
         break
+    if reduction is None:
+      return (
+        f"reported scalar '{key[:_MAX_KEY_CHARS]}' without a reduction suffix; "
+        "scalar inputs must end in _sum, _avg, _min, or _max. "
+        "Use Metrics.track_*() and collect(), or specify a reduction explicitly "
+        "(for example, n_sum and loss_avg)."
+      )
     if name not in expected and raw in expected:
       name, reduction = raw, None
     if expected and name not in expected and (name != "n" or reduction != "sum"):
@@ -1045,6 +1052,16 @@ def _metric_contributors(metrics_list: list[MetricsBundle], who: str, metric_sch
 def aggregate_metrics(
     metrics_list: list[MetricsBundle],
 ) -> tuple[MetricsBundle, list[float]]:
+  """Pool agent metrics whose scalar keys end in _sum, _avg, _min, or _max.
+
+  Use Metrics.track_*() and collect(), or supply keys such as n_sum and
+  loss_avg manually. A missing scalar suffix skips the entire bundle with a
+  RuntimeWarning and an aligned zero weight; no valid bundles raises ValueError.
+  Built-in strategies apply the same validation to metrics and parameters.
+  Histograms are summed and need no suffix. Output scalar keys have their
+  suffixes stripped: aggregated and derived metrics are results, not inputs
+  to another call to this helper.
+  """
   total = len(metrics_list)
   if total == 0:
     return _reduce_metrics([])
