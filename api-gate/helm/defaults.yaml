@@ -3,6 +3,9 @@ image:
   tag: ""
   digest: ""
 
+routing:
+  existingConfigMap: ""
+
 # NEG name used for the GKE load-balancer integration. Must match what the
 # terraform load-balancer module expects (infra/main.tf), and must be unique
 # per cluster within a zone.

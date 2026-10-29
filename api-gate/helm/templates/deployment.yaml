@@ -38,6 +38,12 @@ spec:
             {{- end }}
           resources:
             {{ toYaml .Values.resources | nindent 12 }}
+          {{- if .Values.routing.existingConfigMap }}
+          volumeMounts:
+            - name: routing
+              mountPath: /etc/traefik
+              readOnly: true
+          {{- end }}
           livenessProbe:
             httpGet:
               path: /ping
@@ -54,3 +60,12 @@ spec:
             periodSeconds: 5
             timeoutSeconds: 2
             failureThreshold: 3
+      {{- if .Values.routing.existingConfigMap }}
+      volumes:
+        - name: routing
+          configMap:
+            name: {{ .Values.routing.existingConfigMap | quote }}
+            items:
+              - key: dynamic.yml
+                path: dynamic.yml
+      {{- end }}

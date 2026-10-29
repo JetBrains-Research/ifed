@@ -159,7 +159,7 @@ version and redeploying; existing tokens age out within the refresh TTL.
 
 ## Routing through Traefik
 
-Static config: [`api-gate/routing.yml`](../../api-gate/routing.yml). Log ingest uses a higher-priority rule with GCP API key auth; remaining assigner routes use `auth-agent` (JWT-first with API key fallback):
+The current custom image embeds [`api-gate/routing.yml`](../../api-gate/routing.yml). The Helm chart can instead mount a deployment-owned ConfigMap by setting `routing.existingConfigMap`; that ConfigMap must contain a `dynamic.yml` key. The official pinned Traefik image has no IFED routes, so it requires this mount. Log ingest uses a higher-priority rule with GCP API key auth; remaining assigner routes use `auth-agent` (JWT-first with API key fallback):
 
 ```yaml
 assigner-log-ingest-route:   # Path /assigner/v2/log:ingest, priority 100
