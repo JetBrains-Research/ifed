@@ -1,0 +1,149 @@
+Upstream sources for IFED CLI license and notice files
+
+Each SHA-256 is for the text included in the CLI notice bundle. JAR entry selectors after ! identify extracted files.
+
+CDDL-1.0.txt
+  SHA-256: fde9ef48461569987d09cac803379245dfda04e7751075f39b578a0ce927d470
+  Source: https://raw.githubusercontent.com/spdx/license-list-data/main/text/CDDL-1.0.txt
+
+CDDL-1.1.txt
+  SHA-256: b5bbb5ac38b5cb76862a7f410ca567e4b32d7c22f22622ebff10ba434827bb78
+  Source: https://raw.githubusercontent.com/spdx/license-list-data/main/text/CDDL-1.1.txt
+
+EPL-1.0.txt
+  SHA-256: f3d8dc494be2e7ea9cd31ac2fb902e35dce7ff8181b9b30d05861b47c339cb25
+  Source: https://spdx.org/licenses/EPL-1.0.html
+
+animal-sniffer-LICENSE.txt
+  SHA-256: 32d66e2183bf8e7435b702284b960a4803f1df6eb138a02b3fb81f6c6a5e1351
+  Source: https://repo.maven.apache.org/maven2/org/codehaus/mojo/animal-sniffer-annotations/1.26/animal-sniffer-annotations-1.26-sources.jar!/org/codehaus/mojo/animal_sniffer/IgnoreJRERequirement.java
+
+asm-LICENSE.txt
+  SHA-256: 293b6af371eee28b0ff16f0334ea19e20a3d5522143faa4b95b346855507879a
+  Source: https://gitlab.ow2.org/asm/asm/-/raw/ASM_9_3/LICENSE.txt
+
+bouncycastle-LICENSE.txt
+  SHA-256: 5ec67b8958609634669eb2936ae063910d74856fa067ae22396b2724b34e7634
+  Source: https://raw.githubusercontent.com/bcgit/bc-java/r1rv78/LICENSE.html
+
+checker-qual-LICENSE.txt
+  SHA-256: e90eaa08dea089df10f2bf7f9dba63a5f6237c01562c4741e2e86773e78582d5
+  Source: https://repo.maven.apache.org/maven2/org/checkerframework/checker-qual/3.49.0/checker-qual-3.49.0-sources.jar!/META-INF/LICENSE.txt
+
+colormath-LICENSE.txt
+  SHA-256: ab1cd8a3d0e92e1f69e95e8ca839127c52d4bd32fa2824d683d0dc66cc8fe21f
+  Source: https://raw.githubusercontent.com/ajalt/colormath/3.6.0/LICENSE
+
+conscrypt-NOTICE.txt
+  SHA-256: 378a858f72823759ec0cff19b32e70b7d355dbf8f5810df484dc5e3d60ea8dbd
+  Source: https://github.com/google/conscrypt/blob/2.5.2/NOTICE
+
+google-api-common-LICENSE.txt
+  SHA-256: 27f5248b7e8a41f2c687adce9b2719cf203e618d6773989640fca5eae037ece1
+  Source: https://github.com/googleapis/api-common-java/blob/ab2a266a80664699976422254b24b8769f91ae40/LICENSE
+
+google-auth-LICENSE.txt
+  SHA-256: b42ab23e81b855c025453a25d1f1eab7387839b0fcbb153921fd858cde4a7c53
+  Source: https://github.com/googleapis/google-auth-library-java/blob/v1.39.1/LICENSE
+
+google-gax-LICENSE.txt
+  SHA-256: f3096c48a05a56e6c4f85ea75d4784fe32954768473eae3c33df6714257fbd4d
+  Source: https://github.com/googleapis/gax-java/blob/7e3518db860090d4130c92bb9d040cd0eb7f644c/LICENSE
+
+hdrhistogram-LICENSE.txt
+  SHA-256: ba550515c77c9e6f8b6a400381eacd3c47569297f8f27884801a95dff5309483
+  Source: https://repo.maven.apache.org/maven2/org/hdrhistogram/HdrHistogram/2.2.2/HdrHistogram-2.2.2-sources.jar!/META-INF/LICENSE.txt
+
+javax-annotation-api-LICENSE.txt
+  SHA-256: a4c80869daf4350b6773bd5e6ee1d0a6cc52b63db3a3d2dc20961b0cdd272a5c
+  Source: https://repo.maven.apache.org/maven2/javax/annotation/javax.annotation-api/1.3.2/javax.annotation-api-1.3.2.jar!/META-INF/LICENSE.txt
+
+jline-LICENSE.txt
+  SHA-256: 056774354119fcce44cbcb63f66398a7e49b1edaf55785e9d5615709794823de
+  Source: https://raw.githubusercontent.com/jline/jline3/jline-parent-3.9.0/LICENSE.txt
+
+jna-libffi-LICENSE.txt
+  SHA-256: 2c9c2acb9743e6b007b91350475308aee44691d96aa20eacef8e199988c8c388
+  Source: https://raw.githubusercontent.com/java-native-access/jna/5.18.1/native/libffi/LICENSE
+  Source: https://raw.githubusercontent.com/jnr/jffi/jffi-1.3.12/jni/libffi/LICENSE
+
+jnr-x86asm-LICENSE.txt
+  SHA-256: ee9834aeb0fc72373903d744641176bd72d9a1445d6f961c432ead406f615257
+  Source: https://raw.githubusercontent.com/jnr/jnr-x86asm/1.0.2/LICENSE
+
+jsch-LICENSE.txt
+  SHA-256: e6940bdb8c83fe14d34aaa8dac7fe9d5e0eb93e561217d62e65b3246769c40bc
+  Source: https://repo.maven.apache.org/maven2/com/jcraft/jsch/0.1.55/jsch-0.1.55-sources.jar!/com/jcraft/jsch/JSch.java
+
+kotlin-compiler-NOTICE.txt
+  SHA-256: 0b09a83d3ef7795c7dec65e815866597c066c53898f2852a76599b8f5552941a
+  Source: https://raw.githubusercontent.com/JetBrains/kotlin/v2.2.20/license/NOTICE.txt
+
+latencyutils-LICENSE.txt
+  SHA-256: 50b43424ea5a8855c49f89e4d3a00fd55fb572ecd0c872f4215f63f654983c6c
+  Source: https://github.com/LatencyUtils/LatencyUtils/blob/LatencyUtils-2.0.3/LICENSE
+
+logback-LICENSE.txt
+  SHA-256: 39a40e634ad63b550cc3e9e20d5a8dd740bed89f22650150b55fc298b9be736e
+  Source: https://github.com/qos-ch/logback/blob/v_1.5.26/LICENSE.txt
+
+lz4-native-LICENSE.txt
+  SHA-256: d15d99c8dc6b0ec22174c0e563a95bc40f9363ca7f9d9d793bb5c5a8e8d0af71
+  Source: https://raw.githubusercontent.com/lz4/lz4/d44371841a2f1728a3f36839fd4b7e872d0927d3/lib/LICENSE
+
+musl-COPYRIGHT.txt
+  SHA-256: b870108ec5e7790e9f9919064f1b9421d62d5f9b0e6c230c6adf7ea2da62e97b
+  Source: https://github.com/ifduyue/musl/blob/v1.2.6/COPYRIGHT
+
+netty-4.1.100-NOTICE.txt
+  SHA-256: 4406a89c3daa19d7150d85bb1904e8f46d6f0406efa3f3ea7a8769d8b871f9eb
+  Source: https://raw.githubusercontent.com/netty/netty/netty-4.1.100.Final/NOTICE.txt
+
+netty-NOTICE.txt
+  SHA-256: 64e368e79be71463922ebb102b33088667cf975edeed8df7f68efe9f89835ca1
+  Source: https://github.com/netty/netty/blob/netty-4.1.130.Final/NOTICE.txt
+
+nexus-sdk-LICENSE.txt
+  SHA-256: a05c524de7daaa9d7f2eb5c3944009e85cbb7b382b3f282427ba96d8d17611da
+  Source: https://github.com/nexus-rpc/sdk-java/blob/v0.4.0-alpha/LICENSE
+
+oshi-LICENSE.txt
+  SHA-256: e5936ec705d2fb0515b0d3e9a76acb52c1eef3e8ff88c7b9f80269b7909c959c
+  Source: https://raw.githubusercontent.com/oshi/oshi/oshi-parent-6.9.2/LICENSE
+
+protobuf-LICENSE.txt
+  SHA-256: 6e5e117324afd944dcf67f36cf329843bc1a92229a8cd9bb573d7a83130fea7d
+  Source: https://github.com/protocolbuffers/protobuf/blob/v29.4/LICENSE
+  Source: https://github.com/protocolbuffers/protobuf/blob/v32.1/LICENSE
+
+re2j-LICENSE.txt
+  SHA-256: 26a6133577cc8e48d7c002ac4d4a554786e7c0e1732e10f2db205e5e494c411b
+  Source: https://github.com/google/re2j/blob/re2j-1.8/LICENSE
+
+slf4j-LICENSE.txt
+  SHA-256: 6fbe2eaf44b193b8a40eed9208f52848572224ad8d7672dd09418aa174847e73
+  Source: https://github.com/qos-ch/slf4j/blob/v_2.0.17/LICENSE.txt
+
+slf4j-reload4j-LICENSE.txt
+  SHA-256: 6fbe2eaf44b193b8a40eed9208f52848572224ad8d7672dd09418aa174847e73
+  Source: https://raw.githubusercontent.com/qos-ch/slf4j/v_1.7.36/LICENSE.txt
+
+snappy-COPYING.txt
+  SHA-256: 55172044f7e241207117448a4d9d6ba1d0925c8ad66b5d4c08c70adfa9cc3de6
+  Source: https://raw.githubusercontent.com/google/snappy/1.2.1/COPYING
+
+tally-LICENSE.txt
+  SHA-256: 4c337795490383b8a7f6e01eeac598bfa9f7ad86e61e6092f1d1aca859e4c29f
+  Source: https://github.com/uber-java/tally/blob/v0.13.0/LICENSE.md
+
+threetenbp-LICENSE.txt
+  SHA-256: d1bc53b493a3ab387b42717ed5c4b1976a5048996f81154278100bff86d39331
+  Source: https://github.com/ThreeTen/threetenbp/blob/v1.7.0/LICENSE.txt
+
+zstd-LICENSE.txt
+  SHA-256: 7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8
+  Source: https://raw.githubusercontent.com/facebook/zstd/v1.5.6/LICENSE
+
+zstd-jni-LICENSE.txt
+  SHA-256: c6a6a8926f2f1732603e4b75779a5f6ce79238eb79bc36dcc5b7feb509bc6cd9
+  Source: https://raw.githubusercontent.com/luben/zstd-jni/v1.5.6-6/LICENSE

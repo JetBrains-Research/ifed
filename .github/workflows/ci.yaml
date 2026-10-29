@@ -137,6 +137,7 @@ jobs:
           ./gradlew --init-script script/release/cli-inventory.init.gradle :tool:writeThirdPartyRuntimeInventory --no-configuration-cache
           python3 script/release/check_cli_inventory.py
           python3 script/release/collect_cli_embedded_notices.py --check
+          python3 script/release/render_cli_notices.py --check
 
       - name: Docker cache self-test
         run: python3 -m unittest discover -s script/ci -p 'test_docker_cache.py'
