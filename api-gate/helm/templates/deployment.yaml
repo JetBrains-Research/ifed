@@ -20,9 +20,10 @@ spec:
         app: api-gate
     spec:
       serviceAccountName: api-gate
-      # Images are built and pushed single-arch (linux/amd64) by script/common/upgrade.sh.
+      {{- with .Values.nodeSelector }}
       nodeSelector:
-        kubernetes.io/arch: amd64
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       containers:
         - name: api-gate
           image: "{{ .Values.image.repository }}{{ if .Values.image.digest }}@sha256:{{ .Values.image.digest }}{{ else }}:{{ .Values.image.tag }}{{ end }}"

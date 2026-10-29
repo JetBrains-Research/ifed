@@ -1,17 +1,35 @@
 image:
-  repository: europe-west4-docker.pkg.dev/jetbrains-fed-compute/ifed/api-gate
+  repository: docker.io/library/traefik
   tag: ""
-  digest: ""
+  digest: "34d5089d0b414945342848518b383f11f5b3a645504ed87b77ffeb9d683d0e48"
+
+replicas: 1
+
+env:
+  TRAEFIK_ENTRYPOINTS_WEB_ADDRESS: ":8000"
+  TRAEFIK_PING: "true"
+  TRAEFIK_PING_ENTRYPOINT: web
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 64Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+serviceAccount:
+  annotations: {}
+
+service:
+  annotations: {}
+
+nodeSelector: {}
 
 routing:
   existingConfigMap: ""
 
 containerSecurityContext: {}
-
-# NEG name used for the GKE load-balancer integration. Must match what the
-# terraform load-balancer module expects (infra/main.tf), and must be unique
-# per cluster within a zone.
-negName: api-gate-neg
 
 metrics:
   enabled: false
