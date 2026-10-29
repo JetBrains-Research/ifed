@@ -61,7 +61,8 @@ IGNORED_PREFIXES='[
 TEST_IRRELEVANT_PREFIXES='[
   "docs", ".claude", ".run", ".devcontainer", ".editorconfig", ".gitattributes", ".gitignore", "qodana.yaml",
   "LICENSE", "SECURITY.md", "CONTRIBUTING.md",
-  "script/ci", "script/release", ".github", "build.gradle.kts"
+  "script/ci", "script/release", ".github", "build.gradle.kts",
+  "tool/licenses", "tool/THIRD_PARTY_NOTICES.txt"
 ]'
 
 # These decide what compiles and nothing else, so `build` proves them and no tier adds to that.

@@ -316,6 +316,11 @@ check "a docs-only change needs no test tier" \
   '[.any, .tests_needed]' \
   '[false,false]'
 
+check "reviewed CLI notices run only the always-on release gate" \
+  $'tool/THIRD_PARTY_NOTICES.txt\ntool/licenses/SOURCES.txt' \
+  '[.affected, .build_needed, .tests_needed, .huge_needed]' \
+  '[["tool"],false,false,false]'
+
 # `examples` and `test.sh` deploy nothing, so the ignore list holds them - but the suite reads them.
 check "a change the deploy graph ignores can still need the tiers" \
   $'examples/kotlin-sum/plan.kts\ntest.sh' \
