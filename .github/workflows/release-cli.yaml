@@ -52,6 +52,7 @@ jobs:
         with:
           name: cli-mac-bridge
           path: mac-bridge
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
       - name: Build CLI and Linux server bridge
         run: ./gradlew :tool:shadowJar --no-configuration-cache
       - name: Verify reviewed notices
