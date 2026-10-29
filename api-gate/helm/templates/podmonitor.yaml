@@ -10,7 +10,7 @@ spec:
     matchLabels:
       app: api-gate
   namespaceSelector:
-    matchNames: [default]
+    matchNames: [{{ .Release.Namespace }}]
   podMetricsEndpoints:
     - port: metrics
       path: /metrics

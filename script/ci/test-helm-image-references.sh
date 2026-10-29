@@ -9,7 +9,7 @@ for chart in "${charts[@]}"; do
   path="$root/$chart/helm"
   tag=$(helm template ifed "$path" -f "$path/defaults.yaml" \
     --set-string image.repository=ghcr.io/jetbrains-research/ifed-check \
-    --set-string image.tag=build-123)
+    --set-string image.tag=build-123 --set-string image.digest=)
   grep -Fq 'image: "ghcr.io/jetbrains-research/ifed-check:build-123"' <<< "$tag"
 
   pinned=$(helm template ifed "$path" -f "$path/defaults.yaml" \
@@ -24,3 +24,7 @@ for chart in "${charts[@]}"; do
     exit 1
   fi
 done
+
+upstream=$(jq -er '.ref' "$root/api-gate/upstream-image.json")
+default_gateway=$(helm template ifed "$root/api-gate/helm" -f "$root/api-gate/helm/defaults.yaml")
+grep -Fq "image: \"$upstream\"" <<< "$default_gateway"
