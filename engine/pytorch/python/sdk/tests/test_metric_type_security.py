@@ -59,8 +59,8 @@ def test_malformed_metrics_cannot_contribute_parameters_and_respect_skip_budget(
   assert result.metrics.histograms == {"bins": [2.0, 8.0]}
   if result.params is not None:
     assert result.params["w"].item() == 2.0
-  with pytest.raises(ValueError, match="skipped 1 of 2.*max_skipped=0.0.*non-numeric"):
-    strategy(max_skipped=0.0).aggregate(agents, agent_schema=schema)
+  with pytest.raises(ValueError, match="skipped 1 of 2.*max_skipped_share=0.0.*non-numeric"):
+    strategy(max_skipped_share=0.0).aggregate(agents, agent_schema=schema)
   with pytest.raises(ValueError, match="no agent metrics.*non-numeric"):
     strategy().aggregate([agents[1]], agent_schema=schema)
 
@@ -113,8 +113,8 @@ def test_invalid_metrics_on_the_wire_are_skipped_with_their_parameters(strategy,
   assert result.metrics.scalars == {"n": 10.0, "score": 0.75}
   if result.params is not None:
     assert result.params["w"].item() == 2.0
-  callback = _bind_agent_schema(strategy(max_skipped=0.0).aggregate, schema)
-  with pytest.raises(ValueError, match="skipped 1 of 2.*max_skipped=0.0.*Invalid agent state"):
+  callback = _bind_agent_schema(strategy(max_skipped_share=0.0).aggregate, schema)
+  with pytest.raises(ValueError, match="skipped 1 of 2.*max_skipped_share=0.0.*Invalid agent state"):
     Aggregate(callback).run(str(tmp_path), paths)
 
 

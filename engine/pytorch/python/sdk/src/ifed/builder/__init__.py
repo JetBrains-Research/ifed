@@ -484,7 +484,7 @@ def build_collect(*, map: Union[Callable, Mapper], reduce: Union[Callable, Reduc
       which is why ``submit`` defaults this plan to one iteration. It is also the whole server
       side, and the trust boundary with it: none of the guards ``FedAvg`` and ``MetricAgg`` apply
       run here -- no non-finite value skipped, no majority key filter, no outlier weight cap,
-      no ``max_skipped`` budget -- and its return is the result, so there is no next round to
+      no ``max_skipped_share`` budget -- and its return is the result, so there is no next round to
       recover in. One agent sending ``inf`` reaches ``task.result()`` unless ``reduce`` checks.
       Round one starts from an empty ``MyServerState`` derived from its annotations; override
       ``Reducer.init`` to name the uploaded state yourself.

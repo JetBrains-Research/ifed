@@ -429,7 +429,7 @@ def aggregate_metrics(
 def weighted_fedavg(
     param_dicts: list[dict[str, torch.Tensor]],
     weights: list[float],
-    max_skipped: float = 1.0,
+    max_skipped_share: float = 1.0,
 ) -> dict[str, torch.Tensor]:
   """Weighted federated averaging of model parameters.
 
@@ -450,14 +450,14 @@ def weighted_fedavg(
   that remain keep their shares of each other, and a weight with no agent
   behind it is dropped with the same warning.
 
-  ``max_skipped`` is how much of the round may be skipped before the round
-  fails, as a share of ``param_dicts`` -- ``1.0`` (the default here)
+  ``max_skipped_share`` is the maximum fraction of agent results that may be skipped.
+  ``1.0`` (the default here)
   averages whatever is left, ``0.0`` fails on the first unusable result.
-  ``FedAvg`` and ``FedSgd`` pass their own, which defaults to half.
+  ``FedAvg`` and ``FedSgd`` enforce their own limit, which defaults to half.
 
   Raises ``ValueError`` only where no single agent is to blame: an empty
   ``param_dicts``, no result surviving the skips, more of them skipped than
-  ``max_skipped`` allows, surviving weights that sum to zero or overflow a
+  ``max_skipped_share`` allows, surviving weights that sum to zero or overflow a
   float when summed, and a parameter schema split with no majority to
   believe over the rest.
 

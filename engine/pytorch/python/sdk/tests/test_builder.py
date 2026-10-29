@@ -1268,8 +1268,8 @@ def test_default_builds_have_independent_strategies():
   second = _floor().prepare.__self__
   assert isinstance(first, FedAvg)
   assert first is not second
-  first.max_skipped = 0.0
-  assert second.max_skipped == 0.5
+  first.max_skipped_share = 0.0
+  assert second.max_skipped_share == 0.5
 
 
 def test_two_default_builds_do_not_share_one_optimizer():
@@ -1642,7 +1642,7 @@ def test_nonfinite_metrics_do_not_vote_for_the_majority_schema():
     _bundled(1.0, {"n_sum": 1.0, "other_avg": float("inf")}),
   ]
   with pytest.warns(RuntimeWarning, match="not finite"):
-    result = MetricAgg(max_skipped=2 / 3).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
+    result = MetricAgg(max_skipped_share=2 / 3).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
   assert result.metrics.scalars == {"n": 10.0, "score": 4.0}
 
 
@@ -1652,8 +1652,8 @@ def test_nonfinite_metrics_respect_the_skip_budget(strategy):
     _bundled(1.0, {"n_sum": 10.0, "score_avg": 4.0}),
     _bundled(1.0, {"n_sum": 10.0, "score_avg": float("nan")}),
   ]
-  with pytest.raises(ValueError, match="max_skipped=0.0"):
-    strategy(max_skipped=0.0).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
+  with pytest.raises(ValueError, match="max_skipped_share=0.0"):
+    strategy(max_skipped_share=0.0).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
 
 
 def test_fedavg_raises_when_no_agent_bundle_can_pool():
@@ -1675,16 +1675,16 @@ def test_fedsgd_skips_an_agent_whose_scalar_keys_differ_from_the_majority():
 
 # --- how much of a round may be skipped before the task fails ---
 
-def test_fedavg_fails_the_round_when_the_skipped_share_is_over_max_skipped():
+def test_fedavg_fails_the_round_when_the_skipped_share_is_over_max_skipped_share():
   agents = [_agent(_p(1.0), 10), _agent(_p(1.0), 10), _agent(None, 10), _agent(None, 10)]
-  with pytest.raises(ValueError, match="max_skipped=0.25"):
-    FedAvg(max_skipped=0.25).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
+  with pytest.raises(ValueError, match="max_skipped_share=0.25"):
+    FedAvg(max_skipped_share=0.25).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
 
 
-def test_fedavg_averages_a_round_whose_skipped_share_is_within_max_skipped():
+def test_fedavg_averages_a_round_whose_skipped_share_is_within_max_skipped_share():
   agents = [_agent(_p(1.0), 10), _agent(_p(2.0), 10), _agent(_p(3.0), 10), _agent(None, 10)]
   with pytest.warns(RuntimeWarning, match="no params"):
-    out = FedAvg(max_skipped=0.25).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
+    out = FedAvg(max_skipped_share=0.25).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
   assert float(out.params["w"]) == pytest.approx(2.0)
 
 
@@ -1711,30 +1711,30 @@ def test_fedavg_names_every_skipped_agent_by_its_place_in_the_round():
     AgentState(params=None, metrics=MetricsBundle(dict(scalars), {}, None, {"loss_avg": 1.0})),
   ]
   with pytest.warns(RuntimeWarning, match=r"0: .*avg weight.*3: .*no params"):
-    out = FedAvg(max_skipped=0.5).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
+    out = FedAvg(max_skipped_share=0.5).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
   assert float(out.params["w"]) == pytest.approx(2.0)
 
 
-def test_fedavg_rejects_a_max_skipped_outside_zero_to_one():
-  with pytest.raises(ValueError, match="max_skipped"):
-    FedAvg(max_skipped=1.5)
+def test_fedavg_rejects_a_max_skipped_share_outside_zero_to_one():
+  with pytest.raises(ValueError, match="max_skipped_share"):
+    FedAvg(max_skipped_share=1.5)
 
 
-def test_fedavg_rejects_a_max_skipped_that_is_not_a_number():
-  with pytest.raises(ValueError, match="max_skipped"):
-    FedAvg(max_skipped="0.9")
+def test_fedavg_rejects_a_max_skipped_share_that_is_not_a_number():
+  with pytest.raises(ValueError, match="max_skipped_share"):
+    FedAvg(max_skipped_share="0.9")
 
 
-def test_fedavg_with_max_skipped_zero_fails_on_a_single_bad_agent():
+def test_fedavg_with_max_skipped_share_zero_fails_on_a_single_bad_agent():
   agents = [_agent(_p(1.0), 10), _agent(_p(1.0), 10), _agent(None, 10)]
-  with pytest.raises(ValueError, match="max_skipped=0"):
-    FedAvg(max_skipped=0.0).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
+  with pytest.raises(ValueError, match="max_skipped_share=0"):
+    FedAvg(max_skipped_share=0.0).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
 
 
-def test_fedsgd_takes_max_skipped_too():
+def test_fedsgd_takes_max_skipped_share_too():
   agents = [_agent(_p(1.0), 10), _agent(_p(1.0), 10), _agent(None, 10), _agent(None, 10)]
-  with pytest.raises(ValueError, match="max_skipped=0.25"):
-    FedSgd(_p(0.0), max_skipped=0.25).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
+  with pytest.raises(ValueError, match="max_skipped_share=0.25"):
+    FedSgd(_p(0.0), max_skipped_share=0.25).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
 
 
 # --- an empty params dict is an unusable result, not a schema the round can average ---
@@ -1767,10 +1767,10 @@ def test_fedavg_one_empty_agent_among_two_good_ones_still_completes_the_round():
   assert float(final_state.params["b"]) == pytest.approx(17.5)
 
 
-def test_fedavg_majority_empty_round_fails_on_max_skipped_not_on_the_one_good_agent_left():
+def test_fedavg_majority_empty_round_fails_on_max_skipped_share_not_on_the_one_good_agent_left():
   agents = [_agent({}, 10), _agent({}, 10), _agent(_p(5.0), 10)]
-  with pytest.raises(ValueError, match="max_skipped=0.5"):
-    FedAvg(max_skipped=0.5).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
+  with pytest.raises(ValueError, match="max_skipped_share=0.5"):
+    FedAvg(max_skipped_share=0.5).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
 
 
 def test_fedavg_aggregate_result_does_not_depend_on_agent_submission_order():
@@ -1953,7 +1953,7 @@ def test_strategies_invalid_counts_do_not_outvote_a_valid_metric_schema(count, k
     _bundled(100.0, {key: count, "other_avg": 9.0}),
   ]
   with pytest.warns(RuntimeWarning, match=r"0: .*'n'.*2: .*'n'"):
-    out = strategy(max_skipped=2 / 3).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
+    out = strategy(max_skipped_share=2 / 3).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
   assert out.metrics.scalars["acc"] == pytest.approx(0.6)
   assert "other" not in out.metrics.scalars
   if key == "n_sum":
@@ -1971,7 +1971,7 @@ def test_metric_agg_invalid_counts_do_not_change_which_valid_schema_wins():
     _bundled(1.0, {"n_sum": -1.0, "other_avg": 9.0}),
   ]
   with pytest.warns(RuntimeWarning, match="3 of 5") as reported:
-    out = MetricAgg(max_skipped=0.6).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
+    out = MetricAgg(max_skipped_share=0.6).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
   assert out.metrics.scalars == {"n": 20.0, "acc": pytest.approx(0.6)}
   message = str(reported[0].message)
   assert '0: "reported an \'n\' that is not finite' in message
@@ -1986,7 +1986,7 @@ def test_metric_agg_invalid_counts_do_not_break_a_tie_between_valid_schemas():
     _bundled(1.0, {"n_sum": float("nan"), "other_avg": 9.0}),
   ]
   with pytest.warns(RuntimeWarning) as reported:
-    result = MetricAgg(max_skipped=1.0).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
+    result = MetricAgg(max_skipped_share=1.0).aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
   assert len(reported) == 2
   assert "not finite" in str(reported[0].message)
   assert "omitted" in str(reported[1].message)
@@ -1999,7 +1999,7 @@ def test_metric_agg_invalid_counts_still_count_toward_the_skip_budget():
     _bundled(1.0, {"n_sum": 10.0, "acc_avg": 0.6}),
     _bundled(1.0, {"n_sum": -1.0, "other_avg": 9.0}),
   ]
-  with pytest.raises(ValueError, match="max_skipped=0.5"):
+  with pytest.raises(ValueError, match="max_skipped_share=0.5"):
     MetricAgg().aggregate(agents, agent_schema=ifed.AgentSchema(AgentState))
 
 
@@ -2043,55 +2043,63 @@ def test_metric_agg_aggregate_on_an_empty_agent_list_raises_value_error_not_inde
     MetricAgg().aggregate([], agent_schema=ifed.AgentSchema(AgentState))
 
 
-def test_metric_agg_pools_a_round_whose_skipped_share_is_within_max_skipped():
+def test_metric_agg_pools_a_round_whose_skipped_share_is_within_max_skipped_share():
   with pytest.warns(RuntimeWarning, match="majority"):
-    out = MetricAgg(max_skipped=0.25).aggregate([
+    out = MetricAgg(max_skipped_share=0.25).aggregate([
       _bundled(1.0, {"acc_avg": 0.4}), _bundled(1.0, {"acc_avg": 0.6}),
       _bundled(1.0, {"acc_avg": 0.8}), _bundled(1.0, {"other_avg": 9.0}),
     ], agent_schema=ifed.AgentSchema(AgentState))
   assert out.metrics.scalars["acc"] == pytest.approx(0.6)
 
 
-def test_metric_agg_fails_the_round_when_the_skipped_share_is_over_max_skipped():
-  with pytest.raises(ValueError, match="max_skipped=0.25"):
-    MetricAgg(max_skipped=0.25).aggregate([
+def test_metric_agg_fails_the_round_when_the_skipped_share_is_over_max_skipped_share():
+  with pytest.raises(ValueError, match="max_skipped_share=0.25"):
+    MetricAgg(max_skipped_share=0.25).aggregate([
       _bundled(1.0, {"acc_avg": 0.4}), _bundled(1.0, {"acc_avg": 0.6}),
       _bundled(1.0, {"a_avg": 1.0}), _bundled(1.0, {"b_avg": 2.0}),
     ], agent_schema=ifed.AgentSchema(AgentState))
 
 
-def test_metric_agg_with_max_skipped_zero_fails_on_a_single_bad_agent():
-  with pytest.raises(ValueError, match="max_skipped=0"):
-    MetricAgg(max_skipped=0.0).aggregate([
+def test_metric_agg_with_max_skipped_share_zero_fails_on_a_single_bad_agent():
+  with pytest.raises(ValueError, match="max_skipped_share=0"):
+    MetricAgg(max_skipped_share=0.0).aggregate([
       _bundled(1.0, {"acc_avg": 0.4}), _bundled(1.0, {"acc_avg": 0.6}),
       _bundled(1.0, {"other_avg": 9.0}),
     ], agent_schema=ifed.AgentSchema(AgentState))
 
 
-def test_metric_agg_rejects_a_max_skipped_outside_zero_to_one():
-  with pytest.raises(ValueError, match="max_skipped"):
-    MetricAgg(max_skipped=1.5)
+def test_metric_agg_rejects_a_max_skipped_share_outside_zero_to_one():
+  with pytest.raises(ValueError, match="max_skipped_share"):
+    MetricAgg(max_skipped_share=1.5)
 
 
-@pytest.mark.parametrize("strategy", [FedAvg, MetricAgg])
-def test_a_numpy_float_is_a_number_for_max_skipped(strategy):
+@pytest.mark.parametrize("strategy", [FedAvg, FedSgd, MetricAgg])
+def test_a_numpy_float_is_a_number_for_max_skipped_share(strategy):
   # np.float32 is not a float subclass, so an isinstance((int, float)) check would refuse it
-  assert strategy(max_skipped=numpy.float32(0.5)).max_skipped == pytest.approx(0.5)
-  assert strategy(max_skipped=numpy.float64(0.25)).max_skipped == pytest.approx(0.25)
+  assert strategy(max_skipped_share=numpy.float32(0.5)).max_skipped_share == pytest.approx(0.5)
+  assert strategy(max_skipped_share=numpy.float64(0.25)).max_skipped_share == pytest.approx(0.25)
 
 
-@pytest.mark.parametrize("strategy", [FedAvg, MetricAgg])
+@pytest.mark.parametrize("strategy", [FedAvg, FedSgd, MetricAgg])
 def test_a_bool_is_not_a_share_of_a_round(strategy):
   # True is a Real in range, so it would otherwise pass as "skip the whole round"
-  with pytest.raises(ValueError, match="max_skipped"):
-    strategy(max_skipped=True)
-  with pytest.raises(ValueError, match="max_skipped"):
-    strategy(max_skipped=False)
+  with pytest.raises(ValueError, match="max_skipped_share"):
+    strategy(max_skipped_share=True)
+  with pytest.raises(ValueError, match="max_skipped_share"):
+    strategy(max_skipped_share=False)
 
 
-def test_metric_agg_rejects_a_max_skipped_that_is_not_a_number():
-  with pytest.raises(ValueError, match="max_skipped"):
-    MetricAgg(max_skipped="0.9")
+@pytest.mark.parametrize("aggregate, args", [
+  (FedAvg, ()), (FedSgd, ()), (MetricAgg, ()), (ifed.weighted_fedavg, ([], [])),
+])
+def test_aggregation_apis_reject_the_old_unitless_skip_keyword(aggregate, args):
+  with pytest.raises(TypeError, match="unexpected keyword argument 'max_skipped'"):
+    aggregate(*args, max_skipped=0.5)
+
+
+def test_metric_agg_rejects_a_max_skipped_share_that_is_not_a_number():
+  with pytest.raises(ValueError, match="max_skipped_share"):
+    MetricAgg(max_skipped_share="0.9")
 
 
 def test_metric_agg_runs_no_optimizer_and_one_local_epoch():

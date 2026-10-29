@@ -2,17 +2,21 @@
 
 [PyTorch](../README.md) / [Reference](../sdk-reference.md) / Strategies
 
+Migration: replace `max_skipped=` with `max_skipped_share=` in `FedAvg`, `FedSgd`,
+`MetricAgg`, and `weighted_fedavg` calls, and use `.max_skipped_share` for strategy
+attributes. This is a breaking rename; values and defaults are unchanged.
+
 ## `FedAvg`
 
-`FedAvg(*, weighted=True, max_skipped=0.5, optimizer=Optimizer.Sgd(), local_epochs=1)` averages trained parameters. The default optimizer is a fresh instance per strategy.
+`FedAvg(*, weighted=True, max_skipped_share=0.5, optimizer=Optimizer.Sgd(), local_epochs=1)` averages trained parameters. The default optimizer is a fresh instance per strategy.
 
 `weighted=True` weights by overall `n`; for builder training this counts rows in the first input dataset before preprocessing/holdout, once per iteration. `weighted=False` gives each usable agent equal weight. Zero-row contributions are skipped in either mode.
 
-Unusable contributions are skipped as a whole, including their metrics. Checks include non-finite values, invalid counts, parameter shape/dtype/name mismatches and metric schema or histogram-boundary mismatches. `max_skipped` is the allowed skipped share in `[0, 1]`; an iteration always fails if no usable contributions remain.
+Unusable contributions are skipped as a whole, including their metrics. Checks include non-finite values, invalid counts, parameter shape/dtype/name mismatches and metric schema or histogram-boundary mismatches. `max_skipped_share` is the allowed skipped share in `[0, 1]`; an iteration always fails if no usable contributions remain.
 
 ## `FedSgd`
 
-`FedSgd(seed=None, *, lr=0.5, weighted=False, max_skipped=0.5)` averages gradients and applies one server SGD step. `build_train` supplies the initial trainable weights when `seed` is omitted. It uses no local optimizer and one local epoch. Unlike FedAvg, equal-agent weighting is the default.
+`FedSgd(seed=None, *, lr=0.5, weighted=False, max_skipped_share=0.5)` averages gradients and applies one server SGD step. `build_train` supplies the initial trainable weights when `seed` is omitted. It uses no local optimizer and one local epoch. Unlike FedAvg, equal-agent weighting is the default.
 
 With `build_train`, each agent sends the mean gradient over its training rows, including a correctly weighted final partial batch. Its `n` counts rows actually trained on, after preprocessing and holdout. `weighted=True` therefore weights agents by their training counts. Custom loss functions must return a scalar batch mean.
 
@@ -20,7 +24,7 @@ Recompile existing builder plans to use this normalization. Older compiled plans
 
 ## `MetricAgg`
 
-`MetricAgg(*, max_skipped=0.5)` pools metrics without model parameters. It is the default for `build_evaluate`. Invalid contributions follow the same skip budget; no valid result means failure.
+`MetricAgg(*, max_skipped_share=0.5)` pools metrics without model parameters. It is the default for `build_evaluate`. Invalid contributions follow the same skip budget; no valid result means failure.
 
 ## Custom strategies
 
