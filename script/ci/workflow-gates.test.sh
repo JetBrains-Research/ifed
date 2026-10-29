@@ -488,6 +488,12 @@ assert_deploy_scripts_runnable() {
     return 0
   fi
   printf '%s\n' "$rows" | while IFS="$TAB" read -r name stgn prod; do
+    if [ "$name" = "api-gate" ]; then
+      for path in "$stgn" "$prod"; do
+        [ ! -e "$ROOT/$path" ] || echo "$name: $path must be supplied by the private overlay"
+      done
+      continue
+    fi
     for path in "$stgn" "$prod"; do
       if [ -z "$path" ]; then
         echo "$name: declares only one of stgn/prod"
@@ -498,6 +504,20 @@ assert_deploy_scripts_runnable() {
       fi
     done
   done
+}
+
+assert_public_gateway_guard() {
+  jq -e '
+    .jobs.affected.steps as $steps
+    | ($steps | map(.name)) as $names
+    | ($names | index("Resolve affected deployables")) as $resolve
+    | ($names | index("Reject public API gateway deployment")) as $guard
+    | ($names | index("Upload deployable manifest")) as $upload
+    | $resolve != null and $guard != null and $upload != null
+      and $resolve < $guard and $guard < $upload
+      and ($steps[$guard]["if"] | contains("steps.resolve.outputs.deploy") and contains("api-gate"))
+      and ($steps[$guard].run | contains("exit 1"))
+  ' "$1" > /dev/null || echo "public CD does not reject api-gate before deployment"
 }
 
 # Both stages must fan out over the set the affected job resolved: a matrix built from anything
@@ -738,7 +758,8 @@ check "cd: installed wheel checks gate publication" assert_wheel_tests "$CD_JSON
 check "cd: SDK releases do not build native wheels" assert_native_wheel_gates "$CD_JSON"
 check "cd: publishing consumes prebuilt SDK artifacts" assert_publish_artifacts "$CD_JSON"
 
-check "every deploy script exists and is executable" assert_deploy_scripts_runnable
+check "public deploy scripts exist, with gateway supplied privately" assert_deploy_scripts_runnable
+check "public CD rejects gateway before shipping" assert_public_gateway_guard "$CD_JSON"
 check "both deploy stages fan out over the resolved deploy set" \
   assert_deploy_matrix "$CD_JSON"
 check "cd: the version stgn published is what prod promotes" \
