@@ -26,6 +26,10 @@ spec:
       containers:
         - name: api-gate
           image: "{{ .Values.image.repository }}{{ if .Values.image.digest }}@sha256:{{ .Values.image.digest }}{{ else }}:{{ .Values.image.tag }}{{ end }}"
+          {{- with .Values.containerSecurityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           ports:
             - name: web
               containerPort: 8000

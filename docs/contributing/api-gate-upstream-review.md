@@ -6,4 +6,6 @@ The inspected `v3.6.13` image contains Traefik 3.6.13 and Alpine 3.23.4. Traefik
 
 The existing IFED Dockerfile adds `tini` and copies `api-gate/routing.yml`. The image entrypoint runs Traefik directly, so `tini` is unused. The routing file contains hosted authentication assumptions and is excluded from the upstream image. Deployments must provide their own routing configuration. The existing hosted build remains in place until its routing configuration is moved to the private deployment overlay.
 
+The official image defaults to root. The gateway chart accepts `containerSecurityContext` so hosted deployments can retain the current non-root runtime. Its access-log file must also be directed to a writable path such as `/dev/stdout` when using an unmodified upstream image.
+
 Run `bash script/release/verify-api-gate-upstream.sh` after changing the pinned image. Recheck the upstream license and image contents when changing the Traefik version or digest.
