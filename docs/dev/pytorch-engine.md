@@ -96,6 +96,19 @@ under `IFED_BRIDGE_PATH` or the wheel's `_native` directory. Old libraries witho
 the discovery exports and incompatible contracts fail at loading. Rebuild the
 native libraries and agent ABI wheel together when the interface changes.
 
+Source/editable Python installs require an explicit `IFED_BRIDGE_PATH`; they
+reject the legacy source-tree `ifed_agent_abi/_native` payload before attempting
+to load it. From the repository root, run
+`make -C engine/pytorch/python build-native`, then set the override to the absolute
+`engine/pytorch/agent/build/native-libs` path for direct pytest and IDE runs.
+`make -C engine/pytorch/python test` sets the override but does not rebuild the
+bridge. Rebuild after changing native sources or upgrading Torch. Any legacy
+source `_native` directory can be removed; builds leave it untouched. Wheel
+builds exclude that source payload and include only the selected build library.
+Installed wheels continue to load their bundle without an override. The ABI and
+Torch version checks run after `dlopen`, so an explicit override must point at a
+bridge built against the active Torch version.
+
 The exact `torch` dependency in `engine/pytorch/python/abi/agent/pyproject.toml`
 owns the PyTorch build version. Gradle derives libtorch downloads and native
 compatibility metadata from it; Docker builders install that same version.
