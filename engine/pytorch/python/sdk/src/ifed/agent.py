@@ -1,7 +1,8 @@
 """IFED agent-side federated training runtime for PyTorch.
 
 ctypes bridge to the C++ libtorch training loop. The native library is
-resolved from IFED_BRIDGE_PATH or ~/.ifed/pytorch/native-libs/.
+resolved from IFED_BRIDGE_PATH or the installed agent ABI wheel's native payload.
+Source/editable installs require IFED_BRIDGE_PATH.
 """
 
 import json

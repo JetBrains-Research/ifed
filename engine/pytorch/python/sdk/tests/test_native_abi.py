@@ -4,6 +4,7 @@ import runpy
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 import torch
@@ -102,14 +103,77 @@ def test_unsupported_platform_fails_explicitly(monkeypatch, system, machine):
     abi._find_native_lib()
 
 
-def test_empty_override_uses_bundled_library(monkeypatch, tmp_path):
-  monkeypatch.setenv('IFED_BRIDGE_PATH', '')
-  monkeypatch.setattr(abi, '__file__', str(tmp_path / '__init__.py'))
-  native = tmp_path / '_native'
-  native.mkdir()
+@pytest.mark.parametrize('override', [None, ''])
+def test_wheel_uses_bundled_library(monkeypatch, tmp_path, override):
+  set_override(monkeypatch, override)
+  package = tmp_path / 'site-packages/ifed_agent_abi'
+  monkeypatch.setattr(abi, '__file__', str(package / '__init__.py'))
+  native = package / '_native'
+  native.mkdir(parents=True)
   library = native / _platform.bridge_library_name()
   library.touch()
   assert abi._find_native_lib() == str(library)
+
+
+def set_override(monkeypatch, override):
+  if override is None:
+    monkeypatch.delenv('IFED_BRIDGE_PATH', raising=False)
+  else:
+    monkeypatch.setenv('IFED_BRIDGE_PATH', override)
+
+
+@pytest.fixture
+def source_package(monkeypatch, tmp_path):
+  workspace = tmp_path / 'repo/engine/pytorch/python'
+  project = workspace / 'abi/agent'
+  package = project / 'src/ifed_agent_abi'
+  package.mkdir(parents=True)
+  (project / 'pyproject.toml').touch()
+  (project / 'hatch_build.py').touch()
+  # Source detection must work outside the checkout, including through a symlink.
+  link = tmp_path / 'source-link'
+  link.symlink_to(package, target_is_directory=True)
+  monkeypatch.setattr(abi, '__file__', str(link / '__init__.py'))
+  monkeypatch.chdir(tmp_path)
+  return package, workspace
+
+
+@pytest.mark.parametrize('override', [None, ''])
+@pytest.mark.parametrize('legacy', [False, True])
+def test_source_requires_override_before_dlopen(monkeypatch, source_package, override, legacy):
+  package, workspace = source_package
+  native = package / '_native'
+  if legacy:
+    native.mkdir()
+    (native / _platform.bridge_library_name()).write_bytes(b'stale bridge')
+  set_override(monkeypatch, override)
+  monkeypatch.setattr(abi, '_lib', None)
+  load = Mock()
+  monkeypatch.setattr(abi.ctypes, 'CDLL', load)
+  with pytest.raises(RuntimeError, match='Source/editable.*requires IFED_BRIDGE_PATH') as error:
+    abi.get_library()
+  assert f'make -C "{workspace}" build-native' in str(error.value)
+  assert str(workspace.parent / 'agent/build/native-libs') in str(error.value)
+  assert ('can be removed' in str(error.value)) == legacy
+  load.assert_not_called()
+  assert abi._lib is None
+  if legacy:
+    assert (native / _platform.bridge_library_name()).read_bytes() == b'stale bridge'
+
+
+def test_source_override_takes_precedence_and_does_not_fall_back(monkeypatch, source_package, tmp_path):
+  package, _ = source_package
+  native = package / '_native'
+  native.mkdir()
+  (native / _platform.bridge_library_name()).write_bytes(b'stale bridge')
+  build = tmp_path / 'native-build'
+  build.mkdir()
+  monkeypatch.setenv('IFED_BRIDGE_PATH', str(build))
+  with pytest.raises(FileNotFoundError):
+    abi._find_native_lib()
+  current = build / _platform.bridge_library_name()
+  current.touch()
+  assert abi._find_native_lib() == str(current)
 
 
 def fake_library():

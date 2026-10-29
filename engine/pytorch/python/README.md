@@ -27,6 +27,16 @@ IFED_BRIDGE_PATH="$(pwd)/../agent/build/native-libs" \
 uv run python -m pytest sdk/tests/test_task.py sdk/tests/test_remote_submit.py
 ```
 
+Source/editable installs require `IFED_BRIDGE_PATH` whenever native code is used.
+For IDE test runs, set it to the absolute path of
+`engine/pytorch/agent/build/native-libs` in the run configuration. Re-run
+`make build-native` after changing the bridge or upgrading Torch; `make test`
+does not rebuild native libraries.
+
+An old `abi/agent/src/ifed_agent_abi/_native` directory is unused and can be
+removed. Builds do not update or delete it. Installed wheels use their bundled
+`_native` library without an override.
+
 Native builds require the [build prerequisites](../../../docs/dev/build.md). Keep Python source unchanged while tests run.
 
 ## Wheels
