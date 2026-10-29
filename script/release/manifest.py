@@ -10,7 +10,8 @@ from urllib.parse import urlparse
 
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 COMMIT = re.compile(r"[0-9a-f]{40}\Z")
-IMAGE = re.compile(r"ghcr\.io/jetbrains-research/ifed(?:-[a-z0-9-]+)?@sha256:[0-9a-f]{64}\Z")
+IFED_IMAGE = re.compile(r"ghcr\.io/jetbrains-research/ifed(?:-[a-z0-9-]+)?@sha256:[0-9a-f]{64}\Z")
+TRAEFIK_IMAGE = re.compile(r"docker\.io/library/traefik@sha256:[0-9a-f]{64}\Z")
 PUBLIC_HOSTS = {"github.com", "files.pythonhosted.org", "repo.maven.apache.org"}
 
 
@@ -58,8 +59,12 @@ def check_manifest(manifest):
                 raise ValueError(f"Invalid file checksum: {name}")
             if type(artifact["size"]) is not int or artifact["size"] <= 0:
                 raise ValueError(f"Invalid file size: {name}")
-        elif set(artifact) != {"kind", "name", "version", "ref"} or not isinstance(artifact["ref"], str) or not IMAGE.fullmatch(artifact["ref"]):
-            raise ValueError(f"Image must use a public immutable digest: {name}")
+        else:
+            ref = artifact.get("ref")
+            if set(artifact) != {"kind", "name", "version", "ref"} or not isinstance(ref, str):
+                raise ValueError(f"Image must use a public immutable digest: {name}")
+            if not IFED_IMAGE.fullmatch(ref) and not (name == "api-gate" and TRAEFIK_IMAGE.fullmatch(ref)):
+                raise ValueError(f"Image must use a public immutable digest: {name}")
 
 
 def create(spec, release, source_commit):
