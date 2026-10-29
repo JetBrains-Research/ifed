@@ -2,9 +2,10 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Deploy](README.md) / CI/CD
 
-The release workflows are [`ci.yaml`](../../.github/workflows/ci.yaml) gates pull requests,
-[`cd.yaml`](../../.github/workflows/cd.yaml) ships every merge to `main` through staging to
-production. Both decide what to touch from the same affected-set resolver. A separate
+[`ci.yaml`](../../.github/workflows/ci.yaml) gates pull requests.
+[`cd.yaml`](../../.github/workflows/cd.yaml) is a manually dispatched legacy deployment path.
+Public CD rejects API gateway changes; hosted gateway deployment uses the private overlay. Both
+workflows decide what to touch from the same affected-set resolver. A separate
 [`native-cache.yaml`](../../.github/workflows/native-cache.yaml) seeds native build caches on `main`.
 
 ## What runs when
@@ -13,7 +14,7 @@ production. Both decide what to touch from the same affected-set resolver. A sep
 |---------|----------|---------|
 | Pull request | `ci.yaml` | build + the four fast JVM tiers + Python SDK tests + version gate |
 | Merge queue | `ci.yaml` | the same, plus the huge tier |
-| Push to `main` | `cd.yaml` | build candidates, deploy stgn, verify, publish libs, promote prod, verify |
+| Manual dispatch | `cd.yaml` | build candidates, deploy stgn, verify, publish libs, promote prod, verify; rejects API gateway changes |
 | Push to `main` | `native-cache.yaml` | restore or build the shared host native bridge cache |
 | Push to `main` | `docker-cache.yaml` | seed per-service Docker layer caches for the huge tier |
 
@@ -440,7 +441,8 @@ dropping a module from it removes its tests rather than failing them — `build`
 tier reports the loss.
 
 `tested = false` today covers `api-gate`, `oauth-bearer`, `oauth-forward` and `monitoring` —
-the four that contain no Kotlin at all, so no tier compiles them. `oauth-apikey` stays tested: it
+the four that contain no Kotlin at all, so no tier compiles them. Public CD rejects gateway
+changes after affected resolution. `oauth-apikey` stays tested: it
 has sources and its own `SessionTokenServiceTest`. The cost of the flag is real and worth naming:
 the docker tier submits through the gateway at `localhost:15080` with the auth chain behind it, so
 a change to gateway or auth *config* alone now ships without that tier ever exercising it.
@@ -546,7 +548,6 @@ TAG="main-$(git rev-parse --short HEAD)"
 ./temporal/stgn/upgrade.sh "$TAG"
 ./driver/stgn/upgrade.sh "$TAG"      # and assigner, executor, meter
 ./auth/apikey/stgn/upgrade.sh "$TAG" # and auth/forward, auth/bearer
-./api-gate/stgn/upgrade.sh "$TAG"
 ./agent/hive/stgn/upgrade.sh "$TAG"
 ./examples/test.sh stgn
 # Promote the CLI and the deps buckets. `stable` names the version, so it ships what stgn was
@@ -558,6 +559,8 @@ TAG="main-$(git rev-parse --short HEAD)"
 ```
 
 `./script/ci/affected.sh <base-sha>` prints which of those are actually needed.
+
+Hosted API gateway deployment scripts are supplied by the optional private deployment overlay.
 
 ## Secrets, vars and IAM
 

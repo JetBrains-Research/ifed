@@ -12,7 +12,7 @@ Each service has its own Helm chart and per-environment scripts.
 | Driver        | `./driver/stgn/upgrade.sh`       | `./driver/stgn/uninstall.sh`       |
 | Assigner      | `./assigner/stgn/upgrade.sh`     | `./assigner/stgn/uninstall.sh`     |
 | Executor      | `./executor/stgn/upgrade.sh`     | `./executor/stgn/uninstall.sh`     |
-| API Gateway   | `./api-gate/stgn/upgrade.sh`     | `./api-gate/stgn/uninstall.sh`     |
+| API Gateway   | Deployment overlay              | Deployment overlay                 |
 | OAuth Forward | `./auth/forward/stgn/upgrade.sh` | —                                  |
 | OAuth Bearer  | `./auth/bearer/stgn/upgrade.sh`  | —                                  |
 | OAuth API key | `./auth/apikey/stgn/upgrade.sh`  | `./auth/apikey/stgn/uninstall.sh`  |
@@ -67,7 +67,7 @@ For staging or prod (substitute `prod` accordingly):
 2. Temporal (`./temporal/stgn/upgrade.sh`).
 3. Core services in parallel: Driver, Assigner, Executor.
 4. Auth services in parallel: OAuth Forward, Bearer, API key.
-5. API Gateway (`./api-gate/stgn/upgrade.sh`).
+5. API Gateway (use the deployment overlay or supply routing values to `api-gate/helm`).
 6. Agent Hive (optional, `./agent/hive/stgn/upgrade.sh`).
 7. Disruption budgets (`./infra/disruption-budgets/apply.sh stgn`) after essential services have at least two ready replicas; see [capacity operations](operations.md#gke-capacity-and-disruption-safety).
 
