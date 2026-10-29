@@ -21,7 +21,7 @@ def test_two_agent_schema_tie_pools_shared_metrics_without_skipping_agents(strat
   agents = [_agent(100, 1), _agent(1, 0, {"extra_sum": 999.0})]
   options = {} if strategy is ifed.MetricAgg else {"weighted": True}
   with pytest.warns(RuntimeWarning, match="omitted.*extra_sum") as reported:
-    result = strategy(max_skipped=0.0, **options).aggregate(
+    result = strategy(max_skipped_share=0.0, **options).aggregate(
       [agents[i] for i in order], agent_schema=ifed.AgentSchema(ifed.AgentState))
   assert len(reported) == 1
   assert result.metrics.scalars == pytest.approx({"n": 101.0, "acc": 100.0 / 101.0})
@@ -45,7 +45,7 @@ def test_a_registered_metric_missing_on_one_shard_is_omitted_without_losing_shar
     avg_weights={"acc_avg": 100.0, "rare_class_avg": 50.0}))
   schema = ifed.AgentSchema(ifed.AgentState, metrics={"acc": "avg", "rare_class": "avg"})
   with pytest.warns(RuntimeWarning, match="omitted.*rare_class_avg"):
-    result = ifed.MetricAgg(max_skipped=0.0).aggregate(agents, agent_schema=schema)
+    result = ifed.MetricAgg(max_skipped_share=0.0).aggregate(agents, agent_schema=schema)
   assert result.metrics.scalars == pytest.approx({"n": 300.0, "acc": 2.0 / 3.0})
 
 
@@ -54,7 +54,7 @@ def test_a_smaller_schema_group_cannot_erase_the_metrics_of_tied_largest_groups(
             _agent(1, 0, {"extra_sum": 999.0}), _agent(1, 0, {"extra_sum": 999.0})]
   agents.append(ifed.AgentState(params=None, metrics=ifed.MetricsBundle({"unrelated_sum": 1.0}, {})))
   with pytest.warns(RuntimeWarning) as reported:
-    result = ifed.MetricAgg(max_skipped=0.2).aggregate(
+    result = ifed.MetricAgg(max_skipped_share=0.2).aggregate(
       agents, agent_schema=ifed.AgentSchema(ifed.AgentState))
   assert len(reported) == 2
   assert "4: " in str(reported[0].message)
@@ -81,8 +81,8 @@ def test_undeclared_metrics_and_orphan_metadata_skip_the_entire_contribution(str
   assert result.metrics.histograms == {}
   if result.params is not None:
     assert result.params["w"].item() == 2.0
-  with pytest.raises(ValueError, match="max_skipped=0.0"):
-    strategy(max_skipped=0.0).aggregate([good, bad], agent_schema=schema)
+  with pytest.raises(ValueError, match="max_skipped_share=0.0"):
+    strategy(max_skipped_share=0.0).aggregate([good, bad], agent_schema=schema)
 
 
 @pytest.mark.parametrize("section", ["avg_weights", "histogram_edges"])

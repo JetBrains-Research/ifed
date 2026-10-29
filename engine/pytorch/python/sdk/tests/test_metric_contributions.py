@@ -42,7 +42,7 @@ class WrappedStrategy:
   def __init__(self, delegate):
     self.delegate = delegate
 
-  max_skipped = 0.5
+  max_skipped_share = 0.5
 
   def init(self):
     return self.delegate.init()
@@ -83,15 +83,15 @@ def test_metric_and_parameter_rejections_share_one_budget_and_original_indices(s
   for i in (1, 3, 6):
     agents[i] = agents[i]._replace(params={"w": torch.tensor([float("nan")])})
   with pytest.warns(RuntimeWarning, match="skipped 4 of 10") as warnings:
-    result = _plan(strategy(max_skipped=0.4)).aggregate(agents)
+    result = _plan(strategy(max_skipped_share=0.4)).aggregate(agents)
   assert len(warnings) == 1
   for i in (1, 3, 6, 8):
     assert f"{i}: " in str(warnings[0].message)
   assert result.metrics.scalars["n"] == 12.0
   assert result.metrics.histograms == {"after_train_age": [12.0, 24.0]}
   assert result.params["w"].item() == 2.0
-  with pytest.raises(ValueError, match="skipped 4 of 10.*max_skipped=0.3"):
-    _plan(strategy(max_skipped=0.3)).aggregate(agents)
+  with pytest.raises(ValueError, match="skipped 4 of 10.*max_skipped_share=0.3"):
+    _plan(strategy(max_skipped_share=0.3)).aggregate(agents)
 
 
 def test_reduction_does_not_select_again_after_parameter_majority_filtering():
@@ -238,7 +238,7 @@ def test_scalar_reduction_must_match_the_plan(reduction, prefix):
 @pytest.mark.parametrize("strategy", [ifed.FedAvg, ifed.FedSgd, ifed.MetricAgg])
 def test_declared_scalar_reduction_wins_over_a_bad_majority(strategy):
   metrics = ifed.Metrics().register(avg=["accuracy"])
-  plan = _plan(strategy(max_skipped=1.0), metrics=metrics)
+  plan = _plan(strategy(max_skipped_share=1.0), metrics=metrics)
   bad = _scalar_agent(100, "accuracy_sum")
   with pytest.warns(RuntimeWarning, match="skipped 2 of 3"):
     result = plan.aggregate([bad, _scalar_agent(2, "accuracy_avg"), bad])
@@ -310,8 +310,8 @@ def test_scalar_histogram_and_parameter_rejections_share_one_budget():
   assert len(warnings) == 1
   assert result.params["w"].item() == 2.0
   assert result.metrics.scalars["n"] == 6.0
-  with pytest.raises(ValueError, match="skipped 3 of 6.*max_skipped=0.4"):
-    _plan(ifed.FedAvg(max_skipped=0.4), metrics=metrics).aggregate(agents)
+  with pytest.raises(ValueError, match="skipped 3 of 6.*max_skipped_share=0.4"):
+    _plan(ifed.FedAvg(max_skipped_share=0.4), metrics=metrics).aggregate(agents)
 
 
 @pytest.mark.parametrize("strategy", [ifed.FedAvg, ifed.FedSgd, ifed.MetricAgg])
@@ -343,13 +343,13 @@ def test_missing_or_malformed_edges_skip_the_whole_contribution(edges):
 
 @pytest.mark.parametrize("strategy", [ifed.FedAvg, ifed.FedSgd, ifed.MetricAgg])
 def test_histogram_skips_respect_the_existing_skip_budget(strategy):
-  plan = _plan(strategy(max_skipped=0.0))
-  with pytest.raises(ValueError, match="max_skipped=0.0"):
+  plan = _plan(strategy(max_skipped_share=0.0))
+  with pytest.raises(ValueError, match="max_skipped_share=0.0"):
     plan.aggregate([_agent(2), _agent(100, (0.0, 50.0, 100.0))])
 
 
 def test_declared_boundaries_win_even_when_bad_contributions_are_the_majority():
-  plan = _plan(ifed.FedAvg(max_skipped=1.0))
+  plan = _plan(ifed.FedAvg(max_skipped_share=1.0))
   with pytest.warns(RuntimeWarning, match="skipped 2 of 3"):
     result = plan.aggregate([_agent(100, (0.0, 50.0, 100.0)), _agent(2),
                              _agent(100, (0.0, 50.0, 100.0))])
@@ -408,7 +408,7 @@ def test_later_rejections_leave_ambiguous_histograms_out_of_the_shared_metrics(s
   if rejection == "params":
     invalid = invalid._replace(params={"w": torch.tensor([float("nan")])})
   with pytest.warns(RuntimeWarning) as reported:
-    result = strategy(max_skipped=1.0).aggregate([
+    result = strategy(max_skipped_share=1.0).aggregate([
       _agent(2), _agent(2), _agent(100, (0.0, 50.0, 100.0)), invalid,
     ], agent_schema=ifed.AgentSchema(ifed.AgentState))
   assert any("omitted" in str(w.message) for w in reported)
@@ -420,7 +420,7 @@ def test_later_rejections_leave_ambiguous_histograms_out_of_the_shared_metrics(s
 @pytest.mark.parametrize("strategy", [ifed.FedAvg, ifed.FedSgd, ifed.MetricAgg])
 def test_no_matching_contributions_fails_even_with_unlimited_skips(strategy):
   with pytest.raises(ValueError, match="no agent metrics it can pool"):
-    _plan(strategy(max_skipped=1.0)).aggregate([_agent(100, (0.0, 50.0, 100.0))])
+    _plan(strategy(max_skipped_share=1.0)).aggregate([_agent(100, (0.0, 50.0, 100.0))])
 
 
 def test_axis_free_histograms_still_pool():
@@ -528,7 +528,7 @@ def test_evaluation_schema_expects_no_parameters():
   None, {}, {"other": torch.ones(1)}, {"w": torch.ones(2)}, {"w": torch.ones(1).double()},
 ])
 def test_parameter_schema_wins_over_bad_majority(strategy, params):
-  plan = _plan(strategy(max_skipped=0.75))
+  plan = _plan(strategy(max_skipped_share=0.75))
   bad = _agent(100)._replace(params=params)
   with pytest.warns(RuntimeWarning, match="skipped 2 of 3.*different from the plan"):
     result = plan.aggregate([bad, _agent(2), bad])
@@ -542,20 +542,20 @@ def test_parameter_schema_and_metric_rejections_share_one_budget():
   bad_metrics = _agent(100, (0.0, 50.0, 100.0))
   agents = [bad_params, _agent(2), bad_metrics, _agent(2)]
   with pytest.warns(RuntimeWarning, match="skipped 2 of 4") as warnings:
-    result = _plan(ifed.FedAvg(max_skipped=0.5)).aggregate(agents)
+    result = _plan(ifed.FedAvg(max_skipped_share=0.5)).aggregate(agents)
   assert len(warnings) == 1
   assert "0:" in str(warnings[0].message) and "2:" in str(warnings[0].message)
   assert result.metrics.scalars["n"] == 4.0
   assert result.params["w"].item() == 2.0
-  with pytest.raises(ValueError, match="skipped 2 of 4.*max_skipped=0.25"):
-    _plan(ifed.FedAvg(max_skipped=0.25)).aggregate(agents)
+  with pytest.raises(ValueError, match="skipped 2 of 4.*max_skipped_share=0.25"):
+    _plan(ifed.FedAvg(max_skipped_share=0.25)).aggregate(agents)
 
 
 def test_plan_parameter_constraints_apply_before_weight_outlier_detection():
   agents = [_agent(1), _agent(1), _agent(10_000_000)]
   agents += [_agent(10_000)._replace(params={"other": torch.ones(2)}) for _ in range(2)]
   with pytest.warns(RuntimeWarning, match="skipped 3 of 5"):
-    result = _plan(ifed.FedAvg(max_skipped=0.6)).aggregate(agents)
+    result = _plan(ifed.FedAvg(max_skipped_share=0.6)).aggregate(agents)
   assert result.metrics.scalars["n"] == 2.0
   assert result.params["w"].item() == 1.0
 

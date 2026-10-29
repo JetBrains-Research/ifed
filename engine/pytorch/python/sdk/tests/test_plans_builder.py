@@ -373,7 +373,7 @@ def measured():
 @pytest.fixture(scope="module")
 def over_budget():
   base = tempfile.mkdtemp(prefix="ifed-test-plans-budget-")
-  files = {"plan.py": EVALUATE_PLAN.replace("__METRIC_AGG__", "max_skipped=0.0")}
+  files = {"plan.py": EVALUATE_PLAN.replace("__METRIC_AGG__", "max_skipped_share=0.0")}
   try:
     yield _refused(files, "plan.py", EVALUATE_AGENTS, base)
   finally:
@@ -412,11 +412,11 @@ def test_the_pooled_score_weighs_the_kept_agents_by_their_rows(measured):
   assert measured.payload["scalars"]["rare"] == pytest.approx((2.0 * 2 + 3.0 * 3) / 5)
 
 
-def test_a_round_that_skips_more_than_max_skipped_fails(over_budget):
-  assert "over the max_skipped=0.0" in over_budget.stderr
+def test_a_round_that_skips_more_than_max_skipped_share_fails(over_budget):
+  assert "over the max_skipped_share=0.0" in over_budget.stderr
 
 
-def test_the_round_over_max_skipped_fails_after_a_clean_compile(over_budget):
+def test_the_round_over_max_skipped_share_fails_after_a_clean_compile(over_budget):
   work = Path(over_budget.args[1]).parents[1] / "work"
   assert len(list(work.glob("agent_result_*.pt"))) == 3
   assert over_budget.stdout == ""

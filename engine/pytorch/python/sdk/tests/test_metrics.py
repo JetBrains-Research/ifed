@@ -1009,8 +1009,20 @@ def test_weighted_fedavg_averages_the_full_key_set_when_the_first_agent_is_off_m
 
 
 def test_weighted_fedavg_rejects_a_majority_empty_round_under_a_tight_skip_budget():
-  with pytest.raises(ValueError, match="max_skipped=0.5"):
-    weighted_fedavg([{}, {}, _w(5.0)], [1.0, 1.0, 1.0], max_skipped=0.5)
+  with pytest.raises(ValueError, match="max_skipped_share=0.5"):
+    weighted_fedavg([{}, {}, _w(5.0)], [1.0, 1.0, 1.0], max_skipped_share=0.5)
+
+
+@pytest.mark.parametrize("share", [0.0, 0.24, 0.25, 1.0])
+def test_weighted_fedavg_max_skipped_share_counts_agents_as_a_fraction(share):
+  params = [_w(1.0), _w(2.0), _w(3.0), {}]
+  if share < 0.25:
+    with pytest.raises(ValueError, match=f"max_skipped_share={share}"):
+      weighted_fedavg(params, [1.0] * 4, max_skipped_share=share)
+  else:
+    with pytest.warns(RuntimeWarning, match="skipped 1 of 4"):
+      result = weighted_fedavg(params, [1.0] * 4, max_skipped_share=share)
+    assert result["w"].item() == pytest.approx(2.0)
 
 
 # --- no agent may outweigh its whole round, and the divisor must not overflow ---

@@ -47,7 +47,7 @@ See the [optimizer reference](reference/custom-models.md#optimizer) for all opti
 
 For server-side gradient updates, use `strategy=ifed.FedSgd(lr=0.01)`. Each agent returns its mean training gradient and the server takes one SGD step per iteration. It uses one local epoch and weights agents equally by default; `weighted=True` weights by rows actually trained on, after preprocessing and holdout.
 
-Both strategies skip unusable contributions, including their metrics. By default, an iteration fails if more than half its contributions must be skipped, or none remain. `max_skipped=0.0` makes any skipped contribution fail the iteration. See the [strategy reference](reference/builders.md) for custom strategies and validation rules.
+Both strategies skip unusable contributions, including their metrics. By default, an iteration fails if more than half its contributions must be skipped, or none remain. `max_skipped_share=0.0` makes any skipped contribution fail the iteration. See the [strategy reference](reference/builders.md) for custom strategies and validation rules.
 
 ## Evaluation
 

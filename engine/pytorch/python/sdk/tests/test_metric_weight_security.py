@@ -49,8 +49,8 @@ def test_metric_weight_outlier_respects_existing_skip_budget(strategy):
     ifed.AgentState(params={"w": torch.ones(1)}, metrics=_bundle(100, 1, 100)),
     ifed.AgentState(params={"w": torch.ones(1)}, metrics=_bundle(1, 0, 1e300)),
   ]
-  with pytest.raises(ValueError, match="skipped 1 of 2.*max_skipped=0.0.*avg weight"):
-    strategy(max_skipped=0.0).aggregate(agents, agent_schema=ifed.AgentSchema(ifed.AgentState))
+  with pytest.raises(ValueError, match="skipped 1 of 2.*max_skipped_share=0.0.*avg weight"):
+    strategy(max_skipped_share=0.0).aggregate(agents, agent_schema=ifed.AgentSchema(ifed.AgentState))
 
 
 @pytest.mark.parametrize("strategy", [ifed.FedAvg, ifed.FedSgd])
@@ -62,14 +62,14 @@ def test_parameter_rejections_and_metric_weight_outliers_share_budget_and_origin
   ]
   schema = ifed.AgentSchema(ifed.AgentState)
   with pytest.warns(RuntimeWarning, match="skipped 2 of 3") as reported:
-    result = strategy(max_skipped=2 / 3).aggregate(agents, agent_schema=schema)
+    result = strategy(max_skipped_share=2 / 3).aggregate(agents, agent_schema=schema)
   assert len(reported) == 1
   message = str(reported[0].message).split(": ", 1)[1]
   assert "0: " in message and "2: " in message and "1: " not in message
   assert "avg weight" in message
   assert result.metrics.scalars == {"n": 100.0, "acc": 1.0}
-  with pytest.raises(ValueError, match="skipped 2 of 3.*max_skipped=0.5"):
-    strategy(max_skipped=0.5).aggregate(agents, agent_schema=schema)
+  with pytest.raises(ValueError, match="skipped 2 of 3.*max_skipped_share=0.5"):
+    strategy(max_skipped_share=0.5).aggregate(agents, agent_schema=schema)
 
 
 def test_metric_weight_threshold_is_strictly_over_a_million_times_lower_median():

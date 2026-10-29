@@ -62,12 +62,11 @@ def _rows_reported(metrics: MetricsBundle) -> Optional[float]:
     return None
 
 
-def _check_max_skipped(value: float) -> float:
+def _check_max_skipped_share(value: float) -> float:
   """How much of a round may be skipped before it fails: the same bound for every strategy."""
   # bool is a Real in range, and True would silently mean skip the whole round
   if isinstance(value, bool) or not isinstance(value, numbers.Real) or not 0.0 <= value <= 1.0:
-    raise ValueError(f"max_skipped is a share of the round, so it is 0.0 to 1.0, not "
-                     f"{value}.")
+    raise ValueError(f"max_skipped_share must be between 0.0 and 1.0, got {value}.")
   return value
 
 
@@ -122,7 +121,7 @@ def _poolable(agent_states: list, strategy: str, agent_schema: AgentSchema):
 
 
 def _contributors(agent_states: list, weighted: bool, strategy: str,
-                  max_skipped: float, agent_schema: AgentSchema) -> Tuple[list, List[float]]:
+                  max_skipped_share: float, agent_schema: AgentSchema) -> Tuple[list, List[float]]:
   live, reasons = _poolable(agent_states, strategy, agent_schema)
 
   kept, weights, why = _row_weights([agent_states[i] for i in live], weighted, strategy)
@@ -133,7 +132,7 @@ def _contributors(agent_states: list, weighted: bool, strategy: str,
   reasons.update({live[i]: reason for i, reason in why.items()})
   live = [live[i] for i in kept]
 
-  _report_skips(strategy, len(agent_states), live, reasons, max_skipped, stacklevel=4)
+  _report_skips(strategy, len(agent_states), live, reasons, max_skipped_share, stacklevel=4)
   return [agent_states[i] for i in live], [weights[i] for i in kept]
 
 
@@ -151,7 +150,7 @@ class FedAvg:
   round's own median. Equally large metric schema groups pool compatible shared metrics
   and warn about omitted keys without skipping their agents. Skipping is all or nothing -- a
   skipped agent's metrics stay out of the round's bundle too, so the reported ``n`` counts
-  the rows that shaped the model. Past ``max_skipped`` of the round, and on a round where
+  the rows that shaped the model. Past ``max_skipped_share`` of the round, and on a round where
   nothing is usable, it fails instead.
 
   Args:
@@ -160,18 +159,18 @@ class FedAvg:
       not finite. ``False`` gives every agent an equal weight and needs no ``n``, keeping an
       agent that reports none (its count is unknown, not zero). Either way an agent reporting
       ``n`` zero is skipped, and a round with no usable agent fails instead of averaging.
-    max_skipped: How much of a round may be skipped before the round fails, as a share of the
-      agents in it (default half). ``0.0`` fails on the first unusable agent, ``1.0`` averages
+    max_skipped_share: Maximum fraction of agents that may be skipped (default ``0.5``).
+      ``0.0`` fails on the first unusable agent, ``1.0`` averages
       whatever is left. Skipping keeps one bad agent from failing a round; this keeps a round
       that is mostly bad from passing as an average of it.
     optimizer: The agents' local optimizer.
     local_epochs: Local training epochs per round.
   """
 
-  def __init__(self, *, weighted: bool = True, max_skipped: float = 0.5,
+  def __init__(self, *, weighted: bool = True, max_skipped_share: float = 0.5,
                optimizer: object = _DEFAULT_OPTIMIZER, local_epochs: int = 1):
     self.weighted = weighted
-    self.max_skipped = _check_max_skipped(max_skipped)
+    self.max_skipped_share = _check_max_skipped_share(max_skipped_share)
     # a fresh one per strategy: one shared instance would carry a tweak to lr into every other
     self.optimizer = Optimizer.Sgd() if optimizer is _DEFAULT_OPTIMIZER else optimizer
     self.local_epochs = local_epochs
@@ -195,7 +194,7 @@ class FedAvg:
   @_skip_invalid_agent_states
   def aggregate(self, agent_states: list[AgentState], *, agent_schema: AgentSchema) -> AggrState:
     contributors, weights = _contributors(
-      agent_states, self.weighted, type(self).__name__, self.max_skipped, agent_schema)
+      agent_states, self.weighted, type(self).__name__, self.max_skipped_share, agent_schema)
     bundle, _ = _reduce_metrics([state.metrics for state in contributors])
     params = _average_parameters([state.params for state in contributors], weights)
     return AggrState(params=params, metrics=bundle)
@@ -224,13 +223,14 @@ class FedSgd(FedAvg):
       plans count trained rows after preprocessing and holdout. Off by
       default, unlike ``FedAvg``: one gradient per agent is what a per-client privacy budget
       is spent on. Either way an agent reporting ``n`` zero is skipped.
-    max_skipped: How much of a round may be skipped before the round fails, as a share of the
-      agents in it (default half). See ``FedAvg``.
+    max_skipped_share: Maximum fraction of agents that may be skipped (default ``0.5``).
+      See ``FedAvg``.
   """
 
   def __init__(self, seed: Optional[Dict[str, torch.Tensor]] = None, *, lr: float = 0.5,
-               weighted: bool = False, max_skipped: float = 0.5):
-    super().__init__(weighted=weighted, max_skipped=max_skipped, optimizer=None, local_epochs=1)
+               weighted: bool = False, max_skipped_share: float = 0.5):
+    super().__init__(weighted=weighted, max_skipped_share=max_skipped_share,
+                     optimizer=None, local_epochs=1)
     self.seed = seed
     self.lr = lr
 
@@ -289,12 +289,12 @@ class MetricAgg:
   the round: a non-finite scalar metric or histogram count; a negative or non-finite avg weight
   or row count ``n``; or a set of metric keys the majority of the round disagrees with. An agent
   that reports no rows is pooled, not skipped -- an empty shard is a measurement, and nothing
-  here weights by the count. Past ``max_skipped`` of the round, and on a round where nothing
+  here weights by the count. Past ``max_skipped_share`` of the round, and on a round where nothing
   is poolable, it fails instead.
 
   Args:
-    max_skipped: How much of a round may be skipped before the round fails, as a share of the
-      agents in it (default half). ``0.0`` fails on the first unusable agent, ``1.0`` pools
+    max_skipped_share: Maximum fraction of agents that may be skipped (default ``0.5``).
+      ``0.0`` fails on the first unusable agent, ``1.0`` pools
       whatever is left. Skipping keeps one bad agent from failing a round; this keeps a round
       that is mostly bad from passing as a measurement of it.
   """
@@ -302,8 +302,8 @@ class MetricAgg:
   optimizer = None
   local_epochs = 1
 
-  def __init__(self, *, max_skipped: float = 0.5):
-    self.max_skipped = _check_max_skipped(max_skipped)
+  def __init__(self, *, max_skipped_share: float = 0.5):
+    self.max_skipped_share = _check_max_skipped_share(max_skipped_share)
 
   def init(self) -> ServerState:
     return ServerState(
@@ -325,7 +325,7 @@ class MetricAgg:
   def aggregate(self, agent_states: list[AgentState], *, agent_schema: AgentSchema) -> AggrState:
     name = type(self).__name__
     kept, skipped = _poolable(agent_states, name, agent_schema)
-    _report_skips(name, len(agent_states), kept, skipped, self.max_skipped, stacklevel=3)
+    _report_skips(name, len(agent_states), kept, skipped, self.max_skipped_share, stacklevel=3)
     bundle, _ = _reduce_metrics([agent_states[i].metrics for i in kept])
     return AggrState(params=None, metrics=bundle)
 

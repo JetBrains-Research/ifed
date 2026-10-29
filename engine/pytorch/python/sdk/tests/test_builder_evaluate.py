@@ -162,8 +162,8 @@ def test_default_evaluation_builds_have_independent_strategies():
   first = _floor().prepare.__self__
   second = _floor().prepare.__self__
   assert first is not second
-  first.max_skipped = 0.0
-  assert second.max_skipped == 0.5
+  first.max_skipped_share = 0.0
+  assert second.max_skipped_share == 0.5
 
 
 @pytest.mark.parametrize("attribute", ["optimizer", "local_epochs", "seed"])

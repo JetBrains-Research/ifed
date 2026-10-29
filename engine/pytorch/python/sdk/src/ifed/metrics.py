@@ -1250,7 +1250,7 @@ def _usable_results(
 
 
 def _report_skips(who: str, total: int, kept: list, skipped: dict,
-                  max_skipped: float = 1.0, stacklevel: int = 3) -> None:
+                  max_skipped_share: float = 1.0, stacklevel: int = 3) -> None:
   """What a round does about the agents it dropped: go on, or fail because too many are gone."""
   if not kept:
     raise ValueError(
@@ -1258,11 +1258,11 @@ def _report_skips(who: str, total: int, kept: list, skipped: dict,
       f"{skipped}. The round has nothing to average, so the model would be the one the agents "
       f"already trained from."
     )
-  if len(skipped) > max_skipped * total:
+  if len(skipped) > max_skipped_share * total:
     raise ValueError(
-      f"{who} skipped {len(skipped)} of {total} agent results, over the max_skipped="
-      f"{max_skipped} of a round this task allows: {skipped}. Too much of the round is unusable "
-      f"to call what is left an average of it. Fix what the agents send, or raise max_skipped."
+      f"{who} skipped {len(skipped)} of {total} agent results, over the max_skipped_share="
+      f"{max_skipped_share} of a round this task allows: {skipped}. Too much of the round is unusable "
+      f"to call what is left an average of it. Fix what the agents send, or raise max_skipped_share."
     )
   if skipped:
     warnings.warn(
@@ -1275,11 +1275,11 @@ def _report_skips(who: str, total: int, kept: list, skipped: dict,
 def weighted_fedavg(
     param_dicts: list[dict[str, torch.Tensor]],
     weights: list[float],
-    max_skipped: float = 1.0,
+    max_skipped_share: float = 1.0,
 ) -> dict[str, torch.Tensor]:
   _check_weights(len(param_dicts), weights)
   kept, skipped, _ = _usable_results(param_dicts, weights)
-  _report_skips("weighted_fedavg", len(param_dicts), kept, skipped, max_skipped, stacklevel=3)
+  _report_skips("weighted_fedavg", len(param_dicts), kept, skipped, max_skipped_share, stacklevel=3)
   return _average_parameters([param_dicts[i] for i in kept], [weights[i] for i in kept])
 
 
