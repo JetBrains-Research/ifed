@@ -1,4 +1,6 @@
 import java.util.zip.ZipFile
+import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
+import org.gradle.api.publish.tasks.GenerateModuleMetadata
 
 plugins {
   id("buildsrc.convention.kotlin-jvm")
@@ -21,6 +23,8 @@ val agentAbiVersion: Configuration by configurations.creating {
 tasks.processResources {
   from(bridgeVersion)
   from(agentAbiVersion)
+  from(rootProject.file("LICENSE")) { into("META-INF/ifed") }
+  from(project.file("THIRD_PARTY_NOTICES.txt")) { into("META-INF/ifed") }
 }
 
 dependencies {
@@ -80,7 +84,7 @@ val platformProvidedGroups = setOf(
 )
 
 tasks.shadowJar {
-  // shadowJar is only for publishing (Maven artifact for IntelliJ plugin).
+  // Maven publications use the shaded JAR.
   // Internal modules depend on the standard jar with transitive dependencies.
   archiveClassifier.set("all")
   mergeServiceFiles()
@@ -147,6 +151,26 @@ tasks.shadowJar { finalizedBy(checkShadowJarRoots) }
 val sourcesJar by tasks.registering(Jar::class) {
   archiveClassifier.set("sources")
   from(sourceSets.main.map { it.allSource })
+  from(rootProject.file("LICENSE")) { into("META-INF/ifed") }
+  from(project.file("THIRD_PARTY_NOTICES.txt")) { into("META-INF/ifed") }
+}
+
+val sdkDocs by tasks.registering {
+  val output = layout.buildDirectory.file("generated/sdk-docs/index.html")
+  outputs.file(output)
+  doLast {
+    val index = output.get().asFile
+    index.parentFile.mkdirs()
+    index.writeText("""<!doctype html><html lang="en"><meta charset="utf-8"><title>IFED Agent SDK</title><h1>IFED Agent SDK</h1><p>See <a href="https://github.com/JetBrains-Research/ifed/blob/main/docs/dev/agent-sdk.md">the SDK guide</a> and <a href="https://github.com/JetBrains-Research/ifed/tree/main/agent/factory/src/main/kotlin">Kotlin sources</a>.</p></html>""")
+  }
+}
+
+val javadocJar by tasks.registering(Jar::class) {
+  archiveClassifier.set("javadoc")
+  dependsOn(sdkDocs)
+  from(layout.buildDirectory.dir("generated/sdk-docs"))
+  from(rootProject.file("LICENSE")) { into("META-INF/ifed") }
+  from(project.file("THIRD_PARTY_NOTICES.txt")) { into("META-INF/ifed") }
 }
 
 publishing {
@@ -158,6 +182,52 @@ publishing {
       artifact(sourcesJar)
       val uniqueName = path.substring(1).replace(":", "-")
       artifactId = uniqueName.ifEmpty { rootProject.name }
+    }
+    create<MavenPublication>("central") {
+      groupId = "org.jetbrains.ifed"
+      artifactId = "agent-sdk"
+      artifact(tasks.shadowJar) { classifier = "" }
+      artifact(sourcesJar)
+      artifact(javadocJar)
+      pom {
+        name.set("IFED Agent SDK")
+        description.set("JVM client SDK for participating in IFED federated computations")
+        url.set("https://github.com/JetBrains-Research/ifed")
+        licenses {
+          license {
+            name.set("Apache License, Version 2.0")
+            url.set("https://www.apache.org/licenses/LICENSE-2.0.txt")
+            distribution.set("repo")
+          }
+        }
+        developers {
+          developer {
+            id.set("ifed")
+            name.set("IFED contributors")
+            url.set("https://github.com/JetBrains-Research/ifed/graphs/contributors")
+          }
+        }
+        scm {
+          connection.set("scm:git:https://github.com/JetBrains-Research/ifed.git")
+          developerConnection.set("scm:git:ssh://git@github.com/JetBrains-Research/ifed.git")
+          url.set("https://github.com/JetBrains-Research/ifed")
+        }
+        withXml {
+          val dependencies = asNode().appendNode("dependencies")
+          configurations.runtimeClasspath.get().resolvedConfiguration.resolvedArtifacts
+            .filter { it.moduleVersion.id.group in platformProvidedGroups }
+            .map { it.moduleVersion.id }
+            .distinct()
+            .sortedWith(compareBy({ it.group }, { it.name }, { it.version }))
+            .forEach { module ->
+              val dependency = dependencies.appendNode("dependency")
+              dependency.appendNode("groupId", module.group)
+              dependency.appendNode("artifactId", module.name)
+              dependency.appendNode("version", module.version)
+              dependency.appendNode("scope", "runtime")
+            }
+        }
+      }
     }
   }
 
@@ -173,4 +243,12 @@ publishing {
       }
     }
   }
+}
+
+tasks.withType<GenerateModuleMetadata>().configureEach {
+  if (name == "generateMetadataFileForCentralPublication") enabled = false
+}
+
+tasks.withType<PublishToMavenRepository>().configureEach {
+  if (publication.name == "central" && repository.name == "space-intellij-dependencies") enabled = false
 }
