@@ -24,8 +24,8 @@ def value(node: ElementTree.Element, path: str) -> str:
 def dependencies(pom: ElementTree.Element) -> set[str]:
     result = set()
     for node in pom.findall("m:dependencies/m:dependency", NS):
-        if value(node, "m:scope") != "runtime":
-            raise ValueError("SDK host dependency must have runtime scope")
+        if value(node, "m:scope") != "compile":
+            raise ValueError("SDK host dependency must have compile scope")
         result.add(":".join(value(node, f"m:{field}") for field in ("groupId", "artifactId", "version")))
     return result
 

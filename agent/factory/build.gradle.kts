@@ -224,7 +224,7 @@ publishing {
               dependency.appendNode("groupId", module.group)
               dependency.appendNode("artifactId", module.name)
               dependency.appendNode("version", module.version)
-              dependency.appendNode("scope", "runtime")
+              dependency.appendNode("scope", "compile")
             }
         }
       }

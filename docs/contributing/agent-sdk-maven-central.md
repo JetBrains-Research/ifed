@@ -2,7 +2,7 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Contributing](README.md) / Maven Central agent SDK
 
-The public JVM artifact is `org.jetbrains.ifed:agent-sdk:<version>`, with the version in [`agent/VERSION`](../../agent/VERSION). The public publication is a shaded SDK JAR, sources JAR, Javadoc JAR, and Maven POM. Its POM lists the 15 Kotlin, coroutines, logging, and JNA libraries omitted from the shaded JAR because IntelliJ supplies them to plugins. The existing private publication retains `org.jetbrains.ifed.agent.factory:agent-factory:<version>` and its original POM dependency behavior.
+The public JVM artifact is `org.jetbrains.ifed:agent-sdk:<version>`, with the version in [`agent/VERSION`](../../agent/VERSION). The public publication is a shaded SDK JAR, sources JAR, Javadoc JAR, and Maven POM. Its POM lists the 15 Kotlin, coroutines, logging, and JNA libraries omitted from the shaded JAR because IntelliJ supplies them to plugins. They use compile scope because Kotlin types occur in the public SDK API. The existing private publication retains `org.jetbrains.ifed.agent.factory:agent-factory:<version>` and its original POM dependency behavior.
 
 This branch prepares the artifacts locally. It does not configure a Central upload destination, credentials, signing key, or release workflow.
 
@@ -21,7 +21,7 @@ python3 script/release/collect_agent_sdk_embedded_notices.py --check
 python3 script/release/render_agent_sdk_notices.py --check
 ```
 
-The [redistribution review](agent-sdk-redistribution-review.md) records the selected license terms and final JAR inspection. Test the generated publication from a separate Gradle or Maven project using only Maven local and Maven Central as repositories. The smoke test should load `AgentFactory`, `AgentConfig`, and `AgentApi` without adding dependencies manually. Check that the generated local publication contains `.jar`, `-sources.jar`, `-javadoc.jar`, and `.pom`, with no `.module` file that could override the POM dependency list.
+The [redistribution review](agent-sdk-redistribution-review.md) records the selected license terms and final JAR inspection. Test the generated publication from a separate Gradle or Maven project using only Maven local and Maven Central as repositories. The smoke test should compile a direct `AgentFactory.create` call and load `AgentFactory`, `AgentConfig`, and `AgentApi` without adding dependencies manually. Check that the generated local publication contains `.jar`, `-sources.jar`, `-javadoc.jar`, and `.pom`, with no `.module` file that could override the POM dependency list.
 
 ## Before the first upload
 
