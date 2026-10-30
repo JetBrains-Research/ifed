@@ -146,10 +146,12 @@ jobs:
             :engine:sandbox:agent:service:writeAgentWorkerRuntimeInventory \
             :agent:factory:generatePomFileForCentralPublication \
             :agent:factory:generatePomFileForIfedPublication --no-configuration-cache
+          ./gradlew :agent:factory:generatePomFileForCentralPublication --configuration-cache
           python3 script/release/check_agent_sdk_inventory.py
           python3 script/release/check_agent_sdk_publication.py
           python3 script/release/collect_agent_sdk_embedded_notices.py --check
           python3 script/release/render_agent_sdk_notices.py --check
+          python3 -m unittest discover -s script/release -p 'test_agent_sdk_notices.py'
 
       - name: Docker cache self-test
         run: python3 -m unittest discover -s script/ci -p 'test_docker_cache.py'

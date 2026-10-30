@@ -189,6 +189,23 @@ publishing {
       artifact(tasks.shadowJar) { classifier = "" }
       artifact(sourcesJar)
       artifact(javadocJar)
+      val hostDependencies = listOf(
+        "ch.qos.logback:logback-classic:1.5.26",
+        "ch.qos.logback:logback-core:1.5.26",
+        "net.java.dev.jna:jna:5.5.0",
+        "net.java.dev.jna:jna-platform:5.5.0",
+        "org.jetbrains.kotlin:kotlin-reflect:2.2.20",
+        "org.jetbrains.kotlin:kotlin-stdlib:2.2.20",
+        "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.10.2",
+        "org.jetbrains.kotlinx:kotlinx-coroutines-slf4j:1.10.2",
+        "org.jetbrains.kotlinx:kotlinx-datetime-jvm:0.6.2",
+        "org.jetbrains.kotlinx:kotlinx-io-bytestring-jvm:0.8.0",
+        "org.jetbrains.kotlinx:kotlinx-io-core-jvm:0.8.0",
+        "org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.9.0",
+        "org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.9.0",
+        "org.jetbrains.kotlinx:kotlinx-serialization-protobuf-jvm:1.9.0",
+        "org.slf4j:slf4j-api:2.0.17",
+      )
       pom {
         name.set("IFED Agent SDK")
         description.set("JVM client SDK for participating in IFED federated computations")
@@ -214,18 +231,14 @@ publishing {
         }
         withXml {
           val dependencies = asNode().appendNode("dependencies")
-          configurations.runtimeClasspath.get().resolvedConfiguration.resolvedArtifacts
-            .filter { it.moduleVersion.id.group in platformProvidedGroups }
-            .map { it.moduleVersion.id }
-            .distinct()
-            .sortedWith(compareBy({ it.group }, { it.name }, { it.version }))
-            .forEach { module ->
+          hostDependencies.forEach { coordinate ->
+              val (group, module, version) = coordinate.split(":")
               val dependency = dependencies.appendNode("dependency")
-              dependency.appendNode("groupId", module.group)
-              dependency.appendNode("artifactId", module.name)
-              dependency.appendNode("version", module.version)
+              dependency.appendNode("groupId", group)
+              dependency.appendNode("artifactId", module)
+              dependency.appendNode("version", version)
               dependency.appendNode("scope", "compile")
-            }
+          }
         }
       }
     }

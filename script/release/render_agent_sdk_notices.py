@@ -12,12 +12,19 @@ EMBEDDED = ROOT / "agent/factory/licenses/agent-sdk-embedded-notices.txt"
 LICENSES = ROOT / "agent/factory/licenses"
 OUTPUT = ROOT / "agent/factory/THIRD_PARTY_NOTICES.txt"
 
+SOURCE_MODULES = {
+    "javax.annotation:javax.annotation-api",
+    "ch.qos.logback:logback-classic",
+    "ch.qos.logback:logback-core",
+    "net.java.dev.jna:jna",
+    "net.java.dev.jna:jna-platform",
+}
 SOURCES = {
-    "javax.annotation-api 1.3.2 (CDDL 1.0)": "https://repo.maven.apache.org/maven2/javax/annotation/javax.annotation-api/1.3.2/javax.annotation-api-1.3.2-sources.jar",
-    "logback-classic 1.5.26 (EPL 1.0)": "https://repo.maven.apache.org/maven2/ch/qos/logback/logback-classic/1.5.26/logback-classic-1.5.26-sources.jar",
-    "logback-core 1.5.26 (EPL 1.0)": "https://repo.maven.apache.org/maven2/ch/qos/logback/logback-core/1.5.26/logback-core-1.5.26-sources.jar",
-    "JNA 5.5.0 (Apache-2.0)": "https://repo.maven.apache.org/maven2/net/java/dev/jna/jna/5.5.0/jna-5.5.0-sources.jar",
-    "JNA Platform 5.5.0 (Apache-2.0)": "https://repo.maven.apache.org/maven2/net/java/dev/jna/jna-platform/5.5.0/jna-platform-5.5.0-sources.jar",
+    "javax.annotation:javax.annotation-api:1.3.2": ("javax.annotation-api", "CDDL 1.0"),
+    "ch.qos.logback:logback-classic:1.5.26": ("logback-classic", "EPL 1.0"),
+    "ch.qos.logback:logback-core:1.5.26": ("logback-core", "EPL 1.0"),
+    "net.java.dev.jna:jna:5.5.0": ("JNA", "Apache-2.0"),
+    "net.java.dev.jna:jna-platform:5.5.0": ("JNA Platform", "Apache-2.0"),
 }
 
 
@@ -25,10 +32,18 @@ def source_hashes(text: str) -> dict[str, str]:
     return dict(re.findall(r"(?m)^([^\s]+\.txt)\n  SHA-256: ([0-9a-f]{64})\n  Source: https://[^\n]+\n", text))
 
 
+def source_url(coordinate: str) -> str:
+    group, artifact, version = coordinate.split(":")
+    return f"https://repo.maven.apache.org/maven2/{group.replace('.', '/')}/{artifact}/{version}/{artifact}-{version}-sources.jar"
+
+
 def render() -> str:
     inventory = json.loads(INVENTORY.read_text())["artifacts"]
     if len(inventory) != 105:
         raise ValueError("SDK inventory changed; review both shaded JAR dependency graphs")
+    covered = {coordinate for coordinate in inventory if ":".join(coordinate.split(":")[:2]) in SOURCE_MODULES}
+    if covered != SOURCES.keys():
+        raise ValueError(f"SDK source links need review; new: {sorted(covered - SOURCES.keys())}; removed: {sorted(SOURCES.keys() - covered)}")
     manifest = (LICENSES / "SOURCES.txt").read_text()
     hashes = source_hashes(manifest)
     files = {path.name: path for path in LICENSES.glob("*.txt") if path.name not in {"SOURCES.txt", "agent-sdk-embedded-notices.txt"}}
@@ -53,8 +68,9 @@ def render() -> str:
         "CDDL 1.0 option, and Logback EPL 1.0 option are selected here.",
         "Exact-version covered source and selected source locations:",
     ]
-    for name, url in SOURCES.items():
-        parts.extend((f"  {name}", f"    {url}"))
+    for coordinate, (name, license_name) in SOURCES.items():
+        version = coordinate.rsplit(":", 1)[1]
+        parts.extend((f"  {name} {version} ({license_name})", f"    {source_url(coordinate)}"))
     parts.extend(("", "Resolved runtime dependencies"))
     for coordinate, entry in sorted(inventory.items()):
         licenses = "; ".join(license_entry["name"] for license_entry in entry["licenses"])

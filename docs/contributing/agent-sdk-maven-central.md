@@ -15,6 +15,7 @@ This branch prepares the artifacts locally. It does not configure a Central uplo
   :agent:factory:generatePomFileForCentralPublication \
   :agent:factory:generatePomFileForIfedPublication \
   :agent:factory:publishCentralPublicationToMavenLocal --no-configuration-cache
+./gradlew :agent:factory:generatePomFileForCentralPublication --configuration-cache
 python3 script/release/check_agent_sdk_inventory.py
 python3 script/release/check_agent_sdk_publication.py
 python3 script/release/collect_agent_sdk_embedded_notices.py --check
