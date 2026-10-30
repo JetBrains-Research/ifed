@@ -6,17 +6,17 @@ The agent SDK is the JVM API a host application (e.g., the IDE) uses to push typ
 
 ## Add as a dependency
 
-The SDK publishes to the JetBrains Space `intellij-dependencies` repository as a shadowed fat jar with all transitive runtime dependencies bundled. Coordinates: `org.jetbrains.ifed.agent.factory:agent-factory:<version>`. The current version lives in [`agent/VERSION`](../../agent/VERSION).
+The public SDK coordinate is `org.jetbrains.ifed:agent-sdk:<version>`. The first Maven Central release is being prepared and is not available yet. The current version lives in [`agent/VERSION`](../../agent/VERSION). The JAR bundles IFED and most third-party runtime code; its Maven POM supplies the Kotlin, coroutines, logging, and JNA libraries expected from an IntelliJ host.
 
 ### Gradle (Kotlin DSL)
 
 ```kotlin
 repositories {
-  maven("https://packages.jetbrains.team/maven/p/ij/intellij-dependencies")
+  mavenCentral()
 }
 
 dependencies {
-  implementation("org.jetbrains.ifed.agent.factory:agent-factory:2.0.27")
+  implementation("org.jetbrains.ifed:agent-sdk:<version>")
 }
 ```
 
@@ -24,34 +24,27 @@ dependencies {
 
 ```groovy
 repositories {
-  maven { url 'https://packages.jetbrains.team/maven/p/ij/intellij-dependencies' }
+  mavenCentral()
 }
 
 dependencies {
-  implementation 'org.jetbrains.ifed.agent.factory:agent-factory:2.0.27'
+  implementation 'org.jetbrains.ifed:agent-sdk:<version>'
 }
 ```
 
 ### Maven
 
 ```xml
-<repositories>
-  <repository>
-    <id>jetbrains-intellij-dependencies</id>
-    <url>https://packages.jetbrains.team/maven/p/ij/intellij-dependencies</url>
-  </repository>
-</repositories>
-
 <dependencies>
   <dependency>
-    <groupId>org.jetbrains.ifed.agent.factory</groupId>
-    <artifactId>agent-factory</artifactId>
-    <version>2.0.27</version>
+    <groupId>org.jetbrains.ifed</groupId>
+    <artifactId>agent-sdk</artifactId>
+    <version>&lt;version&gt;</version>
   </dependency>
 </dependencies>
 ```
 
-The shadowed jar excludes IntelliJ-platform-provided groups (`org.jetbrains.kotlin`, `org.jetbrains.kotlinx`, `org.slf4j`, `ch.qos.logback`, `net.java.dev.jna`) — bring those in yourself if your runtime doesn't already provide them.
+The Central POM declares the IntelliJ-platform-provided groups (`org.jetbrains.kotlin`, `org.jetbrains.kotlinx`, `org.slf4j`, `ch.qos.logback`, `net.java.dev.jna`) as runtime dependencies. An IntelliJ plugin can continue to use its platform copies and exclude those dependencies from its own Gradle configuration.
 
 JNA is excluded for a hard reason, not just size: its `jnidispatch` native can only be loaded by one classloader per process, and the IDE loads it at startup from `jna.boot.library.path` with `jna.nosys`/`jna.noclasspath` set. A second copy inside the plugin classloader can then never link, and every JNA user in the agent (oshi in `CpuAwareSystemLoadDetector` and `CapabilityCollector`, Chronicle's posix/affinity helpers) fails with `UnsatisfiedLinkError: Unable to locate JNA native support library`. The bundled oshi binds to whichever JNA the host provides — the IntelliJ platform ships 5.19.1 in its core classloader, and `agent/core`'s oshi version is kept in sync with the platform's.
 
@@ -241,30 +234,7 @@ Datasets are stored under the agent's store directory, one subdirectory per data
 
 ## Maven publishing
 
-The agent SDK and its transitive project dependencies publish to JetBrains Space. Configuration lives in [`agent/factory/build.gradle.kts`](../../agent/factory/build.gradle.kts).
-
-Credentials via env vars or `gradle.properties`:
-
-```bash
-export SPACE_MAVEN_USERNAME="your-username"
-export SPACE_MAVEN_PASSWORD="your-password"
-```
-
-Or:
-
-```properties
-# gradle.properties
-space.maven.username=your-username
-space.maven.password=your-password
-```
-
-To publish:
-
-```bash
-./gradlew publish
-```
-
-Publishing requires write access to the IntelliJ Space repository.
+The Central candidate is generated from [`agent/factory/build.gradle.kts`](../../agent/factory/build.gradle.kts). See the [Maven Central preparation guide](../contributing/agent-sdk-maven-central.md) for its local validation and the separate publication prerequisites. The existing private publication retains its original coordinate and workflow.
 
 ## See also
 
