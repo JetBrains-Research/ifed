@@ -114,10 +114,6 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
       println("Error: ${error.message}")
       exitProcess(1)
     }
-    if (channel != null && channel != savedChannel) {
-      VersionChecker.setChannel(effectiveChannel)
-      println("Switched channel: $savedChannel → $effectiveChannel")
-    }
     val targetVersion: String
     val pinned: Boolean
 
@@ -146,6 +142,10 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
 
     val currentVersion = VersionChecker.getCurrentVersion()
     if (currentVersion == targetVersion && force != true) {
+      if (channel != null && channel != savedChannel) {
+        VersionChecker.setChannel(effectiveChannel)
+        println("Switched channel: $savedChannel → $effectiveChannel")
+      }
       println("You are already on version: $targetVersion")
       return@runBlocking
     }
@@ -233,6 +233,9 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
         }
 
         VersionChecker.setChannel(effectiveChannel)
+        if (channel != null && channel != savedChannel) {
+          println("Switched channel: $savedChannel → $effectiveChannel")
+        }
 
         VersionChecker.appendVersionHistory(targetVersion)
 

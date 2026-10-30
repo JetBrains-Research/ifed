@@ -44,6 +44,7 @@ class InstallTest(unittest.TestCase):
         self.release.write_text(json.dumps({"tag_name": f"tool-v{VERSION}", "draft": False, "prerelease": False}))
         self.bin = self.directory / "bin"
         self.bin.mkdir()
+        self.request_log = self.directory / "requests"
         curl = self.bin / "curl"
         curl.write_text("""#!/bin/sh
 if [ "${IFED_TEST_USE_GH:-}" = 1 ]; then exit 22; fi
@@ -54,6 +55,7 @@ while [ "$#" -gt 0 ]; do
     *) url=$1; shift ;;
   esac
 done
+printf '%s\n' "$url" >> "$IFED_TEST_REQUEST_LOG"
 case "$url" in
   "$IFED_RELEASES_API_URL?page=1") cp "$IFED_TEST_RELEASES" "$output" ;;
   "$IFED_RELEASES_API_URL?page="*) printf '[]' > "$output" ;;
@@ -95,6 +97,7 @@ esac
             "IFED_TEST_RELEASES": str(self.releases),
             "IFED_TEST_RELEASE": str(self.release),
             "IFED_TEST_ASSETS": str(self.assets),
+            "IFED_TEST_REQUEST_LOG": str(self.request_log),
         } | overrides
         return subprocess.run(["sh", str(INSTALL)], env=env, capture_output=True, text=True)
 
@@ -145,6 +148,12 @@ esac
         result = self.install(IFED_TEST_USE_GH="1")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual((self.home / ".local/ifed/version.txt").read_text().strip(), VERSION)
+
+    def test_pinned_version_uses_mirror_release_api(self):
+        result = self.install(IFED_VERSION=VERSION)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("https://example.test/releases/tags/tool-v" + VERSION,
+                      self.request_log.read_text().splitlines())
 
 
 if __name__ == "__main__":

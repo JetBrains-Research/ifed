@@ -19,8 +19,11 @@ object ToolReleases {
     return "$base${if ('?' in base) '&' else '?'}page=$page"
   }
 
-  fun releaseApiUrl(version: String): String =
-    "https://api.github.com/repos/$repository/releases/tags/tool-v${requireVersion(version)}"
+  fun releaseApiUrl(version: String): String {
+    val base = System.getenv("IFED_RELEASES_API_URL")?.substringBefore('?')
+      ?: "https://api.github.com/repos/$repository/releases"
+    return "${base.trimEnd('/')}/tags/tool-v${requireVersion(version)}"
+  }
 
   val downloadBase: String
     get() = (System.getenv("IFED_RELEASE_DOWNLOAD_BASE") ?: "https://github.com/$repository/releases/download").trimEnd('/')

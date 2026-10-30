@@ -27,6 +27,7 @@ jobs:
       - name: Verify staged release and archive
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           VERSION: ${{ inputs.version }}
         run: |
           [[ "$VERSION" =~ ^[0-9]{6}\.[0-9a-f]{8}$ ]]
@@ -53,6 +54,7 @@ jobs:
       - name: Promote verified release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           VERSION: ${{ inputs.version }}
         run: |
           tag="tool-v$VERSION"

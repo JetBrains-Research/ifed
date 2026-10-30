@@ -67,7 +67,7 @@ if [ -n "$VERSION" ]; then
         echo "Invalid CLI version: $VERSION" >&2
         exit 1
     fi
-    fetch_api "https://api.github.com/repos/$RELEASE_REPOSITORY/releases/tags/tool-v$VERSION" \
+    fetch_api "${RELEASES_API_URL%%\?*}/tags/tool-v$VERSION" \
         "repos/$RELEASE_REPOSITORY/releases/tags/tool-v$VERSION" "$WORK_DIR/release.json" || exit 1
     if ! python3 - "$WORK_DIR/release.json" "$CHANNEL" "$VERSION" <<'PY'
 import json, sys

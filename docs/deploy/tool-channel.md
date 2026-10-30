@@ -19,6 +19,8 @@ The CLI release contract uses GitHub Releases in `JetBrains-Research/ifed`:
 
 After staging verification, promote the **same** release by changing its prerelease flag to false. Promotion does not rebuild or replace assets. The installer and `ifed upgrade` use the GitHub Releases API and verify the archive checksum before extraction. An explicit version must be eligible for the selected channel.
 
+The `stable` channel follows the newest full release in GitHub's release list. To roll back, demote any newer full release to a prerelease before promoting the chosen version.
+
 While the repository is private, downloaders use `gh` credentials from an account with read access. After it opens, anonymous GitHub requests work. The retired internal CLI channel is read-only; hosted service deployments remain in `ifed-private`.
 
 ## See also
