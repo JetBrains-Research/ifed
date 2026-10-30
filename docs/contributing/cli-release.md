@@ -4,6 +4,8 @@
 
 The manual [Release CLI workflow](../../.github/workflows/release-cli.yaml) builds the macOS arm64 server bridge and a Linux x86_64 CLI JAR, assembles one archive, verifies its dependency inventory and notices, scans the JAR for private endpoints, and runs the archive on both platforms. Its output is `ifed-<version>.tar.gz` and a matching SHA-256 file. No deployment is involved.
 
+The packager places both server bridges in the CLI JAR and its embedded sandbox worker JAR. The archive check verifies both copies and scans the worker contents for private endpoints.
+
 ## Candidate
 
 After the public CLI location changes are on a branch, run the workflow on that branch with `publish` left false. Inspect the `cli-release-verified` Actions artifact and both platform jobs. The workflow must reject a JAR containing a private hosted endpoint.

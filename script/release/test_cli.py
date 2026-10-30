@@ -1,4 +1,5 @@
 import hashlib
+import io
 import subprocess
 import tarfile
 import tempfile
@@ -25,9 +26,14 @@ class CliArchiveTest(unittest.TestCase):
         self.linux_bridge = self.directory / "libpytorch_bridge-linux-x86_64.so"
         self.linux_bridge.write_bytes(b"linux bridge")
 
-    def package(self, payload=b"public code"):
+    def package(self, payload=b"public code", worker=True, worker_payload=b"worker code"):
         with zipfile.ZipFile(self.jar, "w") as jar:
             jar.writestr("org/example/Main.class", payload)
+            if worker:
+                nested = io.BytesIO()
+                with zipfile.ZipFile(nested, "w") as worker_jar:
+                    worker_jar.writestr("org/example/Worker.class", worker_payload)
+                jar.writestr("embedded/server-worker.jar", nested.getvalue())
         return subprocess.run(
             ["bash", str(PACKAGE), str(self.jar), str(self.mac_bridge), str(self.linux_bridge),
              str(self.notices), str(self.directory / "dist")],
@@ -48,7 +54,15 @@ class CliArchiveTest(unittest.TestCase):
             with zipfile.ZipFile(bundle.extractfile("ifed/ifed.jar")) as jar:
                 self.assertEqual(jar.read("libpytorch_bridge-osx-aarch64.dylib"), b"mac bridge")
                 self.assertEqual(jar.read("libpytorch_bridge-linux-x86_64.so"), b"linux bridge")
+                with zipfile.ZipFile(io.BytesIO(jar.read("embedded/server-worker.jar"))) as worker:
+                    self.assertEqual(worker.read("libpytorch_bridge-osx-aarch64.dylib"), b"mac bridge")
+                    self.assertEqual(worker.read("libpytorch_bridge-linux-x86_64.so"), b"linux bridge")
                 self.assertEqual(version.split(".")[1], hashlib.sha256(bundle.extractfile("ifed/ifed.jar").read()).hexdigest()[:8])
+
+    def test_requires_nested_worker_jar(self):
+        result = self.package(worker=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Missing embedded/server-worker.jar", result.stderr)
 
     def test_rejects_private_endpoint_in_jar(self):
         result = self.package(b"https://packages.jetbrains.team/private")
@@ -61,6 +75,11 @@ class CliArchiveTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Private endpoint in CLI JAR", result.stderr)
         self.assertEqual(list((self.directory / "dist").iterdir()), [])
+
+    def test_rejects_private_endpoint_in_nested_worker(self):
+        result = self.package(worker_payload=b"https://packages.jetbrains.team/private")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Private endpoint in worker JAR", result.stderr)
 
     def test_rejects_tampered_archive(self):
         result = self.package()
