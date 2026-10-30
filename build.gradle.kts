@@ -240,7 +240,7 @@ val deployables = listOf(
     versionFile = "agent/VERSION",
     versionFormat = "plain",
     artifactUrl = "https://repo.maven.apache.org/maven2/" +
-      "org/jetbrains/ifed/agent/factory/agent-factory/{version}/agent-factory-{version}.jar",
+      "org/jetbrains/ifed/agent-sdk/{version}/agent-sdk-{version}.jar",
   ),
   Deployable(
     name = "ifed",
