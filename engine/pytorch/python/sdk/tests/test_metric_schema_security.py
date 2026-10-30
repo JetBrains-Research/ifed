@@ -153,3 +153,19 @@ def test_a_metric_name_can_itself_end_in_reduction_text(declared):
   schema = ifed.AgentSchema(ifed.AgentState, metrics={"target_sum": "sum"} if declared else {})
   result = ifed.MetricAgg().aggregate([agent, agent], agent_schema=schema)
   assert result.metrics.scalars == {"target_sum": 6.0}
+
+
+@pytest.mark.filterwarnings("error::RuntimeWarning")
+@pytest.mark.parametrize("strategy", [ifed.FedAvg, ifed.FedSgd, ifed.MetricAgg])
+@pytest.mark.parametrize("name", ["before_train", "after_train", "after_epoch"])
+@pytest.mark.parametrize("order", [(0, 1), (1, 0)])
+def test_stage_word_metric_names_keep_the_agents_metrics_and_parameters(strategy, name, order):
+  agents = [_agent(2, 1, {name + "_sum": 2.0}), _agent(6, 0.5, {name + "_sum": 6.0})]
+  options = {} if strategy is ifed.MetricAgg else {"weighted": True}
+  result = strategy(max_skipped_share=0.0, **options).aggregate(
+    [agents[i] for i in order], agent_schema=ifed.AgentSchema(ifed.AgentState))
+  assert result.metrics.scalars == {"n": 8.0, "acc": 0.625, name: 8.0}
+  if strategy is ifed.MetricAgg:
+    assert result.params is None
+  else:
+    assert result.params["w"].item() == 5.0

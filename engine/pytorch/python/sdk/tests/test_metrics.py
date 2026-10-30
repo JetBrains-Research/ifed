@@ -678,6 +678,46 @@ def test_aggregate_accepts_a_metric_whose_name_ends_in_reduction_text():
   assert result.overall("target_sum") == 5.0
 
 
+@pytest.mark.filterwarnings("error::RuntimeWarning")
+@pytest.mark.parametrize("name", ["before_train", "after_train", "after_epoch"])
+@pytest.mark.parametrize("how,expected", [("sum", 8.0), ("avg", 4.0), ("min", 2.0), ("max", 6.0)])
+@pytest.mark.parametrize("stage,epoch,prefix", [
+  (0, -1, ""),
+  (1, -1, "before_train_"),
+  (2, -1, "after_epoch_"),
+  (2, 0, "after_epoch_0_"),
+  (4, -1, "after_train_"),
+])
+@pytest.mark.parametrize("scripted", [False, True])
+def test_aggregate_accepts_bare_stage_words_as_metric_names(name, how, expected, stage, epoch, prefix, scripted):
+  class Model(nn.Module):
+    def __init__(self):
+      super().__init__()
+      self.metrics = Metrics()
+
+    def forward(self, name: str, how: str, value: float, ctx: EvalContext) -> MetricsBundle:
+      if how == "sum":
+        self.metrics.track_sum(name, value, ctx)
+      elif how == "avg":
+        self.metrics.track_avg(name, value, ctx)
+      elif how == "min":
+        self.metrics.track_min(name, value, ctx)
+      else:
+        self.metrics.track_max(name, value, ctx)
+      return self.metrics.collect()
+
+  bundles = []
+  for value in (2.0, 6.0):
+    model = torch.jit.script(Model()) if scripted else Model()
+    # TorchScript returns a generated tuple type; reconstruct the Python wire type.
+    bundle = MetricsBundle(*model(name, how, value, EvalContext(stage, epoch)))
+    assert bundle.scalars == {prefix + name + "_" + how: value}
+    bundles.append(bundle)
+  result, weights = aggregate_metrics(bundles)
+  assert result.scalars == {prefix + name: expected}
+  assert weights == [1.0, 1.0]
+
+
 def test_aggregate_with_derive():
   m1 = MetricsBundle(
     scalars={

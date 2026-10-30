@@ -944,19 +944,19 @@ def _metric_schema_problem(bundle: MetricsBundle, expected: Optional[dict]) -> O
     return problem
   expected = expected or {}
   for key in bundle.scalars:
-    raw = key[_STAGE_PREFIX_RE.match(key).end():]
-    name, reduction = raw, None
-    for suffix in _SUFFIXES:
-      if raw.endswith(suffix):
-        name, reduction = raw[:-len(suffix)], suffix[1:]
-        break
-    if reduction is None:
+    if not key.endswith(_SUFFIXES):
       return (
         f"reported scalar '{key[:_MAX_KEY_CHARS]}' without a reduction suffix; "
         "scalar inputs must end in _sum, _avg, _min, or _max. "
         "Use Metrics.track_*() and collect(), or specify a reduction explicitly "
         "(for example, n_sum and loss_avg)."
       )
+    raw = key[_STAGE_PREFIX_RE.match(key).end():]
+    name, reduction = raw, None
+    for suffix in _SUFFIXES:
+      if raw.endswith(suffix):
+        name, reduction = raw[:-len(suffix)], suffix[1:]
+        break
     if name not in expected and raw in expected:
       name, reduction = raw, None
     if expected and name not in expected and (name != "n" or reduction != "sum"):
