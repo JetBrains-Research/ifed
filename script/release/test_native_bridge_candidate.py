@@ -3,6 +3,7 @@ from pathlib import Path
 import tarfile
 import tempfile
 import unittest
+import zipfile
 
 
 MODULE_PATH = Path(__file__).with_name("native-bridge-candidate.py")
@@ -20,6 +21,7 @@ class NativeBridgeCandidateTest(unittest.TestCase):
         self.native.mkdir()
         for name in MODULE.required_libraries("linux-x86_64"):
             (self.native / name).write_bytes(b"native library\n")
+        (self.native / "libpytorch_agent_bridge_play-linux-x86_64.so").write_bytes(b"tool only\n")
         self.version = self.root / "bridge-version.txt"
         self.version.write_text("7c4b0c80\n")
         self.license = self.root / "LICENSE"
@@ -58,6 +60,7 @@ class NativeBridgeCandidateTest(unittest.TestCase):
             self.assertIn("PyTorch license", notices)
             self.assertIn("nlohmann/json 3.11.3", notices)
             self.assertNotIn("PyTorch is installed separately", notices)
+            self.assertNotIn("libpytorch_agent_bridge_play-linux-x86_64.so", names)
         self.assertEqual((self.root / "dist/bridge-version.txt").read_text(), "7c4b0c80\n")
 
     def test_rejects_missing_bridge_library(self):
@@ -75,6 +78,35 @@ class NativeBridgeCandidateTest(unittest.TestCase):
         archive.write_bytes(archive.read_bytes() + b"changed")
         with self.assertRaisesRegex(ValueError, "checksum mismatch"):
             MODULE.verify(archive, Path(f"{archive}.sha256"), "linux-x86_64")
+
+    def test_extracts_license_files_and_records_exact_wheel(self):
+        wheel = self.root / "torch-2.14.0-py3-none-any.whl"
+        with zipfile.ZipFile(wheel, "w") as target:
+            target.writestr("torch-2.14.0.dist-info/METADATA", "Name: torch\nVersion: 2.14.0\n")
+            target.writestr("torch-2.14.0.dist-info/licenses/LICENSE", "PyTorch terms\n")
+            target.writestr("torch-2.14.0.dist-info/licenses/third_party/example/LICENSE", "Example terms\n")
+        output = self.root / "extracted"
+        record = self.root / "torch-wheel.sha256"
+        MODULE.extract_licenses(wheel, "2.14.0", output, record)
+        self.assertEqual((output / "third_party/example/LICENSE").read_text(), "Example terms\n")
+        self.assertEqual(record.read_text(), f"{MODULE.sha256(wheel)}  {wheel.name}\n")
+
+    def test_rejects_wrong_wheel_version(self):
+        wheel = self.root / "torch-2.14.0-py3-none-any.whl"
+        with zipfile.ZipFile(wheel, "w") as target:
+            target.writestr("torch-2.14.0.dist-info/METADATA", "Name: torch\nVersion: 2.14.0\n")
+            target.writestr("torch-2.14.0.dist-info/licenses/LICENSE", "PyTorch terms\n")
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            MODULE.extract_licenses(wheel, "2.14.0+cpu", self.root / "extracted", self.root / "wheel.sha256")
+
+    def test_rejects_wheel_license_path_escape(self):
+        wheel = self.root / "torch-2.14.0-py3-none-any.whl"
+        with zipfile.ZipFile(wheel, "w") as target:
+            target.writestr("torch-2.14.0.dist-info/METADATA", "Name: torch\nVersion: 2.14.0\n")
+            target.writestr("torch-2.14.0.dist-info/licenses/LICENSE", "PyTorch terms\n")
+            target.writestr("torch-2.14.0.dist-info/licenses/../outside", "outside\n")
+        with self.assertRaisesRegex(ValueError, "invalid wheel license path"):
+            MODULE.extract_licenses(wheel, "2.14.0", self.root / "extracted", self.root / "wheel.sha256")
 
 
 if __name__ == "__main__":

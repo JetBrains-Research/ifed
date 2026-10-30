@@ -5,6 +5,7 @@ import io
 from pathlib import Path
 import re
 import tarfile
+import zipfile
 
 
 PLATFORMS = {
@@ -32,7 +33,6 @@ def required_libraries(platform):
     extension, suffix = PLATFORMS[platform]
     return {
         f"libpytorch_agent_bridge-{suffix}.{extension}",
-        f"libpytorch_agent_bridge_play-{suffix}.{extension}",
         f"libc10.{extension}",
         f"libtorch.{extension}",
         f"libtorch_cpu.{extension}",
@@ -44,6 +44,8 @@ def native_libraries(directory, platform):
     files = []
     for path in sorted(directory.iterdir()):
         if path.name == "native-manifest.json":
+            continue
+        if path.name == f"libpytorch_agent_bridge_play-{PLATFORMS[platform][1]}.{extension}":
             continue
         if path.is_symlink() or not path.is_file() or path.stat().st_size == 0:
             raise ValueError(f"invalid native payload: {path}")
@@ -75,6 +77,35 @@ def notices(bridge_notices, torch_licenses):
             raise ValueError(f"invalid PyTorch license file: {path}")
         output.append(f"[{path.relative_to(torch_licenses).as_posix()}]\n{path.read_text().rstrip()}\n")
     return "\n\n".join(output).encode() + b"\n"
+
+
+def extract_licenses(wheel, version, output_dir, record):
+    prefix = f"torch-{version}.dist-info/"
+    license_prefix = prefix + "licenses/"
+    count = 0
+    seen = set()
+    with zipfile.ZipFile(wheel) as source:
+        try:
+            metadata = source.read(prefix + "METADATA").decode()
+        except KeyError as error:
+            raise ValueError("PyTorch wheel identity does not match the requested version") from error
+        if f"Name: torch\n" not in metadata or f"Version: {version}\n" not in metadata:
+            raise ValueError("PyTorch wheel identity does not match the requested version")
+        for member in source.infolist():
+            if not member.filename.startswith(license_prefix) or member.is_dir():
+                continue
+            relative = Path(member.filename.removeprefix(license_prefix))
+            if relative.is_absolute() or not relative.parts or ".." in relative.parts or relative in seen:
+                raise ValueError(f"invalid wheel license path: {member.filename}")
+            seen.add(relative)
+            destination = output_dir / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(source.read(member))
+            count += 1
+    if count == 0 or not (output_dir / "LICENSE").is_file():
+        raise ValueError("PyTorch wheel has no license inventory")
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text(f"{sha256(wheel)}  {wheel.name}\n")
 
 
 def create(args):
@@ -115,6 +146,8 @@ def verify(archive, checksum, platform):
                 rf"lib[^/]+\.{extension}(\.[0-9]+)*", member.name
             ):
                 raise ValueError(f"unexpected bridge archive entry: {member.name}")
+            if "_play-" in member.name:
+                raise ValueError(f"tool-only library in agent bridge archive: {member.name}")
             names.add(member.name)
             with source.extractfile(member) as content:
                 tail = b""
@@ -143,11 +176,18 @@ def main():
     check.add_argument("--platform", choices=PLATFORMS, required=True)
     check.add_argument("archive", type=Path)
     check.add_argument("checksum", type=Path)
+    extract = commands.add_parser("extract-licenses")
+    extract.add_argument("--wheel", type=Path, required=True)
+    extract.add_argument("--version", required=True)
+    extract.add_argument("--output-dir", type=Path, required=True)
+    extract.add_argument("--record", type=Path, required=True)
     args = parser.parse_args()
     if args.command == "create":
         create(args)
-    else:
+    elif args.command == "verify":
         verify(args.archive, args.checksum, args.platform)
+    else:
+        extract_licenses(args.wheel, args.version, args.output_dir, args.record)
 
 
 if __name__ == "__main__":
