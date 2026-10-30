@@ -25,6 +25,8 @@ IFED_CHANNEL=stgn sh ifed-install.sh
 
 The installer tries anonymous GitHub access first and uses `gh` credentials when the repository is private. Once the repository is public, `gh` is optional. It requires Python 3, Java 17 or newer, `curl` or `wget`, `tar`, and `sha256sum` or `shasum`.
 
+Local PyTorch simulation fetches the matching CPU native bridge from the `native-bridge-v<version>` GitHub Release on first use and caches it under `~/.ifed/pytorch/dependencies`. While the repository is private, this also requires `gh auth login` and repository access. `IFED_BRIDGE_PATH` selects a local build, and `IFED_DEPS_BASE_DIR` selects a local dependency repository.
+
 ## Upgrade
 
 ```bash

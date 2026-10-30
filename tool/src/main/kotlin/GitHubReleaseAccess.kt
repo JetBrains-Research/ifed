@@ -35,9 +35,13 @@ object GitHubReleaseAccess {
   }
 
   fun downloadAsset(version: String, assetName: String, destination: Path) {
+    downloadReleaseAsset("tool-v${ToolReleases.requireVersion(version)}", assetName, destination)
+  }
+
+  fun downloadReleaseAsset(tag: String, assetName: String, destination: Path) {
     val directory = Files.createTempDirectory("ifed-release-")
     try {
-      runGh("release", "download", "tool-v${ToolReleases.requireVersion(version)}",
+      runGh("release", "download", tag,
         "--repo", ToolReleases.repository, "--pattern", assetName, "--dir", directory.toString())
       val asset = directory.resolve(assetName)
       require(Files.isRegularFile(asset)) { "GitHub release asset missing: $assetName" }
