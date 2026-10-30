@@ -153,6 +153,9 @@ jobs:
           python3 script/release/render_agent_sdk_notices.py --check
           python3 -m unittest discover -s script/release -p 'test_agent_sdk_notices.py'
 
+      - name: Maven Central bundle self-test
+        run: python3 -m unittest discover -s script/release -p 'test_agent_sdk_central.py'
+
       - name: Docker cache self-test
         run: python3 -m unittest discover -s script/ci -p 'test_docker_cache.py'
 
