@@ -48,6 +48,8 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: '**/uv.lock'
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Build and test isolated Maven publication
         env:
           IFED_PREBUILT_NATIVE_DIR: ${{ github.workspace }}/.ci/native

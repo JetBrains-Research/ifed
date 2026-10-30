@@ -590,6 +590,20 @@ assert_maven_sdk_native_handoff() {
   ' "$1"
 }
 
+assert_maven_sdk_sandbox_setup() {
+  jq -r '
+    .jobs.build.steps as $steps
+    | ($steps | map(.name)) as $names
+    | ($steps | map(select(.name == "Allow unprivileged user namespaces")) | first) as $setup
+    | (select(($names | index("Allow unprivileged user namespaces")) == null
+        or ($names | index("Build and test isolated Maven publication")) == null
+        or ($names | index("Allow unprivileged user namespaces")) >= ($names | index("Build and test isolated Maven publication")))
+        | "Maven SDK must allow user namespaces before sandbox tests"),
+      (select(($setup.run // "" | contains("kernel.apparmor_restrict_unprivileged_userns=0")) | not)
+        | "Maven SDK must disable AppArmor restriction for sandbox workers")
+  ' "$1"
+}
+
 assert_native_cache() {
   jq -r '
     .runs.steps as $steps
@@ -769,6 +783,8 @@ check "ci: the huge tier builds images serially" assert_huge_builds_serially "$C
 check "ci: consumers share the prepared native bridge" assert_native_handoff "$CI_JSON"
 check "maven sdk: prepared native bridge is outside Gradle output" \
   assert_maven_sdk_native_handoff "$MAVEN_SDK_JSON"
+check "maven sdk: sandbox workers can use user namespaces" \
+  assert_maven_sdk_sandbox_setup "$MAVEN_SDK_JSON"
 check "ci: session key rendering is gated by its inputs" assert_session_key_gate "$CI_JSON"
 jq '(.jobs.affected.steps[] | select(.name == "Session key deployment self-test")) |= del(.["if"])' \
   "$CI_JSON" > "$TMP_DIR/ungated-session-key.json"
@@ -1024,6 +1040,9 @@ check_detects "regression: Maven SDK reads prepared bridge from Gradle output" \
 MAVEN_SDK_UNSTAGED=$(mutate maven-sdk-unstaged '.jobs.build.steps |= map(select(.name != "Stage prepared native bridge"))' "$MAVEN_SDK" "$MAVEN_SDK_JSON")
 check_detects "regression: Maven SDK skips prepared bridge staging" \
   assert_maven_sdk_native_handoff "$MAVEN_SDK_UNSTAGED"
+MAVEN_SDK_CONFINED=$(mutate maven-sdk-confined '.jobs.build.steps |= map(select(.name != "Allow unprivileged user namespaces"))' "$MAVEN_SDK" "$MAVEN_SDK_JSON")
+check_detects "regression: Maven SDK sandbox workers remain confined" \
+  assert_maven_sdk_sandbox_setup "$MAVEN_SDK_CONFINED"
 NO_SEED=$(mutate no-native-seed '.on.push.branches = ["other"]' "$ROOT/.github/workflows/native-cache.yaml" "$SEED_JSON")
 check_detects "regression: no default-branch native cache" assert_native_seed "$NO_SEED"
 
