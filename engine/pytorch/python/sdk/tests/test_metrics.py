@@ -610,6 +610,114 @@ def test_aggregate_collision():
     aggregate_metrics([m1])
 
 
+@pytest.mark.parametrize("scalars", [
+  {"n": 10.0, "loss": 0.5},
+  {"n_sum": 10.0, "loss": 0.5},
+  {"loss": 9.0, "loss_avg": 0.5},
+  {"before_train_loss": 0.5},
+  {"after_train_loss": 0.5},
+  {"after_epoch_loss": 0.5},
+  {"after_epoch_0_loss": 0.5},
+  {"loss_median": 0.5},
+])
+@pytest.mark.parametrize("count", [1, 2])
+def test_aggregate_rejects_scalar_inputs_without_reduction_suffixes(scalars, count):
+  with pytest.raises(ValueError, match="without a reduction suffix") as error:
+    aggregate_metrics([MetricsBundle(scalars, {}) for _ in range(count)])
+  message = str(error.value)
+  assert "no agent metrics it can pool" in message
+  assert next(key for key in scalars if not key.endswith(("_sum", "_avg"))) in message
+  for suffix in ("_sum", "_avg", "_min", "_max"):
+    assert suffix in message
+  assert "collect()" in message
+
+
+@pytest.mark.parametrize("bad_index", [0, 1])
+@pytest.mark.parametrize("shared_keys", [False, True])
+def test_aggregate_skips_the_entire_bundle_with_an_unsuffixed_scalar(bad_index, shared_keys):
+  good = MetricsBundle({"n_sum": 2.0, "loss_avg": 0.5}, {}, avg_weights={"loss_avg": 2.0})
+  bad = MetricsBundle({"n_sum": 100.0, "loss": 9.0}, {})
+  if shared_keys:
+    bad = bad._replace(scalars={**bad.scalars, "loss_avg": 9.0}, avg_weights={"loss_avg": 100.0})
+  bundles = [good]
+  bundles.insert(bad_index, bad)
+  with pytest.warns(RuntimeWarning, match=rf"{bad_index}: .*'loss' without a reduction suffix") as reported:
+    result, weights = aggregate_metrics(bundles)
+  assert len(reported) == 1
+  assert result.scalars == {"n": 2.0, "loss": 0.5}
+  expected_weights = [2.0]
+  expected_weights.insert(bad_index, 0.0)
+  assert weights == expected_weights
+
+
+def test_aggregate_bounds_the_unsuffixed_scalar_name_in_diagnostics():
+  key = "x" * 10000
+  with pytest.raises(ValueError, match="without a reduction suffix") as error:
+    aggregate_metrics([MetricsBundle({key: 1.0}, {})])
+  message = str(error.value)
+  assert "'" + "x" * 64 + "'" in message
+  assert "x" * 65 not in message
+
+
+def test_aggregate_accepts_histogram_names_without_scalar_reduction_suffixes():
+  result, weights = aggregate_metrics([
+    MetricsBundle({}, {"loss": [1.0, 2.0]}),
+    MetricsBundle({}, {"loss": [3.0, 4.0]}),
+  ])
+  assert result.scalars == {}
+  assert result.histograms == {"loss": [4.0, 6.0]}
+  assert weights == [1.0, 1.0]
+
+
+def test_aggregate_accepts_a_metric_whose_name_ends_in_reduction_text():
+  result, _ = aggregate_metrics([
+    MetricsBundle({"target_sum_sum": 2.0}, {}),
+    MetricsBundle({"target_sum_sum": 3.0}, {}),
+  ])
+  assert result.scalars == {"target_sum": 5.0}
+  assert result.overall("target_sum") == 5.0
+
+
+@pytest.mark.filterwarnings("error::RuntimeWarning")
+@pytest.mark.parametrize("name", ["before_train", "after_train", "after_epoch"])
+@pytest.mark.parametrize("how,expected", [("sum", 8.0), ("avg", 4.0), ("min", 2.0), ("max", 6.0)])
+@pytest.mark.parametrize("stage,epoch,prefix", [
+  (0, -1, ""),
+  (1, -1, "before_train_"),
+  (2, -1, "after_epoch_"),
+  (2, 0, "after_epoch_0_"),
+  (4, -1, "after_train_"),
+])
+@pytest.mark.parametrize("scripted", [False, True])
+def test_aggregate_accepts_bare_stage_words_as_metric_names(name, how, expected, stage, epoch, prefix, scripted):
+  class Model(nn.Module):
+    def __init__(self):
+      super().__init__()
+      self.metrics = Metrics()
+
+    def forward(self, name: str, how: str, value: float, ctx: EvalContext) -> MetricsBundle:
+      if how == "sum":
+        self.metrics.track_sum(name, value, ctx)
+      elif how == "avg":
+        self.metrics.track_avg(name, value, ctx)
+      elif how == "min":
+        self.metrics.track_min(name, value, ctx)
+      else:
+        self.metrics.track_max(name, value, ctx)
+      return self.metrics.collect()
+
+  bundles = []
+  for value in (2.0, 6.0):
+    model = torch.jit.script(Model()) if scripted else Model()
+    # TorchScript returns a generated tuple type; reconstruct the Python wire type.
+    bundle = MetricsBundle(*model(name, how, value, EvalContext(stage, epoch)))
+    assert bundle.scalars == {prefix + name + "_" + how: value}
+    bundles.append(bundle)
+  result, weights = aggregate_metrics(bundles)
+  assert result.scalars == {prefix + name: expected}
+  assert weights == [1.0, 1.0]
+
+
 def test_aggregate_with_derive():
   m1 = MetricsBundle(
     scalars={
@@ -1744,8 +1852,8 @@ def test_aggregate_avg_weight_ragged_key_set_raises():
 # --- _require_uniform_keys: bounded error message ---
 
 def test_omitted_metric_warning_truncates_many_and_long_keys():
-  long_key = "0" + "x" * 100
-  extra_keys = [long_key] + [f"extra_key_{i}" for i in range(15)]
+  long_key = "0" + "x" * 100 + "_sum"
+  extra_keys = [long_key] + [f"extra_key_{i}_sum" for i in range(15)]
   m1 = MetricsBundle(scalars={"n_sum": 1.0, **{k: 1.0 for k in extra_keys}}, histograms={})
   m2 = MetricsBundle(scalars={"n_sum": 1.0}, histograms={})
   with pytest.warns(RuntimeWarning, match="omitted") as reported:

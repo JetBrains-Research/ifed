@@ -110,3 +110,62 @@ def test_disjoint_metrics_raise_a_bounded_error_instead_of_fabricating_a_result(
   second = ifed.MetricsBundle({"second_sum": 1.0}, {})
   with pytest.raises(ValueError, match="scalar key sets differ"):
     ifed.aggregate_metrics([first, second])
+
+
+@pytest.mark.parametrize("strategy", [ifed.FedAvg, ifed.FedSgd, ifed.MetricAgg])
+@pytest.mark.parametrize("declared", [False, True])
+@pytest.mark.parametrize("bad_index", [0, 1])
+@pytest.mark.parametrize("scalars", [
+  {"n": 100.0, "loss": 9.0},
+  {"n_sum": 100.0, "loss": 9.0},
+  {"n_sum": 100.0, "acc_avg": 0.0, "acc": 9.0},
+])
+def test_unsuffixed_scalars_skip_metrics_and_parameters(strategy, declared, bad_index, scalars):
+  good = _agent(2, 1)
+  bad = _agent(100, 0)._replace(metrics=ifed.MetricsBundle(scalars, {}))
+  agents = [good]
+  agents.insert(bad_index, bad)
+  schema = ifed.AgentSchema(ifed.AgentState, metrics={"acc": "avg", "loss": "avg"} if declared else {})
+  with pytest.warns(RuntimeWarning, match=rf"{bad_index}: .*without a reduction suffix") as reported:
+    result = strategy().aggregate(agents, agent_schema=schema)
+  assert len(reported) == 1
+  assert result.metrics.scalars == {"n": 2.0, "acc": 1.0}
+  if strategy is ifed.MetricAgg:
+    assert result.params is None
+  else:
+    assert result.params["w"].item() == 2.0
+  with pytest.raises(ValueError, match="max_skipped_share=0.0"):
+    strategy(max_skipped_share=0.0).aggregate(agents, agent_schema=schema)
+
+
+@pytest.mark.parametrize("strategy", [ifed.FedAvg, ifed.FedSgd, ifed.MetricAgg])
+@pytest.mark.parametrize("declared", [False, True])
+def test_all_unsuffixed_contributions_fail_instead_of_publishing_empty_metrics(strategy, declared):
+  bad = _agent(2, 1)._replace(metrics=ifed.MetricsBundle({"n": 2.0, "loss": 0.5}, {}))
+  schema = ifed.AgentSchema(ifed.AgentState, metrics={"loss": "avg"} if declared else {})
+  with pytest.raises(ValueError, match="without a reduction suffix"):
+    strategy().aggregate([bad, bad], agent_schema=schema)
+
+
+@pytest.mark.parametrize("declared", [False, True])
+def test_a_metric_name_can_itself_end_in_reduction_text(declared):
+  agent = _agent(2, 1)._replace(metrics=ifed.MetricsBundle({"target_sum_sum": 3.0}, {}))
+  schema = ifed.AgentSchema(ifed.AgentState, metrics={"target_sum": "sum"} if declared else {})
+  result = ifed.MetricAgg().aggregate([agent, agent], agent_schema=schema)
+  assert result.metrics.scalars == {"target_sum": 6.0}
+
+
+@pytest.mark.filterwarnings("error::RuntimeWarning")
+@pytest.mark.parametrize("strategy", [ifed.FedAvg, ifed.FedSgd, ifed.MetricAgg])
+@pytest.mark.parametrize("name", ["before_train", "after_train", "after_epoch"])
+@pytest.mark.parametrize("order", [(0, 1), (1, 0)])
+def test_stage_word_metric_names_keep_the_agents_metrics_and_parameters(strategy, name, order):
+  agents = [_agent(2, 1, {name + "_sum": 2.0}), _agent(6, 0.5, {name + "_sum": 6.0})]
+  options = {} if strategy is ifed.MetricAgg else {"weighted": True}
+  result = strategy(max_skipped_share=0.0, **options).aggregate(
+    [agents[i] for i in order], agent_schema=ifed.AgentSchema(ifed.AgentState))
+  assert result.metrics.scalars == {"n": 8.0, "acc": 0.625, name: 8.0}
+  if strategy is ifed.MetricAgg:
+    assert result.params is None
+  else:
+    assert result.params["w"].item() == 5.0
