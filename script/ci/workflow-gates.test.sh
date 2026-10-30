@@ -12,6 +12,7 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$SCRIPT_DIR/../.." && pwd)
 CI="$ROOT/.github/workflows/ci.yaml"
 CD="$ROOT/.github/workflows/cd.yaml"
+MAVEN_SDK="$ROOT/.github/workflows/release-agent-sdk-maven.yaml"
 
 if ! command -v jq > /dev/null 2>&1; then
   echo "jq not found: this test cannot verify the workflow gates (brew install jq)" >&2
@@ -35,8 +36,10 @@ to_json() {
 
 CI_JSON="$TMP_DIR/ci.json"
 CD_JSON="$TMP_DIR/cd.json"
+MAVEN_SDK_JSON="$TMP_DIR/maven-sdk.json"
 to_json "$CI" "$CI_JSON"
 to_json "$CD" "$CD_JSON"
+to_json "$MAVEN_SDK" "$MAVEN_SDK_JSON"
 
 # ---------------------------------------------------------------------------
 # jq gate algebra
@@ -566,6 +569,27 @@ assert_native_handoff() {
   ' "$1"
 }
 
+assert_maven_sdk_native_handoff() {
+  jq -r '
+    .jobs.build.steps as $steps
+    | ($steps | map(.name)) as $names
+    | ($steps | map(select(.name == "Stage prepared native bridge")) | first) as $stage
+    | ($steps | map(select(.name == "Build and test isolated Maven publication")) | first) as $build
+    | (select(($names | index("Prepare native bridge")) == null
+        or ($names | index("Stage prepared native bridge")) == null
+        or ($names | index("Build and test isolated Maven publication")) == null
+        or ($names | index("Prepare native bridge")) >= ($names | index("Stage prepared native bridge"))
+        or ($names | index("Stage prepared native bridge")) >= ($names | index("Build and test isolated Maven publication")))
+        | "Maven SDK must stage the prepared bridge between preparation and build"),
+      (select(($stage.run // "" | contains("mv engine/pytorch/agent/build/native-libs .ci/native")) | not)
+        | "Maven SDK must move native output to the prepared input directory"),
+      (select($build.env.IFED_PREBUILT_NATIVE_DIR != "${{ github.workspace }}/.ci/native")
+        | "Maven SDK prepared native input must be outside Gradle output"),
+      (select($build.env.IFED_NATIVE_FINGERPRINT != "${{ steps.native.outputs.fingerprint }}")
+        | "Maven SDK must verify the prepared bridge fingerprint")
+  ' "$1"
+}
+
 assert_native_cache() {
   jq -r '
     .runs.steps as $steps
@@ -743,6 +767,8 @@ check "ci: a self-gated job never skips its dependents" assert_self_gated_skips_
 check "ci: the huge tier runs only in the merge queue" assert_huge_runs_only_in_queue "$CI_JSON"
 check "ci: the huge tier builds images serially" assert_huge_builds_serially "$CI_JSON"
 check "ci: consumers share the prepared native bridge" assert_native_handoff "$CI_JSON"
+check "maven sdk: prepared native bridge is outside Gradle output" \
+  assert_maven_sdk_native_handoff "$MAVEN_SDK_JSON"
 check "ci: session key rendering is gated by its inputs" assert_session_key_gate "$CI_JSON"
 jq '(.jobs.affected.steps[] | select(.name == "Session key deployment self-test")) |= del(.["if"])' \
   "$CI_JSON" > "$TMP_DIR/ungated-session-key.json"
@@ -992,6 +1018,12 @@ NO_DOWNLOAD=$(mutate no-native-download '.jobs["test-sdk"].steps |= map(select(.
 check_detects "regression: SDK omits native artifact download" assert_native_handoff "$NO_DOWNLOAD"
 NO_FINGERPRINT=$(mutate no-native-fingerprint 'del(.jobs["test-huge"].env.IFED_NATIVE_FINGERPRINT)' "$CI" "$CI_JSON")
 check_detects "regression: huge host build does not validate native identity" assert_native_handoff "$NO_FINGERPRINT"
+MAVEN_SDK_OUTPUT=$(mutate maven-sdk-output '(.jobs.build.steps[] | select(.name == "Build and test isolated Maven publication")).env.IFED_PREBUILT_NATIVE_DIR = "${{ github.workspace }}/engine/pytorch/agent/build/native-libs"' "$MAVEN_SDK" "$MAVEN_SDK_JSON")
+check_detects "regression: Maven SDK reads prepared bridge from Gradle output" \
+  assert_maven_sdk_native_handoff "$MAVEN_SDK_OUTPUT"
+MAVEN_SDK_UNSTAGED=$(mutate maven-sdk-unstaged '.jobs.build.steps |= map(select(.name != "Stage prepared native bridge"))' "$MAVEN_SDK" "$MAVEN_SDK_JSON")
+check_detects "regression: Maven SDK skips prepared bridge staging" \
+  assert_maven_sdk_native_handoff "$MAVEN_SDK_UNSTAGED"
 NO_SEED=$(mutate no-native-seed '.on.push.branches = ["other"]' "$ROOT/.github/workflows/native-cache.yaml" "$SEED_JSON")
 check_detects "regression: no default-branch native cache" assert_native_seed "$NO_SEED"
 
