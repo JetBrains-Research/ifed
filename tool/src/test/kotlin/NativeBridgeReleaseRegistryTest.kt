@@ -2,6 +2,7 @@ package org.jetbrains.ifed.tool
 
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.assigner.core.DependencyState
+import org.jetbrains.ifed.assigner.core.DependencySourceException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
@@ -42,6 +43,6 @@ class NativeBridgeReleaseRegistryTest {
     val registry = NativeBridgeReleaseRegistry(directory) { _, name, destination ->
       Files.writeString(destination, if (name.endsWith(".sha256")) "0".repeat(64) else "bridge")
     }
-    assertThrows(IllegalArgumentException::class.java) { runBlocking { registry.resolve(state) } }
+    assertThrows(DependencySourceException::class.java) { runBlocking { registry.resolve(state) } }
   }
 }

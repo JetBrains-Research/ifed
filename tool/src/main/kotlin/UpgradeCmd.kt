@@ -84,7 +84,7 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
     try {
       downloadToFile(url, destination)
     } catch (error: ClientRequestException) {
-      if (error.response.status != HttpStatusCode.NotFound) throw error
+      if (error.response.status !in setOf(HttpStatusCode.NotFound, HttpStatusCode.Forbidden)) throw error
       withContext(Dispatchers.IO) { GitHubReleaseAccess.downloadAsset(version, assetName, destination.toPath()) }
     }
   }

@@ -30,7 +30,8 @@ object GitHubReleaseAccess {
   private suspend fun readApi(client: HttpClient, url: String, path: String): String = try {
     client.get(url).bodyAsText()
   } catch (error: ClientRequestException) {
-    if (error.response.status != HttpStatusCode.NotFound || !url.startsWith("https://api.github.com/")) throw error
+    if (error.response.status !in setOf(HttpStatusCode.NotFound, HttpStatusCode.Forbidden) ||
+      !url.startsWith("https://api.github.com/")) throw error
     runGh("api", path, "-H", "Accept: application/vnd.github+json")
   }
 

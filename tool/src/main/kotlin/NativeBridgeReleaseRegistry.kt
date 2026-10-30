@@ -9,6 +9,7 @@ import org.jetbrains.ifed.assigner.core.DependencyConfig
 import org.jetbrains.ifed.assigner.core.DependencyRegistry
 import org.jetbrains.ifed.assigner.core.DependencyRegistryOverStorage
 import org.jetbrains.ifed.assigner.core.DependencyResolution
+import org.jetbrains.ifed.assigner.core.DependencySourceException
 import org.jetbrains.ifed.assigner.core.DependencyState
 import org.jetbrains.ifed.assigner.core.PackageLayout
 import java.net.HttpURLConnection
@@ -33,7 +34,12 @@ class NativeBridgeReleaseRegistry(
     require(state.platformId in setOf("linux-x86_64", "osx-aarch64")) {
       "No GitHub native bridge release for ${state.platformId}; set IFED_DEPS_BASE_DIR"
     }
-    mutex.withLock { withContext(Dispatchers.IO) { ensureBridge(version, state.platformId) } }
+    try {
+      mutex.withLock { withContext(Dispatchers.IO) { ensureBridge(version, state.platformId) } }
+    } catch (error: Exception) {
+      throw DependencySourceException(
+        "Native bridge $version for ${state.platformId} is unavailable. Check GitHub access and release assets.", error)
+    }
     return delegate.resolve(state)
   }
 
@@ -91,7 +97,8 @@ private fun downloadNativeBridgeAsset(tag: String, assetName: String, destinatio
       HttpURLConnection.HTTP_OK -> connection.inputStream.use { input ->
         Files.newOutputStream(destination).use { output -> input.copyTo(output) }
       }
-      HttpURLConnection.HTTP_NOT_FOUND -> GitHubReleaseAccess.downloadReleaseAsset(tag, assetName, destination)
+      HttpURLConnection.HTTP_NOT_FOUND, HttpURLConnection.HTTP_FORBIDDEN ->
+        GitHubReleaseAccess.downloadReleaseAsset(tag, assetName, destination)
       else -> error("Native bridge download failed: HTTP ${connection.responseCode} from $url")
     }
   } finally {
