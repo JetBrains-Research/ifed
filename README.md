@@ -44,8 +44,10 @@ No token exchange step. The credential is attached as-is on every call. Full set
 `ifed` is the command-line tool for working with IFED — scaffold a new task from a template, run the plan's smoke test, drive a full local simulation, submit to a real cluster, view results, and stream agent logs. PyTorch tasks also use [uv](https://docs.astral.sh/uv/) to run Python and manage dependencies.
 
 ```bash
-curl -fsSL https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool/stable/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/JetBrains-Research/ifed/main/tool/install.sh | sh
 ```
+
+While the repository is private, [install through authenticated GitHub access](docs/cli/upgrade.md#install).
 
 Full command reference, channel selection, and version pinning: [tool documentation](docs/cli/README.md).
 

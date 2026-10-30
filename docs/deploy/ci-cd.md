@@ -171,8 +171,7 @@ expires, so never guess one.
 `:engine:sandbox:isolation:linux` compiles its seccomp shims for both x86_64 and aarch64 inside
 `alpine:3` containers, so every Linux job that builds the project (`build`, `test`, `test-huge`,
 `build-agent-sdk`, `deploy-stgn`) sets up QEMU first. Without it the arm64 container exits with
-`exec format error`. `:engine:pytorch:agent` and `tool/deploy.sh stable` do not reach those tasks
-and need no emulation.
+`exec format error`. `:engine:pytorch:agent` does not reach those tasks and needs no emulation.
 
 Both workflows export `IFED_CMAKE_JOBS=4`. `:engine:pytorch:agent:cmakeBuild` otherwise runs
 `cmake --build -j` with no limit, and 18 parallel libtorch translation units exhaust the
@@ -263,26 +262,20 @@ Wheel uploads use Twine through `uv tool run`, so publishing does not synchroniz
 Python workspace.
 
 Each stage is **one matrix job** over `affected.outputs.deploy` — the affected deployables that
-declare an `upgrade.sh` pair, the CLI among them. Nothing in a `helm upgrade` orders one against
+declare an `upgrade.sh` pair. The CLI releases separately through GitHub Releases. Nothing in a `helm upgrade` orders one against
 another: the tier order in [helm](helm.md) is a fresh-cluster bring-up concern, and CD only
 upgrades releases that already exist, with `--atomic --wait`. So the square deploys the changed
 set in parallel and the run shows one node per stage instead of a chain of five. An empty deploy
 set skips the job, which is not a failure.
 
-The CLI is a matrix entry like any service: `tool/stgn/upgrade.sh` and `tool/prod/upgrade.sh` wrap
-`tool/deploy.sh`, so `cd.yaml` needs no CLI-shaped branch. `build-images` holds the image build toolchain and a registry identity.
-`deploy-stgn` requires prebuilt images and holds the staging cluster identity; its tool entry
-still needs JDK, Gradle, and uv to build the staging CLI.
+`build-images` holds the image build toolchain and a registry identity.
+`deploy-stgn` requires prebuilt images and holds the staging cluster identity.
 
 Cluster credential fetches during deployment and production promotion retry transient transport
 errors, throttling, and temporary HTTP failures up to five times, waiting 5, 10, 20, and 40 seconds
 between attempts. Permission and configuration errors fail immediately.
 
-A matrix job cannot export a per-entry job output, so the tool version crosses the gate as an
-artifact: the `tool` entry of `deploy-stgn` uploads `tool/build/dist/version.txt` as
-`tool-version`, and the `tool` entry of `promote-prod` unpacks it back into `tool/build/dist`,
-where `tool/prod/upgrade.sh` reads it. That keeps the rule that prod promotes the exact version
-stgn verified, never whatever the stgn channel points at by then.
+CLI promotion changes the verified `tool-v<version>` GitHub Release from a prerelease to a full release; it does not rebuild the archive.
 
 The build jobs gate themselves: `bridge-*` on `.bridge`, `wheels-pure` on `.wheels`, and
 `wheels-macos` / `wheels-linux` on `.native_wheels`. `.wheels` covers Python package releases and
@@ -419,7 +412,7 @@ is nothing to test.
 Rule 2 is the one that decouples the gates from the deploy set: `driver/helm/values.yaml` resolves
 to every flag false **and** `deploy = ["driver"]`. Deploy config changes ship without paying for a
 test run that would compile the same unchanged sources. It is a layout rule, not a manifest list,
-because those directories sit under Gradle project dirs (`tool/prod`, `agent/hive/helm`) as often
+because those directories sit under Gradle project dirs (`driver/prod`, `agent/hive/helm`) as often
 as beside them, so the dependency graph claims some of them and `extraPaths` the rest — the segment
 name is the one thing all of them share. A file merely *named* `prod` is not caught, and
 `driver/server/Dockerfile` beside the chart still demands every job.
@@ -550,10 +543,6 @@ TAG="main-$(git rev-parse --short HEAD)"
 ./auth/apikey/stgn/upgrade.sh "$TAG" # and auth/forward, auth/bearer
 ./agent/hive/stgn/upgrade.sh "$TAG"
 ./examples/test.sh stgn
-# Promote the CLI and the deps buckets. `stable` names the version, so it ships what stgn was
-# verified with rather than whatever stgn points at by then.
-./tool/deploy.sh stable --version "$(curl -fsSL \
-  https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool/stgn/latest.txt)"
 ./driver/prod/upgrade.sh "$TAG"      # same order as above
 ./examples/test.sh prod
 ```

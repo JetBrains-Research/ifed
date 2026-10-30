@@ -5,27 +5,62 @@ import java.io.File
 import java.security.MessageDigest
 
 object ToolReleases {
-  private const val REPOSITORY = "JetBrains-Research/ifed"
+  const val DEFAULT_CHANNEL = "stable"
+  private const val DEFAULT_REPOSITORY = "JetBrains-Research/ifed"
   private val versionPattern = Regex("""\d{6}\.[0-9a-f]{8}""")
   private val checksumPattern = Regex("""([0-9a-f]{64})  (ifed-\d{6}\.[0-9a-f]{8}\.tar\.gz)\n?""")
   private val mapper = ObjectMapper()
 
-  val apiUrl: String
-    get() = System.getenv("IFED_RELEASES_API_URL") ?: "https://api.github.com/repos/$REPOSITORY/releases?per_page=100"
+  val repository: String
+    get() = System.getenv("IFED_RELEASE_REPOSITORY") ?: DEFAULT_REPOSITORY
+
+  fun apiUrl(page: Int): String {
+    val base = System.getenv("IFED_RELEASES_API_URL") ?: "https://api.github.com/repos/$repository/releases?per_page=100"
+    return "$base${if ('?' in base) '&' else '?'}page=$page"
+  }
+
+  fun releaseApiUrl(version: String): String =
+    "https://api.github.com/repos/$repository/releases/tags/tool-v${requireVersion(version)}"
 
   val downloadBase: String
-    get() = (System.getenv("IFED_RELEASE_DOWNLOAD_BASE") ?: "https://github.com/$REPOSITORY/releases/download").trimEnd('/')
+    get() = (System.getenv("IFED_RELEASE_DOWNLOAD_BASE") ?: "https://github.com/$repository/releases/download").trimEnd('/')
 
-  fun latestVersion(json: String): String {
+  fun requireChannel(channel: String): String {
+    require(channel == "stable" || channel == "stgn") { "Unsupported CLI channel: $channel (expected stable or stgn)" }
+    return channel
+  }
+
+  fun latestVersion(json: String, channel: String): String? {
+    requireChannel(channel)
     val releases = mapper.readTree(json)
     require(releases.isArray) { "GitHub Releases response must be an array" }
     for (release in releases) {
       if (release.path("draft").asBoolean(false)) continue
+      if (channel == "stable" && release.path("prerelease").asBoolean(false)) continue
       val tag = release.path("tag_name").asText()
       val candidate = tag.removePrefix("tool-v")
       if (tag.startsWith("tool-v") && versionPattern.matches(candidate)) return candidate
     }
-    error("No published tool-v<version> release found in the first 100 GitHub releases")
+    return null
+  }
+
+  fun hasReleases(json: String): Boolean {
+    val releases = mapper.readTree(json)
+    require(releases.isArray) { "GitHub Releases response must be an array" }
+    return releases.size() > 0
+  }
+
+  fun requirePublishedVersion(json: String, version: String, channel: String): String {
+    requireChannel(channel)
+    val release = mapper.readTree(json)
+    require(release.isObject && release.path("tag_name").asText() == "tool-v${requireVersion(version)}") {
+      "No tool-v$version release found"
+    }
+    require(!release.path("draft").asBoolean(false)) { "tool-v$version is still a draft" }
+    require(channel == "stgn" || !release.path("prerelease").asBoolean(false)) {
+      "tool-v$version has not been promoted to stable"
+    }
+    return version
   }
 
   fun requireVersion(version: String): String {

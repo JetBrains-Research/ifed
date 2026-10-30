@@ -18,10 +18,10 @@ class PublishCredentialsTest(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
-        for name in ("tool", "script/common", "engine/pytorch/agent", "gradle/wrapper", "bin", "payload"):
+        for name in ("script/common", "engine/pytorch/agent", "gradle/wrapper", "bin", "payload"):
             (self.root / name).mkdir(parents=True)
         for name in (
-            "tool/deploy.sh", "tool/install.sh", "script/common/deploy-dep.sh",
+            "script/common/deploy-dep.sh",
             "script/common/gcloud-account.sh", "script/common/publish-curl.sh",
             "engine/pytorch/agent/deploy.sh",
         ):
@@ -79,11 +79,10 @@ sys.exit(0 if code == 200 else 22)
             "CURL_TEST_LOG": str(log),
             "CURL_TEST_CODES": json.dumps(codes),
             "IFED_DEPS_GCS_BUCKET": "test-bucket",
+            "IFED_DEPS_BASE_URL": "https://deps.test/ifed",
             "CLOUDSDK_CORE_ACCOUNT": "test@jetbrains.com",
         }
-        if kind == "tool":
-            command = ["bash", "-x", "tool/deploy.sh", "stgn", "--no-deps"]
-        elif kind == "mirror":
+        if kind == "mirror":
             command = ["bash", "-x", "engine/pytorch/agent/deploy.sh", "linux-x86_64"]
         else:
             command = ["bash", "-x", "script/common/deploy-dep.sh",
@@ -99,28 +98,28 @@ sys.exit(0 if code == 200 else 22)
         return result, calls
 
     def test_uploads_send_header_without_exposing_token(self):
-        for kind, expected in (("tool", 4), ("dependency", 2), ("mirror", 2)):
+        for kind, expected in (("dependency", 2), ("mirror", 2)):
             with self.subTest(kind=kind):
                 result, calls = self.run_deploy(kind)
                 self.assertEqual(0, result.returncode, result.stderr)
                 self.assertEqual(expected, len(calls))
 
     def test_transient_failure_retries_with_authentication(self):
-        for kind, expected in (("tool", 5), ("dependency", 3)):
+        for kind, expected in (("dependency", 3),):
             with self.subTest(kind=kind):
                 result, calls = self.run_deploy(kind, codes=(503, 200))
                 self.assertEqual(0, result.returncode, result.stderr)
                 self.assertEqual(expected, len(calls))
 
     def test_permanent_failure_propagates(self):
-        for kind, attempts in (("tool", 3), ("dependency", 5), ("mirror", 1)):
+        for kind, attempts in (("dependency", 5), ("mirror", 1)):
             with self.subTest(kind=kind):
                 result, calls = self.run_deploy(kind, codes=(503,))
                 self.assertNotEqual(0, result.returncode)
                 self.assertEqual(attempts, len(calls))
 
     def test_missing_token_never_invokes_curl(self):
-        for kind in ("tool", "dependency", "mirror"):
+        for kind in ("dependency", "mirror"):
             with self.subTest(kind=kind):
                 result, calls = self.run_deploy(kind, token="")
                 self.assertNotEqual(0, result.returncode)
@@ -128,7 +127,7 @@ sys.exit(0 if code == 200 else 22)
                 self.assertEqual([], calls)
 
     def test_header_injection_is_rejected_without_logging_token(self):
-        for kind in ("tool", "dependency", "mirror"):
+        for kind in ("dependency", "mirror"):
             with self.subTest(kind=kind):
                 result, calls = self.run_deploy(kind, token=TOKEN + "\r\nInjected: yes")
                 self.assertNotEqual(0, result.returncode)

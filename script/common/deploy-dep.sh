@@ -12,7 +12,7 @@
 #
 # Environment:
 #   FEDOR_PUBLISH_TOKEN    — required, bearer token for the file repo
-#   IFED_DEPS_BASE_URL     — optional (default: https://packages.jetbrains.team/files/p/fed/fedor/ifed)
+#   IFED_DEPS_BASE_URL     — required file repository URL
 #   IFED_DEPS_GCS_BUCKET   — required, GCS bucket for mirroring (set per env by the caller)
 #   IFED_DEPS_GCS_PREFIX   — optional (default: empty), path prefix inside GCS bucket
 #
@@ -65,7 +65,7 @@ SAFE='^[A-Za-z0-9._-]+$'
 [[ "$VARIANT"  =~ $SAFE ]] || die "Invalid VARIANT: $VARIANT"
 require_publish_token || die "Invalid publishing credentials"
 
-BASE_URL="${IFED_DEPS_BASE_URL:-https://packages.jetbrains.team/files/p/fed/fedor/ifed}"
+BASE_URL="${IFED_DEPS_BASE_URL:?IFED_DEPS_BASE_URL is required}"
 
 # --- GCS mirror config ---
 [[ -n "${IFED_DEPS_GCS_BUCKET:-}" ]] || die "IFED_DEPS_GCS_BUCKET is not set (e.g. ifed-stgn-deps, ifed-prod-deps)"

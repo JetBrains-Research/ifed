@@ -5,8 +5,13 @@ repo_root=$(cd "$(dirname "$0")/../.." && pwd)
 output=$1
 version=$(cat "$repo_root/engine/pytorch/agent/build/generated-resources/bridge-version.txt")
 [[ "$version" =~ ^[0-9a-f]{8}$ ]] || { echo 'Invalid bridge version' >&2; exit 1; }
-base_url=${IFED_DEPS_BASE_URL:-https://packages.jetbrains.team/files/p/fed/fedor/ifed}
-uri="${base_url%/}/deps/pytorch-agent-bridge/$version/linux-x86_64-cpu.tar.gz"
+repository=${IFED_RELEASE_REPOSITORY:-JetBrains-Research/ifed}
+release_base=${IFED_RELEASE_DOWNLOAD_BASE:-https://github.com/$repository/releases/download}
+if [[ -n "${IFED_DEPS_BASE_URL:-}" ]]; then
+  uri="${IFED_DEPS_BASE_URL%/}/deps/pytorch-agent-bridge/$version/linux-x86_64-cpu.tar.gz"
+else
+  uri="${release_base%/}/native-bridge-v$version/linux-x86_64-cpu.tar.gz"
+fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -15,8 +20,18 @@ if [[ -f "${IFED_CANDIDATE_BRIDGES:-}/linux-x86_64-cpu.tar.gz" ]]; then
   cp "$IFED_CANDIDATE_BRIDGES/linux-x86_64-cpu.tar.gz" "$work/bridge.tar.gz"
   cp "$IFED_CANDIDATE_BRIDGES/linux-x86_64-cpu.tar.gz.sha256" "$work/bridge.sha256"
 else
-  curl -fsSL --retry 3 --retry-all-errors --connect-timeout 15 "$uri" -o "$work/bridge.tar.gz"
-  curl -fsSL --retry 3 --retry-all-errors --connect-timeout 15 "$uri.sha256" -o "$work/bridge.sha256"
+  fetch_bridge_asset() {
+    local name=$1 destination=$2
+    if curl -fsSL --retry 3 --retry-all-errors --connect-timeout 15 "$uri${name#linux-x86_64-cpu.tar.gz}" -o "$destination" 2>/dev/null; then
+      return
+    fi
+    [[ -z "${IFED_DEPS_BASE_URL:-}" ]] || { echo "Dependency download failed: $uri" >&2; return 1; }
+    command -v gh >/dev/null || { echo "Run gh auth login to read $repository" >&2; return 1; }
+    gh release download "native-bridge-v$version" --repo "$repository" --pattern "$name" --dir "$work"
+    mv "$work/$name" "$destination"
+  }
+  fetch_bridge_asset linux-x86_64-cpu.tar.gz "$work/bridge.tar.gz"
+  fetch_bridge_asset linux-x86_64-cpu.tar.gz.sha256 "$work/bridge.sha256"
 fi
 python3 "$repo_root/script/native/hive-bridge.py" unpack "$work/bridge.tar.gz" "$work/bridge.sha256" "$work/native"
 abi_version=$(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["project"]["version"])' \

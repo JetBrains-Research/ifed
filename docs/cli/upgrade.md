@@ -2,69 +2,46 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [CLI](README.md) / upgrade
 
-The `ifed` tool ships through a versioned channel-based delivery system at `https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool/`.
+The CLI ships as `tool-v<version>` GitHub Releases. `stgn` selects the newest release, including prereleases; `stable` selects the newest promoted full release. Both channels use the same archive and checksum when a build is promoted.
 
 ## Install
 
 ```bash
-curl -fsSL https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool/stable/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/JetBrains-Research/ifed/main/tool/install.sh | sh
 ```
 
-To install from a specific channel:
+Set `IFED_CHANNEL=stgn` to opt into prereleases, or `IFED_VERSION=<version>` to pin a release. A pinned release must be eligible for the selected channel.
 
 ```bash
-IFED_CHANNEL=beta curl -fsSL https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool/beta/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/JetBrains-Research/ifed/main/tool/install.sh | IFED_CHANNEL=stgn sh
 ```
+
+While this repository is private, first run `gh auth login` with an account that can read it. Fetch the installer through the authenticated GitHub API:
+
+```bash
+gh api -H 'Accept: application/vnd.github.raw' repos/JetBrains-Research/ifed/contents/tool/install.sh > ifed-install.sh
+IFED_CHANNEL=stgn sh ifed-install.sh
+```
+
+The installer tries anonymous GitHub access first and uses `gh` credentials when the repository is private. Once the repository is public, `gh` is optional. It requires Python 3, Java 17 or newer, `curl` or `wget`, `tar`, and `sha256sum` or `shasum`.
 
 ## Upgrade
 
-To upgrade to the latest in the current channel:
-
 ```bash
 ifed upgrade
-```
-
-To upgrade from a specific channel:
-
-```bash
-ifed upgrade --channel beta
-```
-
-To install a specific version (disables automatic update checks):
-
-```bash
-ifed upgrade --version 260320.a1b2c3d4
-```
-
-To re-enable automatic update checks, upgrade without `--version`:
-
-```bash
-ifed upgrade
-```
-
-To force a reinstall (even if already on the target version):
-
-```bash
+ifed upgrade --channel stgn
+ifed upgrade --channel stable
+ifed upgrade --version 261016.a1b2c3d4
 ifed upgrade --force
 ```
 
-## Flags
+The selected channel is saved at `~/.ifed/channel`; `stable` is the default. `--version` pins a version and disables automatic update checks until an unpinned upgrade. Version history is recorded at `~/.ifed/version_history`. Before the repository opens, `ifed upgrade` also needs `gh auth login` and repository access.
 
-| Option              | Description                                          |
-|---------------------|------------------------------------------------------|
-| `--version, -V`     | Install a specific version (disables update checks). |
-| `--channel, -c`     | Channel to upgrade from (default `stable`).          |
-| `--force, -f`       | Force reinstall even if on target version.           |
+Archives are named `ifed-<version>.tar.gz`, with a matching `.sha256` asset. Install and upgrade verify the checksum before extraction. The version uses `YYMMDD.hash`, where `hash` is the first eight SHA-256 hex characters of the CLI JAR.
 
-## Update checks
-
-The tool automatically checks for updates on each run and notifies if a newer version is available. Pinning a specific version via `--version` disables these checks until you `ifed upgrade` without `--version`.
-
-Version history is recorded at `~/.ifed/version_history`.
-
-Versions use `YYMMDD.hash` format (e.g., `260320.a1b2c3d4`) — date of build + 8-char SHA256 of the JAR.
+For a mirror or local test fixture, use `IFED_RELEASE_REPOSITORY`, `IFED_RELEASES_API_URL`, and `IFED_RELEASE_DOWNLOAD_BASE`.
 
 ## See also
 
-- [Tool channel deploy](../deploy/tool-channel.md) — how versions are published.
-- [Quickstart](../tasks/quickstart.md) — first-run install + scaffold.
+- [Tool releases](../deploy/tool-channel.md) — publication and promotion.
+- [Quickstart](../tasks/quickstart.md) — first local run.

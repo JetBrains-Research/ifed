@@ -15,9 +15,11 @@ import kotlin.system.exitProcess
 private fun printVersion() {
   val version = VersionChecker.getCurrentVersion()
   val buildTime = getBuildTime()
+  val channel = VersionChecker.getChannel()
   // Bundled ifed-agent-abi version — what `task run` auto-pins and `browse --engine pytorch:<v>` matches.
   val bridge = resourceOrNull(object {}.javaClass.classLoader, "agent-abi-version.txt")
   println("Version: $version")
+  println("Channel: $channel")
   println("Built: $buildTime")
   println("Engines:")
   println("  ${bridge?.let { "pytorch:$it" } ?: "pytorch"}")

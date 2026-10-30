@@ -342,53 +342,6 @@ assert_index_credentials_dropped() {
     | $job + ": index credentials have no unconditional cleanup after the writer"' "$1"
 }
 
-# Prod must promote the exact version stgn published, never the channel pointer - which by then
-# may name something this run never verified. The call lives in the prod upgrade script now.
-assert_promote_names_version() {
-  local script=${2:-$ROOT/tool/prod/upgrade.sh} units
-  # One line per unit - a run: block, or the script - so a wrapped argument still reads as one.
-  units=$(
-    {
-      jq -r '.jobs[] | .steps[]? | select(.run) | .run | gsub("[ \t\r\n]+"; " ")' "$1"
-      [ ! -f "$script" ] || tr '\n' ' ' < "$script"
-      echo
-    } | grep -F 'deploy.sh stable' || true
-  )
-  if [ -z "$units" ]; then
-    echo "no stable promotion found - this check would be vacuous"
-    return 0
-  fi
-  printf '%s\n' "$units" | grep -v -- '--version' | sed \
-    's|^|a stable promotion that names no version, so it promotes whatever stgn points at: |' \
-    || true
-}
-
-# A matrix job cannot export a job output, so the version stgn published crosses to prod as an
-# artifact: break either end and prod promotes whatever the channel points at.
-assert_tool_version_handoff() {
-  local script=${2:-$ROOT/tool/prod/upgrade.sh} name uploaded path
-  name=$(jq -r '[ .jobs["deploy-stgn"].steps[]?
-                  | select((.uses // "") | startswith("actions/upload-artifact"))
-                  | .with.name ] | .[0] // ""' "$1")
-  if [ -z "$name" ]; then
-    echo "deploy-stgn uploads no artifact - this check would be vacuous"
-    return 0
-  fi
-  uploaded=$(jq -r --arg n "$name" '[ .jobs["deploy-stgn"].steps[]?
-                  | select(.with.name == $n) | .with.path ] | .[0] // ""' "$1")
-  path=$(jq -r --arg n "$name" '[ .jobs["promote-prod"].steps[]?
-                  | select(((.uses // "") | startswith("actions/download-artifact"))
-                           and .with.name == $n)
-                  | .with.path ] | .[0] // ""' "$1")
-  if [ -z "$path" ]; then
-    echo "promote-prod never downloads the $name artifact, so prod promotes an unverified version"
-    return 0
-  fi
-  [ "$uploaded" = "$path/version.txt" ] ||
-    echo "deploy-stgn uploads $uploaded but promote-prod unpacks into $path"
-  grep -qF "$path/version.txt" "$script" ||
-    echo "$script does not read $path/version.txt, so the handoff from deploy-stgn is dead"
-}
 assert_version_gate() { q "$1" "$TMP_DIR/version-gate.jq"; }
 assert_examples_gate() { q "$1" "$TMP_DIR/examples-gate.jq"; }
 assert_diff_base() { q "$1" "$TMP_DIR/diff-base.jq"; }
@@ -753,8 +706,6 @@ check "every shipping job is gated on the version check" assert_version_gate "$C
 check "verify-stgn observes a failure of every stgn job" assert_verify_observes_stgn "$CD_JSON"
 check "verify-stgn lists the candidate and deploy jobs in needs" assert_verify_lists_stgn "$CD_JSON"
 
-check "cd: a stable promotion names the version it promotes" \
-  assert_promote_names_version "$CD_JSON"
 check "cd: every example suite run is checked for an all-skipped run" \
   assert_examples_gate "$CD_JSON"
 check "cd: the diff base is the last deployed commit, not the last push" \
@@ -804,8 +755,6 @@ check "public deploy scripts exist, with gateway supplied privately" assert_depl
 check "public CD rejects gateway before shipping" assert_public_gateway_guard "$CD_JSON"
 check "both deploy stages fan out over the resolved deploy set" \
   assert_deploy_matrix "$CD_JSON"
-check "cd: the version stgn published is what prod promotes" \
-  assert_tool_version_handoff "$CD_JSON"
 check "every script a step invokes exists and is executable" \
   assert_step_scripts_runnable "$CI_JSON" "$CD_JSON"
 
@@ -935,15 +884,6 @@ check_detects "regression: verify-stgn blind to a failed candidate job" \
 NO_VERSIONS=$(mutate no-versions '.jobs["publish-libs"].needs |= map(select(. != "versions"))')
 check_detects "regression: a shipping job publishing without the version gate" \
   assert_version_gate "$NO_VERSIONS"
-
-sed 's/--version [^ ]*//' "$ROOT/tool/prod/upgrade.sh" > "$TMP_DIR/no-promote-version.sh"
-check_detects "regression: a stable promotion dereferencing the stgn pointer" \
-  assert_promote_names_version "$CD_JSON" "$TMP_DIR/no-promote-version.sh"
-
-NO_HANDOFF=$(mutate no-handoff \
-  '.jobs["promote-prod"].steps |= map(select(.with.name != "tool-version"))')
-check_detects "regression: prod promoting a version deploy-stgn never handed it" \
-  assert_tool_version_handoff "$NO_HANDOFF"
 
 ALWAYS=$(mutate always '.jobs["verify-stgn"]["if"] = "always()"')
 export UNCHECKED_RUN='./examples/test.sh stgn 2>&1 | tee "$RUNNER_TEMP/examples-stgn.log"'

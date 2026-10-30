@@ -2,8 +2,6 @@ package org.jetbrains.ifed.tool
 
 import io.ktor.client.*
 import io.ktor.client.engine.cio.*
-import io.ktor.client.request.*
-import io.ktor.client.statement.*
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.time.Instant
@@ -15,6 +13,7 @@ object VersionChecker {
   private val ifedDir = File(System.getProperty("user.home"), ".ifed")
   private val updateCheckFile = File(ifedDir, "update-check")
   private val updateCheckDisabledFile = File(ifedDir, "update-check-disabled")
+  private val channelFile = File(ifedDir, "channel")
   val versionHistoryFile = File(ifedDir, "version_history")
   private val httpClient by lazy {
     HttpClient(CIO) {
@@ -39,6 +38,19 @@ object VersionChecker {
     }
 
     return "dev"
+  }
+
+  fun getChannel(): String = try {
+    if (channelFile.exists()) channelFile.readText().trim() else ToolReleases.DEFAULT_CHANNEL
+  } catch (_: Exception) {
+    ToolReleases.DEFAULT_CHANNEL
+  }
+
+  fun setChannel(channel: String) {
+    ToolReleases.requireChannel(channel)
+    ifedDir.mkdirs()
+    if (channel == ToolReleases.DEFAULT_CHANNEL) channelFile.delete()
+    else channelFile.writeText(channel)
   }
 
   fun disableUpdateCheck() {
@@ -78,7 +90,7 @@ object VersionChecker {
   fun checkForUpdate(): UpdateStatus = runBlocking {
     try {
       updateCheckFile.parentFile?.mkdirs()
-      val latestVersion = ToolReleases.latestVersion(httpClient.get(ToolReleases.apiUrl).bodyAsText())
+      val latestVersion = GitHubReleaseAccess.latestVersion(httpClient, getChannel())
       val currentVersion = getCurrentVersion()
       updateCheckFile.writeText(Instant.now().toEpochMilli().toString())
       when {

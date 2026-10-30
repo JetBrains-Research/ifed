@@ -31,7 +31,7 @@ Noisy warning. Use sparingly.
 gsutil -m rsync -r gs://ifed-stgn-deps/ gs://ifed-prod-deps/
 ```
 
-No local rebuild. Both this script and `tool/deploy.sh stable` call the shared `script/common/promote-deps.sh` (single source of the `stgn -> prod` bucket pair), so the CLI publish promotes staging deps the same way instead of rebuilding the bridge in Docker.
+No local rebuild. This script calls `script/common/promote-deps.sh` for the `stgn -> prod` bucket pair. CLI releases promote separately on GitHub without rebuilding the archive.
 
 If a specific artifact is still missing from one store after promotion, the deps deploy self-heals by copying it across (HTTP ↔ GCS) rather than rebuilding — see `engine/pytorch/agent/deploy.sh`.
 

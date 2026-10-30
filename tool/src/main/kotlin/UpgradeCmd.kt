@@ -4,8 +4,10 @@ import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import io.ktor.client.*
 import io.ktor.client.engine.cio.*
 import io.ktor.client.plugins.HttpRequestTimeoutException
+import io.ktor.client.plugins.ClientRequestException
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
+import io.ktor.http.HttpStatusCode
 import io.ktor.utils.io.jvm.javaio.toInputStream
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
@@ -26,6 +28,13 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
     fullName = "force",
     shortName = "f",
     description = "Force upgrade even if already on the target version"
+  )
+
+  private val channel by option(
+    ArgType.String,
+    fullName = "channel",
+    shortName = "c",
+    description = "Release channel: stable or stgn (default: saved channel or stable)"
   )
 
   private val version by option(
@@ -70,6 +79,16 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
     }
   }
 
+  private suspend fun downloadReleaseAsset(version: String, assetName: String, destination: File) {
+    val url = "${ToolReleases.downloadBase}/tool-v$version/$assetName"
+    try {
+      downloadToFile(url, destination)
+    } catch (error: ClientRequestException) {
+      if (error.response.status != HttpStatusCode.NotFound) throw error
+      withContext(Dispatchers.IO) { GitHubReleaseAccess.downloadAsset(version, assetName, destination.toPath()) }
+    }
+  }
+
   // Worth retrying: timeouts and network IO errors (reset/refused/EOF). Not permanent failures.
   private fun isTransient(e: Throwable): Boolean {
     var cur: Throwable? = e
@@ -88,21 +107,34 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
   }
 
   override fun execute() = runBlocking {
+    val savedChannel = VersionChecker.getChannel()
+    val effectiveChannel = try {
+      ToolReleases.requireChannel(channel ?: savedChannel)
+    } catch (error: IllegalArgumentException) {
+      println("Error: ${error.message}")
+      exitProcess(1)
+    }
+    if (channel != null && channel != savedChannel) {
+      VersionChecker.setChannel(effectiveChannel)
+      println("Switched channel: $savedChannel → $effectiveChannel")
+    }
     val targetVersion: String
     val pinned: Boolean
 
     val requestedVersion = version
     if (requestedVersion != null) {
-      targetVersion = try { ToolReleases.requireVersion(requestedVersion) } catch (e: IllegalArgumentException) {
+      targetVersion = try {
+        GitHubReleaseAccess.requireVersion(httpClient, requestedVersion, effectiveChannel)
+      } catch (e: Exception) {
         println("Error: ${e.message}")
         exitProcess(1)
       }
       pinned = true
-      println("Installing version: $targetVersion")
+      println("Installing version: $targetVersion (channel: $effectiveChannel)")
     } else {
-      print("Checking GitHub Releases for updates...")
+      print("Checking GitHub Releases for '$effectiveChannel' updates...")
       targetVersion = try {
-        ToolReleases.latestVersion(httpClient.get(ToolReleases.apiUrl).bodyAsText())
+        GitHubReleaseAccess.latestVersion(httpClient, effectiveChannel)
       } catch (e: Exception) {
         println(" failed!")
         println("Error: Unable to check for updates: $e")
@@ -131,17 +163,25 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
       exitProcess(1)
     }
 
-    val downloadUrl = ToolReleases.archiveUrl(targetVersion)
+    val archiveName = ToolReleases.archiveName(targetVersion)
     val tempFile = withContext(Dispatchers.IO) {
       Files.createTempFile("ifed-upgrade-", ".tar.gz").toFile()
     }
 
     try {
       print("Downloading new version...")
-      downloadToFile(downloadUrl, tempFile)
+      downloadReleaseAsset(targetVersion, archiveName, tempFile)
       println(" done! (${tempFile.length() / 1024} KB)")
       print("Verifying SHA-256...")
-      val checksum = httpClient.get("$downloadUrl.sha256").bodyAsText()
+      val checksumFile = withContext(Dispatchers.IO) {
+        Files.createTempFile("ifed-upgrade-checksum-", ".sha256").toFile()
+      }
+      val checksum = try {
+        downloadReleaseAsset(targetVersion, "$archiveName.sha256", checksumFile)
+        checksumFile.readText()
+      } finally {
+        checksumFile.delete()
+      }
       withContext(Dispatchers.IO) { ToolReleases.verifyArchive(tempFile, checksum, targetVersion) }
       println(" done!")
       val tempDir = withContext(Dispatchers.IO) {
@@ -191,6 +231,8 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
         } else {
           VersionChecker.enableUpdateCheck()
         }
+
+        VersionChecker.setChannel(effectiveChannel)
 
         VersionChecker.appendVersionHistory(targetVersion)
 

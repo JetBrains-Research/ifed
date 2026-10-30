@@ -88,8 +88,8 @@ cat > "$FIXTURE" << 'JSON'
       "kind": "cli",
       "modules": ["common/std", "engine/pytorch/agent", "tool"],
       "extraPaths": [],
-      "stgn": "tool/stgn/upgrade.sh",
-      "prod": "tool/prod/upgrade.sh",
+      "stgn": null,
+      "prod": null,
       "versionFile": null,
       "versionFormat": null
     },
@@ -258,7 +258,7 @@ check "public policy files need no deployment or test tier" \
 check "output shape is stable" \
   $'engine/pytorch/python/sdk/ifed/__init__.py\nengine/pytorch/agent/src/main/cpp/training_loop.cpp' \
   '[(keys_unsorted | sort), .deploy, .libs, .tool, .bridge, .wheels, .bumps]' \
-  '[["affected","any","bridge","build_needed","bumps","changed","deploy","huge_needed","libs","native_needed","native_wheels","sdk_needed","session_key_test_needed","shadowed","tests_needed","tool","unowned","wheels"],["tool"],["ifed"],true,true,true,[{"name":"ifed","file":"engine/pytorch/python/VERSION","format":"plain","paths":["engine/pytorch/python/sdk/ifed/__init__.py"]}]]'
+  '[["affected","any","bridge","build_needed","bumps","changed","deploy","huge_needed","libs","native_needed","native_wheels","sdk_needed","session_key_test_needed","shadowed","tests_needed","tool","unowned","wheels"],[],["ifed"],true,true,true,[{"name":"ifed","file":"engine/pytorch/python/VERSION","format":"plain","paths":["engine/pytorch/python/sdk/ifed/__init__.py"]}]]'
 
 # SDK gating is independent of the JVM/deployment closure.
 for path in engine/pytorch/python/sdk/src/ifed/task.py \
@@ -295,11 +295,11 @@ jq '.deployables["ifed-agent-abi"] = {kind: "py-lib", extraPaths: ["engine/pytor
 check "ABI changes run SDK tests" 'engine/pytorch/python/abi/agent/src/ifed_agent_abi/__init__.py' \
   '.sdk_needed' 'true' "$ABI_FIXTURE"
 
-# One square: the CLI is a matrix entry beside the services, not a stage of its own.
-check "the deploy matrix holds the tool and the services together" \
+# The CLI is released separately, while services still use the deployment matrix.
+check "the deploy matrix excludes the separately released tool" \
   $'tool/src/main/kotlin/Main.kt\nmeter/server/src/main/kotlin/Main.kt' \
   '.deploy' \
-  '["meter","tool"]'
+  '["meter"]'
 
 check "a library alone deploys nothing" \
   'engine/pytorch/python/sdk/ifed/__init__.py' \
@@ -355,10 +355,10 @@ check "a helm change deploys without needing the tiers" \
   '[.affected, .deploy, .tests_needed]' \
   '[["driver"],["driver"],false]'
 
-check "the stgn and prod upgrade scripts deploy without needing the tiers" \
-  $'driver/stgn/upgrade.sh\ntool/prod/upgrade.sh' \
+check "the stgn and prod service scripts deploy without needing the tiers" \
+  $'driver/stgn/upgrade.sh\nauth/apikey/prod/upgrade.sh' \
   '[.deploy, .tests_needed]' \
-  '[["driver","tool"],false]'
+  '[["driver","oauth-apikey"],false]'
 
 # A `prod` directory is deploy config wherever it sits; a file merely named so is not.
 check "a Dockerfile beside the helm chart still needs the tiers" \

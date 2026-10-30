@@ -14,4 +14,6 @@ Before the first publication, complete the [redistribution review](cli-redistrib
 
 Once the client changes and review are merged to `main`, dispatch the same workflow on `main` with `publish=true`. The publish job uses the verified archive from that run and creates a `tool-v<version>` prerelease containing the archive and its SHA-256 file. It refuses to reuse an existing tag. Record the run and release URL in [issue #430](https://github.com/JetBrains-Research/ifed/issues/430).
 
-GitHub Releases in an internal repository require repository access. Anonymous installation can be verified only after the repository visibility cutover. Keep the current installer instructions until that verification succeeds.
+GitHub Releases in an internal repository require repository access. Use `gh auth login` and the [authenticated install path](../cli/upgrade.md#install) before the visibility cutover. Anonymous installation can be verified after the repository opens.
+
+After staging verification, dispatch [Promote CLI](../../.github/workflows/promote-cli.yaml) with the verified version. It rechecks the tagged archive and checksum, then marks the same release as a full release for the `stable` channel. Promotion does not rebuild or replace assets.
