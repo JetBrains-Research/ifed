@@ -25,6 +25,37 @@ def check_public_version(version: str) -> None:
             raise
 
 
+def portal_token() -> str:
+    username = os.environ["IFED_CENTRAL_PORTAL_USERNAME"]
+    password = os.environ["IFED_CENTRAL_PORTAL_PASSWORD"]
+    if not username or not password:
+        raise ValueError("Central Portal user token credentials are missing")
+    return base64.b64encode(f"{username}:{password}".encode()).decode()
+
+
+def check_portal_version(version: str) -> None:
+    token = portal_token()
+    coordinate = f"org.jetbrains.ifed:agent-sdk:{version}"
+    purl = f"pkg:maven/org.jetbrains.ifed/agent-sdk@{version}"
+    page = 0
+    while True:
+        query = urllib.parse.urlencode({"namespace": "org.jetbrains.ifed", "page": page, "size": 100})
+        request = urllib.request.Request(
+            f"{PORTAL}/deployments?{query}", headers={"Authorization": f"Bearer {token}"}
+        )
+        with urllib.request.urlopen(request, timeout=30) as response:
+            listing = json.load(response)
+        for deployment in listing["deployments"]:
+            components = deployment.get("deploymentComponents") or []
+            if deployment.get("deploymentName") == coordinate or any(
+                component.get("purl") == purl for component in components
+            ):
+                raise ValueError(f"{coordinate} already has a Central Portal deployment: {deployment['deploymentId']}")
+        if page + 1 >= listing["pageCount"]:
+            return
+        page += 1
+
+
 def portal_request(url: str, token: str, data: bytes, content_type: str | None = None) -> bytes:
     headers = {"Authorization": f"Bearer {token}"}
     if content_type:
@@ -35,11 +66,7 @@ def portal_request(url: str, token: str, data: bytes, content_type: str | None =
 
 
 def upload(bundle: Path, version: str) -> str:
-    username = os.environ["IFED_CENTRAL_PORTAL_USERNAME"]
-    password = os.environ["IFED_CENTRAL_PORTAL_PASSWORD"]
-    if not username or not password:
-        raise ValueError("Central Portal user token credentials are missing")
-    token = base64.b64encode(f"{username}:{password}".encode()).decode()
+    token = portal_token()
     boundary = uuid.uuid4().hex
     body = (
         f"--{boundary}\r\n"
@@ -75,14 +102,24 @@ def upload(bundle: Path, version: str) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("bundle", type=Path)
+    parser.add_argument("command", choices=("check-public", "check-portal", "upload"))
     parser.add_argument("version")
+    parser.add_argument("bundle", type=Path, nargs="?")
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", args.version):
         parser.error("version must be numeric major.minor.patch")
+    if args.command == "check-public":
+        check_public_version(args.version)
+        return
+    if args.command == "check-portal":
+        check_portal_version(args.version)
+        return
+    if args.bundle is None:
+        parser.error("upload requires a signed bundle")
     if not args.bundle.is_file() or args.bundle.stat().st_size == 0:
         parser.error("signed bundle is missing")
     check_public_version(args.version)
+    check_portal_version(args.version)
     upload(args.bundle, args.version)
 
 

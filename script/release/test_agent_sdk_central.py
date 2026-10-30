@@ -110,6 +110,33 @@ class CentralBundleTest(unittest.TestCase):
         with patch.object(portal.urllib.request, "urlopen", side_effect=urllib.error.HTTPError("url", 404, "", {}, None)):
             portal.check_public_version(VERSION)
 
+    def test_portal_version_check_finds_existing_deployment_on_later_page(self):
+        responses = [
+            {"deployments": [{"deploymentId": "other", "deploymentName": "other"}], "pageCount": 2},
+            {"deployments": [{"deploymentId": "existing", "deploymentName": "custom", "deploymentComponents": [
+                {"purl": f"pkg:maven/org.jetbrains.ifed/agent-sdk@{VERSION}"}
+            ]}], "pageCount": 2},
+        ]
+        requests = []
+
+        def get(request, timeout):
+            requests.append(request.full_url)
+            return io.BytesIO(json.dumps(responses[len(requests) - 1]).encode())
+
+        with patch.dict(os.environ, {"IFED_CENTRAL_PORTAL_USERNAME": "user", "IFED_CENTRAL_PORTAL_PASSWORD": "pass"}), \
+             patch.object(portal.urllib.request, "urlopen", side_effect=get):
+            with self.assertRaisesRegex(ValueError, "existing"):
+                portal.check_portal_version(VERSION)
+        self.assertIn("page=1", requests[1])
+
+    def test_portal_version_check_allows_unrelated_deployments(self):
+        listing = {"deployments": [{"deploymentId": "other", "deploymentName": "agent-sdk-1.2.3",
+                                   "deploymentComponents": [{"purl": "pkg:maven/org.jetbrains.ifed/other@0.0.0"}]}],
+                   "pageCount": 1}
+        with patch.dict(os.environ, {"IFED_CENTRAL_PORTAL_USERNAME": "user", "IFED_CENTRAL_PORTAL_PASSWORD": "pass"}), \
+             patch.object(portal.urllib.request, "urlopen", return_value=io.BytesIO(json.dumps(listing).encode())):
+            portal.check_portal_version(VERSION)
+
 
 if __name__ == "__main__":
     unittest.main()
