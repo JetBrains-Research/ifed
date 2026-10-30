@@ -2,6 +2,11 @@ name: Native bridge candidate
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish verified archives as a GitHub prerelease from main
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -48,7 +53,9 @@ jobs:
             --version-file engine/pytorch/agent/build/generated-resources/bridge-version.txt \
             --native-dir engine/pytorch/agent/build/native-libs \
             --bridge-notices engine/pytorch/python/abi/agent/THIRD_PARTY_NOTICES.txt \
-            --torch-licenses "$RUNNER_TEMP/torch-notices" --license LICENSE --output-dir dist/native-bridge
+            --torch-licenses "$RUNNER_TEMP/torch-notices" \
+            --gcc-licenses engine/pytorch/agent/licenses/libgomp \
+            --license LICENSE --output-dir dist/native-bridge
           python3 script/native/hive-bridge.py unpack \
             dist/native-bridge/linux-x86_64-cpu.tar.gz \
             dist/native-bridge/linux-x86_64-cpu.tar.gz.sha256 "$RUNNER_TEMP/unpacked-bridge"
@@ -113,3 +120,55 @@ jobs:
           path: dist/native-bridge/
           if-no-files-found: error
           retention-days: 7
+
+  publish:
+    if: github.repository == 'JetBrains-Research/ifed' && github.ref == 'refs/heads/main' && inputs.publish
+    needs: [linux, macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: native-bridge-linux-candidate
+          path: candidate/linux
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: native-bridge-macos-candidate
+          path: candidate/macos
+      - name: Verify and publish native bridge archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          torch_version=$(python3 engine/pytorch/python/check_torch_versions.py)
+          tag=$(python3 script/release/native-bridge-candidate.py assemble-release \
+            --linux candidate/linux --macos candidate/macos \
+            --output dist/native-bridge-release --commit "$GITHUB_SHA" \
+            --torch-version "$torch_version")
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+            echo "Tag already exists: $tag" >&2
+            exit 1
+          fi
+          source=dist/native-bridge-release/gcc-8.5.0-28.el8_10.alma.1.src.rpm
+          curl -fsSL --retry 3 --retry-all-errors --connect-timeout 15 \
+            https://vault.almalinux.org/8.10/BaseOS/Source/Packages/gcc-8.5.0-28.el8_10.alma.1.src.rpm \
+            -o "$source"
+          printf '%s  %s\n' \
+            c94dbbd2cd6d5d01a5a6822ea18f8ce34942c25a80e17b4682d547d5e652dbd0 \
+            "$(basename "$source")" > "$source.sha256"
+          (cd dist/native-bridge-release && sha256sum -c "$(basename "$source").sha256")
+          gh release create "$tag" \
+            dist/native-bridge-release/*.tar.gz \
+            dist/native-bridge-release/*.tar.gz.sha256 \
+            "$source" "$source.sha256" \
+            dist/native-bridge-release/bridge-version.txt \
+            dist/native-bridge-release/torch-wheel-*.sha256 \
+            --target "$GITHUB_SHA" --draft --prerelease \
+            --title "IFED native bridge ${tag#native-bridge-v}" \
+            --notes-file dist/native-bridge-release/release-notes.md
+          gh release edit "$tag" --draft=false
+          echo "Published $tag from $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
