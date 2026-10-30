@@ -40,13 +40,17 @@ jobs:
       - name: Prepare native bridge
         id: native
         uses: ./.github/actions/prepare-native
+      - name: Stage prepared native bridge
+        run: |
+          mkdir -p .ci
+          mv engine/pytorch/agent/build/native-libs .ci/native
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884  # v10.3.0
         with:
           enable-cache: true
           cache-dependency-glob: '**/uv.lock'
       - name: Build and test isolated Maven publication
         env:
-          IFED_PREBUILT_NATIVE_DIR: ${{ github.workspace }}/engine/pytorch/agent/build/native-libs
+          IFED_PREBUILT_NATIVE_DIR: ${{ github.workspace }}/.ci/native
           IFED_NATIVE_FINGERPRINT: ${{ steps.native.outputs.fingerprint }}
         run: |
           ./gradlew --init-script script/release/agent-sdk-inventory.init.gradle \
