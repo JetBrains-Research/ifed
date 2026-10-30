@@ -61,19 +61,21 @@ def check(archive: Path) -> None:
             for bridge in bridges:
                 if bridge not in shaded.namelist() or not shaded.getinfo(bridge).file_size:
                     raise ValueError(f"Missing server bridge in CLI JAR: {bridge}")
-            if "embedded/server-worker.jar" not in shaded.namelist():
-                raise ValueError("Missing embedded/server-worker.jar in CLI JAR")
-            with zipfile.ZipFile(io.BytesIO(shaded.read("embedded/server-worker.jar"))) as worker:
-                for bridge in bridges:
-                    if bridge not in worker.namelist() or worker.read(bridge) != shaded.read(bridge):
-                        raise ValueError(f"Missing or mismatched server bridge in worker JAR: {bridge}")
-                for entry in worker.infolist():
-                    if entry.is_dir():
-                        continue
-                    data = worker.read(entry)
-                    for marker in PRIVATE_MARKERS:
-                        if marker in data:
-                            raise ValueError(f"Private endpoint in worker JAR: {entry.filename}: {marker.decode()}")
+            for worker_name in ("embedded/server-worker.jar", "embedded/agent-worker.jar"):
+                if worker_name not in shaded.namelist():
+                    raise ValueError(f"Missing {worker_name} in CLI JAR")
+                with zipfile.ZipFile(io.BytesIO(shaded.read(worker_name))) as worker:
+                    if worker_name.endswith("server-worker.jar"):
+                        for bridge in bridges:
+                            if bridge not in worker.namelist() or worker.read(bridge) != shaded.read(bridge):
+                                raise ValueError(f"Missing or mismatched server bridge in worker JAR: {bridge}")
+                    for entry in worker.infolist():
+                        if entry.is_dir():
+                            continue
+                        data = worker.read(entry)
+                        for marker in PRIVATE_MARKERS:
+                            if marker in data:
+                                raise ValueError(f"Private endpoint in {worker_name}: {entry.filename}: {marker.decode()}")
             for entry in shaded.infolist():
                 if entry.is_dir():
                     continue

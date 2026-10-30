@@ -54,15 +54,21 @@ object GitHubReleaseAccess {
 
   private fun runGh(vararg arguments: String): String {
     val command = listOf("gh", *arguments)
-    val process = try {
-      ProcessBuilder(command).redirectErrorStream(true).start()
-    } catch (error: java.io.IOException) {
-      throw IllegalStateException("This release requires GitHub access. Install gh, run gh auth login, and use an account with access to ${ToolReleases.repository}", error)
+    val errors = Files.createTempFile("ifed-gh-", ".log")
+    try {
+      val process = try {
+        ProcessBuilder(command).redirectError(errors.toFile()).start()
+      } catch (error: java.io.IOException) {
+        throw IllegalStateException("This release requires GitHub access. Install gh, run gh auth login, and use an account with access to ${ToolReleases.repository}", error)
+      }
+      val output = process.inputStream.bufferedReader().use { it.readText() }
+      if (process.waitFor() != 0) {
+        val detail = Files.readString(errors).ifBlank { output }.take(500)
+        throw IllegalStateException("GitHub release access failed. Run gh auth login and ensure your account can read ${ToolReleases.repository}: $detail")
+      }
+      return output
+    } finally {
+      errors.deleteIfExists()
     }
-    val output = process.inputStream.bufferedReader().use { it.readText() }
-    if (process.waitFor() != 0) {
-      throw IllegalStateException("GitHub release access failed. Run gh auth login and ensure your account can read ${ToolReleases.repository}: ${output.take(500)}")
-    }
-    return output
   }
 }

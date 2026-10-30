@@ -61,6 +61,19 @@ jobs:
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
       - name: Build CLI and Linux server bridge
         run: ./gradlew :tool:shadowJar --no-configuration-cache --max-workers=2
+      - name: Verify matching agent bridge release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(cat engine/pytorch/agent/build/generated-resources/bridge-version.txt)
+          [[ "$version" =~ ^[0-9a-f]{8}$ ]]
+          tag="native-bridge-v$version"
+          gh release view "$tag" --json isDraft --jq '.isDraft == false' | grep -qx true
+          assets=$(gh release view "$tag" --json assets --jq '.assets[].name')
+          for platform in linux-x86_64 osx-aarch64; do
+            grep -Fxq "$platform-cpu.tar.gz" <<< "$assets"
+            grep -Fxq "$platform-cpu.tar.gz.sha256" <<< "$assets"
+          done
       - name: Verify reviewed notices
         run: |
           ./gradlew --init-script script/release/cli-inventory.init.gradle :tool:writeThirdPartyRuntimeInventory --no-configuration-cache
