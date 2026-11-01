@@ -16,6 +16,7 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.core.AssignerCore
 import org.jetbrains.ifed.assigner.core.AssignerCoreContext
 import org.jetbrains.ifed.assigner.core.DependencyConfig
+import org.jetbrains.ifed.assigner.core.DependencyRegistry
 import org.jetbrains.ifed.assigner.core.DependencyRegistryOverStorage
 import org.jetbrains.ifed.assigner.service.assignerRoutes
 import org.jetbrains.ifed.common.server.createServer
@@ -90,14 +91,12 @@ class Simulator(
   private val agents: MutableList<AgentApi> = mutableListOf()
   private val storageSpec = ArtifactStorageSpec.Fs(workDir)
   private val driver = DriverCore(workflowClient, storageSpec)
-  private val dependencyStorage = System.getenv("IFED_DEPS_BASE_DIR")?.
-    let { ArtifactStorageSpec.Fs(Path.of(it)) }
-    ?: ArtifactStorageSpec.Http("https://packages.jetbrains.team/files/p/fed/fedor/ifed")
-
   // Local dev: point agents at an already-built bridge dir (e.g. engine/pytorch/agent/build/native-libs).
   private val localBridgeDir = envPath("IFED_BRIDGE_PATH")
 
-  private val dependencyRegistry = DependencyRegistryOverStorage(DependencyConfig(dependencyStorage))
+  private val dependencyRegistry: DependencyRegistry = System.getenv("IFED_DEPS_BASE_DIR")?.let {
+    DependencyRegistryOverStorage(DependencyConfig(ArtifactStorageSpec.Fs(Path.of(it))))
+  } ?: NativeBridgeReleaseRegistry(IFED_PYTORCH_HOME.resolve("dependencies"))
   private val assigner = AssignerCore(DEFAULT_ASSIGNER_CONTEXT, workflowClient, dependencyRegistry)
   private val hive = AgentHiveControl()
 

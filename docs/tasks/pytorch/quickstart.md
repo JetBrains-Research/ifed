@@ -11,8 +11,10 @@ Run a small classifier locally, inspect its training metrics, and save the model
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and the IFED CLI:
 
 ```bash
-curl -fsSL https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool/stable/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/JetBrains-Research/ifed/main/tool/install.sh | sh
 ```
+
+While the repository is private, use the [authenticated install steps](../../cli/upgrade.md#install).
 
 The generated project uses Python 3.10–3.13. `uv` prepares its Python environment and dependencies.
 

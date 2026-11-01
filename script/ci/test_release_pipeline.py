@@ -1,5 +1,4 @@
 import hashlib
-import io
 import json
 import os
 from pathlib import Path
@@ -24,7 +23,8 @@ class ReleasePipelineTest(unittest.TestCase):
         self.bin.mkdir()
         self.log = self.directory / 'commands'
         self.env = os.environ | {'PATH': f'{self.bin}:{os.environ["PATH"]}', 'COMMAND_LOG': str(self.log),
-                                 'IFED_STGN_SERVER': 'https://staging.example.org'}
+                                 'IFED_STGN_SERVER': 'https://staging.example.org',
+                                 'IFED_DEPS_BASE_URL': 'https://deps.example.org/ifed'}
         for key in ('IFED_DOCKER_CACHE', 'IFED_DEPS_GCS_BUCKET', 'FEDOR_PUBLISH_TOKEN'):
             self.env.pop(key, None)
 
@@ -154,8 +154,10 @@ class ReleasePipelineTest(unittest.TestCase):
         examples = repo / 'examples'
         project = examples / 'pytorch-text-session'
         scripts = repo / 'script/ci'
+        tool = repo / 'tool'
         project.mkdir(parents=True)
         scripts.mkdir(parents=True)
+        tool.mkdir()
         (examples / 'kotlin-counter').mkdir()
         shutil.copy(ROOT / 'examples/test.sh', examples / 'test.sh')
         shutil.copy(ROOT / 'script/ci/candidate-wheels.py', scripts / 'candidate-wheels.py')
@@ -167,27 +169,21 @@ class ReleasePipelineTest(unittest.TestCase):
         wheels.mkdir()
         for name in ('ifed-6.0.10-py3-none-any.whl', 'ifed_server_abi-2.0.2-py3-none-any.whl'):
             (wheels / name).touch()
-        archive = self.directory / 'cli.tar.gz'
-        with tarfile.open(archive, 'w:gz') as contents:
-            data = b'#!/usr/bin/env bash\nexit 99\n'
-            entry = tarfile.TarInfo('candidate/ifed')
-            entry.size = len(data)
-            contents.addfile(entry, io.BytesIO(data))
-        self.executable('curl', '''
-import os, pathlib, sys
-if sys.argv[-1].endswith('/latest.txt'):
-    print('candidate')
-elif sys.argv[-1].endswith('/ifed.tar.gz'):
-    sys.stdout.buffer.write(pathlib.Path(os.environ['TEST_CLI_ARCHIVE']).read_bytes())
-else:
-    raise SystemExit('unexpected network request')
+        installer = tool / 'install.sh'
+        installer.write_text('''#!/bin/sh
+test "$IFED_CHANNEL" = stgn
+test "$IFED_SKIP_SHELL_SETUP" = 1
+test "$IFED_SKIP_CHANNEL_SAVE" = 1
+mkdir -p "$IFED_INSTALL_DIR"
+printf '#!/bin/sh\\nexit 99\\n' > "$IFED_INSTALL_DIR/ifed"
+printf 'candidate\\n' > "$IFED_INSTALL_DIR/version.txt"
 ''')
         self.executable('uv', 'import json,os\n'
                         'with open(os.environ["COMMAND_LOG"],"a") as f:\n'
                         ' f.write(json.dumps(os.environ["UV_INDEX"].split())+"\\n")\n')
         self.env.update(IFED_CANDIDATE_WHEELS=str(wheels), IFED_LOCAL_SDK='false',
                         TEST_LOCAL_WHEELS=str(ROOT / 'examples/local-wheels.sh'),
-                        TEST_CLI_ARCHIVE=str(archive), TMPDIR=str(self.directory))
+                        TMPDIR=str(self.directory))
         result = subprocess.run(['bash', str(examples / 'test.sh'), 'stgn', '--filter', 'pytorch-text-session'],
                                 env=self.env, capture_output=True, text=True, timeout=20)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

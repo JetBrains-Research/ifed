@@ -229,8 +229,6 @@ val deployables = listOf(
       "engine/pytorch/python/abi/agent/pyproject.toml",
       "engine/pytorch/python/check_torch_versions.py",
     ),
-    stgn = "tool/stgn/upgrade.sh",
-    prod = "tool/prod/upgrade.sh",
   ),
   Deployable(
     name = "agent-sdk",

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import hashlib
+import io
 import re
 import shutil
 import sys
@@ -56,9 +57,25 @@ def check(archive: Path) -> None:
             if hashlib.file_digest(source, "sha256").hexdigest()[:8] != match.group(2):
                 raise ValueError("CLI JAR does not match the archive version")
         with zipfile.ZipFile(jar_path) as shaded:
-            for bridge in ("libpytorch_bridge-osx-aarch64.dylib", "libpytorch_bridge-linux-x86_64.so"):
+            bridges = ("libpytorch_bridge-osx-aarch64.dylib", "libpytorch_bridge-linux-x86_64.so")
+            for bridge in bridges:
                 if bridge not in shaded.namelist() or not shaded.getinfo(bridge).file_size:
                     raise ValueError(f"Missing server bridge in CLI JAR: {bridge}")
+            for worker_name in ("embedded/server-worker.jar", "embedded/agent-worker.jar"):
+                if worker_name not in shaded.namelist():
+                    raise ValueError(f"Missing {worker_name} in CLI JAR")
+                with zipfile.ZipFile(io.BytesIO(shaded.read(worker_name))) as worker:
+                    if worker_name.endswith("server-worker.jar"):
+                        for bridge in bridges:
+                            if bridge not in worker.namelist() or worker.read(bridge) != shaded.read(bridge):
+                                raise ValueError(f"Missing or mismatched server bridge in worker JAR: {bridge}")
+                    for entry in worker.infolist():
+                        if entry.is_dir():
+                            continue
+                        data = worker.read(entry)
+                        for marker in PRIVATE_MARKERS:
+                            if marker in data:
+                                raise ValueError(f"Private endpoint in {worker_name}: {entry.filename}: {marker.decode()}")
             for entry in shaded.infolist():
                 if entry.is_dir():
                     continue

@@ -2,8 +2,6 @@ package org.jetbrains.ifed.tool
 
 import io.ktor.client.*
 import io.ktor.client.engine.cio.*
-import io.ktor.client.request.*
-import io.ktor.client.statement.*
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.time.Instant
@@ -11,11 +9,6 @@ import java.time.temporal.ChronoUnit
 
 object VersionChecker {
   private const val UPDATE_CHECK_INTERVAL_HOURS = 1L
-  private const val REPO_URL = "https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool"
-  const val DEFAULT_CHANNEL = "stable"
-
-  fun channelUrl(channel: String = DEFAULT_CHANNEL): String = "$REPO_URL/$channel"
-  fun latestUrl(channel: String = DEFAULT_CHANNEL): String = "${channelUrl(channel)}/latest.txt"
 
   private val ifedDir = File(System.getProperty("user.home"), ".ifed")
   private val updateCheckFile = File(ifedDir, "update-check")
@@ -24,6 +17,7 @@ object VersionChecker {
   val versionHistoryFile = File(ifedDir, "version_history")
   private val httpClient by lazy {
     HttpClient(CIO) {
+      expectSuccess = true
       engine {
         requestTimeout = 5000 // 5-second timeout
       }
@@ -47,14 +41,15 @@ object VersionChecker {
   }
 
   fun getChannel(): String = try {
-    if (channelFile.exists()) channelFile.readText().trim() else DEFAULT_CHANNEL
+    if (channelFile.exists()) channelFile.readText().trim() else ToolReleases.DEFAULT_CHANNEL
   } catch (_: Exception) {
-    DEFAULT_CHANNEL
+    ToolReleases.DEFAULT_CHANNEL
   }
 
   fun setChannel(channel: String) {
+    ToolReleases.requireChannel(channel)
     ifedDir.mkdirs()
-    if (channel == DEFAULT_CHANNEL) channelFile.delete()
+    if (channel == ToolReleases.DEFAULT_CHANNEL) channelFile.delete()
     else channelFile.writeText(channel)
   }
 
@@ -95,7 +90,7 @@ object VersionChecker {
   fun checkForUpdate(): UpdateStatus = runBlocking {
     try {
       updateCheckFile.parentFile?.mkdirs()
-      val latestVersion = httpClient.get(latestUrl(getChannel())).bodyAsText().trim()
+      val latestVersion = GitHubReleaseAccess.latestVersion(httpClient, getChannel())
       val currentVersion = getCurrentVersion()
       updateCheckFile.writeText(Instant.now().toEpochMilli().toString())
       when {

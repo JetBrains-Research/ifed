@@ -44,6 +44,8 @@ interface DependencyRegistry {
   suspend fun resolve(state: DependencyState): DependencyResolution
 }
 
+class DependencySourceException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
 data class DependencyConfig(
   val storageSpec: ArtifactStorageSpec,
 )

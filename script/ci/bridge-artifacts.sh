@@ -21,7 +21,7 @@ for archive in "$artifacts"/*.tar.gz; do
     gsutil -q cp "$archive" "gs://ifed-stgn-deps/$relative"
     gsutil -q cp "$archive.sha256" "gs://ifed-stgn-deps/$relative.sha256"
   else
-    base=${IFED_DEPS_BASE_URL:-https://packages.jetbrains.team/files/p/fed/fedor/ifed}
+    base=${IFED_DEPS_BASE_URL:?IFED_DEPS_BASE_URL is required for file-repository publishing}
     status=$(curl -sSL --head --retry 3 --retry-all-errors --connect-timeout 15 \
       --max-time 60 -o /dev/null -w '%{http_code}' "$base/$relative.sha256")
     case "$status" in

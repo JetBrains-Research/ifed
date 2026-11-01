@@ -7,10 +7,10 @@ Choose [PyTorch](pytorch/quickstart.md) to train a model from Python, or follow 
 ## Install
 
 ```bash
-curl -fsSL https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool/stable/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/JetBrains-Research/ifed/main/tool/install.sh | sh
 ```
 
-Other channels: see [upgrade](../cli/upgrade.md).
+While the repository is private, use the [authenticated install steps](../cli/upgrade.md#install). To select `stgn` or pin a version, see [upgrade](../cli/upgrade.md).
 
 ## PyTorch quickstart
 

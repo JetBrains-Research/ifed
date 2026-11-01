@@ -19,6 +19,7 @@ import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.assigner.api.temporal.Constants
 import org.jetbrains.ifed.assigner.core.AssignerCore
 import org.jetbrains.ifed.assigner.core.DependencyRegistryOverStorage
+import org.jetbrains.ifed.assigner.core.DependencySourceException
 import org.jetbrains.ifed.assigner.core.IterationSearch
 import org.jetbrains.ifed.assigner.core.TooManyAgentsException
 import org.jetbrains.ifed.common.std.csvOrNull
@@ -30,6 +31,7 @@ import org.slf4j.LoggerFactory
 import java.io.InputStream
 
 private val logMapper = jsonMapper()
+private val dependencyLog = LoggerFactory.getLogger(AssignerService::class.java)
 private val abortMapper = jsonMapper()
   .enable(DeserializationFeature.FAIL_ON_NUMBERS_FOR_ENUMS)
   .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
@@ -165,7 +167,13 @@ fun Routing.assignerRoutes(assigner: AssignerApi) {
     }
     post("/dependency:resolve") {
       val request = call.receive<DependencyResolveRequest>()
-      val response = assigner.resolveDependencies(request)
+      val response = try {
+        assigner.resolveDependencies(request)
+      } catch (error: DependencySourceException) {
+        dependencyLog.warn("Dependency source unavailable", error)
+        call.respond(HttpStatusCode.ServiceUnavailable, error.message ?: "Dependency source unavailable")
+        return@post
+      }
       call.respond(response)
     }
     post("/log:ingest") {

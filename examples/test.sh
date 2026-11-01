@@ -85,7 +85,6 @@ done
 # service to disagree with, so it tests this checkout; stgn and prod test what is published
 # to their channel, which is what the services there were built from. IFED_LOCAL_SDK=true
 # forces the working tree everywhere (an unreleased SDK against staging), false never builds.
-TOOL_BASE_URL="https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool"
 ORIG_PATH="$PATH"
 ORIG_UV_INDEX="${UV_INDEX:-}"
 ORIG_UV_OVERRIDE="${UV_OVERRIDE:-}"
@@ -165,17 +164,14 @@ prepare_working_tree() {
 prepare_published_cli() {
   local ch="$1" ver dir
   [[ -n "${CHANNEL_DIR[$ch]:-}" ]] && return 0
-  ver=$(curl -fsSL "$TOOL_BASE_URL/$ch/latest.txt" 2>/dev/null | tr -d '[:space:]')
-  if [[ -z "$ver" ]]; then
-    printf "${YELLOW}Warning:${NC} cannot read latest version of channel '%s', using the installed CLI\n" "$ch"
-    return 1
-  fi
   dir=$(mktemp -d)
   TEMP_DIRS+=("$dir")
-  if ! curl -fsSL "$TOOL_BASE_URL/$ch/$ver/ifed.tar.gz" | tar -xzf - -C "$dir" --strip-components=1; then
-    printf "${YELLOW}Warning:${NC} cannot download CLI %s from channel '%s', using the installed one\n" "$ver" "$ch"
+  if ! IFED_CHANNEL="$ch" IFED_INSTALL_DIR="$dir" IFED_SKIP_SHELL_SETUP=1 IFED_SKIP_CHANNEL_SAVE=1 \
+      sh "$REPO_ROOT/tool/install.sh" >/tmp/ifed_cli_install.log 2>&1; then
+    printf "${YELLOW}Warning:${NC} cannot install CLI from channel '%s', using the installed one. See /tmp/ifed_cli_install.log\n" "$ch"
     return 1
   fi
+  ver=$(cat "$dir/version.txt")
   chmod +x "$dir/ifed"
   CHANNEL_DIR[$ch]="$dir"
   CHANNEL_VER[$ch]="$ver"

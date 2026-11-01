@@ -4,8 +4,10 @@ import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import io.ktor.client.*
 import io.ktor.client.engine.cio.*
 import io.ktor.client.plugins.HttpRequestTimeoutException
+import io.ktor.client.plugins.ClientRequestException
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
+import io.ktor.http.HttpStatusCode
 import io.ktor.utils.io.jvm.javaio.toInputStream
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
@@ -32,7 +34,7 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
     ArgType.String,
     fullName = "channel",
     shortName = "c",
-    description = "Channel to upgrade from (default: stable)"
+    description = "Release channel: stable or stgn (default: saved channel or stable)"
   )
 
   private val version by option(
@@ -44,6 +46,7 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
 
   private val httpClient by lazy {
     HttpClient(CIO) {
+      expectSuccess = true
       engine {
         // Per-attempt budget; downloadToFile retries transient failures up to MAX_DOWNLOAD_ATTEMPTS.
         requestTimeout = 300_000  // 5 minutes
@@ -76,6 +79,16 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
     }
   }
 
+  private suspend fun downloadReleaseAsset(version: String, assetName: String, destination: File) {
+    val url = "${ToolReleases.downloadBase}/tool-v$version/$assetName"
+    try {
+      downloadToFile(url, destination)
+    } catch (error: ClientRequestException) {
+      if (error.response.status !in setOf(HttpStatusCode.NotFound, HttpStatusCode.Forbidden)) throw error
+      withContext(Dispatchers.IO) { GitHubReleaseAccess.downloadAsset(version, assetName, destination.toPath()) }
+    }
+  }
+
   // Worth retrying: timeouts and network IO errors (reset/refused/EOF). Not permanent failures.
   private fun isTransient(e: Throwable): Boolean {
     var cur: Throwable? = e
@@ -94,35 +107,30 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
   }
 
   override fun execute() = runBlocking {
-    // -c sticks: if the user passes -c <chan>, remember it for future `ifed upgrade`
-    // invocations. If -c is omitted, fall back to the previously pinned channel
-    // (or the default if nothing is pinned yet).
-    val pinnedChannel = VersionChecker.getChannel()
-    val effectiveChannel = channel ?: pinnedChannel
-    val channelChanged = channel != null && channel != pinnedChannel
-    if (channelChanged) {
-      VersionChecker.setChannel(effectiveChannel)
-      println("Switched channel: $pinnedChannel → $effectiveChannel")
+    val savedChannel = VersionChecker.getChannel()
+    val effectiveChannel = try {
+      ToolReleases.requireChannel(channel ?: savedChannel)
+    } catch (error: IllegalArgumentException) {
+      println("Error: ${error.message}")
+      exitProcess(1)
     }
-
     val targetVersion: String
     val pinned: Boolean
 
     val requestedVersion = version
     if (requestedVersion != null) {
-      targetVersion = requestedVersion
+      targetVersion = try {
+        GitHubReleaseAccess.requireVersion(httpClient, requestedVersion, effectiveChannel)
+      } catch (e: Exception) {
+        println("Error: ${e.message}")
+        exitProcess(1)
+      }
       pinned = true
       println("Installing version: $targetVersion (channel: $effectiveChannel)")
     } else {
-      print("Checking for updates on channel '$effectiveChannel'...")
+      print("Checking GitHub Releases for '$effectiveChannel' updates...")
       targetVersion = try {
-        val body = httpClient.get(VersionChecker.latestUrl(effectiveChannel)).bodyAsText().trim()
-        if (!body.matches(Regex("""\d{6}\.[0-9a-f]{8}"""))) {
-          println(" failed!")
-          println("Error: channel '$effectiveChannel' returned invalid version: $body")
-          exitProcess(1)
-        }
-        body
+        GitHubReleaseAccess.latestVersion(httpClient, effectiveChannel)
       } catch (e: Exception) {
         println(" failed!")
         println("Error: Unable to check for updates: $e")
@@ -134,6 +142,10 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
 
     val currentVersion = VersionChecker.getCurrentVersion()
     if (currentVersion == targetVersion && force != true) {
+      if (channel != null && channel != savedChannel) {
+        VersionChecker.setChannel(effectiveChannel)
+        println("Switched channel: $savedChannel → $effectiveChannel")
+      }
       println("You are already on version: $targetVersion")
       return@runBlocking
     }
@@ -151,15 +163,27 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
       exitProcess(1)
     }
 
-    val downloadUrl = "${VersionChecker.channelUrl(effectiveChannel)}/$targetVersion/ifed.tar.gz"
+    val archiveName = ToolReleases.archiveName(targetVersion)
     val tempFile = withContext(Dispatchers.IO) {
       Files.createTempFile("ifed-upgrade-", ".tar.gz").toFile()
     }
 
     try {
       print("Downloading new version...")
-      downloadToFile(downloadUrl, tempFile)
+      downloadReleaseAsset(targetVersion, archiveName, tempFile)
       println(" done! (${tempFile.length() / 1024} KB)")
+      print("Verifying SHA-256...")
+      val checksumFile = withContext(Dispatchers.IO) {
+        Files.createTempFile("ifed-upgrade-checksum-", ".sha256").toFile()
+      }
+      val checksum = try {
+        downloadReleaseAsset(targetVersion, "$archiveName.sha256", checksumFile)
+        checksumFile.readText()
+      } finally {
+        checksumFile.delete()
+      }
+      withContext(Dispatchers.IO) { ToolReleases.verifyArchive(tempFile, checksum, targetVersion) }
+      println(" done!")
       val tempDir = withContext(Dispatchers.IO) {
         Files.createTempDirectory("ifed-upgrade-").toFile()
       }
@@ -202,11 +226,15 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
           println("Shell completions: skipped (${e.message})")
         }
 
-        VersionChecker.setChannel(effectiveChannel)
         if (pinned) {
           VersionChecker.disableUpdateCheck()
         } else {
           VersionChecker.enableUpdateCheck()
+        }
+
+        VersionChecker.setChannel(effectiveChannel)
+        if (channel != null && channel != savedChannel) {
+          println("Switched channel: $savedChannel → $effectiveChannel")
         }
 
         VersionChecker.appendVersionHistory(targetVersion)

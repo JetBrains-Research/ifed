@@ -1,0 +1,63 @@
+name: Promote CLI
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Verified CLI version to promote from stgn to stable
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.repository == 'JetBrains-Research/ifed' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad  # v6.1.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify staged release and archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]{6}\.[0-9a-f]{8}$ ]]
+          tag="tool-v$VERSION"
+          git fetch origin main --tags
+          source_sha=$(git rev-parse "refs/tags/$tag^{commit}")
+          git merge-base --is-ancestor "$source_sha" origin/main
+          gh release view "$tag" --json isDraft,isPrerelease --jq '(.isDraft == false) and .isPrerelease' | grep -qx true
+          mkdir -p dist
+          gh release download "$tag" --pattern "ifed-$VERSION.tar.gz" --pattern "ifed-$VERSION.tar.gz.sha256" --dir dist
+          cd dist
+          shasum -a 256 -c "ifed-$VERSION.tar.gz.sha256"
+          python3 ../script/release/check-cli.py "ifed-$VERSION.tar.gz"
+          tar -xzf "ifed-$VERSION.tar.gz"
+          ./ifed/ifed --help
+
+  promote:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Promote verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          tag="tool-v$VERSION"
+          gh release edit "$tag" --prerelease=false --latest
+          gh release view "$tag" --json isDraft,isPrerelease --jq '(.isDraft == false) and (.isPrerelease == false)' | grep -qx true
+          echo "Promoted $tag to stable" >> "$GITHUB_STEP_SUMMARY"

@@ -1,8 +1,6 @@
 #!/bin/bash
 # Promote PyTorch native deps from the staging GCS bucket to the prod bucket.
-# Single source of the stgn->prod bucket pair, shared by tool/deploy.sh (stable
-# channel) and agent/hive/prod/upgrade.sh. Additive rsync (no -d) — never deletes
-# prod-only artifacts.
+# Shared by agent/hive/prod/upgrade.sh; additive rsync preserves prod-only artifacts.
 
 : "${IFED_STGN_DEPS_BUCKET:=ifed-stgn-deps}"
 : "${IFED_PROD_DEPS_BUCKET:=ifed-prod-deps}"
