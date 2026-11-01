@@ -3,9 +3,8 @@
 [IFED](../../README.md) / [Docs](../README.md) / [Deploy](README.md) / CI/CD
 
 [`ci.yaml`](../../.github/workflows/ci.yaml) gates pull requests.
-[`cd.yaml`](../../.github/workflows/cd.yaml) is a manually dispatched legacy deployment path.
-Public CD rejects API gateway changes; hosted gateway deployment uses the private overlay. Both
-workflows decide what to touch from the same affected-set resolver. A separate
+[`cd.yaml`](../../.github/workflows/cd.yaml) is paused. A manual dispatch fails before checkout or deployment; hosted deployment belongs in `ifed-private`.
+The retained CD sections below describe its former gates. CI still uses the affected-set resolver. A separate
 [`native-cache.yaml`](../../.github/workflows/native-cache.yaml) seeds native build caches on `main`.
 
 ## What runs when
@@ -14,7 +13,7 @@ workflows decide what to touch from the same affected-set resolver. A separate
 |---------|----------|---------|
 | Pull request | `ci.yaml` | build + the four fast JVM tiers + Python SDK tests + version gate |
 | Merge queue | `ci.yaml` | the same, plus the huge tier |
-| Manual dispatch | `cd.yaml` | build candidates, deploy stgn, verify, publish libs, promote prod, verify; rejects API gateway changes |
+| Manual dispatch | `cd.yaml` | paused; exits before any deployment step |
 | Push to `main` | `native-cache.yaml` | restore or build the shared host native bridge cache |
 | Push to `main` | `docker-cache.yaml` | seed per-service Docker layer caches for the huge tier |
 

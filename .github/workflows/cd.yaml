@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-name: CD
+name: Legacy CD (paused)
 
 on:
   workflow_dispatch:
@@ -53,6 +53,10 @@ jobs:
       # through an upgrade script, services and the CLI alike.
       deploy: ${{ steps.resolve.outputs.deploy }}
     steps:
+      - name: Public CD is paused
+        run: |
+          echo 'Public CD is paused. Use the private deployment workflow when ready.' >&2
+          exit 1
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
