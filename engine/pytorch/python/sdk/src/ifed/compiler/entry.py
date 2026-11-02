@@ -10,6 +10,7 @@ companion rather than an override.
 
 import hashlib
 import inspect
+import weakref
 from typing import get_type_hints
 
 import torch
@@ -19,6 +20,7 @@ from ifed._torchscript import script as jit_script
 from ifed.compiler.duck import is_dataset_meta
 
 _ENTRY_MODULE = "_ifed_entry"
+_entries = weakref.WeakKeyDictionary()
 
 
 def _own_method_names(model_class) -> list:
@@ -112,8 +114,7 @@ def _export(model_class, attr) -> None:
     setattr(model_class, attr, torch.jit.export(fn))
 
 
-def _render(model_class, dataset_methods, needs_dummy_forward: bool) -> str:
-  plan_mod = model_class.__module__
+def _render(dataset_methods, needs_dummy_forward: bool) -> str:
   view_mods = {v.__module__ for _, ds, _ in dataset_methods.values() for v in ds.values()}
   annotation_mods = {
     m
@@ -124,8 +125,7 @@ def _render(model_class, dataset_methods, needs_dummy_forward: bool) -> str:
     if m
   }
   lines = ["import torch", "from typing import Dict, List, Optional, Tuple"]
-  lines += [f"import {m}" for m in sorted({plan_mod} | view_mods | annotation_mods)]
-  lines.append(f"class Entry({plan_mod}.{model_class.__name__}):")
+  lines += [f"import {m}" for m in sorted(view_mods | annotation_mods)]
   for attr, (params, datasets, hints) in dataset_methods.items():
     # The agent loads config.json's datasets into a map and binds source()'s arguments
     # positionally, so the entry must declare them sorted by dataset class name. The call
@@ -144,31 +144,39 @@ def _render(model_class, dataset_methods, needs_dummy_forward: bool) -> str:
       for p in params
     ]
     lines += [
-      "  @torch.jit.export",
-      f"  def {attr}_entry(self, {', '.join(sig)}) -> "
+      "@torch.jit.export",
+      f"def {attr}_entry(self, {', '.join(sig)}) -> "
       f"{_annotation_source(hints.get('return'))}:",
-      f"    return self.{attr}({', '.join(call)})",
+      f"  return self.{attr}({', '.join(call)})",
     ]
   if needs_dummy_forward:
     lines += [
-      "  def forward(self) -> torch.Tensor:",
-      "    return torch.zeros(1)",
+      "def forward(self) -> torch.Tensor:",
+      "  return torch.zeros(1)",
     ]
-  if not dataset_methods and not needs_dummy_forward:
-    lines.append("  pass")
   return "\n".join(lines) + "\n"
 
 
-def _import_entry(source: str, model_class):
-  from ifed._codegen import define_module, publish_class
+def _import_entry(source: str, model_class, dataset_methods, needs_dummy_forward: bool):
+  from ifed._codegen import define_module
 
+  reference = _entries.get(model_class)
+  cached = reference() if reference is not None else None
+  if cached is not None:
+    return cached
+
+  # Only the adapters need source for TorchScript. Their module owns no model state and
+  # can be shared by unrelated classes with the same dataset signatures.
   digest = hashlib.sha256(source.encode()).hexdigest()[:12]
   mod_name = f"{_ENTRY_MODULE}_{digest}"
-  origin = f"<ifed entry {model_class.__name__} {digest}>"
+  origin = f"<ifed entry {digest}>"
   module = define_module(mod_name, source, origin)
-  cls = module.Entry
-  if "Entry" in vars(module):
-    publish_class(module, cls, clear_source=True)
+  methods = {f"{attr}_entry": getattr(module, f"{attr}_entry") for attr in dataset_methods}
+  if needs_dummy_forward:
+    methods["forward"] = module.forward
+  cls = type("Entry", (model_class,), {"__module__": __name__, **methods})
+  # Neither the cache nor the shared methods may keep a discarded model alive.
+  _entries[model_class] = weakref.ref(cls)
   return cls
 
 
@@ -195,5 +203,5 @@ def build(model_class, analysis):
     _export(model_class, "evaluate")
 
   needs_dummy_forward = is_collect and not hasattr(model_class, "forward")
-  source = _render(model_class, dataset_methods, needs_dummy_forward)
-  return _import_entry(source, model_class)()
+  source = _render(dataset_methods, needs_dummy_forward)
+  return _import_entry(source, model_class, dataset_methods, needs_dummy_forward)()
