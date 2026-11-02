@@ -1,7 +1,7 @@
 """Network arguments read named source tensors without reshaping or casting."""
 
 import re
-from typing import Dict
+from typing import Dict, Optional
 
 import pytest
 import torch
@@ -139,6 +139,48 @@ class ReorderedSource(ifed.Source):
 class TwoInputs(torch.nn.Module):
   def forward(self, input_ids: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
     return input_ids.float() - mask
+
+
+class UnannotatedDefault(torch.nn.Module):
+  def forward(self, input_ids, mask=None):
+    return input_ids.float() if mask is None else input_ids.float() - mask
+
+
+class TensorDefault(torch.nn.Module):
+  def forward(self, input_ids: torch.Tensor, mask: torch.Tensor = None) -> torch.Tensor:
+    return input_ids.float() if mask is None else input_ids.float() - mask
+
+
+class OptionalDefault(torch.nn.Module):
+  def forward(self, input_ids: torch.Tensor, mask: Optional[torch.Tensor] = None) -> torch.Tensor:
+    return input_ids.float() if mask is None else input_ids.float() - mask
+
+
+@pytest.mark.parametrize("flow", ["train", "evaluate"])
+@pytest.mark.parametrize("source", [reordered_tokens, ReorderedSource()])
+@pytest.mark.parametrize("net_type", [UnannotatedDefault, TensorDefault])
+def test_invalid_none_defaults_are_refused_before_compilation(flow, source, net_type):
+  with pytest.raises(ValueError) as error:
+    build(flow, net_type(), source)
+  message = str(error.value)
+  assert f"build_{flow}(net={net_type.__name__})" in message
+  assert "TorchScript" in message
+  assert "mask: Optional[torch.Tensor] = None" in message
+
+
+@pytest.mark.parametrize("flow", ["train", "evaluate"])
+@pytest.mark.parametrize("source", [reordered_tokens, ReorderedSource()])
+def test_optional_none_default_compiles_and_reads_the_named_source_tensor(flow, source, tmp_path):
+  # Regression for #185: script() alone can accept an undefined Tensor default,
+  # but saving it fails. Exercise the compiler's full artifact round trip.
+  plan = build(flow, OptionalDefault(), source)
+  result = Compiler(output_dir=str(tmp_path / "build")).compile(model=plan.model)
+  model = torch.jit.load(result.model_pt)
+  native = torch.classes.ifed.Dataset.create(
+    {"token": torch.tensor([7, 11]), "label": torch.tensor([0, 1])}, {}, {}, [],
+  )
+  data = model.source_entry(native)
+  torch.testing.assert_close(model(data), torch.tensor([[5.0], [9.0]]))
 
 
 @pytest.mark.parametrize("flow", ["train", "evaluate"])

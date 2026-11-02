@@ -604,7 +604,7 @@ def _resolve_columns(net, from_class: bool, datasets, target: str, caller: str):
       f"source() returns, or write the model by hand if it has to read the rows dict itself."
     )
   unwrap = _net_returns_tuple(net, name, caller)
-  net_params = _forward_params(net)
+  net_params = _forward_params(net, caller)
   if from_class:
     strings = [field for field in schema if field not in tensor_names]
     if strings:
@@ -1113,7 +1113,7 @@ def _net_returns_tuple(net, name: str, caller: str) -> bool:
   )
 
 
-def _forward_params(net) -> List[str]:
+def _forward_params(net, caller: str) -> List[str]:
   """The positional tensor arguments of the network's forward method."""
   schema = _net_schema(net)
   if schema is not None:
@@ -1125,10 +1125,22 @@ def _forward_params(net) -> List[str]:
     params = list(inspect.signature(forward).parameters.values())
   except Exception:
     return []
-  return [
-    p.name for p in params
+  params = [
+    p for p in params
     if p.name != "self" and p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
   ]
+  none_defaults = [p for p in params if p.default is None]
+  if none_defaults:
+    hints = _hints(forward, "net", caller)
+    for p in none_defaults:
+      if p.name not in hints or hints[p.name] is torch.Tensor:
+        raise ValueError(
+          f"{caller}(net={type(net).__name__}) cannot compile {p.name!r} in forward: "
+          f"its None default is treated as an undefined Tensor by TorchScript, which "
+          f"cannot compile or save that default. Annotate it as "
+          f"'{p.name}: Optional[torch.Tensor] = None' (from typing import Optional)."
+        )
+  return [p.name for p in params]
 
 
 def _bind_forward(name: str, params: List[str], target: str) -> List[str]:
