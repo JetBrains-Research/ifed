@@ -317,20 +317,25 @@ def _inspect_source(model_class) -> list[tuple[str, str, type]]:
 
 
 def _topo_sort(items: dict, get_deps) -> list:
+  """Order dependencies first, raising ValueError with the cycle if one exists."""
   ordered = []
   visited: set = set()
   in_progress: set = set()
+  path: list = []
 
   def _visit(key):
     if key in visited:
       return
     if key in in_progress:
-      return
+      cycle = path[path.index(key):] + [key]
+      raise ValueError(f"Circular dependency detected: {' -> '.join(map(str, cycle))}")
     in_progress.add(key)
+    path.append(key)
     for dep in get_deps(key):
       if dep in items:
         _visit(dep)
-    in_progress.discard(key)
+    path.pop()
+    in_progress.remove(key)
     visited.add(key)
     ordered.append(items[key])
 

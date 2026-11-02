@@ -89,3 +89,18 @@ def test_detect_raises_when_multiple_models_declare_federate(tmp_path):
   loaded, _ = _load_plan(str(plan))
   with pytest.raises(ValueError, match="Multiple FederatedModel subclasses"):
     detect(loaded)
+
+
+@pytest.mark.parametrize("stems", [("alpha", "beta"), ("alpha", "beta", "gamma")])
+def test_circular_plan_imports_fail_before_executing_files(tmp_path, stems):
+  from ifed.compiler.plan import _load_plan
+
+  for stem, dependency in zip(stems, stems[1:] + stems[:1]):
+    (tmp_path / f"{stem}.py").write_text(
+      f"raise AssertionError('plan files must not execute')\nimport {dependency}\n"
+    )
+
+  with pytest.raises(ValueError) as exc:
+    _load_plan(str(tmp_path))
+
+  assert str(exc.value) == f"Circular dependency detected: {' -> '.join((*stems, stems[0]))}"
