@@ -51,12 +51,21 @@ def _load_plan(*sources: str):
     unique.append(py_file)
 
   by_stem = {f.stem: f for f in unique}
-  ordered = _topo_sort(by_stem, lambda stem: _sibling_imports(by_stem[stem], by_stem.keys()))
+  cycles: list[list] = []
+  ordered = _topo_sort(
+    by_stem, lambda stem: _sibling_imports(by_stem[stem], by_stem.keys()), cycles=cycles,
+  )
 
   modules: dict[str, object] = {}
   with _importable(plan_dir, dirs, [f.stem for f in ordered]):
     for py_file in ordered:
-      modules[py_file.stem] = _import_plan_module(py_file)
+      try:
+        modules[py_file.stem] = _import_plan_module(py_file)
+      except (ImportError, AttributeError) as e:
+        for cycle in cycles:
+          if py_file.stem in cycle:
+            raise ValueError(f"Circular dependency detected: {' -> '.join(cycle)}") from e
+        raise
   return [modules[f.stem] for f in unique], plan_dir
 
 
@@ -316,8 +325,12 @@ def _inspect_source(model_class) -> list[tuple[str, str, type]]:
   return result
 
 
-def _topo_sort(items: dict, get_deps) -> list:
-  """Order dependencies first, raising ValueError with the cycle if one exists."""
+def _topo_sort(items: dict, get_deps, *, cycles: list[list] | None = None) -> list:
+  """Order dependencies first; reject cycles unless a list is supplied to record them.
+
+  Plan imports may form valid cycles, so their loader records cycles and lets Python
+  execute the modules before deciding whether to report a circular dependency.
+  """
   ordered = []
   visited: set = set()
   in_progress: set = set()
@@ -328,7 +341,10 @@ def _topo_sort(items: dict, get_deps) -> list:
       return
     if key in in_progress:
       cycle = path[path.index(key):] + [key]
-      raise ValueError(f"Circular dependency detected: {' -> '.join(map(str, cycle))}")
+      if cycles is None:
+        raise ValueError(f"Circular dependency detected: {' -> '.join(map(str, cycle))}")
+      cycles.append(cycle)
+      return
     in_progress.add(key)
     path.append(key)
     for dep in get_deps(key):

@@ -35,3 +35,14 @@ def test_external_dependencies_are_ignored():
 
 def test_empty_input():
   assert _topo_sort({}, lambda key: []) == []
+
+
+def test_cycles_can_be_recorded_without_rejecting_the_order():
+  dependencies = {"a": ["b"], "b": ["a"], "c": ["d"], "d": ["c"]}
+  items = {key: object() for key in dependencies}
+  cycles = []
+
+  ordered = _topo_sort(items, dependencies.__getitem__, cycles=cycles)
+
+  assert cycles == [["a", "b", "a"], ["c", "d", "c"]]
+  assert ordered == [items["b"], items["a"], items["d"], items["c"]]

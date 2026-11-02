@@ -92,15 +92,57 @@ def test_detect_raises_when_multiple_models_declare_federate(tmp_path):
 
 
 @pytest.mark.parametrize("stems", [("alpha", "beta"), ("alpha", "beta", "gamma")])
-def test_circular_plan_imports_fail_before_executing_files(tmp_path, stems):
+@pytest.mark.parametrize("import_style", ["from", "attribute"])
+def test_failing_circular_plan_imports_report_cycle(tmp_path, stems, import_style):
   from ifed.compiler.plan import _load_plan
 
   for stem, dependency in zip(stems, stems[1:] + stems[:1]):
-    (tmp_path / f"{stem}.py").write_text(
-      f"raise AssertionError('plan files must not execute')\nimport {dependency}\n"
-    )
+    source = (f"from {dependency} import VALUE\n" if import_style == "from"
+              else f"import {dependency}\nVALUE = {dependency}.VALUE\n")
+    (tmp_path / f"{stem}.py").write_text(source)
 
   with pytest.raises(ValueError) as exc:
     _load_plan(str(tmp_path))
 
   assert str(exc.value) == f"Circular dependency detected: {' -> '.join((*stems, stems[0]))}"
+  assert isinstance(exc.value.__cause__, (ImportError, AttributeError))
+
+
+def test_plain_import_cycle_loads_and_functions_work(tmp_path):
+  from ifed.compiler.plan import _load_plan
+
+  (tmp_path / "alpha.py").write_text("import beta\nA = 1\ndef f(): return beta.B\n")
+  (tmp_path / "beta.py").write_text("import alpha\nB = 2\ndef g(): return alpha.A\n")
+
+  (alpha, beta), _ = _load_plan(str(tmp_path))
+
+  assert alpha.f() == 2
+  assert beta.g() == 1
+
+
+@pytest.mark.parametrize("source", [
+  "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n  import alpha\nB = 2\n",
+  "def g():\n  import alpha\n  return alpha.A\nB = 2\n",
+])
+def test_non_executed_circular_import_loads(tmp_path, source):
+  from ifed.compiler.plan import _load_plan
+
+  (tmp_path / "alpha.py").write_text("from beta import B\nA = 1\n")
+  (tmp_path / "beta.py").write_text(source)
+
+  (alpha, beta), _ = _load_plan(str(tmp_path))
+
+  assert alpha.B == beta.B == 2
+
+
+@pytest.mark.parametrize("error", ["ImportError", "AttributeError", "RuntimeError"])
+def test_unrelated_loading_error_is_preserved_despite_cycle(tmp_path, error):
+  from ifed.compiler.plan import _load_plan
+
+  (tmp_path / "alpha.py").write_text("import beta\n")
+  (tmp_path / "beta.py").write_text("import alpha\n")
+  (tmp_path / "other.py").write_text(f"raise {error}('unrelated failure')\n")
+
+  with pytest.raises({"ImportError": ImportError, "AttributeError": AttributeError,
+                      "RuntimeError": RuntimeError}[error], match="unrelated failure"):
+    _load_plan(str(tmp_path))
