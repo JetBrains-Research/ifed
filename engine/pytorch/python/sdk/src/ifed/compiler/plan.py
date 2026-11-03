@@ -11,6 +11,7 @@ import pathlib
 import re
 import sys
 import textwrap
+from types import ModuleType
 from typing import get_type_hints
 
 import torch.nn as nn
@@ -62,8 +63,22 @@ def _load_plan(*sources: str):
       try:
         modules[py_file.stem] = _import_plan_module(py_file)
       except (ImportError, AttributeError) as e:
+        if isinstance(e, ModuleNotFoundError):
+          raise
+        target = (e.name if isinstance(e, ImportError)
+                  else e.obj.__name__ if isinstance(e.obj, ModuleType) else None)
+        # A cycle is relevant only when the error refers to a module whose body
+        # was still executing. A missing name on an already loaded sibling is
+        # an ordinary import/attribute error, even if the sibling is in a cycle.
+        executing = set()
+        traceback = e.__traceback__
+        while traceback is not None:
+          if traceback.tb_frame.f_code.co_name == "<module>":
+            executing.add(traceback.tb_frame.f_globals.get("__name__"))
+          traceback = traceback.tb_next
         for cycle in cycles:
-          if py_file.stem in cycle:
+          names = {name for stem in cycle for name in (stem, _module_name(by_stem[stem]))}
+          if target in names and target in executing:
             raise ValueError(f"Circular dependency detected: {' -> '.join(cycle)}") from e
         raise
   return [modules[f.stem] for f in unique], plan_dir

@@ -146,3 +146,38 @@ def test_unrelated_loading_error_is_preserved_despite_cycle(tmp_path, error):
   with pytest.raises({"ImportError": ImportError, "AttributeError": AttributeError,
                       "RuntimeError": RuntimeError}[error], match="unrelated failure"):
     _load_plan(str(tmp_path))
+
+
+@pytest.mark.parametrize("stem", ["alpha", "beta"])
+@pytest.mark.parametrize("source, error, message", [
+  ("import ifed_nonexistent_dependency_180", ModuleNotFoundError, "ifed_nonexistent_dependency_180"),
+  ("import os\nX = os.no_such_attr", AttributeError, "no_such_attr"),
+  ("X = object().no_such_attr", AttributeError, "no_such_attr"),
+  ("from os import ifed_nonexistent_attribute_180", ImportError, "ifed_nonexistent_attribute_180"),
+])
+def test_unrelated_error_in_cycle_member_is_preserved(tmp_path, stem, source, error, message):
+  from ifed.compiler.plan import _load_plan
+
+  (tmp_path / "alpha.py").write_text("import beta\n")
+  (tmp_path / "beta.py").write_text("import alpha\n")
+  with (tmp_path / f"{stem}.py").open("a") as plan_file:
+    plan_file.write(source + "\n")
+
+  with pytest.raises(error, match=message) as exc:
+    _load_plan(str(tmp_path))
+
+  assert exc.value.__cause__ is None
+
+
+@pytest.mark.parametrize("source, error", [
+  ("X = alpha.MISSING", AttributeError),
+  ("from alpha import MISSING", ImportError),
+])
+def test_missing_name_in_fully_loaded_cycle_member_is_preserved(tmp_path, source, error):
+  from ifed.compiler.plan import _load_plan
+
+  (tmp_path / "alpha.py").write_text("import beta\nA = 1\n")
+  (tmp_path / "beta.py").write_text("import alpha\n" + source + "\n")
+
+  with pytest.raises(error, match="MISSING"):
+    _load_plan(str(tmp_path))
