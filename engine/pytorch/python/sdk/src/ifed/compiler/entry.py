@@ -11,7 +11,7 @@ companion rather than an override.
 import hashlib
 import inspect
 import weakref
-from typing import get_type_hints
+from typing import get_args, get_type_hints
 
 import torch
 import torch.nn as nn
@@ -45,15 +45,18 @@ def _annotation_source(hint) -> str:
   return str(hint).replace("typing.", "")
 
 
-def _annotation_module(hint) -> str | None:
-  """The module a rendered annotation names, so the entry can import it.
+def _annotation_modules(hint) -> set[str]:
+  """The modules a rendered annotation names, including types nested in generics.
 
   A model and the types in its signatures need not share a package once a plan lives in a
   library, and a dotted name only resolves if its root is bound in the entry's namespace.
   """
+  modules = set()
   if isinstance(hint, type) and hint.__module__ not in ("builtins", "typing"):
-    return hint.__module__
-  return None
+    modules.add(hint.__module__)
+  for arg in get_args(hint):
+    modules.update(_annotation_modules(arg))
+  return modules
 
 
 def _classify(model_class):
@@ -121,8 +124,7 @@ def _render(dataset_methods, needs_dummy_forward: bool) -> str:
     for _, ds, hints in dataset_methods.values()
     for p, hint in hints.items()
     if p not in ds
-    for m in [_annotation_module(hint)]
-    if m
+    for m in _annotation_modules(hint)
   }
   lines = ["import torch", "from typing import Dict, List, Optional, Tuple"]
   lines += [f"import {m}" for m in sorted(view_mods | annotation_mods)]

@@ -8,6 +8,7 @@ import tempfile
 import warnings
 from typing import Dict, Final, List
 
+import cloudpickle
 import numpy
 import pytest
 import torch
@@ -73,10 +74,11 @@ def _with_net(net, **kwargs):
 
 # --- Assembly ---
 
-def test_model_class_is_bound_as_an_attribute_of_its_own_module():
+def test_an_anonymous_model_class_round_trips_with_cloudpickle():
   model = _floor().model
   module = sys.modules[model.__module__]
-  assert getattr(module, model.__name__) is model
+  assert getattr(module, model.__name__, None) is not model
+  assert cloudpickle.loads(cloudpickle.dumps(model)) is model
 
 
 def test_the_model_class_and_the_plan_are_named_after_the_net():
@@ -146,15 +148,14 @@ def test_evaluate_lowers_to_the_flows_own_train_evaluate():
   assert int(cfg.flow.evaluate.stage) == int(EvalStage.AFTER_EPOCH)
 
 
-def test_two_builds_do_not_overwrite_each_others_class():
+def test_two_builds_keep_distinct_classes_and_state_after_serialization():
   plan_a = _floor()
   plan_b = _floor()
   assert plan_a.model is not plan_b.model
-  module_a = sys.modules[plan_a.model.__module__]
-  module_b = sys.modules[plan_b.model.__module__]
-  assert module_a is not module_b
-  assert getattr(module_a, plan_a.model.__name__) is plan_a.model
-  assert getattr(module_b, plan_b.model.__name__) is plan_b.model
+  restored_a, restored_b = cloudpickle.loads(cloudpickle.dumps((plan_a.model, plan_b.model)))
+  assert restored_a is plan_a.model
+  assert restored_b is plan_b.model
+  assert restored_a().net is not restored_b().net
 
 
 # --- Dataset resolution ---

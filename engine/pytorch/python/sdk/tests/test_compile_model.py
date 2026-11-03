@@ -64,6 +64,24 @@ def test_annotation_from_another_top_level_package_is_imported(lib, tmp_path):
   Compiler(output_dir=str(tmp_path / "out")).compile(model=lib.Tiny)
 
 
+def test_generic_annotations_import_plan_and_foreign_types(lib, compiled):
+  import torch
+  from otherlib import Knob
+
+  _, result = compiled
+  model = torch.jit.load(result.model_pt)
+  data = torch.classes.ifed.Dataset.create(
+    {"x": torch.tensor([2.0]), "y": torch.tensor([1.0])}, {}, {}, [],
+  )
+  torch.testing.assert_close(model.rescale_optional_entry(data, None), torch.tensor([2.0]))
+  torch.testing.assert_close(
+    model.rescale_optional_entry(data, lib.model.LocalKnob(3.0)), torch.tensor([6.0]),
+  )
+  pair = model.nested_knobs_entry(data, {"pair": [(lib.model.LocalKnob(3.0), Knob(4.0))]})
+  assert pair[0].scale == 3.0
+  assert pair[1].scale == 4.0
+
+
 @pytest.mark.parametrize("dynamic", [False, True])
 def test_an_unpublished_model_compiles_and_loads(lib, tmp_path, dynamic):
   import torch
