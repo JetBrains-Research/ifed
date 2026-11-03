@@ -13,35 +13,6 @@ import linecache
 import os
 import sys
 import types
-import weakref
-
-
-def publish_class(module: types.ModuleType, cls: type, *, clear_source: bool = False):
-  """Keep a generated class importable for its lifetime without owning it."""
-  name = cls.__name__
-  reference = weakref.ref(cls)
-  namespace = module.__dict__
-  namespace.pop(name, None)
-
-  def get_attribute(attr):
-    value = reference() if attr == name else None
-    if value is None:
-      raise AttributeError(f"module {module.__name__!r} has no attribute {attr!r}")
-    return value
-
-  module.__getattr__ = get_attribute
-  module.__dir__ = lambda: sorted(set(namespace) | {name})
-  sys.modules[module.__name__] = module
-  weakref.finalize(cls, _release_module, module.__name__, weakref.ref(module),
-                   module.__file__ if clear_source else None)
-  return cls
-
-
-def _release_module(name, reference, origin):
-  if sys.modules.get(name) is reference():
-    sys.modules.pop(name, None)
-    if origin is not None:
-      linecache.cache.pop(origin, None)
 
 
 def define_module(mod_name: str, source: str, origin: str):

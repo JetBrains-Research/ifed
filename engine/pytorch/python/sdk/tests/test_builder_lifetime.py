@@ -1,9 +1,7 @@
-"""Generated classes stay importable while their owners live and release discarded state."""
+"""Anonymous generated classes retain live state and release it with their owners."""
 
 import gc
-import importlib
 import inspect
-import linecache
 import sys
 import weakref
 from typing import Dict, List, NamedTuple
@@ -71,11 +69,9 @@ def build(flow):
 
 @pytest.mark.parametrize("flow", ["train", "evaluate", "collect"])
 @pytest.mark.parametrize("owner", ["plan", "class", "instance", "entry"])
-def test_discarded_builder_releases_state_and_generated_modules(flow, owner):
+def test_discarded_builder_releases_state_and_generated_classes(flow, owner):
   plan, state_ref = build(flow)
   model_ref = weakref.ref(plan.model)
-  names = [plan.model.__module__]
-  origin = None
   if owner == "plan":
     held = plan
   elif owner == "class":
@@ -84,24 +80,18 @@ def test_discarded_builder_releases_state_and_generated_modules(flow, owner):
     held = plan.model()
   else:
     held = entry.build(plan.model, analyze(plan.model))
-    names.append(type(held).__module__)
-    origin = sys.modules[names[-1]].__file__
-    assert "class Entry(" in inspect.getsource(type(held))
+    assert "def source_entry(" in inspect.getsource(type(held).source_entry)
   del plan
   gc.collect()
 
   assert state_ref() is not None
-  assert importlib.import_module(names[0]).__dict__["__name__"] == names[0]
-  assert getattr(sys.modules[names[0]], model_ref().__name__) is model_ref()
+  assert getattr(sys.modules[model_ref().__module__], model_ref().__name__, None) is not model_ref()
   assert cloudpickle.loads(cloudpickle.dumps(model_ref())) is model_ref()
 
   del held
   gc.collect()
   assert state_ref() is None
   assert model_ref() is None
-  assert all(name not in sys.modules for name in names)
-  if origin is not None:
-    assert origin not in linecache.cache
 
 
 def test_discarded_local_loss_releases_its_cached_model_and_source_copies():
@@ -124,12 +114,31 @@ def test_entry_is_cached_while_live_and_can_be_rebuilt_after_collection():
   second = entry.build(plan.model, analyze(plan.model))
   assert type(first) is type(second)
   reference = weakref.ref(type(first))
-  name = type(first).__module__
+  source_entry = type(first).source_entry
   del first, second
   gc.collect()
   assert reference() is None
-  assert name not in sys.modules
 
   rebuilt = entry.build(plan.model, analyze(plan.model))
-  assert type(rebuilt).__module__ == name
-  assert "class Entry(" in inspect.getsource(type(rebuilt))
+  assert type(rebuilt).source_entry is source_entry
+  assert "def source_entry(" in inspect.getsource(source_entry)
+
+
+@pytest.mark.parametrize("flow", ["train", "evaluate", "collect"])
+def test_builds_share_adapters_without_sharing_model_classes_or_state(flow):
+  first, first_state = build(flow)
+  second, second_state = build(flow)
+  first_entry = entry.build(first.model, analyze(first.model))
+  second_entry = entry.build(second.model, analyze(second.model))
+
+  assert first.model is not second.model
+  assert type(first_entry) is not type(second_entry)
+  assert type(first_entry).__bases__ == (first.model,)
+  assert type(second_entry).__bases__ == (second.model,)
+  assert type(first_entry).source_entry is type(second_entry).source_entry
+  assert first_state() is not second_state()
+
+  del first, first_entry
+  gc.collect()
+  assert first_state() is None
+  assert second_state() is not None

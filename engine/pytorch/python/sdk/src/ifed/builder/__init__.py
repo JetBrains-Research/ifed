@@ -9,7 +9,6 @@ to is in ``strategies``, and the states they pass around are in ``states``.
 
 import copy
 import inspect
-import itertools
 import os
 import types
 from typing import (
@@ -19,7 +18,6 @@ from typing import (
 
 import torch
 
-from ifed._codegen import publish_class
 from ifed.config import (
   EvalStage, FederatedModel, Flow, Optimizer, TrainEvaluate,
   _validate_batch_size, _validate_flow,
@@ -67,9 +65,6 @@ _PHASES = {
   "aggregate": ("aggregate(agent_states, *, agent_schema) -> AggrState", 1),
   "finalize": ("finalize(aggr_state, inter_state) -> ServerState", 2),
 }
-
-# next() is atomic in CPython, so concurrent builds cannot collide on a module name
-_builds = itertools.count(1)
 
 # the shapes build_train accepts, spelled out so the signature says what to write
 
@@ -996,16 +991,14 @@ def _assemble_net(*, flow, caller: str, name: str, net, methods: dict, datasets,
 def _assemble(*, caller: str, name: str, methods: dict, datasets, attributes: dict,
               phases: dict, input_dir, agent_schema=None) -> Plan:
   """Create the generated model class and attach its server callbacks to a plan."""
-  module = _new_module(name)
   attributes = {
-    "__module__": module.__name__,
+    "__module__": __name__,
     "_ifed_caller": caller,
     "_ifed_datasets": tuple(datasets),
     **attributes,
     **methods,
   }
   model = type(name, (FederatedModel,), attributes)
-  publish_class(module, model)
 
   return Plan(
     model=model,
@@ -1303,14 +1296,6 @@ def _require_phase_arity(phase: str, fn, shape: str, arity: int) -> None:
     return
   kwargs = {"agent_schema": None} if phase == "aggregate" else {}
   _require_positional_call(f"the {phase} phase", signature, arity, shape, **kwargs)
-
-
-def _new_module(name: str) -> types.ModuleType:
-  """One module per build: the entry renders ``class Entry(<module>.<name>)``."""
-  module = types.ModuleType("_ifed_built_" + name + "_" + str(next(_builds)))
-  # a fabricated path would make the module look sourceless to inspect and to cloudpickle
-  module.__file__ = __file__
-  return module
 
 
 def _source_datasets(source, caller: str, *, skip_self: bool = False, kw: str = "source",

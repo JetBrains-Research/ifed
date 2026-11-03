@@ -64,6 +64,47 @@ def test_annotation_from_another_top_level_package_is_imported(lib, tmp_path):
   Compiler(output_dir=str(tmp_path / "out")).compile(model=lib.Tiny)
 
 
+def test_generic_annotations_import_plan_and_foreign_types(lib, compiled):
+  import torch
+  from otherlib import Knob
+
+  _, result = compiled
+  model = torch.jit.load(result.model_pt)
+  data = torch.classes.ifed.Dataset.create(
+    {"x": torch.tensor([2.0]), "y": torch.tensor([1.0])}, {}, {}, [],
+  )
+  torch.testing.assert_close(model.rescale_optional_entry(data, None), torch.tensor([2.0]))
+  torch.testing.assert_close(
+    model.rescale_optional_entry(data, lib.model.LocalKnob(3.0)), torch.tensor([6.0]),
+  )
+  pair = model.nested_knobs_entry(data, {"pair": [(lib.model.LocalKnob(3.0), Knob(4.0))]})
+  assert pair[0].scale == 3.0
+  assert pair[1].scale == 4.0
+
+
+@pytest.mark.parametrize("dynamic", [False, True])
+def test_an_unpublished_model_compiles_and_loads(lib, tmp_path, dynamic):
+  import torch
+
+  if dynamic:
+    model = type("anonymous-model", (lib.Tiny,), {"__module__": __name__})
+  else:
+    class LocalModel(lib.Tiny):
+      pass
+
+    model = LocalModel
+  assert not hasattr(sys.modules[model.__module__], model.__name__)
+
+  compiled = Compiler(output_dir=str(tmp_path / "out")).compile(model=model)
+  loaded = torch.jit.load(compiled.model_pt)
+  data = torch.classes.ifed.Dataset.create(
+    {"x": torch.tensor([1.0]), "y": torch.tensor([2.0])}, {}, {}, [],
+  )
+  rows = loaded.source_entry(data)
+  assert set(rows) == {"x", "y"}
+  assert loaded(rows).shape == (1,)
+
+
 def test_path_mode_restores_the_process_state(tmp_path):
   """Directory mode has to chdir and extend sys.path to import a plan, but a second
   compile in the same process must not inherit the first plan's location."""
