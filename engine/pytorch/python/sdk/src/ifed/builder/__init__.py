@@ -1036,12 +1036,22 @@ def _source_module(source: torch.nn.Module, net: Optional[torch.nn.Module], call
   label = type(source).__name__
   shape = _GENERATOR_OBJ_SHAPE if kw == "generator" else _SOURCE_OBJ_SHAPE
   if source is net:
+    if kw == "generator":
+      role = "generator= creates rows without a dataset and is baked into the model."
+      advice = (
+        f"Pass generator= a module of its own with '{_GENERATOR_OBJ_SHAPE}', "
+        f"or a '{_GENERATOR_SHAPE}' function."
+      )
+    else:
+      role = "source= only turns a dataset into columns and is baked into the model."
+      advice = (
+        f"Pass source= a module of its own, a '{_SOURCE_SHAPE}' function, "
+        f"or the Dataset class to get one for free."
+      )
     raise ValueError(
       f"{caller} got the same {label} as net= and {kw}=, and the two have different jobs: "
       f"net= is trained and its parameters travel to the agents and back every round, while "
-      f"source= only turns a dataset into columns and is baked into the model. Pass source= a "
-      f"module of its own, a 'def source(data: MyDataset) -> Rows' function, or the Dataset "
-      f"class to get one for free."
+      f"{role} {advice}"
     )
   if isinstance(source, torch.jit.ScriptModule):
     raise TypeError(
@@ -1280,9 +1290,15 @@ def _require_positional_call(what: str, signature: inspect.Signature, arity: int
 def _wrong_arity(kw: str, shape: str, arities: Optional[Tuple[int, ...]], taken: int,
                  caller: str) -> ValueError:
   """The one arity complaint, so the floor and the ceiling read the same."""
+  hint = ""
+  if caller == "build_train" and kw == "source" and arities is None and taken == 0:
+    hint = (
+      " For dataset-free training, pass a zero-argument function or ifed.Source instance "
+      "as generator= to train on generated rows."
+    )
   return ValueError(
     f"{caller}({kw}=...) is called as '{shape}' -- {_arity_phrase(arities)} parameters -- "
-    f"and the one it got takes {taken}."
+    f"and the one it got takes {taken}.{hint}"
   )
 
 
@@ -1353,6 +1369,14 @@ def _source_datasets(source, caller: str, *, skip_self: bool = False, kw: str = 
     signature = signature.replace(parameters=list(signature.parameters.values())[1:])
   params = list(signature.parameters)
   if kw == "generator":
+    keyword_only = [
+      p.name for p in signature.parameters.values() if p.kind is p.KEYWORD_ONLY
+    ]
+    if keyword_only:
+      raise ValueError(
+        f"{caller}(generator=...) does not support keyword-only parameters {keyword_only}. "
+        f"Write '{shape}' with no parameters."
+      )
     if params:
       raise _wrong_arity(kw, shape, (0,), len(params), caller)
     return []
