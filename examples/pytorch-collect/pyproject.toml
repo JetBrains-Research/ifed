@@ -3,5 +3,5 @@ name = "pytorch-collect"
 version = "1.0.0"
 requires-python = "==3.13.*"
 dependencies = [
-    "ifed==6.0.17",
+    "ifed==6.0.18",
 ]
