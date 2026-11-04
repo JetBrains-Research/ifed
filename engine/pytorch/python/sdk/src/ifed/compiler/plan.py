@@ -11,6 +11,7 @@ import pathlib
 import re
 import sys
 import textwrap
+from types import ModuleType
 from typing import get_type_hints
 
 import torch.nn as nn
@@ -51,12 +52,41 @@ def _load_plan(*sources: str):
     unique.append(py_file)
 
   by_stem = {f.stem: f for f in unique}
-  ordered = _topo_sort(by_stem, lambda stem: _sibling_imports(by_stem[stem], by_stem.keys()))
+  cycles: list[list] = []
+  ordered = _topo_sort(
+    by_stem, lambda stem: _sibling_imports(by_stem[stem], by_stem.keys()), cycles=cycles,
+  )
 
   modules: dict[str, object] = {}
   with _importable(plan_dir, dirs, [f.stem for f in ordered]):
     for py_file in ordered:
-      modules[py_file.stem] = _import_plan_module(py_file)
+      try:
+        modules[py_file.stem] = _import_plan_module(py_file)
+      except (ImportError, AttributeError) as e:
+        if isinstance(e, ModuleNotFoundError):
+          raise
+        target = (e.name if isinstance(e, ImportError)
+                  else e.obj.__name__ if isinstance(e.obj, ModuleType) else None)
+        name_to_stem = {name: stem for stem, path in by_stem.items()
+                        for name in (stem, _module_name(path))}
+        target_stem = name_to_stem.get(target)
+        if target_stem is None or not any(target_stem in cycle for cycle in cycles):
+          raise
+        # A cycle is relevant only when the error refers to a module whose body
+        # was still executing. A missing name on an already loaded sibling is
+        # an ordinary import/attribute error, even if the sibling is in a cycle.
+        executing = []
+        traceback = e.__traceback__
+        while traceback is not None:
+          if traceback.tb_frame.f_code.co_name == "<module>":
+            executing.append(traceback.tb_frame.f_globals.get("__name__"))
+          traceback = traceback.tb_next
+        if target in executing:
+          # Overlapping static cycles need not follow the import path that failed.
+          path = [name_to_stem[name] for name in executing if name in name_to_stem]
+          cycle = path[path.index(target_stem):] + [target_stem]
+          raise ValueError(f"Circular dependency detected: {' -> '.join(cycle)}") from e
+        raise
   return [modules[f.stem] for f in unique], plan_dir
 
 
@@ -316,21 +346,33 @@ def _inspect_source(model_class) -> list[tuple[str, str, type]]:
   return result
 
 
-def _topo_sort(items: dict, get_deps) -> list:
+def _topo_sort(items: dict, get_deps, *, cycles: list[list] | None = None) -> list:
+  """Order dependencies first; reject cycles unless a list is supplied to record them.
+
+  Plan imports may form valid cycles, so their loader records cycles and lets Python
+  execute the modules before deciding whether to report a circular dependency.
+  """
   ordered = []
   visited: set = set()
   in_progress: set = set()
+  path: list = []
 
   def _visit(key):
     if key in visited:
       return
     if key in in_progress:
+      cycle = path[path.index(key):] + [key]
+      if cycles is None:
+        raise ValueError(f"Circular dependency detected: {' -> '.join(map(str, cycle))}")
+      cycles.append(cycle)
       return
     in_progress.add(key)
+    path.append(key)
     for dep in get_deps(key):
       if dep in items:
         _visit(dep)
-    in_progress.discard(key)
+    path.pop()
+    in_progress.remove(key)
     visited.add(key)
     ordered.append(items[key])
 
