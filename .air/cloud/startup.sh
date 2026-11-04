@@ -32,9 +32,14 @@ if [[ ${AIR_STARTUP_MODE:-task} == warmup ]]; then
   echo 'Installing Java 17 and native development tools'
   sudo apt-get update
   sudo apt-get install -y openjdk-17-jdk-headless build-essential cmake ninja-build pkg-config python3-dev python3-venv unzip curl
+  if [[ ! -x $HOME/.cargo/bin/cargo ]]; then
+    curl -fsSL https://sh.rustup.rs -o /tmp/ifed-rustup.sh
+    sh /tmp/ifed-rustup.sh -y --profile minimal
+  fi
+  export PATH="$HOME/.cargo/bin:$PATH"
   java_home="/usr/lib/jvm/java-17-openjdk-$(dpkg --print-architecture)"
   mkdir -p "$HOME/.config/ifed"
-  printf 'export JAVA_HOME=%q\nexport PATH="$JAVA_HOME/bin:$PATH"\n' "$java_home" > "$HOME/.config/ifed/environment.sh"
+  printf 'export JAVA_HOME=%q\nexport PATH="$HOME/.cargo/bin:$JAVA_HOME/bin:$PATH"\n' "$java_home" > "$HOME/.config/ifed/environment.sh"
   profile="$HOME/.profile"
   for candidate in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
     if [[ -f $candidate ]]; then profile=$candidate; break; fi
