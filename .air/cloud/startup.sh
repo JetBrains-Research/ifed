@@ -31,7 +31,7 @@ healthcheck() {
 if [[ ${AIR_STARTUP_MODE:-task} == warmup ]]; then
   echo 'Installing Java 17 and native development tools'
   sudo apt-get update
-  sudo apt-get install -y openjdk-17-jdk-headless build-essential cmake ninja-build pkg-config python3-dev python3-venv unzip curl
+  sudo apt-get install -y openjdk-17-jdk build-essential cmake ninja-build pkg-config python3-dev python3-venv unzip curl
   if [[ ! -x $HOME/.cargo/bin/cargo ]]; then
     curl -fsSL https://sh.rustup.rs -o /tmp/ifed-rustup.sh
     sh /tmp/ifed-rustup.sh -y --profile minimal
