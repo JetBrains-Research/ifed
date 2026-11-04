@@ -86,13 +86,19 @@ def _source_template(count: int, kind: str, columns: List[str], target: str, nam
       f"    raise ValueError({message!r} + str(list(out.keys())))\n"
     )
   # the row-order wrapper is one name in the text; which function it binds to arrives injected
+  # With no input dataset, weight the agent by the rows it generated. Leave invalid scalar
+  # columns for the runtime's source-rank validation rather than failing on size(0) here.
+  seen = "float(d0.len())" if count else (
+    f"float(out[{target!r}].size(0)) if out[{target!r}].dim() > 0 else 0.0"
+  )
+  count_rows = f"  if self.trains:\n    self.seen += {seen}\n"
   return _define("source", (
     f"{_GENERATED_HEAD}"
     f"def source(self, {params}) -> Dict[str, torch.Tensor]:\n"
-    f"  if self.trains:\n"
-    f"    self.seen += float(d0.len())\n"
+    f"{count_rows if count else ''}"
     f"  out = {read}\n"
     f"{checks}"
+    f"{count_rows if not count else ''}"
     f"  return _IFED_PERMUTE(out)\n"
   ))
 

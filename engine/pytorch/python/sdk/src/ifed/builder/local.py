@@ -137,6 +137,10 @@ def _views(spec, dataset) -> List[Any]:
 
   expected = [ds.__name__ for ds in spec.datasets]
   given = list(dataset) if isinstance(dataset, (list, tuple)) else [dataset]
+  if not expected:
+    if given:
+      raise ValueError("plan.loss for a generator takes dataset=[]; it reads no datasets.")
+    return []
   for item in given:
     if not isinstance(item, (BuiltInDataset, ParquetDataset)):
       raise TypeError(
