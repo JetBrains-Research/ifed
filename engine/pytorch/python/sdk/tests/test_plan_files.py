@@ -104,7 +104,32 @@ def test_failing_circular_plan_imports_report_cycle(tmp_path, stems, import_styl
   with pytest.raises(ValueError) as exc:
     _load_plan(str(tmp_path))
 
-  assert str(exc.value) == f"Circular dependency detected: {' -> '.join((*stems, stems[0]))}"
+  # Dependency-first loading starts at the last module in this cycle.
+  cycle = (*stems[-1:], *stems[:-1], stems[-1])
+  assert str(exc.value) == f"Circular dependency detected: {' -> '.join(cycle)}"
+  assert isinstance(exc.value.__cause__, (ImportError, AttributeError))
+
+
+@pytest.mark.parametrize("import_style", ["from", "attribute"])
+def test_overlapping_cycles_report_the_failing_import_path(tmp_path, monkeypatch, import_style):
+  from ifed.compiler import plan
+
+  (tmp_path / "alpha.py").write_text("import beta\nimport gamma\nA = 1\n")
+  source = ("from alpha import A\nB = A\n" if import_style == "from"
+            else "import alpha\nB = alpha.A\n")
+  (tmp_path / "beta.py").write_text(source)
+  (tmp_path / "gamma.py").write_text("import alpha\nC = 3\n")
+
+  # Record alpha -> gamma -> alpha first, regardless of Python's hash seed.
+  # Loading gamma then executes alpha -> beta, where beta reads alpha too early.
+  sibling_imports = plan._sibling_imports
+  monkeypatch.setattr(plan, "_sibling_imports",
+                      lambda path, stems: sorted(sibling_imports(path, stems), reverse=True))
+
+  with pytest.raises(ValueError) as exc:
+    plan._load_plan(str(tmp_path))
+
+  assert str(exc.value) == "Circular dependency detected: alpha -> beta -> alpha"
   assert isinstance(exc.value.__cause__, (ImportError, AttributeError))
 
 

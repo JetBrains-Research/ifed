@@ -67,19 +67,25 @@ def _load_plan(*sources: str):
           raise
         target = (e.name if isinstance(e, ImportError)
                   else e.obj.__name__ if isinstance(e.obj, ModuleType) else None)
+        name_to_stem = {name: stem for stem, path in by_stem.items()
+                        for name in (stem, _module_name(path))}
+        target_stem = name_to_stem.get(target)
+        if target_stem is None or not any(target_stem in cycle for cycle in cycles):
+          raise
         # A cycle is relevant only when the error refers to a module whose body
         # was still executing. A missing name on an already loaded sibling is
         # an ordinary import/attribute error, even if the sibling is in a cycle.
-        executing = set()
+        executing = []
         traceback = e.__traceback__
         while traceback is not None:
           if traceback.tb_frame.f_code.co_name == "<module>":
-            executing.add(traceback.tb_frame.f_globals.get("__name__"))
+            executing.append(traceback.tb_frame.f_globals.get("__name__"))
           traceback = traceback.tb_next
-        for cycle in cycles:
-          names = {name for stem in cycle for name in (stem, _module_name(by_stem[stem]))}
-          if target in names and target in executing:
-            raise ValueError(f"Circular dependency detected: {' -> '.join(cycle)}") from e
+        if target in executing:
+          # Overlapping static cycles need not follow the import path that failed.
+          path = [name_to_stem[name] for name in executing if name in name_to_stem]
+          cycle = path[path.index(target_stem):] + [target_stem]
+          raise ValueError(f"Circular dependency detected: {' -> '.join(cycle)}") from e
         raise
   return [modules[f.stem] for f in unique], plan_dir
 
