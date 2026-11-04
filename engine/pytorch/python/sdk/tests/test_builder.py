@@ -6,7 +6,7 @@ import re
 import sys
 import tempfile
 import warnings
-from typing import Dict, Final, List
+from typing import Dict, Final, List, Optional
 
 import cloudpickle
 import numpy
@@ -369,7 +369,7 @@ def test_custom_sources_supply_declared_optional_arguments_too():
       self.fc = nn.Linear(2, 3)
 
     def forward(self, petal_length: torch.Tensor, petal_width: torch.Tensor,
-                token_type_ids: torch.Tensor = None) -> torch.Tensor:
+                token_type_ids: Optional[torch.Tensor] = None) -> torch.Tensor:
       left = petal_length.reshape([petal_length.size(0), 1]).float()
       right = petal_width.reshape([petal_width.size(0), 1]).float()
       return self.fc(torch.cat([left, right], dim=1))
