@@ -49,6 +49,13 @@ if [[ ${AIR_STARTUP_MODE:-task} == warmup ]]; then
     grep -qF '# IFED development environment' "$target" || printf '\n# IFED development environment\n. "$HOME/.config/ifed/environment.sh"\n' >> "$target"
   done
   source "$HOME/.config/ifed/environment.sh"
+  mkdir -p "$HOME/.gradle"
+  touch "$HOME/.gradle/gradle.properties"
+  if ! grep -q '^org.gradle.workers.max=' "$HOME/.gradle/gradle.properties"; then
+    printf '\norg.gradle.workers.max=2\norg.gradle.parallel=false\n' >> "$HOME/.gradle/gradle.properties"
+  fi
+  export CMAKE_BUILD_PARALLEL_LEVEL=2
+  export CARGO_BUILD_JOBS=2
   echo 'Priming Gradle and checking the development environment'
   healthcheck
 fi
