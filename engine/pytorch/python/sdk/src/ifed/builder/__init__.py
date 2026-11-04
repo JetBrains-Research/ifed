@@ -1131,7 +1131,15 @@ def _forward_params(net, caller: str) -> List[str]:
   ]
   none_defaults = [p for p in params if p.default is None]
   if none_defaults:
-    hints = _hints(forward, "net", caller)
+    try:
+      # get_type_hints adds Optional to None defaults on Python 3.10, hiding
+      # the plain Tensor annotation that TorchScript cannot compile or save.
+      hints = inspect.get_annotations(forward, eval_str=True)
+    except Exception as e:
+      raise ValueError(
+        f"{caller}(net=...) could not resolve the type hints of "
+        f"'{getattr(forward, '__qualname__', forward)}': {e}"
+      ) from e
     for p in none_defaults:
       if p.name not in hints or hints[p.name] is torch.Tensor:
         raise ValueError(

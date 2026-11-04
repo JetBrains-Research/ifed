@@ -151,6 +151,11 @@ class TensorDefault(torch.nn.Module):
     return input_ids.float() if mask is None else input_ids.float() - mask
 
 
+class StringTensorDefault(torch.nn.Module):
+  def forward(self, input_ids: torch.Tensor, mask: "torch.Tensor" = None) -> torch.Tensor:
+    return input_ids.float() if mask is None else input_ids.float() - mask
+
+
 class OptionalDefault(torch.nn.Module):
   def forward(self, input_ids: torch.Tensor, mask: Optional[torch.Tensor] = None) -> torch.Tensor:
     return input_ids.float() if mask is None else input_ids.float() - mask
@@ -158,7 +163,7 @@ class OptionalDefault(torch.nn.Module):
 
 @pytest.mark.parametrize("flow", ["train", "evaluate"])
 @pytest.mark.parametrize("source", [reordered_tokens, ReorderedSource()])
-@pytest.mark.parametrize("net_type", [UnannotatedDefault, TensorDefault])
+@pytest.mark.parametrize("net_type", [UnannotatedDefault, TensorDefault, StringTensorDefault])
 def test_invalid_none_defaults_are_refused_before_compilation(flow, source, net_type):
   with pytest.raises(ValueError) as error:
     build(flow, net_type(), source)
@@ -166,6 +171,33 @@ def test_invalid_none_defaults_are_refused_before_compilation(flow, source, net_
   assert f"build_{flow}(net={net_type.__name__})" in message
   assert "TorchScript" in message
   assert "mask: Optional[torch.Tensor] = None" in message
+
+
+@pytest.mark.parametrize("flow", ["train", "evaluate"])
+@pytest.mark.parametrize("source", [reordered_tokens, ReorderedSource()])
+def test_tensor_none_default_is_refused_with_python310_type_hints(flow, source, monkeypatch):
+  import ifed.builder as builder
+
+  original = builder.get_type_hints
+
+  def python310_type_hints(fn, *args, **kwargs):
+    hints = original(fn, *args, **kwargs)
+    if fn is TensorDefault.forward:
+      # Python 3.10 implicitly adds Optional for parameters defaulting to None.
+      hints["mask"] = Optional[torch.Tensor]
+    return hints
+
+  monkeypatch.setattr(builder, "get_type_hints", python310_type_hints)
+  with pytest.raises(ValueError, match=r"mask: Optional\[torch.Tensor\] = None"):
+    build(flow, TensorDefault(), source)
+
+
+@pytest.mark.parametrize("flow", ["train", "evaluate"])
+def test_unresolved_forward_annotations_explain_the_builder_error(flow, monkeypatch):
+  monkeypatch.setitem(TensorDefault.forward.__annotations__, "mask", "MissingTensor")
+  with pytest.raises(ValueError, match=rf"build_{flow}\(net=\.\.\.\) could not resolve the type hints") as error:
+    build(flow, TensorDefault(), reordered_tokens)
+  assert isinstance(error.value.__cause__, NameError)
 
 
 @pytest.mark.parametrize("flow", ["train", "evaluate"])
