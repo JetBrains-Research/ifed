@@ -2,7 +2,26 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
+if ! docker info >/dev/null 2>&1; then
+  sudo -n sh -c 'nohup dockerd >/tmp/ifed-docker.log 2>&1 </dev/null &'
+fi
+
+prepare_docker() {
+  until docker info >/dev/null 2>&1; do sleep 3; done
+  mountpoint -q /proc/sys/fs/binfmt_misc || sudo mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc
+  docker run --privileged --rm tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0 --install arm64
+}
+
+if [[ ${AIR_STARTUP_MODE:-task} != warmup ]]; then
+  prepare_docker > /tmp/ifed-docker-prepare.log 2>&1 &
+fi
+
 healthcheck() {
+  until docker info >/dev/null 2>&1; do
+    echo "Waiting for Docker (see /tmp/ifed-docker.log)"
+    sleep 3
+  done
+  prepare_docker
   echo 'Running IFED tiny-tier unit smoke tests'
   bash ./test.sh --tiny
 }
