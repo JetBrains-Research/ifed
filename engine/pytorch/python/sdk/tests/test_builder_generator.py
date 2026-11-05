@@ -124,11 +124,90 @@ def test_generator_cannot_take_dataset_arguments(as_module):
     build(Wrong() if as_module else wrong)
 
 
-def test_generator_cannot_hold_trainable_parameters():
+@pytest.mark.parametrize("after_build", [False, True])
+def test_generator_cannot_hold_trainable_parameters(after_build):
   generator = Generator()
+  plan = build(generator) if after_build else None
   generator.register_parameter("weight", nn.Parameter(torch.ones(1)))
-  with pytest.raises(ValueError, match="trainable parameter"):
+  with pytest.raises(ValueError, match="build_train\\(generator=Generator\\).*trainable parameter") as caught:
+    plan.model() if after_build else build(generator)
+  assert "generator= creates rows and net= trains" in str(caught.value)
+  assert "source=" not in str(caught.value)
+
+
+def test_generator_shared_with_net_gets_generator_advice():
+  generator = Generator()
+  with pytest.raises(ValueError, match="net= and generator=") as caught:
+    ifed.build_train(net=generator, generator=generator, loss=ifed.Loss.mse)
+  message = str(caught.value)
+  assert "def generator() -> Rows" in message
+  assert "def forward(self) -> Rows" in message
+  assert "source=" not in message
+
+
+@pytest.mark.parametrize("as_module", [False, True])
+@pytest.mark.parametrize("variadic", [False, True])
+def test_generator_keyword_parameters_get_specific_errors(as_module, variadic):
+  def keyword_only(*, n: int = 4) -> ifed.Rows:
+    return {}
+
+  def kwargs(**settings) -> ifed.Rows:
+    return {}
+
+  class KeywordOnly(ifed.Source):
+    def forward(self, *, n: int = 4) -> ifed.Rows:
+      return {}
+
+  class Kwargs(ifed.Source):
+    def forward(self, **settings) -> ifed.Rows:
+      return {}
+
+  generator = (Kwargs() if variadic else KeywordOnly()) if as_module else (
+    kwargs if variadic else keyword_only
+  )
+  expected = r"does not support \*\*settings keyword arguments" if variadic else (
+    r"does not support keyword-only parameters \['n'\]"
+  )
+  with pytest.raises(ValueError, match=expected):
     build(generator)
+
+
+@pytest.mark.parametrize("run", [ifed.submit, ifed.session])
+@pytest.mark.parametrize("remote", [False, True])
+def test_generator_rejects_datastore_datasets_before_compile_or_remote_calls(run, remote, monkeypatch):
+  from ifed.remote import _client
+
+  class Other(ifed.Dataset):
+    value = ifed.Float()
+
+  def unexpected(*args, **kwargs):
+    pytest.fail("generator dataset validation must precede compilation and remote calls")
+
+  monkeypatch.setattr(Compiler, "compile", unexpected)
+  monkeypatch.setattr(_client, "submit_to_driver", unexpected)
+  datastore = ifed.FederatedDatastore(
+    server="https://ifed.example.org", datasets=[ifed.FederatedDataset(name="Other")],
+  ) if remote else ifed.LocalDatastore(datasets=[Other.from_rows([{"value": 1.0}])])
+  with pytest.raises(ValueError, match=rf"{run.__name__}\(\) for a generator takes no datasets"):
+    run(build(), datastore)
+
+
+@pytest.mark.parametrize("run", [ifed.submit, ifed.session])
+@pytest.mark.parametrize("datasets", [None, []])
+def test_generator_accepts_empty_remote_dataset_requirements(run, datasets, monkeypatch):
+  from ifed.remote import _client
+
+  handle = object()
+  monkeypatch.setattr(_client, "submit_to_driver", lambda *args, **kwargs: handle)
+  datastore = ifed.FederatedDatastore(server="https://ifed.example.org", datasets=datasets)
+  assert run(build(), datastore) is handle
+
+
+def test_generator_session_trains_without_datasets():
+  with ifed.session(build(), ifed.LocalDatastore(), device="cpu") as session:
+    state = session.step().result()
+  assert state.metrics.scalars["n"] == pytest.approx(6)
+  assert state.params["weight"].item() > 0
 
 
 def test_generator_checks_required_columns():

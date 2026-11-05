@@ -202,6 +202,8 @@ def build_train(*, net: torch.nn.Module,
       ``ifed.Source`` instance with ``forward(self) -> Rows``. It creates the whole batch of
       named tensors once per agent per round without reading a dataset. Pass exactly one of
       ``source`` and ``generator``; this is not a Python iterator or a per-record builder.
+      The signature must have no parameters, including optional ones. Store generator
+      settings on an ``ifed.Source`` instance instead.
     loss: ``loss(output, target) -> Tensor``, or the same with a third ``data`` parameter for
       the rest of ``source()``'s columns. ``Loss.cross_entropy``, ``Loss.mse`` and
       ``Loss.bce`` are shipped. Return a scalar batch mean; the builder handles row counts
@@ -308,6 +310,7 @@ def build_train(*, net: torch.nn.Module,
     methods=methods,
     datasets=datasets,
     source_obj=source_obj,
+    source_kw="generator" if generator is not None else "source",
     metrics=metrics,
     target=target,
     batch_size=batch_size,
@@ -947,7 +950,7 @@ def _empty_value(cls, field: str, hint, caller: str, server_state: bool):
 def _assemble_net(*, flow, caller: str, name: str, net, methods: dict, datasets, source_obj,
                   metrics, target: str, batch_size: Optional[int],
                   loss_arity: int, evaluate_extras: tuple,
-                  phases: dict, input_dir) -> Plan:
+                  phases: dict, input_dir, source_kw: str = "source") -> Plan:
   """Assemble the model state used by training and evaluation."""
   trains = isinstance(flow, Flow.Train)
   if trains:
@@ -957,7 +960,7 @@ def _assemble_net(*, flow, caller: str, name: str, net, methods: dict, datasets,
     FederatedModel.__init__(self, flow=flow, batch_size=batch_size)
     self.net = net
     if source_obj is not None:
-      _refuse_trainable_source(source_obj, caller)
+      _refuse_trainable_source(source_obj, caller, kw=source_kw)
       self.src = source_obj
     self.metrics = metrics
     self.target = target
@@ -989,6 +992,7 @@ def _assemble_net(*, flow, caller: str, name: str, net, methods: dict, datasets,
     "__init__": __init__,
     # Plan.init_state reaches the baked round-one weights without instantiating the model.
     "_ifed_net": net,
+    "_ifed_generator": source_kw == "generator",
     # TorchScript reads Final off the class annotations, which is what makes these constants
     "__annotations__": annotations,
   }
@@ -1074,7 +1078,7 @@ def _source_module(source: torch.nn.Module, net: Optional[torch.nn.Module], call
       f"{caller} calls as source() -- the name on the class is forward, not source. Write "
       f"'{shape}' on it."
     )
-  _refuse_trainable_source(source, caller)
+  _refuse_trainable_source(source, caller, kw=kw)
   forward = type(source).forward
   datasets = _source_datasets(forward, caller, skip_self=True, kw=kw)
   returned = get_type_hints(forward).get("return")
@@ -1087,13 +1091,15 @@ def _source_module(source: torch.nn.Module, net: Optional[torch.nn.Module], call
   return datasets
 
 
-def _refuse_trainable_source(source: torch.nn.Module, caller: str) -> None:
+def _refuse_trainable_source(source: torch.nn.Module, caller: str,
+                             *, kw: Optional[str] = None) -> None:
   """Checked again in the model's ``__init__``: the caller still holds the module by reference."""
   trainable = [n for n, p in source.named_parameters() if p.requires_grad]
   if not trainable:
     return
   name = trainable[0]
-  kw = "map" if caller == "build_collect" else "source"
+  if kw is None:
+    kw = "map" if caller == "build_collect" else "source"
   tail = (
     "so this one is baked into model.pt, shipped to every agent and then never trained and "
     "never aggregated. Drop it, or call requires_grad_(False) on it if it is a fixed table."
@@ -1103,8 +1109,9 @@ def _refuse_trainable_source(source: torch.nn.Module, caller: str) -> None:
   elif caller == "build_evaluate":
     why = "a measuring round takes no gradient and sends no parameters, " + tail
   else:
+    role = "generator= creates rows" if kw == "generator" else "source= transforms"
     why = (
-      f"source= transforms and net= trains, so only net's parameters are seeded, sent and "
+      f"{role} and net= trains, so only net's parameters are seeded, sent and "
       f"aggregated. The net.* dump filter drops this one, so round 2 fails with \"state "
       f"carries no parameter 'src.{name}'\". Move it into net=, or call "
       f"requires_grad_(False) on it if it is a fixed table."
@@ -1375,6 +1382,14 @@ def _source_datasets(source, caller: str, *, skip_self: bool = False, kw: str = 
     if keyword_only:
       raise ValueError(
         f"{caller}(generator=...) does not support keyword-only parameters {keyword_only}. "
+        f"Write '{shape}' with no parameters."
+      )
+    var_keyword = next(
+      (p.name for p in signature.parameters.values() if p.kind is p.VAR_KEYWORD), None,
+    )
+    if var_keyword is not None:
+      raise ValueError(
+        f"{caller}(generator=...) does not support **{var_keyword} keyword arguments. "
         f"Write '{shape}' with no parameters."
       )
     if params:

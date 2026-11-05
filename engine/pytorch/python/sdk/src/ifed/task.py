@@ -789,6 +789,13 @@ def _check_attach_to(task_id: Optional[str], datastore) -> None:
 
 def _check_datasets(plan: Plan, datastore, caller: str) -> None:
   """Validate the datastore against a builder plan's declared datasets before compilation."""
+  if getattr(plan.model, "_ifed_generator", False):
+    if isinstance(datastore, (LocalDatastore, FederatedDatastore)) and datastore.datasets:
+      raise ValueError(
+        f"{caller}() for a generator takes no datasets; it generates its own rows. "
+        f"Pass {type(datastore).__name__} with datasets=[]."
+      )
+    return
   datasets = getattr(plan.model, "_ifed_datasets", ())
   if not datasets:
     return
