@@ -1303,6 +1303,11 @@ def _wrong_arity(kw: str, shape: str, arities: Optional[Tuple[int, ...]], taken:
       " For dataset-free training, pass a zero-argument function or ifed.Source instance "
       "as generator= to train on generated rows."
     )
+  elif kw == "generator" and arities == (0,) and taken > 0:
+    hint = (
+      " Generator signatures must have no parameters, including optional ones. "
+      "Store settings on an ifed.Source instance instead."
+    )
   return ValueError(
     f"{caller}({kw}=...) is called as '{shape}' -- {_arity_phrase(arities)} parameters -- "
     f"and the one it got takes {taken}.{hint}"
@@ -1382,6 +1387,14 @@ def _source_datasets(source, caller: str, *, skip_self: bool = False, kw: str = 
     if keyword_only:
       raise ValueError(
         f"{caller}(generator=...) does not support keyword-only parameters {keyword_only}. "
+        f"Write '{shape}' with no parameters."
+      )
+    var_positional = next(
+      (p.name for p in signature.parameters.values() if p.kind is p.VAR_POSITIONAL), None,
+    )
+    if var_positional is not None:
+      raise ValueError(
+        f"{caller}(generator=...) does not support *{var_positional} positional arguments. "
         f"Write '{shape}' with no parameters."
       )
     var_keyword = next(

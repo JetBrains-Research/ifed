@@ -41,6 +41,8 @@ plan = ifed.build_train(net=MyNet(), generator=synthetic, loss=ifed.Loss.mse)
 The network's argument names still select the generated tensors. A generator returns a
 dictionary of batched tensors, not a Python iterator. It requires no datasets; use
 `LocalDatastore()` for a local run and `plan.loss(params, [])` to score its generated rows.
+Local generator runs use one agent. For federated runs with multiple agents, set
+`FederatedDatastore(cardinality=...)`.
 `submit` and `session` reject nonempty datastore dataset lists for generator plans.
 The generator signature must be strictly empty, including optional parameters and
 `**kwargs`. To configure a generator, store settings on a `Source` instance and implement
