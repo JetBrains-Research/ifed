@@ -87,8 +87,10 @@ def _dumped(tmp_path, monkeypatch, source=_PLAN):
 
   module = importlib.import_module("plan_selfcontained")
   bundle = tmp_path / "callbacks.pkl"
-  dump(resolve([module]), str(bundle))
-  del sys.modules["plan_selfcontained"]
+  try:
+    dump(resolve([module]), str(bundle))
+  finally:
+    del sys.modules["plan_selfcontained"]
   return bundle
 
 
@@ -105,8 +107,57 @@ def test_bundle_loads_with_no_sdk_on_the_reader(tmp_path, monkeypatch):
 
 
 def test_bundle_bytes_carry_no_oauth_client_secret(tmp_path, monkeypatch):
+  from ifed.remote import _auth
+
+  # The current client reads credentials from disk; simulate a sensitive module global.
+  secret = "test-client-secret-must-stay-local"
+  monkeypatch.setattr(_auth, "CLIENT_SECRET", secret, raising=False)
   bundle = _dumped(tmp_path, monkeypatch)
   assert b"GOCSPX" not in bundle.read_bytes()
+  assert secret.encode() not in bundle.read_bytes()
+
+
+def test_remote_modules_are_not_embedding_candidates():
+  from ifed.remote import _auth
+
+  embedded = ifed_server_abi._embedded_modules()
+  assert _auth not in embedded
+  assert not any(m.__name__ == "ifed.remote" or m.__name__.startswith("ifed.remote.")
+                 for m in embedded)
+  assert sys.modules["ifed"] in embedded
+
+
+@pytest.mark.parametrize("captured", ["module", "function", "class", "instance"])
+def test_bundle_rejects_remote_objects_in_callback_closures(tmp_path, captured):
+  import cloudpickle
+  from ifed.remote import _auth
+
+  remote = {
+    "module": _auth,
+    "function": _auth._refresh,
+    "class": _auth.AuthError,
+    "instance": _auth.AuthError("test"),
+  }[captured]
+
+  def callback(*args):
+    return remote
+
+  path = tmp_path / "callbacks.pkl"
+  registered = cloudpickle.list_registry_pickle_by_value()
+  with pytest.raises(ValueError, match="Cannot bundle client-only module 'ifed.remote._auth'"):
+    ifed_server_abi.save({name: callback for name in ifed_server_abi.NAMES}, path)
+  assert not path.exists()
+  assert cloudpickle.list_registry_pickle_by_value() == registered
+
+
+def test_dump_rejects_a_remote_function_in_callback_globals(tmp_path, monkeypatch):
+  source = "from ifed.remote._auth import _refresh\n" + _PLAN.replace(
+    "def prepare(server_state: ServerState):",
+    "def prepare(server_state: ServerState):\n  _refresh({})",
+  )
+  with pytest.raises(ValueError, match="Cannot bundle client-only module 'ifed.remote._auth'"):
+    _dumped(tmp_path, monkeypatch, source)
+  assert not (tmp_path / "callbacks.pkl").exists()
 
 
 def test_dry_run_timeout_stops_the_child_and_removes_scratch_files(tmp_path, monkeypatch):

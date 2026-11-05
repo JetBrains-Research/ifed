@@ -44,6 +44,15 @@ BY_REFERENCE = frozenset({
   "cloudpickle", "ifed_server_abi", "numpy", "torch",
 })
 
+# Client-only modules must never travel to the executor, even through a callback's
+# globals or closure. This is separate from BY_REFERENCE: the reader has no SDK.
+_CLIENT_ONLY = ("ifed.remote",)
+
+
+def _client_only(name: str) -> bool:
+  return any(name == root or name.startswith(root + ".") for root in _CLIENT_ONLY)
+
+
 _CHANNEL = None
 
 
@@ -162,28 +171,46 @@ def torch_tag() -> str:
 def save(phases: dict, path) -> None:
   """Write a plan bundle.
 
-  Everything outside BY_REFERENCE travels inside the bundle: the writer's own
-  installation cannot answer what is installed on the reading side.
+  Everything outside BY_REFERENCE travels inside the bundle, except client-only
+  code, which is rejected: the writer's own installation cannot answer what is
+  installed on the reading side.
 
   Writing lives here so the envelope and the version marker come from the same place
   that validates them on read.
   """
+  import io
+  import types
+
   import cloudpickle
+
+  class PlanPickler(cloudpickle.Pickler):
+    def reducer_override(self, obj):
+      name = (obj.__name__ if isinstance(obj, types.ModuleType)
+              else getattr(obj, "__module__", type(obj).__module__))
+      if isinstance(name, str) and _client_only(name):
+        raise ValueError(
+          f"Cannot bundle client-only module '{name}'. "
+          "Remove remote client objects from server callbacks and their dependencies."
+        )
+      return super().reducer_override(obj)
 
   check_phases(phases, f"refusing to write '{path}'")
   embedded = _embedded_modules()
   for module in embedded:
     cloudpickle.register_pickle_by_value(module)
   try:
-    payload = cloudpickle.dumps(
+    # Skipping registration alone is insufficient: cloudpickle also embeds children
+    # of a registered parent such as ifed. Check every object the graph reaches.
+    buffer = io.BytesIO()
+    PlanPickler(buffer, protocol=4).dump(
       {
         "abi": abi_tag(),
         "python": python_tag(),
         "torch": torch_tag(),
         "phases": dict(phases),
       },
-      protocol=4,
     )
+    payload = buffer.getvalue()
   finally:
     for module in embedded:
       cloudpickle.unregister_pickle_by_value(module)
@@ -208,7 +235,7 @@ def _embedded_modules() -> list:
     if sys.modules.get(name) is not module:
       continue
     top = name.split(".")[0]
-    if top in BY_REFERENCE or top in sys.stdlib_module_names:
+    if top in BY_REFERENCE or top in sys.stdlib_module_names or _client_only(name):
       continue
     # dunder roots are synthetic namespaces, not importable source: __main__ (already by
     # value to cloudpickle) and __torch__ (TorchScript's compilation unit)
