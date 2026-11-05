@@ -7,7 +7,7 @@ All builders return a `Plan` for `submit` or `session`. Import them from `ifed`.
 ## `build_train`
 
 ```python
-build_train(*, net, source, loss, target="target", batch_size=32,
+build_train(*, net, loss, source=None, generator=None, target="target", batch_size=32,
             shuffle=True, evaluate=None, metrics=None, strategy=None,
             input_dir=None) -> Plan
 ```
@@ -15,7 +15,8 @@ build_train(*, net, source, loss, target="target", batch_size=32,
 | Argument | Contract |
 |---|---|
 | `net` | Ordinary `nn.Module`, or an already traced/scripted network. Its initial weights seed training. |
-| `source` | Dataset class, annotated source function, or `Source` instance. See input binding below. |
+| `source` | Dataset class, annotated source function, or `Source` instance. Pass exactly one of `source` and `generator`. See input binding below. |
+| `generator` | Zero-argument function `generator() -> Rows`, or a `Source` instance with `forward(self) -> Rows`. Creates all rows once per agent per round without reading datasets. |
 | `loss` | Function `(output, target) -> Tensor`, optionally also accepting `data: Rows`. Return a scalar batch mean. |
 | `target` | Source tensor used as labels; excluded from network inputs. |
 | `batch_size` | Rows per batch; `None` uses all training rows. |
@@ -26,6 +27,26 @@ build_train(*, net, source, loss, target="target", batch_size=32,
 | `input_dir` | Existing directory used during compilation; defaults to the caller's directory. It cannot change paths already read while constructing `net` or `source`. |
 
 See [training](../model.md), [options](../federate-config.md) and [metrics](../metrics.md).
+
+For generated or simulated training data, pass `generator=`:
+
+```python
+def synthetic() -> ifed.Rows:
+    x = torch.randn(100, 1)
+    return {"x": x, "target": 2 * x.squeeze(1)}
+
+plan = ifed.build_train(net=MyNet(), generator=synthetic, loss=ifed.Loss.mse)
+```
+
+The network's argument names still select the generated tensors. A generator returns a
+dictionary of batched tensors, not a Python iterator. It requires no datasets; use
+`LocalDatastore()` for a local run and `plan.loss(params, [])` to score its generated rows.
+Local generator runs use one agent. For federated runs with multiple agents, set
+`FederatedDatastore(cardinality=...)`.
+`submit` and `session` reject nonempty datastore dataset lists for generator plans.
+The generator signature must be strictly empty, including optional parameters and
+`**kwargs`. To configure a generator, store settings on a `Source` instance and implement
+`forward(self) -> Rows`.
 
 ## `build_evaluate`
 

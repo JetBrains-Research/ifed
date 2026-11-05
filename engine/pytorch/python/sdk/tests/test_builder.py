@@ -191,7 +191,7 @@ def test_a_zero_parameter_function_source_is_refused_for_taking_too_few_paramete
   def empty_source() -> Dict[str, torch.Tensor]:
     return {}
 
-  with pytest.raises(ValueError, match=r"def source\(data: MyDataset\) -> Rows.*one or more parameters.* takes 0"):
+  with pytest.raises(ValueError, match=r"def source\(data: MyDataset\) -> Rows.*one or more parameters.* takes 0.*generator="):
     build_train(net=MyNet(), source=empty_source, loss=Loss.cross_entropy, target="species")
 
 
@@ -200,7 +200,7 @@ def test_a_zero_parameter_object_source_is_refused_for_taking_too_few_parameters
     def forward(self) -> Dict[str, torch.Tensor]:
       return {}
 
-  with pytest.raises(ValueError, match=r"def forward\(self, data: MyDataset\) -> Rows.*one or more parameters.* takes 0"):
+  with pytest.raises(ValueError, match=r"def forward\(self, data: MyDataset\) -> Rows.*one or more parameters.* takes 0.*generator="):
     build_train(net=MyNet(), source=EmptySource(), loss=Loss.cross_entropy, target="species")
 
 

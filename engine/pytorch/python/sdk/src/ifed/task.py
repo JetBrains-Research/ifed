@@ -143,6 +143,7 @@ class Plan:
       dataset: One ``ifed.BuiltInDataset`` or ``ifed.ParquetDataset``, or a list of them for a
         plan reading more than one -- the same objects ``LocalDatastore(datasets=[...])``
         takes. Not a bare row list: the dataset names the fields ``source()`` reads under.
+        Pass ``[]`` for a plan built with ``generator=``; it generates its own rows.
       batch_size: Rows per forward pass, defaulting to the plan's own
         ``build_train(batch_size=...)`` -- so a holdout too large to forward whole is batched
         the way the plan trains, rather than at a size nothing chose. The reduction is
@@ -788,6 +789,13 @@ def _check_attach_to(task_id: Optional[str], datastore) -> None:
 
 def _check_datasets(plan: Plan, datastore, caller: str) -> None:
   """Validate the datastore against a builder plan's declared datasets before compilation."""
+  if getattr(plan.model, "_ifed_generator", False):
+    if isinstance(datastore, (LocalDatastore, FederatedDatastore)) and datastore.datasets:
+      raise ValueError(
+        f"{caller}() for a generator takes no datasets; it generates its own rows. "
+        f"Pass {type(datastore).__name__} with datasets=[]."
+      )
+    return
   datasets = getattr(plan.model, "_ifed_datasets", ())
   if not datasets:
     return

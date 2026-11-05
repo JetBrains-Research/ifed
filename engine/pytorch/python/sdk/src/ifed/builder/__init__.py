@@ -38,6 +38,8 @@ from ifed.types import Dataset
 _SOURCE_SHAPE = "def source(data: MyDataset) -> Rows"
 # the same source(), written as a module's own method
 _SOURCE_OBJ_SHAPE = "def forward(self, data: MyDataset) -> Rows"
+_GENERATOR_SHAPE = "def generator() -> Rows"
+_GENERATOR_OBJ_SHAPE = "def forward(self) -> Rows"
 _LOSS_SHAPE = "def loss(output: Output, target: Target) -> LossValue"
 # a third parameter is the whole Rows dict source() returned, for a loss reading more columns
 _LOSS_ARITIES: Final = (2, 3)
@@ -78,6 +80,7 @@ class Source(torch.nn.Module):
   Subclass it for a transform that carries data -- a tokenizer, a vocabulary, a lookup table,
   a buffer -- and annotate ``forward`` with the datasets it reads.
   ``build_train(source=...)`` takes a subclass of this, not a bare ``nn.Module``.
+  For dataset-free data generation, use ``forward(self) -> Rows`` and pass ``generator=``.
   """
 
 
@@ -159,7 +162,8 @@ class Evaluate:
 
 
 def build_train(*, net: torch.nn.Module,
-                source: Union[SourceFn, Source, Type[Dataset]],
+                source: Union[SourceFn, Source, Type[Dataset], None] = None,
+                generator: Union[Callable[[], Rows], Source, None] = None,
                 loss: LossFn,
                 target: str = "target",
                 batch_size: Optional[int] = 32,
@@ -194,6 +198,12 @@ def build_train(*, net: torch.nn.Module,
       parameters are not trained -- ``net=`` is what trains and what travels -- so a
       ``requires_grad`` parameter on it is refused. Either way ``source()`` builds what the
       net reads, so nothing else reshapes the data.
+    generator: Instead of ``source``, a zero-argument ``generator() -> Rows`` function or an
+      ``ifed.Source`` instance with ``forward(self) -> Rows``. It creates the whole batch of
+      named tensors once per agent per round without reading a dataset. Pass exactly one of
+      ``source`` and ``generator``; this is not a Python iterator or a per-record builder.
+      The signature must have no parameters, including optional ones. Store generator
+      settings on an ``ifed.Source`` instance instead.
     loss: ``loss(output, target) -> Tensor``, or the same with a third ``data`` parameter for
       the rest of ``source()``'s columns. ``Loss.cross_entropy``, ``Loss.mse`` and
       ``Loss.bce`` are shipped. Return a scalar batch mean; the builder handles row counts
@@ -225,7 +235,12 @@ def build_train(*, net: torch.nn.Module,
   """
   caller = "build_train"
   name = _resolve_net(net, caller)
-  datasets, shape, source_fn, source_obj, from_class = _resolve_source(source, net, caller)
+  if (source is None) == (generator is None):
+    raise ValueError("build_train takes exactly one of source= or generator=.")
+  datasets, shape, source_fn, source_obj, from_class = _resolve_source(
+    generator if generator is not None else source, net, caller,
+    generator=generator is not None,
+  )
 
   loss_arity = _require_free_fn("loss", loss, _LOSS_SHAPE, _LOSS_ARITIES, caller)
   evaluate = Evaluate(evaluate) if callable(evaluate) else evaluate
@@ -295,6 +310,7 @@ def build_train(*, net: torch.nn.Module,
     methods=methods,
     datasets=datasets,
     source_obj=source_obj,
+    source_kw="generator" if generator is not None else "source",
     metrics=metrics,
     target=target,
     batch_size=batch_size,
@@ -538,27 +554,34 @@ def _resolve_net(net, caller: str) -> str:
   return _net_name(net)
 
 
-def _resolve_source(source, net, caller: str):
-  """``source=``'s three shapes: a Dataset class, a written function, or a source module."""
+def _resolve_source(source, net, caller: str, *, generator: bool = False):
+  """Resolve dataset sources or a dataset-free generator into the shared source hook."""
+  kw = "generator" if generator else "source"
+  fn_shape = _GENERATOR_SHAPE if generator else _SOURCE_SHAPE
   # the Dataset metaclass returns a generated view class, so this marker is the only test
   from_class = getattr(source, "_ifed_dataset", False) is True
   source_obj = None
   source_fn = None
   if from_class:
+    if generator:
+      raise TypeError(
+        f"{caller}(generator=...) takes a zero-argument function or ifed.Source instance."
+      )
     datasets = (source,)
   elif isinstance(source, torch.nn.Module):
     source_obj = source
-    datasets = _source_module(source_obj, net, caller)
+    datasets = _source_module(source_obj, net, caller, kw=kw)
   elif not inspect.isfunction(source):
     raise TypeError(
-      f"{caller}(source=...) takes a Dataset class, a plain function '{_SOURCE_SHAPE}', or "
+      f"{caller}({kw}=...) takes {'a Dataset class, ' if not generator else ''}"
+      f"a plain function '{fn_shape}', or "
       f"an ifed.Source instance whose forward is that function, got {source!r}."
     )
   else:
     source_fn = source
-    # shape only, no ceiling: _source_datasets reads whatever datasets the annotations name
-    _free_fn_arity("source", source, _SOURCE_SHAPE, None, caller)
-    datasets = _source_datasets(source, caller)
+    # Dataset sources have no ceiling; generators must take no arguments.
+    _require_free_fn(kw, source, fn_shape, (0,) if generator else None, caller)
+    datasets = _source_datasets(source, caller, kw=kw)
   shape = "class" if from_class else "obj" if source_obj is not None else "fn"
   return datasets, shape, source_fn, source_obj, from_class
 
@@ -927,7 +950,7 @@ def _empty_value(cls, field: str, hint, caller: str, server_state: bool):
 def _assemble_net(*, flow, caller: str, name: str, net, methods: dict, datasets, source_obj,
                   metrics, target: str, batch_size: Optional[int],
                   loss_arity: int, evaluate_extras: tuple,
-                  phases: dict, input_dir) -> Plan:
+                  phases: dict, input_dir, source_kw: str = "source") -> Plan:
   """Assemble the model state used by training and evaluation."""
   trains = isinstance(flow, Flow.Train)
   if trains:
@@ -937,7 +960,7 @@ def _assemble_net(*, flow, caller: str, name: str, net, methods: dict, datasets,
     FederatedModel.__init__(self, flow=flow, batch_size=batch_size)
     self.net = net
     if source_obj is not None:
-      _refuse_trainable_source(source_obj, caller)
+      _refuse_trainable_source(source_obj, caller, kw=source_kw)
       self.src = source_obj
     self.metrics = metrics
     self.target = target
@@ -969,6 +992,7 @@ def _assemble_net(*, flow, caller: str, name: str, net, methods: dict, datasets,
     "__init__": __init__,
     # Plan.init_state reaches the baked round-one weights without instantiating the model.
     "_ifed_net": net,
+    "_ifed_generator": source_kw == "generator",
     # TorchScript reads Final off the class annotations, which is what makes these constants
     "__annotations__": annotations,
   }
@@ -1010,20 +1034,32 @@ def _assemble(*, caller: str, name: str, methods: dict, datasets, attributes: di
   )
 
 
-def _source_module(source: torch.nn.Module, net: Optional[torch.nn.Module], caller: str) -> list:
+def _source_module(source: torch.nn.Module, net: Optional[torch.nn.Module], caller: str,
+                   *, kw: str = "source") -> list:
   """The datasets a source module's ``forward`` annotates, once the module itself passes."""
   label = type(source).__name__
+  shape = _GENERATOR_OBJ_SHAPE if kw == "generator" else _SOURCE_OBJ_SHAPE
   if source is net:
+    if kw == "generator":
+      role = "generator= creates rows without a dataset and is baked into the model."
+      advice = (
+        f"Pass generator= a module of its own with '{_GENERATOR_OBJ_SHAPE}', "
+        f"or a '{_GENERATOR_SHAPE}' function."
+      )
+    else:
+      role = "source= only turns a dataset into columns and is baked into the model."
+      advice = (
+        f"Pass source= a module of its own, a '{_SOURCE_SHAPE}' function, "
+        f"or the Dataset class to get one for free."
+      )
     raise ValueError(
-      f"{caller} got the same {label} as net= and source=, and the two have different jobs: "
+      f"{caller} got the same {label} as net= and {kw}=, and the two have different jobs: "
       f"net= is trained and its parameters travel to the agents and back every round, while "
-      f"source= only turns a dataset into columns and is baked into the model. Pass source= a "
-      f"module of its own, a 'def source(data: MyDataset) -> Rows' function, or the Dataset "
-      f"class to get one for free."
+      f"{role} {advice}"
     )
   if isinstance(source, torch.jit.ScriptModule):
     raise TypeError(
-      f"{caller}(source=...) takes an unscripted ifed.Source and got a scripted or traced "
+      f"{caller}({kw}=...) takes an unscripted ifed.Source and got a scripted or traced "
       f"module. source()'s datasets are read off its forward annotations, which a ScriptModule "
       f"no longer carries, and a trace could never have run on a Dataset view in the first "
       f"place. Pass the module itself -- {caller} scripts it. Only net= takes a traced "
@@ -1031,7 +1067,7 @@ def _source_module(source: torch.nn.Module, net: Optional[torch.nn.Module], call
     )
   if not isinstance(source, Source):
     raise TypeError(
-      f"{caller}(source=...) takes a module that subclasses ifed.Source, and {label} "
+      f"{caller}({kw}=...) takes a module that subclasses ifed.Source, and {label} "
       f"subclasses nn.Module directly. ifed.Source is what marks a module as the transform "
       f"rather than the net: its forward is called as source(), its state is baked into the "
       f"compiled model, and its parameters never travel. Write 'class {label}(ifed.Source)'."
@@ -1040,28 +1076,30 @@ def _source_module(source: torch.nn.Module, net: Optional[torch.nn.Module], call
     raise ValueError(
       f"{label} subclasses ifed.Source and defines no forward, and forward is the method "
       f"{caller} calls as source() -- the name on the class is forward, not source. Write "
-      f"'def forward(self, data: MyDataset) -> Dict[str, torch.Tensor]' on it."
+      f"'{shape}' on it."
     )
-  _refuse_trainable_source(source, caller)
+  _refuse_trainable_source(source, caller, kw=kw)
   forward = type(source).forward
-  datasets = _source_datasets(forward, caller, skip_self=True)
+  datasets = _source_datasets(forward, caller, skip_self=True, kw=kw)
   returned = get_type_hints(forward).get("return")
   if get_origin(returned) is not dict or get_args(returned) != (str, torch.Tensor):
     raise ValueError(
       f"{label}.forward is what {caller} calls as source(), so it is annotated "
       f"'-> Dict[str, torch.Tensor]' -- one tensor per column, the ifed.Rows alias -- and this "
-      f"one is not. Write 'def forward(self, data: MyDataset) -> Dict[str, torch.Tensor]'."
+      f"one is not. Write '{shape}'."
     )
   return datasets
 
 
-def _refuse_trainable_source(source: torch.nn.Module, caller: str) -> None:
+def _refuse_trainable_source(source: torch.nn.Module, caller: str,
+                             *, kw: Optional[str] = None) -> None:
   """Checked again in the model's ``__init__``: the caller still holds the module by reference."""
   trainable = [n for n, p in source.named_parameters() if p.requires_grad]
   if not trainable:
     return
   name = trainable[0]
-  kw = "map" if caller == "build_collect" else "source"
+  if kw is None:
+    kw = "map" if caller == "build_collect" else "source"
   tail = (
     "so this one is baked into model.pt, shipped to every agent and then never trained and "
     "never aggregated. Drop it, or call requires_grad_(False) on it if it is a fixed table."
@@ -1071,8 +1109,9 @@ def _refuse_trainable_source(source: torch.nn.Module, caller: str) -> None:
   elif caller == "build_evaluate":
     why = "a measuring round takes no gradient and sends no parameters, " + tail
   else:
+    role = "generator= creates rows" if kw == "generator" else "source= transforms"
     why = (
-      f"source= transforms and net= trains, so only net's parameters are seeded, sent and "
+      f"{role} and net= trains, so only net's parameters are seeded, sent and "
       f"aggregated. The net.* dump filter drops this one, so round 2 fails with \"state "
       f"carries no parameter 'src.{name}'\". Move it into net=, or call "
       f"requires_grad_(False) on it if it is a fixed table."
@@ -1258,9 +1297,20 @@ def _require_positional_call(what: str, signature: inspect.Signature, arity: int
 def _wrong_arity(kw: str, shape: str, arities: Optional[Tuple[int, ...]], taken: int,
                  caller: str) -> ValueError:
   """The one arity complaint, so the floor and the ceiling read the same."""
+  hint = ""
+  if caller == "build_train" and kw == "source" and arities is None and taken == 0:
+    hint = (
+      " For dataset-free training, pass a zero-argument function or ifed.Source instance "
+      "as generator= to train on generated rows."
+    )
+  elif kw == "generator" and arities == (0,) and taken > 0:
+    hint = (
+      " Generator signatures must have no parameters, including optional ones. "
+      "Store settings on an ifed.Source instance instead."
+    )
   return ValueError(
     f"{caller}({kw}=...) is called as '{shape}' -- {_arity_phrase(arities)} parameters -- "
-    f"and the one it got takes {taken}."
+    f"and the one it got takes {taken}.{hint}"
   )
 
 
@@ -1322,11 +1372,42 @@ def _source_datasets(source, caller: str, *, skip_self: bool = False, kw: str = 
                      shape: Optional[str] = None) -> list:
   """The ``Dataset`` subclasses the source annotates, in order; ``forward`` has ``self`` first."""
   if shape is None:
-    shape = _SOURCE_OBJ_SHAPE if skip_self else _SOURCE_SHAPE
+    if kw == "generator":
+      shape = _GENERATOR_OBJ_SHAPE if skip_self else _GENERATOR_SHAPE
+    else:
+      shape = _SOURCE_OBJ_SHAPE if skip_self else _SOURCE_SHAPE
   signature = inspect.signature(source)
   if skip_self:
     signature = signature.replace(parameters=list(signature.parameters.values())[1:])
   params = list(signature.parameters)
+  if kw == "generator":
+    keyword_only = [
+      p.name for p in signature.parameters.values() if p.kind is p.KEYWORD_ONLY
+    ]
+    if keyword_only:
+      raise ValueError(
+        f"{caller}(generator=...) does not support keyword-only parameters {keyword_only}. "
+        f"Write '{shape}' with no parameters."
+      )
+    var_positional = next(
+      (p.name for p in signature.parameters.values() if p.kind is p.VAR_POSITIONAL), None,
+    )
+    if var_positional is not None:
+      raise ValueError(
+        f"{caller}(generator=...) does not support *{var_positional} positional arguments. "
+        f"Write '{shape}' with no parameters."
+      )
+    var_keyword = next(
+      (p.name for p in signature.parameters.values() if p.kind is p.VAR_KEYWORD), None,
+    )
+    if var_keyword is not None:
+      raise ValueError(
+        f"{caller}(generator=...) does not support **{var_keyword} keyword arguments. "
+        f"Write '{shape}' with no parameters."
+      )
+    if params:
+      raise _wrong_arity(kw, shape, (0,), len(params), caller)
+    return []
   if not params:
     raise _wrong_arity(kw, shape, None, 0, caller)
   _require_positional_call(f"{caller}({kw}=...)", signature, len(params), shape)
