@@ -73,6 +73,12 @@ assert sorted(bundle["phases"]) == sorted(ifed_server_abi.NAMES), sorted(bundle[
 for name, adapter in bundle["phases"].items():
   assert callable(adapter), name
   assert callable(adapter.callback), name
+prepare = bundle["phases"]["prepare"].callback
+agent, inter = prepare(prepare.__annotations__["server_state"](step=7))
+aggr = bundle["phases"]["aggregate"].callback([agent, agent])
+result = bundle["phases"]["finalize"].callback(aggr, inter)
+assert result.step == 21, result
+assert agent.metrics.scalars == {}, agent.metrics
 leaked = [m for m in sys.modules if m.split(".")[0] == "ifed"]
 assert not leaked, leaked
 print("OK")
@@ -96,6 +102,10 @@ def _dumped(tmp_path, monkeypatch, source=_PLAN):
 
 def test_bundle_loads_with_no_sdk_on_the_reader(tmp_path, monkeypatch):
   bundle = _dumped(tmp_path, monkeypatch)
+  _assert_reader(bundle, tmp_path)
+
+
+def _assert_reader(bundle, tmp_path):
   reader = tmp_path / "reader.py"
   reader.write_text(textwrap.dedent(_READER))
 
@@ -104,6 +114,189 @@ def test_bundle_loads_with_no_sdk_on_the_reader(tmp_path, monkeypatch):
   )
   assert done.returncode == 0, f"stdout:\n{done.stdout}\nstderr:\n{done.stderr}"
   assert "OK" in done.stdout
+
+
+def _module_import_plan(namespace="ifed", import_="import ifed"):
+  return (_PLAN.replace("from ifed import MetricsBundle, aggregate_metrics", import_)
+          .replace("MetricsBundle", f"{namespace}.MetricsBundle")
+          .replace("aggregate_metrics(", f"{namespace}.aggregate_metrics("))
+
+
+@pytest.mark.parametrize("namespace, import_", [
+  ("ifed", "import ifed"),
+  ("sdk", "import ifed as sdk"),
+  ("ifed.metrics", "import ifed.metrics"),
+  ("metrics", "from ifed import metrics"),
+])
+def test_module_attributes_execute_without_sdk(tmp_path, monkeypatch, namespace, import_):
+  _assert_reader(_dumped(tmp_path, monkeypatch, _module_import_plan(namespace, import_)), tmp_path)
+
+
+@pytest.mark.parametrize("expression", [
+  'getattr(ifed, "MetricsBundle")',
+  'getattr(ifed.metrics, "MetricsBundle")',
+  'getattr(ifed, "metrics").MetricsBundle',
+])
+def test_literal_getattr_executes_without_sdk(tmp_path, monkeypatch, expression):
+  source = _module_import_plan().replace("ifed.MetricsBundle(scalars=", expression + "(scalars=")
+  _assert_reader(_dumped(tmp_path, monkeypatch, source), tmp_path)
+
+
+def test_helper_adds_attributes_after_sdk_namespace_was_written(tmp_path, monkeypatch):
+  source = _module_import_plan().replace(
+    "def aggregate(agent_states: list[AgentState]) -> AggrState:",
+    "def pool(states):\n  return ifed.aggregate_metrics(states)\n\n\n"
+    "def aggregate(agent_states: list[AgentState]) -> AggrState:",
+  ).replace("pooled, _ = ifed.aggregate_metrics(", "pooled, _ = pool(")
+  _assert_reader(_dumped(tmp_path, monkeypatch, source), tmp_path)
+
+
+def test_sdk_module_in_a_closure_executes_without_sdk(tmp_path, monkeypatch):
+  source = _module_import_plan() + '''
+
+def wrap(callback):
+  sdk = ifed
+  def aggregate(agent_states):
+    sdk.aggregate_metrics([state.metrics for state in agent_states])
+    return callback(agent_states)
+  return aggregate
+
+aggregate = wrap(aggregate)
+'''
+  _assert_reader(_dumped(tmp_path, monkeypatch, source), tmp_path)
+
+
+def test_sdk_attributes_in_nested_code_execute_without_sdk(tmp_path, monkeypatch):
+  source = _module_import_plan().replace(
+    "pooled, _ = ifed.aggregate_metrics([s.metrics for s in agent_states])",
+    "pool = lambda states: ifed.aggregate_metrics([s.metrics for s in states])\n"
+    "  pooled, _ = pool(agent_states)",
+  )
+  _assert_reader(_dumped(tmp_path, monkeypatch, source), tmp_path)
+
+
+def test_module_bundle_excludes_unrelated_sdk_state_and_secrets(tmp_path, monkeypatch):
+  import threading
+  import ifed
+  from ifed.remote import _auth
+
+  secret = "test-unused-sdk-and-client-secret"
+  monkeypatch.setattr(ifed, "unused_secret", secret, raising=False)
+  monkeypatch.setattr(ifed, "unused_lock", threading.Lock(), raising=False)
+  monkeypatch.setattr(_auth, "CLIENT_SECRET", secret, raising=False)
+  bundle = _dumped(tmp_path, monkeypatch, _module_import_plan())
+  assert secret.encode() not in bundle.read_bytes()
+  _assert_reader(bundle, tmp_path)
+
+
+@pytest.mark.parametrize("native_module", ["classes", "ops"])
+def test_torch_module_subclasses_are_imported_by_reference(tmp_path, monkeypatch, native_module):
+  source = _PLAN.replace(
+    "def prepare(server_state: ServerState):",
+    f"def prepare(server_state: ServerState):\n  assert torch.{native_module} is not None",
+  )
+  _assert_reader(_dumped(tmp_path, monkeypatch, source), tmp_path)
+
+
+def test_explicit_tokenizer_reference_bundles_without_native_handles(tmp_path, monkeypatch):
+  source = _module_import_plan().replace(
+    "def prepare(server_state: ServerState):",
+    "def prepare(server_state: ServerState):\n  assert ifed.Tokenizer.__name__ == 'Tokenizer'",
+  )
+  _assert_reader(_dumped(tmp_path, monkeypatch, source), tmp_path)
+
+
+@pytest.mark.parametrize("expression", [
+  'getattr(ifed, attribute_name)',
+  'vars(ifed)',
+  'ifed.__dict__["MetricsBundle"]',
+  '(lambda module: module.MetricsBundle)(ifed)',
+  '(lambda module, name: module.MetricsBundle)(getattr(ifed, "metrics"), "unused")',
+])
+def test_dynamic_sdk_access_reports_callback_and_module(tmp_path, monkeypatch, expression):
+  source = "attribute_name = 'MetricsBundle'\n" + _module_import_plan().replace(
+    "ifed.MetricsBundle(scalars=", expression + "(scalars=",
+  )
+  with pytest.raises(ValueError) as caught:
+    _dumped(tmp_path, monkeypatch, source)
+  message = str(caught.value)
+  assert "prepare callback 'plan_selfcontained.prepare'" in message
+  assert "plan_selfcontained.py:" in message
+  assert "ifed" in message
+  assert "from ifed import" in message or "Import the required names explicitly" in message
+  assert not (tmp_path / "callbacks.pkl").exists()
+
+
+def test_unpicklable_sdk_attribute_reports_the_captured_module(tmp_path, monkeypatch):
+  import threading
+  import ifed
+
+  monkeypatch.setattr(ifed, "bad_lock", threading.Lock(), raising=False)
+  source = _module_import_plan().replace(
+    "def prepare(server_state: ServerState):",
+    "def prepare(server_state: ServerState):\n  ifed.bad_lock.locked()",
+  )
+  with pytest.raises(ValueError) as caught:
+    _dumped(tmp_path, monkeypatch, source)
+  assert "prepare callback 'plan_selfcontained.prepare'" in str(caught.value)
+  assert "captured modules: ifed" in str(caught.value)
+  assert "cannot pickle" in str(caught.value)
+  assert isinstance(caught.value.__cause__, TypeError)
+
+
+@pytest.mark.parametrize("phase, signature", [
+  ("prepare", "def prepare(server_state: ServerState):"),
+  ("aggregate", "def aggregate(agent_states: list[AgentState]) -> AggrState:"),
+  ("finalize", "def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:"),
+])
+def test_unpicklable_dependency_names_phase_callback_and_module(tmp_path, monkeypatch, phase, signature):
+  import cloudpickle
+
+  (tmp_path / "broken_support.py").write_text("from threading import Lock\nlock = Lock()\n")
+  source = "import broken_support\n" + _PLAN.replace(signature, signature + "\n  broken_support.lock.locked()")
+  # A failed compile must neither truncate an existing bundle nor alter registrations.
+  bundle = tmp_path / "callbacks.pkl"
+  bundle.write_bytes(b"previous bundle")
+  registered = cloudpickle.list_registry_pickle_by_value()
+  try:
+    with pytest.raises(ValueError) as caught:
+      _dumped(tmp_path, monkeypatch, source)
+    message = str(caught.value)
+    assert f"{phase} callback 'plan_selfcontained.{phase}'" in message
+    assert "plan_selfcontained.py:" in message
+    assert "broken_support" in message
+    assert "cannot pickle" in message
+    assert isinstance(caught.value.__cause__, TypeError)
+    assert bundle.read_bytes() == b"previous bundle"
+    assert cloudpickle.list_registry_pickle_by_value() == registered
+  finally:
+    sys.modules.pop("broken_support", None)
+
+
+def test_success_preserves_existing_pickle_registrations(tmp_path, monkeypatch):
+  import cloudpickle
+  import ifed.metrics
+
+  previous = cloudpickle.list_registry_pickle_by_value()
+  cloudpickle.register_pickle_by_value(ifed.metrics)
+  try:
+    registered = cloudpickle.list_registry_pickle_by_value()
+    _dumped(tmp_path, monkeypatch, _module_import_plan())
+    assert cloudpickle.list_registry_pickle_by_value() == registered
+  finally:
+    if "ifed.metrics" not in previous:
+      cloudpickle.unregister_pickle_by_value(ifed.metrics)
+
+
+def test_module_attributes_cannot_bypass_client_only_rejection(tmp_path, monkeypatch):
+  from ifed.remote import _auth
+
+  source = _module_import_plan().replace(
+    "def prepare(server_state: ServerState):",
+    "def prepare(server_state: ServerState):\n  ifed.remote._auth._refresh({})",
+  )
+  with pytest.raises(ValueError, match="Cannot bundle client-only module 'ifed.remote'"):
+    _dumped(tmp_path, monkeypatch, source)
 
 
 def test_bundle_bytes_carry_no_oauth_client_secret(tmp_path, monkeypatch):

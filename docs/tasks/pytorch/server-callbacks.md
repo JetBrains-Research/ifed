@@ -51,6 +51,8 @@ Custom aggregation must decide how to handle unusable contributions. Reusing a l
 
 Callbacks run as Python on the executor; TorchScript restrictions apply to agent methods, not these callbacks. Keep imports at module scope, and avoid dependencies on local files, open connections or runtime packages available only on your laptop. See [dependencies](dependencies.md).
 
+Both `from ifed import MetricsBundle` and `import ifed` followed by `ifed.MetricsBundle` are supported. Packaging includes only the SDK attributes used by callbacks and their helpers. Import aliases such as `import ifed as sdk`, nested SDK modules, and `getattr(ifed, "MetricsBundle")` with a literal name work too. For computed attribute names, module introspection, or passing SDK modules to other functions, import the required names explicitly at module scope instead.
+
 Keep `init` reproducible and free of external actions: it supplies the initial state of a new plan. Attaching to a task uses its saved state instead of rerunning initialization.
 
 ## Tracing during simulation

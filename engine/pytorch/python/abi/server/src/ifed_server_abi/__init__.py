@@ -182,8 +182,23 @@ def save(phases: dict, path) -> None:
   import types
 
   import cloudpickle
+  from cloudpickle.cloudpickle import dynamic_subimport, subimport
+
+  from ._bundling import SdkAttributes, callback_context, sdk_module
 
   class PlanPickler(cloudpickle.Pickler):
+    def __init__(self, buffer, attributes, modules):
+      super().__init__(buffer, protocol=4)
+      self.attributes = attributes
+      self.modules = modules
+
+    def _dynamic_function_reduce(self, function):
+      # cloudpickle is pinned by this ABI. Keep its function/closure handling,
+      # but discover exactly which SDK module attributes that code needs.
+      reduction = super()._dynamic_function_reduce(function)
+      self.attributes.inspect_function(function, reduction[2][1])
+      return reduction
+
     def reducer_override(self, obj):
       name = (obj.__name__ if isinstance(obj, types.ModuleType)
               else getattr(obj, "__module__", type(obj).__module__))
@@ -192,27 +207,64 @@ def save(phases: dict, path) -> None:
           f"Cannot bundle client-only module '{name}'. "
           "Remove remote client objects from server callbacks and their dependencies."
         )
+      if isinstance(obj, types.ModuleType):
+        if name.split(".")[0] in BY_REFERENCE and sys.modules.get(name) is obj:
+          # torch.classes/torch.ops are ModuleType subclasses; cloudpickle's
+          # exact-type dispatch otherwise tries to pickle their native handles.
+          return subimport, (name,)
+        if name.split(".")[0] not in sys.stdlib_module_names:
+          self.modules.add(name)
+        if sdk_module(obj):
+          if obj not in self.attributes.names:
+            raise ValueError(
+              f"SDK module '{name}' is captured outside a direct module attribute access. "
+              "Import the required names at module scope with 'from ifed import ...'."
+            )
+          return dynamic_subimport, (name, self.attributes.state(obj))
       return super().reducer_override(obj)
+
+  def serialize(value, modules):
+    attributes = SdkAttributes(_client_only)
+    while True:
+      version = attributes.version
+      buffer = io.BytesIO()
+      PlanPickler(buffer, attributes, modules).dump(value)
+      # A later helper can add attributes to a namespace already written by this
+      # pass. Repeat until every module was written with its complete namespace.
+      if version == attributes.version:
+        return buffer.getvalue()
 
   check_phases(phases, f"refusing to write '{path}'")
   embedded = _embedded_modules()
-  for module in embedded:
-    cloudpickle.register_pickle_by_value(module)
+  registered = cloudpickle.list_registry_pickle_by_value()
+  added = []
   try:
+    for module in embedded:
+      if module.__name__ not in registered:
+        cloudpickle.register_pickle_by_value(module)
+        added.append(module)
     # Skipping registration alone is insufficient: cloudpickle also embeds children
     # of a registered parent such as ifed. Check every object the graph reaches.
-    buffer = io.BytesIO()
-    PlanPickler(buffer, protocol=4).dump(
-      {
+    try:
+      payload = serialize({
         "abi": abi_tag(),
         "python": python_tag(),
         "torch": torch_tag(),
         "phases": dict(phases),
-      },
-    )
-    payload = buffer.getvalue()
+      }, set())
+    except Exception as error:
+      # Only on failure, isolate the offending phase without calling callbacks.
+      # The successful path keeps one shared object graph across all phases.
+      for phase, adapter in phases.items():
+        modules = set()
+        try:
+          serialize(adapter, modules)
+        except Exception as phase_error:
+          captured = f"; captured modules: {', '.join(sorted(modules))}" if modules else ""
+          raise ValueError(f"{callback_context(phase, adapter)}{captured}: {phase_error}") from phase_error
+      raise ValueError(f"Cannot serialize server callbacks for '{path}': {error}") from error
   finally:
-    for module in embedded:
+    for module in added:
       cloudpickle.unregister_pickle_by_value(module)
   parent = os.path.dirname(os.path.abspath(path))
   if parent:
