@@ -4,6 +4,7 @@ import subprocess
 import sys
 import textwrap
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -52,6 +53,37 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
   return ServerState(step=aggr_state.step + inter_state.step)
 '''
 
+# Referencing the package makes cloudpickle traverse its module attributes, including
+# ifed.remote after remote submission has loaded it.
+_MODULE_PLAN = ("import ifed\n" + _PLAN).replace(
+  "metrics=MetricsBundle(", "metrics=ifed.MetricsBundle("
+).replace("pooled, _ = aggregate_metrics(", "pooled, _ = ifed.aggregate_metrics(")
+
+
+@pytest.fixture
+def module_sdk(monkeypatch):
+  import ifed
+  import ifed.remote
+
+  # A small module tree isolates package traversal from unrelated SDK caches,
+  # native objects and HTTP clients, while retaining the real server helpers.
+  package = ModuleType("ifed")
+  package.__file__ = ifed.__file__
+  package.__path__ = ifed.__path__
+  package.MetricsBundle = ifed.MetricsBundle
+  package.aggregate_metrics = ifed.aggregate_metrics
+  remote = ModuleType("ifed.remote")
+  remote.__file__ = ifed.remote.__file__
+  remote.__path__ = ifed.remote.__path__
+  auth = ModuleType("ifed.remote._auth")
+  auth.__file__ = ifed.remote._auth.__file__
+  remote._auth = auth
+  package.remote = remote
+  for module in (package, remote, auth):
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+  return package
+
+
 # Blocks the SDK the way an executor venv does: ifed_server_abi and torch present, ifed absent.
 _READER = '''
 import sys
@@ -94,8 +126,7 @@ def _dumped(tmp_path, monkeypatch, source=_PLAN):
   return bundle
 
 
-def test_bundle_loads_with_no_sdk_on_the_reader(tmp_path, monkeypatch):
-  bundle = _dumped(tmp_path, monkeypatch)
+def _assert_loads_without_sdk(tmp_path, bundle):
   reader = tmp_path / "reader.py"
   reader.write_text(textwrap.dedent(_READER))
 
@@ -106,13 +137,25 @@ def test_bundle_loads_with_no_sdk_on_the_reader(tmp_path, monkeypatch):
   assert "OK" in done.stdout
 
 
-def test_bundle_bytes_carry_no_oauth_client_secret(tmp_path, monkeypatch):
+def test_bundle_loads_with_no_sdk_on_the_reader(tmp_path, monkeypatch):
+  _assert_loads_without_sdk(tmp_path, _dumped(tmp_path, monkeypatch))
+
+
+def test_package_module_bundle_loads_without_sdk_after_remote_import(tmp_path, monkeypatch, module_sdk):
+  bundle = _dumped(tmp_path, monkeypatch, _MODULE_PLAN)
+  _assert_loads_without_sdk(tmp_path, bundle)
+  verify(str(bundle))
+  # Filtering the serialized state must not mutate the importing client's package.
+  assert module_sdk.remote is sys.modules["ifed.remote"]
+
+
+def test_bundle_bytes_carry_no_oauth_client_secret(tmp_path, monkeypatch, module_sdk):
   from ifed.remote import _auth
 
   # The current client reads credentials from disk; simulate a sensitive module global.
   secret = "test-client-secret-must-stay-local"
   monkeypatch.setattr(_auth, "CLIENT_SECRET", secret, raising=False)
-  bundle = _dumped(tmp_path, monkeypatch)
+  bundle = _dumped(tmp_path, monkeypatch, _MODULE_PLAN)
   assert b"GOCSPX" not in bundle.read_bytes()
   assert secret.encode() not in bundle.read_bytes()
 

@@ -192,6 +192,18 @@ def save(phases: dict, path) -> None:
           f"Cannot bundle client-only module '{name}'. "
           "Remove remote client objects from server callbacks and their dependencies."
         )
+      if type(obj) is types.ModuleType:
+        restore, args = self.dispatch_table[types.ModuleType](obj)
+        if len(args) == 2:
+          module_name, state = args
+          # A package carries imported submodules as attributes. Remote submission
+          # loads ifed.remote before compilation, even when callbacks only use ifed.X.
+          state = {
+            key: value for key, value in state.items()
+            if not (isinstance(value, types.ModuleType) and _client_only(value.__name__))
+          }
+          args = (module_name, state)
+        return restore, args
       return super().reducer_override(obj)
 
   check_phases(phases, f"refusing to write '{path}'")
