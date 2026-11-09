@@ -134,6 +134,33 @@ def test_package_module_reference_reports_direct_import_remedy(tmp_path, monkeyp
   verify(str(bundle))
 
 
+@pytest.mark.parametrize("module_name", ["ifed.task", "ifed._progress", "ifed.cli"])
+def test_stateful_sdk_module_capture_reports_direct_import_remedy(tmp_path, module_name):
+  import cloudpickle
+  import importlib
+
+  module = importlib.import_module(module_name)
+
+  def callback(*args):
+    return module
+
+  path = tmp_path / "callbacks.pkl"
+  registered = cloudpickle.list_registry_pickle_by_value()
+  with pytest.raises(ValueError, match="Cannot bundle stateful SDK module.*from ifed\\."):
+    ifed_server_abi.save({name: callback for name in ifed_server_abi.NAMES}, path)
+  assert not path.exists()
+  assert cloudpickle.list_registry_pickle_by_value() == registered
+
+
+def test_helper_sdk_module_bundle_loads_and_runs_without_sdk(tmp_path, monkeypatch):
+  source = ("from ifed import metrics as M\n" + _PLAN).replace(
+    "metrics=MetricsBundle(", "metrics=M.MetricsBundle("
+  ).replace("pooled, _ = aggregate_metrics(", "pooled, _ = M.aggregate_metrics(")
+  bundle = _dumped(tmp_path, monkeypatch, source)
+  _assert_loads_without_sdk(tmp_path, bundle)
+  verify(str(bundle))
+
+
 def test_bundle_bytes_carry_no_oauth_client_secret(tmp_path, monkeypatch):
   from ifed.remote import _auth
 

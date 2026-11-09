@@ -178,6 +178,7 @@ def save(phases: dict, path) -> None:
   Writing lives here so the envelope and the version marker come from the same place
   that validates them on read.
   """
+  import _thread
   import io
   import types
 
@@ -199,6 +200,16 @@ def save(phases: dict, path) -> None:
           "Capturing the whole package also captures client-only code and "
           "nonserializable runtime state."
         )
+      if isinstance(obj, types.ModuleType) and name.startswith("ifed."):
+        # Inspect the module before cloudpickle traverses its state. This also
+        # catches stateful SDK dependencies of otherwise lightweight modules.
+        if any(isinstance(value, (_thread.LockType, _thread.RLock))
+               for value in vars(obj).copy().values()):
+          raise ValueError(
+            f"Cannot bundle stateful SDK module '{name}': it contains runtime locks. "
+            f"At module scope, use 'from {name} import X' and reference X directly "
+            "in server callbacks."
+          )
       return super().reducer_override(obj)
 
   check_phases(phases, f"refusing to write '{path}'")

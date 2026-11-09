@@ -25,6 +25,8 @@ Direct call-time SDK imports in callbacks are rejected. A [dry run](../../engine
 
 The serializer also rejects captured `ifed.remote` objects and references to the root `ifed` package module. Serializing the whole package would traverse imported client submodules and runtime objects such as locks; callbacks must instead use SDK helpers imported directly at module scope (`from ifed import X`). This check runs while writing the bundle, including when verification is disabled.
 
+Captured SDK submodules are checked for runtime locks before their state is serialized. Modules such as `ifed.task` and `ifed._progress` raise an error naming the offending module and recommending direct helper imports; serializable helper modules such as `ifed.metrics` remain supported. The same check applies when a captured module reaches a stateful SDK dependency.
+
 [`_wire.py`](../../engine/pytorch/python/sdk/src/ifed/_wire.py) and the codec define typed state conversion. The server uses [PytorchServerEngine](../../engine/pytorch/server/src/main/kotlin/PytorchServerEngine.kt) and [PytorchServerBridge](../../engine/pytorch/server/src/main/kotlin/PytorchServerBridge.kt) to invoke prepare, aggregate and finalize through embedded CPython. Initialization for the Python submission path is evaluated locally and uploaded as initial state.
 
 Agent input/output state is distinct from server-only intermediate state. See the [callback state flow](../tasks/pytorch/server-callbacks.md#state-flow) for the author contract. Built-in aggregation validates agent contributions against the declared [schema](../../engine/pytorch/python/sdk/src/ifed/agent_schema.py), and skips invalid contributions according to the strategy's budget.
