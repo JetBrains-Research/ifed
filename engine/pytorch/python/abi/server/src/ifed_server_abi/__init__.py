@@ -172,8 +172,8 @@ def save(phases: dict, path) -> None:
   """Write a plan bundle.
 
   Everything outside BY_REFERENCE travels inside the bundle, except client-only
-  code, which is rejected: the writer's own installation cannot answer what is
-  installed on the reading side.
+  code and references to the whole SDK package, which are rejected: the writer's
+  own installation cannot answer what is installed on the reading side.
 
   Writing lives here so the envelope and the version marker come from the same place
   that validates them on read.
@@ -192,18 +192,13 @@ def save(phases: dict, path) -> None:
           f"Cannot bundle client-only module '{name}'. "
           "Remove remote client objects from server callbacks and their dependencies."
         )
-      if type(obj) is types.ModuleType:
-        restore, args = self.dispatch_table[types.ModuleType](obj)
-        if len(args) == 2:
-          module_name, state = args
-          # A package carries imported submodules as attributes. Remote submission
-          # loads ifed.remote before compilation, even when callbacks only use ifed.X.
-          state = {
-            key: value for key, value in state.items()
-            if not (isinstance(value, types.ModuleType) and _client_only(value.__name__))
-          }
-          args = (module_name, state)
-        return restore, args
+      if isinstance(obj, types.ModuleType) and name == "ifed":
+        raise ValueError(
+          "Cannot bundle the 'ifed' package module. At module scope, use "
+          "'from ifed import X' and reference X directly in server callbacks. "
+          "Capturing the whole package also captures client-only code and "
+          "nonserializable runtime state."
+        )
       return super().reducer_override(obj)
 
   check_phases(phases, f"refusing to write '{path}'")

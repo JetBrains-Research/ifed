@@ -23,6 +23,8 @@ The output directory contains `agent/model.pt`, `agent/config.json`, `server/cal
 
 Direct call-time SDK imports in callbacks are rejected. A [dry run](../../engine/pytorch/python/sdk/src/ifed/_dryrun.py) exercises the bundle on synthetic state in a subprocess without the SDK import path. It has a 30-second timeout and covers only paths reached by that state. `Compiler(verify=False)` skips this additional exercise, not the runtime requirements.
 
+The serializer also rejects captured `ifed.remote` objects and references to the root `ifed` package module. Serializing the whole package would traverse imported client submodules and runtime objects such as locks; callbacks must instead use SDK helpers imported directly at module scope (`from ifed import X`). This check runs while writing the bundle, including when verification is disabled.
+
 [`_wire.py`](../../engine/pytorch/python/sdk/src/ifed/_wire.py) and the codec define typed state conversion. The server uses [PytorchServerEngine](../../engine/pytorch/server/src/main/kotlin/PytorchServerEngine.kt) and [PytorchServerBridge](../../engine/pytorch/server/src/main/kotlin/PytorchServerBridge.kt) to invoke prepare, aggregate and finalize through embedded CPython. Initialization for the Python submission path is evaluated locally and uploaded as initial state.
 
 Agent input/output state is distinct from server-only intermediate state. See the [callback state flow](../tasks/pytorch/server-callbacks.md#state-flow) for the author contract. Built-in aggregation validates agent contributions against the declared [schema](../../engine/pytorch/python/sdk/src/ifed/agent_schema.py), and skips invalid contributions according to the strategy's budget.

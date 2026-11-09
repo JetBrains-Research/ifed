@@ -51,6 +51,8 @@ Custom aggregation must decide how to handle unusable contributions. Reusing a l
 
 Callbacks run as Python on the executor; TorchScript restrictions apply to agent methods, not these callbacks. Keep imports at module scope, and avoid dependencies on local files, open connections or runtime packages available only on your laptop. See [dependencies](dependencies.md).
 
+Import SDK helpers directly at module scope, for example `from ifed import aggregate_metrics`, and call `aggregate_metrics(...)` inside the callback. Capturing the whole package through `ifed.aggregate_metrics(...)` is rejected because it also captures client code and runtime state. Remote client objects from `ifed.remote` cannot be bundled either.
+
 Keep `init` reproducible and free of external actions: it supplies the initial state of a new plan. Attaching to a task uses its saved state instead of rerunning initialization.
 
 ## Tracing during simulation
