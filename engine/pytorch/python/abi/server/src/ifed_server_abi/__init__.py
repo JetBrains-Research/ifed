@@ -172,12 +172,13 @@ def save(phases: dict, path) -> None:
   """Write a plan bundle.
 
   Everything outside BY_REFERENCE travels inside the bundle, except client-only
-  code, which is rejected: the writer's own installation cannot answer what is
-  installed on the reading side.
+  code and references to the whole SDK package, which are rejected: the writer's
+  own installation cannot answer what is installed on the reading side.
 
   Writing lives here so the envelope and the version marker come from the same place
   that validates them on read.
   """
+  import _thread
   import io
   import types
 
@@ -192,6 +193,23 @@ def save(phases: dict, path) -> None:
           f"Cannot bundle client-only module '{name}'. "
           "Remove remote client objects from server callbacks and their dependencies."
         )
+      if isinstance(obj, types.ModuleType) and name == "ifed":
+        raise ValueError(
+          "Cannot bundle the 'ifed' package module. At module scope, use "
+          "'from ifed import X' and reference X directly in server callbacks. "
+          "Capturing the whole package also captures client-only code and "
+          "nonserializable runtime state."
+        )
+      if isinstance(obj, types.ModuleType) and name.startswith("ifed."):
+        # Inspect the module before cloudpickle traverses its state. This also
+        # catches stateful SDK dependencies of otherwise lightweight modules.
+        if any(isinstance(value, (_thread.LockType, _thread.RLock))
+               for value in vars(obj).copy().values()):
+          raise ValueError(
+            f"Cannot bundle stateful SDK module '{name}': it contains runtime locks. "
+            f"At module scope, use 'from {name} import X' and reference X directly "
+            "in server callbacks."
+          )
       return super().reducer_override(obj)
 
   check_phases(phases, f"refusing to write '{path}'")
