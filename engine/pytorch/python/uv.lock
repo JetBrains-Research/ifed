@@ -243,7 +243,7 @@ requires-dist = [
 
 [[package]]
 name = "ifed-server-abi"
-version = "2.0.3"
+version = "2.0.4"
 source = { editable = "abi/server" }
 dependencies = [
     { name = "cloudpickle" },

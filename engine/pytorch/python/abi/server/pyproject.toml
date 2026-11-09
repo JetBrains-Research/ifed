@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "ifed-server-abi"
 # versioned independently of the shared VERSION: the point of the ABI is that it moves rarely
-version = "2.0.3"
+version = "2.0.4"
 description = "IFED runtime ABI: the contract the executor loads a compiled server plan through"
 readme = "README.md"
 license = "Apache-2.0"
