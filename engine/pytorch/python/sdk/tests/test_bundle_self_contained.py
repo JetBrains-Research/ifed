@@ -151,13 +151,20 @@ def test_helper_adds_attributes_after_sdk_namespace_was_written(tmp_path, monkey
   _assert_reader(_dumped(tmp_path, monkeypatch, source), tmp_path)
 
 
-def test_sdk_module_in_a_closure_executes_without_sdk(tmp_path, monkeypatch):
-  source = _module_import_plan() + '''
+@pytest.mark.parametrize("sdk_access", [
+  pytest.param("sdk.aggregate_metrics([state.metrics for state in agent_states])", id="function"),
+  pytest.param(
+    "class Probe:\n  name = sdk.Tokenizer.__name__\nassert Probe.name == 'Tokenizer'",
+    id="class",
+  ),
+])
+def test_sdk_module_in_a_closure_executes_without_sdk(tmp_path, monkeypatch, sdk_access):
+  source = _module_import_plan() + f'''
 
 def wrap(callback):
   sdk = ifed
   def aggregate(agent_states):
-    sdk.aggregate_metrics([state.metrics for state in agent_states])
+{textwrap.indent(sdk_access, "    ")}
     return callback(agent_states)
   return aggregate
 

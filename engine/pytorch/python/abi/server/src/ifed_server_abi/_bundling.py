@@ -70,7 +70,7 @@ class SdkAttributes:
     for index, instruction in enumerate(instructions):
       if instruction.opname in ("LOAD_GLOBAL", "LOAD_NAME"):
         value = globals_.get(instruction.argval)
-      elif instruction.opname in ("LOAD_DEREF", "LOAD_CLASSDEREF"):
+      elif instruction.opname in ("LOAD_DEREF", "LOAD_CLASSDEREF", "LOAD_FROM_DICT_OR_DEREF"):
         value = closure.get(instruction.argval)
       else:
         continue
