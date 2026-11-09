@@ -80,6 +80,14 @@ assert sorted(bundle["phases"]) == sorted(ifed_server_abi.NAMES), sorted(bundle[
 for name, adapter in bundle["phases"].items():
   assert callable(adapter), name
   assert callable(adapter.callback), name
+# Exercise the callbacks here too: unpickling a by-value SDK module in the writer
+# process can restore its classes onto live SDK classes through cloudpickle's tracker.
+prepare = bundle["phases"]["prepare"].callback
+server_state = prepare.__annotations__["server_state"](step=2)
+agent_state, inter_state = prepare(server_state)
+aggr_state = bundle["phases"]["aggregate"].callback([agent_state, agent_state])
+result = bundle["phases"]["finalize"].callback(aggr_state, inter_state)
+assert result.step == 6, result
 leaked = [m for m in sys.modules if m.split(".")[0] == "ifed"]
 assert not leaked, leaked
 print("OK")
@@ -153,12 +161,15 @@ def test_stateful_sdk_module_capture_reports_direct_import_remedy(tmp_path, modu
 
 
 def test_helper_sdk_module_bundle_loads_and_runs_without_sdk(tmp_path, monkeypatch):
+  from ifed.metrics import Metrics
+
+  original_globals = Metrics.track_avg.__globals__
   source = ("from ifed import metrics as M\n" + _PLAN).replace(
     "metrics=MetricsBundle(", "metrics=M.MetricsBundle("
   ).replace("pooled, _ = aggregate_metrics(", "pooled, _ = M.aggregate_metrics(")
   bundle = _dumped(tmp_path, monkeypatch, source)
   _assert_loads_without_sdk(tmp_path, bundle)
-  verify(str(bundle))
+  assert Metrics.track_avg.__globals__ is original_globals
 
 
 def test_bundle_bytes_carry_no_oauth_client_secret(tmp_path, monkeypatch):
