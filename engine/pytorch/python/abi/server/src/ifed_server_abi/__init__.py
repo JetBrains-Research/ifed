@@ -182,9 +182,9 @@ def save(phases: dict, path) -> None:
   import types
 
   import cloudpickle
-  from cloudpickle.cloudpickle import dynamic_subimport, subimport
+  from cloudpickle.cloudpickle import _should_pickle_by_reference, dynamic_subimport, subimport
 
-  from ._bundling import SdkAttributes, callback_context, sdk_module
+  from ._bundling import SdkAttributes, _Namespace, callback_context, sdk_module
 
   class PlanPickler(cloudpickle.Pickler):
     def __init__(self, buffer, attributes, modules):
@@ -200,6 +200,9 @@ def save(phases: dict, path) -> None:
       return reduction
 
     def reducer_override(self, obj):
+      if isinstance(obj, _Namespace):
+        self.modules.add(obj.module.__name__)
+        return dynamic_subimport, (obj.module.__name__, self.attributes.state(obj.module))
       name = (obj.__name__ if isinstance(obj, types.ModuleType)
               else getattr(obj, "__module__", type(obj).__module__))
       if isinstance(name, str) and _client_only(name):
@@ -215,12 +218,22 @@ def save(phases: dict, path) -> None:
         if name.split(".")[0] not in sys.stdlib_module_names:
           self.modules.add(name)
         if sdk_module(obj):
-          if obj not in self.attributes.names:
+          raise ValueError(
+            f"SDK module '{name}' is captured outside a direct module attribute access. "
+            "Import the required names at module scope with 'from ifed import ...'."
+          )
+        if not _should_pickle_by_reference(obj):
+          for value in vars(obj).values():
+            if not sdk_module(value) or _client_only(value.__name__):
+              continue
+            # A user module is copied as a whole; its SDK bindings have not
+            # been inspected as function globals. Name that containing module
+            # and suggest an import that lets us inspect the helper function.
             raise ValueError(
-              f"SDK module '{name}' is captured outside a direct module attribute access. "
-              "Import the required names at module scope with 'from ifed import ...'."
+              f"Cannot bundle helper module '{name}': its module globals capture "
+              f"SDK module '{value.__name__}'. Import the required helpers by name "
+              f"at module scope with 'from {name} import ...'."
             )
-          return dynamic_subimport, (name, self.attributes.state(obj))
       return super().reducer_override(obj)
 
   def serialize(value, modules):

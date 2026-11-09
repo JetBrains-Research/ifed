@@ -227,6 +227,99 @@ def test_dynamic_sdk_access_reports_callback_and_module(tmp_path, monkeypatch, e
   assert not (tmp_path / "callbacks.pkl").exists()
 
 
+@pytest.mark.parametrize("capture, setup, expression", [
+  ("default", "def make(sdk=ifed):\n  return sdk.Tokenizer", "make()"),
+  ("keyword_default", "def make(*, sdk=ifed):\n  return sdk.Tokenizer", "make()"),
+  ("class", "class Holder:\n  sdk = ifed", "Holder.sdk.Tokenizer"),
+  ("instance", "class Holder:\n  pass\nholder = Holder()\nholder.sdk = ifed", "holder.sdk.Tokenizer"),
+  ("dict", "SDK = {'module': ifed}", "SDK['module'].Tokenizer"),
+  ("list", "SDK = [ifed]", "SDK[0].Tokenizer"),
+  ("function_attribute", "def make():\n  pass\nmake.sdk = ifed", "make.sdk.Tokenizer"),
+])
+@pytest.mark.parametrize("static_reference", [False, True])
+def test_uninspected_sdk_captures_are_rejected_even_when_namespace_is_known(
+  tmp_path, monkeypatch, capture, setup, expression, static_reference,
+):
+  import cloudpickle
+
+  # Put the unsupported capture in aggregate: with a static prepare reference,
+  # the SDK namespace has already been pickled before this capture is reached.
+  source = (_module_import_plan() if static_reference else "import ifed\n" + _PLAN)
+  source = source.replace(
+    "def aggregate(agent_states: list[AgentState]) -> AggrState:",
+    setup + "\n\ndef aggregate(agent_states: list[AgentState]) -> AggrState:\n  " + expression,
+  )
+  bundle = tmp_path / "callbacks.pkl"
+  bundle.write_bytes(b"previous bundle")
+  registered = cloudpickle.list_registry_pickle_by_value()
+  with pytest.raises(ValueError) as caught:
+    _dumped(tmp_path, monkeypatch, source)
+  assert "aggregate callback 'plan_selfcontained.aggregate'" in str(caught.value)
+  assert "SDK module 'ifed' is captured outside" in str(caught.value)
+  assert "from ifed import" in str(caught.value)
+  assert bundle.read_bytes() == b"previous bundle"
+  assert cloudpickle.list_registry_pickle_by_value() == registered
+
+
+@pytest.mark.parametrize("default", [", sdk=ifed", ", *, sdk=ifed"])
+def test_callback_sdk_defaults_are_rejected_after_another_callback_used_sdk(tmp_path, monkeypatch, default):
+  source = _module_import_plan().replace(
+    "agent_states: list[AgentState])", f"agent_states: list[AgentState]{default})",
+  ).replace("ifed.aggregate_metrics(", "sdk.aggregate_metrics(")
+  with pytest.raises(ValueError) as caught:
+    _dumped(tmp_path, monkeypatch, source)
+  assert "aggregate callback 'plan_selfcontained.aggregate'" in str(caught.value)
+  assert "SDK module 'ifed' is captured outside" in str(caught.value)
+  assert not (tmp_path / "callbacks.pkl").exists()
+
+
+@pytest.mark.parametrize("expression", [
+  "ifed.MetricsBundle",
+  'getattr(ifed, "MetricsBundle")',
+  'getattr(ifed, "metrics").MetricsBundle',
+])
+def test_extended_arguments_do_not_break_static_sdk_access(tmp_path, monkeypatch, expression):
+  import dis
+  import types
+
+  # Exercise extended name and constant indices on every supported CPython.
+  # The branch never runs, so the reader still executes all callback phases.
+  padding = "\n".join(f"    server_state.attribute_{i} = 'value_{i}'" for i in range(300))
+  source = _module_import_plan().replace(
+    "def prepare(server_state: ServerState):",
+    "def prepare(server_state: ServerState):\n  if server_state.step < 0:\n" + padding,
+  ).replace("ifed.MetricsBundle(scalars=", expression + "(scalars=")
+  code = next(c for c in compile(source, "large_plan.py", "exec").co_consts
+              if isinstance(c, types.CodeType) and c.co_name == "prepare")
+  assert any(i.opname == "EXTENDED_ARG" for i in dis.get_instructions(code))
+  _assert_reader(_dumped(tmp_path, monkeypatch, source), tmp_path)
+
+
+@pytest.mark.parametrize("import_", ["import sdk_helpers", "from sdk_helpers import pool"])
+def test_sdk_import_in_helper_module_has_actionable_packaging_behavior(tmp_path, monkeypatch, import_):
+  (tmp_path / "sdk_helpers.py").write_text(
+    "import ifed\ndef pool(states):\n  return ifed.aggregate_metrics(states)\n"
+  )
+  call = "sdk_helpers.pool" if import_ == "import sdk_helpers" else "pool"
+  source = (import_ + "\n" + _PLAN).replace("aggregate_metrics([", call + "([").replace(
+    "from ifed import MetricsBundle, aggregate_metrics", "from ifed import MetricsBundle",
+  )
+  try:
+    if import_ == "import sdk_helpers":
+      with pytest.raises(ValueError) as caught:
+        _dumped(tmp_path, monkeypatch, source)
+      message = str(caught.value)
+      assert "aggregate callback 'plan_selfcontained.aggregate'" in message
+      assert "helper module 'sdk_helpers'" in message
+      assert "SDK module 'ifed'" in message
+      assert "from sdk_helpers import" in message
+      assert not (tmp_path / "callbacks.pkl").exists()
+    else:
+      _assert_reader(_dumped(tmp_path, monkeypatch, source), tmp_path)
+  finally:
+    sys.modules.pop("sdk_helpers", None)
+
+
 def test_unpicklable_sdk_attribute_reports_the_captured_module(tmp_path, monkeypatch):
   import threading
   import ifed

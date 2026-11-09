@@ -16,11 +16,26 @@ def sdk_module(value) -> bool:
   )
 
 
+class _Namespace:
+  """An SDK reference whose attribute uses were inspected before serialization."""
+
+  def __init__(self, module):
+    self.module = module
+
+
 class SdkAttributes:
   def __init__(self, client_only):
     self.names = {}
     self.version = 0
     self.client_only = client_only
+    self.namespaces = {}
+
+  def _namespace(self, value):
+    if not sdk_module(value) or self.client_only(value.__name__):
+      return value
+    if value not in self.namespaces:
+      self.namespaces[value] = _Namespace(value)
+    return self.namespaces[value]
 
   def inspect_function(self, function, slots):
     closure = {}
@@ -31,6 +46,17 @@ class SdkAttributes:
         pass
     if any(sdk_module(value) for value in (*slots["__globals__"].values(), *closure.values())):
       self._inspect_code(function.__code__, slots["__globals__"], closure)
+    # Authorize these exact references, not the module object everywhere in the
+    # graph. Defaults, class attributes and containers must retain bare modules
+    # so the pickler can reject uninspected accesses even after seeing a marker.
+    slots["__globals__"] = {
+      name: self._namespace(value) for name, value in slots["__globals__"].items()
+    }
+    if slots["__closure__"] is not None:
+      slots["__closure__"] = tuple(
+        types.CellType(self._namespace(closure[name])) if sdk_module(closure.get(name)) else cell
+        for name, cell in zip(function.__code__.co_freevars, slots["__closure__"])
+      )
     # cloudpickle guesses submodules from co_names. Our explicit attribute graph
     # supplies SDK submodules without accidentally including unrelated imports.
     slots["_cloudpickle_submodules"] = [
@@ -38,7 +64,9 @@ class SdkAttributes:
     ]
 
   def _inspect_code(self, code, globals_, closure):
-    instructions = list(dis.get_instructions(code))
+    # dis has already resolved extended operands into argval. Prefixes are not
+    # operations on values and must not interrupt an attribute or getattr chain.
+    instructions = [i for i in dis.get_instructions(code) if i.opname != "EXTENDED_ARG"]
     for index, instruction in enumerate(instructions):
       if instruction.opname in ("LOAD_GLOBAL", "LOAD_NAME"):
         value = globals_.get(instruction.argval)
@@ -101,7 +129,7 @@ class SdkAttributes:
 
   def state(self, module):
     return {
-      name: vars(module)[name]
+      name: self._namespace(vars(module)[name])
       for name in sorted(self.names.get(module, ())) if name in vars(module)
     }
 
