@@ -172,8 +172,8 @@ def save(phases: dict, path) -> None:
   """Write a plan bundle.
 
   Everything outside BY_REFERENCE travels inside the bundle, except client-only
-  code, which is rejected: the writer's own installation cannot answer what is
-  installed on the reading side.
+  code and uninspected SDK module captures, which are rejected: the writer's own
+  installation cannot answer what is installed on the reading side.
 
   Writing lives here so the envelope and the version marker come from the same place
   that validates them on read.

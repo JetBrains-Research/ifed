@@ -151,15 +151,26 @@ def test_helper_adds_attributes_after_sdk_namespace_was_written(tmp_path, monkey
   _assert_reader(_dumped(tmp_path, monkeypatch, source), tmp_path)
 
 
+@pytest.mark.parametrize(
+  "plan", [_module_import_plan(), "import ifed\n" + _PLAN], ids=["module-imports", "named-imports"],
+)
 @pytest.mark.parametrize("sdk_access", [
   pytest.param("sdk.aggregate_metrics([state.metrics for state in agent_states])", id="function"),
   pytest.param(
     "class Probe:\n  name = sdk.Tokenizer.__name__\nassert Probe.name == 'Tokenizer'",
     id="class",
   ),
+  pytest.param(
+    "class Probe:\n  name = getattr(sdk, 'Tokenizer').__name__\nassert Probe.name == 'Tokenizer'",
+    id="class-literal-getattr-closure",
+  ),
+  pytest.param(
+    "class Probe:\n  name = getattr(ifed, 'Tokenizer').__name__\nassert Probe.name == 'Tokenizer'",
+    id="class-literal-getattr-global",
+  ),
 ])
-def test_sdk_module_in_a_closure_executes_without_sdk(tmp_path, monkeypatch, sdk_access):
-  source = _module_import_plan() + f'''
+def test_sdk_module_in_a_closure_executes_without_sdk(tmp_path, monkeypatch, sdk_access, plan):
+  source = plan + f'''
 
 def wrap(callback):
   sdk = ifed
@@ -171,6 +182,19 @@ def wrap(callback):
 aggregate = wrap(aggregate)
 '''
   _assert_reader(_dumped(tmp_path, monkeypatch, source), tmp_path)
+
+
+def test_class_local_getattr_is_not_treated_as_builtin(tmp_path, monkeypatch):
+  source = _module_import_plan().replace(
+    "def prepare(server_state: ServerState):",
+    "def prepare(server_state: ServerState):\n"
+    "  class Probe:\n"
+    "    getattr = lambda module, name: module.MetricsBundle\n"
+    "    cls = getattr(ifed, 'Tokenizer')",
+  )
+  with pytest.raises(ValueError, match="uses SDK module 'ifed' dynamically"):
+    _dumped(tmp_path, monkeypatch, source)
+  assert not (tmp_path / "callbacks.pkl").exists()
 
 
 def test_sdk_attributes_in_nested_code_execute_without_sdk(tmp_path, monkeypatch):
@@ -410,6 +434,22 @@ def test_bundle_bytes_carry_no_oauth_client_secret(tmp_path, monkeypatch):
   assert secret.encode() not in bundle.read_bytes()
 
 
+def test_remote_function_capturing_secret_is_rejected(tmp_path, monkeypatch):
+  from ifed.remote import _auth
+
+  # Model a remote helper reading a sensitive module global without replacing the SDK.
+  namespace = {"__name__": _auth.__name__, "CLIENT_SECRET": "test-client-secret-must-stay-local"}
+  exec("def _bundle_secret_probe():\n  return CLIENT_SECRET\n", namespace)
+  monkeypatch.setattr(_auth, "_bundle_secret_probe", namespace["_bundle_secret_probe"], raising=False)
+  source = "from ifed.remote._auth import _bundle_secret_probe\n" + _PLAN.replace(
+    "def prepare(server_state: ServerState):",
+    "def prepare(server_state: ServerState):\n  _bundle_secret_probe()",
+  )
+  with pytest.raises(ValueError, match="Cannot bundle client-only module 'ifed.remote._auth'"):
+    _dumped(tmp_path, monkeypatch, source)
+  assert not (tmp_path / "callbacks.pkl").exists()
+
+
 def test_remote_modules_are_not_embedding_candidates():
   from ifed.remote import _auth
 
@@ -534,3 +574,46 @@ def test_dry_run_catches_an_import_the_static_pass_cannot_see(tmp_path, monkeypa
       verify(str(bundle))
   finally:
     del sys.modules["plan_helper_import"]
+
+
+@pytest.mark.parametrize("module_name", ["ifed.task", "ifed._progress", "ifed.cli"])
+def test_stateful_sdk_module_capture_reports_direct_import_remedy(tmp_path, module_name):
+  import cloudpickle
+  import importlib
+
+  module = importlib.import_module(module_name)
+
+  def callback(*args):
+    return module
+
+  path = tmp_path / "callbacks.pkl"
+  registered = cloudpickle.list_registry_pickle_by_value()
+  with pytest.raises(ValueError, match="uses SDK module.*dynamically"):
+    ifed_server_abi.save({name: callback for name in ifed_server_abi.NAMES}, path)
+  assert not path.exists()
+  assert cloudpickle.list_registry_pickle_by_value() == registered
+
+
+def test_helper_sdk_module_bundle_loads_and_runs_without_sdk(tmp_path, monkeypatch):
+  from ifed.metrics import Metrics
+
+  original_globals = Metrics.track_avg.__globals__
+  source = ("from ifed import metrics as M\n" + _PLAN).replace(
+    "metrics=MetricsBundle(", "metrics=M.MetricsBundle("
+  ).replace("pooled, _ = aggregate_metrics(", "pooled, _ = M.aggregate_metrics(")
+  bundle = _dumped(tmp_path, monkeypatch, source)
+  _assert_reader(bundle, tmp_path)
+  assert Metrics.track_avg.__globals__ is original_globals
+
+
+def test_module_attributes_work_with_remote_loaded_and_preserve_registrations(tmp_path, monkeypatch):
+  import cloudpickle
+  import ifed
+  import ifed.remote
+
+  registered = cloudpickle.list_registry_pickle_by_value()
+  bundle = _dumped(tmp_path, monkeypatch, _module_import_plan())
+  assert cloudpickle.list_registry_pickle_by_value() == registered
+  assert ifed.remote is sys.modules["ifed.remote"]
+  _assert_reader(bundle, tmp_path)
+  verify(str(bundle))

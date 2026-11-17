@@ -53,7 +53,7 @@ Callbacks run as Python on the executor; TorchScript restrictions apply to agent
 
 Both `from ifed import MetricsBundle` and `import ifed` followed by `ifed.MetricsBundle` are supported. Packaging includes only the SDK attributes used by callbacks and their helpers. Import aliases such as `import ifed as sdk`, nested SDK modules, and `getattr(ifed, "MetricsBundle")` with a literal name work too. For computed attribute names, module introspection, or passing SDK modules to other functions, import the required names explicitly at module scope instead.
 
-Keep SDK module references directly in function globals or closure variables. Capturing an SDK module in a default argument, class or instance attribute, or container is rejected during packaging. If a separate helper module imports the SDK, use `from helpers import pool` in the plan rather than `import helpers; helpers.pool(...)`, so packaging can inspect the helper's SDK accesses without copying its entire module.
+Keep SDK module references directly in function globals or closure variables. Capturing an SDK module in a default argument, class or instance attribute, or container is rejected during packaging. If a separate helper module imports the SDK, use `from helpers import pool` in the plan rather than `import helpers; helpers.pool(...)`, so packaging can inspect the helper's SDK accesses without copying its entire module. Remote client objects from `ifed.remote` cannot be bundled.
 
 Keep `init` reproducible and free of external actions: it supplies the initial state of a new plan. Attaching to a task uses its saved state instead of rerunning initialization.
 

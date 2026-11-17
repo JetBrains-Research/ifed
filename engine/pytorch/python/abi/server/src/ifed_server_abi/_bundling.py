@@ -44,8 +44,10 @@ class SdkAttributes:
         closure[name] = cell.cell_contents
       except ValueError:  # an empty closure cell has no module to capture
         pass
-    if any(sdk_module(value) for value in (*slots["__globals__"].values(), *closure.values())):
-      self._inspect_code(function.__code__, slots["__globals__"], closure)
+    if any(sdk_module(value) for value in (*function.__globals__.values(), *closure.values())):
+      # cloudpickle extracts LOAD_GLOBAL references, but class bodies use
+      # LOAD_NAME. Include SDK globals referenced only by nested class bodies.
+      slots["__globals__"].update(self._inspect_code(function.__code__, function.__globals__, closure))
     # Authorize these exact references, not the module object everywhere in the
     # graph. Defaults, class attributes and containers must retain bare modules
     # so the pickler can reject uninspected accesses even after seeing a marker.
@@ -67,9 +69,13 @@ class SdkAttributes:
     # dis has already resolved extended operands into argval. Prefixes are not
     # operations on values and must not interrupt an attribute or getattr chain.
     instructions = [i for i in dis.get_instructions(code) if i.opname != "EXTENDED_ARG"]
+    sdk_globals = {}
+    local_names = {i.argval for i in instructions if i.opname == "STORE_NAME"}
     for index, instruction in enumerate(instructions):
       if instruction.opname in ("LOAD_GLOBAL", "LOAD_NAME"):
         value = globals_.get(instruction.argval)
+        if sdk_module(value):
+          sdk_globals[instruction.argval] = value
       elif instruction.opname in ("LOAD_DEREF", "LOAD_CLASSDEREF", "LOAD_FROM_DICT_OR_DEREF"):
         value = closure.get(instruction.argval)
       else:
@@ -77,9 +83,15 @@ class SdkAttributes:
       if not sdk_module(value) or self.client_only(value.__name__):
         continue
       cursor = index + 1
-      previous = instructions[index - 1] if index else None
+      previous_index = index - 1
+      # Class bodies use LOAD_NAME for the getter and may load their local
+      # dictionary before a closure reference. Python 3.13 also inserts PUSH_NULL.
+      while previous_index >= 0 and instructions[previous_index].opname in ("LOAD_LOCALS", "PUSH_NULL"):
+        previous_index -= 1
+      previous = instructions[previous_index] if previous_index >= 0 else None
       literal_getattr = (
-        previous is not None and previous.opname == "LOAD_GLOBAL"
+        previous is not None and previous.opname in ("LOAD_GLOBAL", "LOAD_NAME")
+        and not (previous.opname == "LOAD_NAME" and previous.argval in local_names)
         and globals_.get(previous.argval, getattr(builtins, previous.argval, None)) is getattr
       )
       while sdk_module(value) and not self.client_only(value.__name__):
@@ -112,7 +124,8 @@ class SdkAttributes:
         )
     for constant in code.co_consts:
       if isinstance(constant, types.CodeType):
-        self._inspect_code(constant, globals_, closure)
+        sdk_globals.update(self._inspect_code(constant, globals_, closure))
+    return sdk_globals
 
   def _attribute(self, module, name, code):
     if name == "__dict__":
