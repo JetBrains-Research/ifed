@@ -172,20 +172,37 @@ def save(phases: dict, path) -> None:
   """Write a plan bundle.
 
   Everything outside BY_REFERENCE travels inside the bundle, except client-only
-  code and references to the whole SDK package, which are rejected: the writer's
-  own installation cannot answer what is installed on the reading side.
+  code and uninspected SDK module captures, which are rejected: the writer's own
+  installation cannot answer what is installed on the reading side.
 
   Writing lives here so the envelope and the version marker come from the same place
   that validates them on read.
   """
-  import _thread
   import io
   import types
 
   import cloudpickle
+  from cloudpickle.cloudpickle import _should_pickle_by_reference, dynamic_subimport, subimport
+
+  from ._bundling import SdkAttributes, _Namespace, callback_context, sdk_module
 
   class PlanPickler(cloudpickle.Pickler):
+    def __init__(self, buffer, attributes, modules):
+      super().__init__(buffer, protocol=4)
+      self.attributes = attributes
+      self.modules = modules
+
+    def _dynamic_function_reduce(self, function):
+      # cloudpickle is pinned by this ABI. Keep its function/closure handling,
+      # but discover exactly which SDK module attributes that code needs.
+      reduction = super()._dynamic_function_reduce(function)
+      self.attributes.inspect_function(function, reduction[2][1])
+      return reduction
+
     def reducer_override(self, obj):
+      if isinstance(obj, _Namespace):
+        self.modules.add(obj.module.__name__)
+        return dynamic_subimport, (obj.module.__name__, self.attributes.state(obj.module))
       name = (obj.__name__ if isinstance(obj, types.ModuleType)
               else getattr(obj, "__module__", type(obj).__module__))
       if isinstance(name, str) and _client_only(name):
@@ -193,44 +210,74 @@ def save(phases: dict, path) -> None:
           f"Cannot bundle client-only module '{name}'. "
           "Remove remote client objects from server callbacks and their dependencies."
         )
-      if isinstance(obj, types.ModuleType) and name == "ifed":
-        raise ValueError(
-          "Cannot bundle the 'ifed' package module. At module scope, use "
-          "'from ifed import X' and reference X directly in server callbacks. "
-          "Capturing the whole package also captures client-only code and "
-          "nonserializable runtime state."
-        )
-      if isinstance(obj, types.ModuleType) and name.startswith("ifed."):
-        # Inspect the module before cloudpickle traverses its state. This also
-        # catches stateful SDK dependencies of otherwise lightweight modules.
-        if any(isinstance(value, (_thread.LockType, _thread.RLock))
-               for value in vars(obj).copy().values()):
+      if isinstance(obj, types.ModuleType):
+        if name.split(".")[0] in BY_REFERENCE and sys.modules.get(name) is obj:
+          # torch.classes/torch.ops are ModuleType subclasses; cloudpickle's
+          # exact-type dispatch otherwise tries to pickle their native handles.
+          return subimport, (name,)
+        if name.split(".")[0] not in sys.stdlib_module_names:
+          self.modules.add(name)
+        if sdk_module(obj):
           raise ValueError(
-            f"Cannot bundle stateful SDK module '{name}': it contains runtime locks. "
-            f"At module scope, use 'from {name} import X' and reference X directly "
-            "in server callbacks."
+            f"SDK module '{name}' is captured outside a direct module attribute access. "
+            "Import the required names at module scope with 'from ifed import ...'."
           )
+        if not _should_pickle_by_reference(obj):
+          for value in vars(obj).values():
+            if not sdk_module(value) or _client_only(value.__name__):
+              continue
+            # A user module is copied as a whole; its SDK bindings have not
+            # been inspected as function globals. Name that containing module
+            # and suggest an import that lets us inspect the helper function.
+            raise ValueError(
+              f"Cannot bundle helper module '{name}': its module globals capture "
+              f"SDK module '{value.__name__}'. Import the required helpers by name "
+              f"at module scope with 'from {name} import ...'."
+            )
       return super().reducer_override(obj)
+
+  def serialize(value, modules):
+    attributes = SdkAttributes(_client_only)
+    while True:
+      version = attributes.version
+      buffer = io.BytesIO()
+      PlanPickler(buffer, attributes, modules).dump(value)
+      # A later helper can add attributes to a namespace already written by this
+      # pass. Repeat until every module was written with its complete namespace.
+      if version == attributes.version:
+        return buffer.getvalue()
 
   check_phases(phases, f"refusing to write '{path}'")
   embedded = _embedded_modules()
-  for module in embedded:
-    cloudpickle.register_pickle_by_value(module)
+  registered = cloudpickle.list_registry_pickle_by_value()
+  added = []
   try:
+    for module in embedded:
+      if module.__name__ not in registered:
+        cloudpickle.register_pickle_by_value(module)
+        added.append(module)
     # Skipping registration alone is insufficient: cloudpickle also embeds children
     # of a registered parent such as ifed. Check every object the graph reaches.
-    buffer = io.BytesIO()
-    PlanPickler(buffer, protocol=4).dump(
-      {
+    try:
+      payload = serialize({
         "abi": abi_tag(),
         "python": python_tag(),
         "torch": torch_tag(),
         "phases": dict(phases),
-      },
-    )
-    payload = buffer.getvalue()
+      }, set())
+    except Exception as error:
+      # Only on failure, isolate the offending phase without calling callbacks.
+      # The successful path keeps one shared object graph across all phases.
+      for phase, adapter in phases.items():
+        modules = set()
+        try:
+          serialize(adapter, modules)
+        except Exception as phase_error:
+          captured = f"; captured modules: {', '.join(sorted(modules))}" if modules else ""
+          raise ValueError(f"{callback_context(phase, adapter)}{captured}: {phase_error}") from phase_error
+      raise ValueError(f"Cannot serialize server callbacks for '{path}': {error}") from error
   finally:
-    for module in embedded:
+    for module in added:
       cloudpickle.unregister_pickle_by_value(module)
   parent = os.path.dirname(os.path.abspath(path))
   if parent:

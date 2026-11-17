@@ -51,9 +51,9 @@ Custom aggregation must decide how to handle unusable contributions. Reusing a l
 
 Callbacks run as Python on the executor; TorchScript restrictions apply to agent methods, not these callbacks. Keep imports at module scope, and avoid dependencies on local files, open connections or runtime packages available only on your laptop. See [dependencies](dependencies.md).
 
-Import SDK helpers directly at module scope, for example `from ifed import aggregate_metrics`, and call `aggregate_metrics(...)` inside the callback. Capturing the whole package through `ifed.aggregate_metrics(...)` is rejected because it also captures client code and runtime state. Remote client objects from `ifed.remote` cannot be bundled either.
+Both `from ifed import MetricsBundle` and `import ifed` followed by `ifed.MetricsBundle` are supported. Packaging includes only the SDK attributes used by callbacks and their helpers. Import aliases such as `import ifed as sdk`, nested SDK modules, and `getattr(ifed, "MetricsBundle")` with a literal name work too. For computed attribute names, module introspection, or passing SDK modules to other functions, import the required names explicitly at module scope instead.
 
-SDK submodules holding runtime locks, such as `ifed.task` and `ifed._progress`, also produce an error recommending direct imports. Helper modules such as `ifed.metrics` can be bundled when their captured state is serializable.
+Keep SDK module references directly in function globals or closure variables. Capturing an SDK module in a default argument, class or instance attribute, or container is rejected during packaging. If a separate helper module imports the SDK, use `from helpers import pool` in the plan rather than `import helpers; helpers.pool(...)`, so packaging can inspect the helper's SDK accesses without copying its entire module. Remote client objects from `ifed.remote` cannot be bundled.
 
 Keep `init` reproducible and free of external actions: it supplies the initial state of a new plan. Attaching to a task uses its saved state instead of rerunning initialization.
 
