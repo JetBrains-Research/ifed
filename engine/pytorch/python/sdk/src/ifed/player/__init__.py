@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import tempfile
+from contextlib import nullcontext
 from typing import Any, Union
 
 import numpy as np
@@ -443,13 +444,12 @@ def _resolve_device(device: str) -> str:
 def play_agent(task_dir: str, agent_state, dataset: tuple[str, list], *, device: str = "auto",
                progress: ProgressMode = "auto"):
   progress = progress_for(progress, title="Local agent")
-  with progress.operation():
+  with tempfile.TemporaryDirectory(prefix="ifed-play-agent-") as work_dir, progress.operation():
     try:
       progress.update("Compiling")
       allow_cpu_fallback = device == "auto"
       device = _resolve_device(device)
       plan_path = os.path.abspath(task_dir)
-      work_dir = tempfile.mkdtemp(prefix="ifed-play-agent-")
 
       model_pt, config_json, server_dir, _ = _compile(plan_path, work_dir)
       if not allow_cpu_fallback:
@@ -501,6 +501,7 @@ def play(task_dir: str | None = None, agents: Agents = None, iterations: int = 1
 
   With no argument the task directory is found from the script being run, so a plan says
   `play()` rather than restating where it lives. Pass one to override.
+  Temporary artifacts are removed on exit; pass `work_dir` to keep them.
   """
   plan_path = os.path.abspath(task_dir) if task_dir is not None else _project_dir()
   return _play(
@@ -515,6 +516,7 @@ def play_plan(plan: Any, agents: Agents = None, iterations: int = 1,
   """play() for a plan held as live objects — notebook cells, a script — with no task directory.
 
   `plan` is anything carrying `model`, `init`, `prepare`, `aggregate` and `finalize`.
+  Temporary artifacts are removed on exit; pass `work_dir` to keep them.
   `announce` logs where a caller-owned `work_dir` left its artifacts.
   """
   return _play(
@@ -673,10 +675,9 @@ def _play(compile_fn, *, agents: Agents, iterations: int,
           device: str = "auto", progress: ProgressMode = "auto"):
   """The pipeline itself: materialize the agents, then prepare/train/aggregate/finalize."""
   cleanup = work_dir is None
-  if work_dir is None:
-    work_dir = tempfile.mkdtemp(prefix="ifed-play-")
   progress = progress_for(progress, title="Local task")
-  with progress.operation():
+  scratch = tempfile.TemporaryDirectory(prefix="ifed-play-") if cleanup else nullcontext(work_dir)
+  with scratch as work_dir, progress.operation():
     try:
       run = Run(compile_fn, agents=agents, work_dir=work_dir, device=device,
                 progress=progress, iterations=iterations)
