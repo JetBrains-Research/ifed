@@ -177,7 +177,7 @@ class Metrics(nn.Module):
     Example::
 
       def dump(self):
-        return AgentState(params=dump_params(self), metrics=self.metrics.collect())
+        return AgentState(params=dump_params(), metrics=self.metrics.collect())
     """
     ...
 
@@ -219,7 +219,7 @@ class BinaryMetrics(Metrics):
       self.metrics.track_avg("loss", loss.item(), ctx)
 
     def dump(self):
-      return AgentState(params=dump_params(self), metrics=self.metrics.collect())
+      return AgentState(params=dump_params(), metrics=self.metrics.collect())
   """
   auc_bins: int
   def __init__(self, threshold: float = 0.0, auc_bins: int = 0) -> None: ...
