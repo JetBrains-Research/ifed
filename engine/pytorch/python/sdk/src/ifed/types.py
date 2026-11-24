@@ -1,7 +1,5 @@
 import os
 
-import torch
-
 
 class _FieldDescriptor:
   def __init__(self, dtype: str, shape: tuple = (), bits: int | None = None, tags: list[str] | None = None):
