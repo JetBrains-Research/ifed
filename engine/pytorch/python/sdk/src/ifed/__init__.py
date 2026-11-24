@@ -5,7 +5,7 @@ from ifed import _torchscript
 _torchscript.suppress_deprecations()
 
 from ifed.types import (
-  Dataset, _DatasetMeta,
+  Dataset,
   Integer, Float, Boolean, String, Categorical,
 )
 from ifed.errors import DriverError, TaskFailed
@@ -41,7 +41,7 @@ from ifed import cli
 __all__ = [
   "AgentExecutionError",
   "cli",
-  "Dataset", "_DatasetMeta",
+  "Dataset",
   "Integer", "Float", "Boolean", "String", "Categorical",
   "Tokenizer",
   "EvalContext", "EvalStage", "FederateConfig", "FederatedModel", "Flow", "Optimizer", "TrainEvaluate",
