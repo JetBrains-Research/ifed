@@ -12,28 +12,50 @@ from ifed_server_abi import ServerAbi, abi_tag, python_tag, torch_tag
 from ifed._wire import CODEC_NAME
 
 
-@pytest.fixture(autouse=True)
-def clean_imports():
-  # Snapshot sys.modules/sys.path before each test so we can undo insertions.
-  modules_before = set(sys.modules.keys())
-  path_before = list(sys.path)
-  yield
-  for name in list(sys.modules.keys()):
-    if name not in modules_before:
-      sys.modules.pop(name, None)
-  sys.path[:] = path_before
-
-
-def _module(tmp_path, name, source):
+def _module(monkeypatch, tmp_path, name, source):
+  # Undo only the plan's own aliases and paths. Dependencies may retain module
+  # references internally, so evicting every new sys.modules entry is unsafe.
   path = tmp_path / f"{name}.py"
   path.write_text(source)
   if str(tmp_path) not in sys.path:
-    sys.path.insert(0, str(tmp_path))
+    monkeypatch.syspath_prepend(str(tmp_path))
   spec = importlib.util.spec_from_file_location(name, str(path))
   module = importlib.util.module_from_spec(spec)
-  sys.modules[name] = module
+  monkeypatch.setitem(sys.modules, name, module)
   spec.loader.exec_module(module)
   return module
+
+
+@pytest.mark.parametrize("fails", [False, True])
+@pytest.mark.parametrize("existing", [False, True])
+def test_module_cleanup_preserves_dependencies(tmp_path, monkeypatch, existing, fails):
+  from types import ModuleType
+
+  name = "plan_cleanup"
+  dependency = "phase_cleanup_dependency"
+  if existing:
+    monkeypatch.setitem(sys.modules, name, ModuleType(name))
+  previous = sys.modules.get(name)
+  previous_path = list(sys.path)
+  (tmp_path / f"{dependency}.py").write_text("TOKEN = object()\n")
+  source = f"import {dependency}\n"
+  if fails:
+    source += "raise RuntimeError('plan failed')\n"
+  try:
+    with pytest.MonkeyPatch.context() as plan_patch:
+      if fails:
+        with pytest.raises(RuntimeError, match="plan failed"):
+          _module(plan_patch, tmp_path, name, source)
+      else:
+        _module(plan_patch, tmp_path, name, source)
+      imported = sys.modules[dependency]
+
+    assert sys.modules.get(name) is previous
+    assert sys.path == previous_path
+    assert sys.modules[dependency] is imported
+    assert __import__(dependency) is imported
+  finally:
+    sys.modules.pop(dependency, None)
 
 
 _TYPES_SRC = """
@@ -110,9 +132,9 @@ def _bundle(path, phases) -> str:
 
 # --- callbacks resolution ---
 
-def test_callbacks_resolved_across_modules_survive_dump_and_load(tmp_path):
-  types_mod = _module(tmp_path, "plan_types", _TYPES_SRC)
-  callbacks_mod = _module(tmp_path, "plan_callbacks", _CALLBACKS_SRC)
+def test_callbacks_resolved_across_modules_survive_dump_and_load(tmp_path, monkeypatch):
+  types_mod = _module(monkeypatch, tmp_path, "plan_types", _TYPES_SRC)
+  callbacks_mod = _module(monkeypatch, tmp_path, "plan_callbacks", _CALLBACKS_SRC)
 
   callbacks = resolve([types_mod, callbacks_mod])
   assert sorted(callbacks) == _THREE
@@ -136,13 +158,13 @@ def test_callbacks_resolved_across_modules_survive_dump_and_load(tmp_path):
   assert phases_module._resolve_agent_state_cls(aggregate)._fields == ("step",)
 
 
-def test_split_tree_plan_survives_dump_and_load(tmp_path):
+def test_split_tree_plan_survives_dump_and_load(tmp_path, monkeypatch):
   shared_dir = tmp_path / "shared" / "src"
   shared_dir.mkdir(parents=True)
   task_dir = tmp_path / "task"
   task_dir.mkdir()
-  shared_mod = _module(shared_dir, "plan_shared", _SHARED_SRC)
-  callbacks_mod = _module(task_dir, "plan_callbacks", _SPLIT_CALLBACKS_SRC)
+  shared_mod = _module(monkeypatch, shared_dir, "plan_shared", _SHARED_SRC)
+  callbacks_mod = _module(monkeypatch, task_dir, "plan_callbacks", _SPLIT_CALLBACKS_SRC)
 
   callbacks = resolve([callbacks_mod])
   assert sorted(callbacks) == _THREE
@@ -162,22 +184,22 @@ def test_split_tree_plan_survives_dump_and_load(tmp_path):
   assert loaded["finalize"].callback(aggr_state, inter_state).step == 6
 
 
-def test_no_module_name_is_privileged(tmp_path):
-  logic = _module(tmp_path, "plan_logic", _SIMPLE_SRC)
-  server = _module(tmp_path, "server", _SIMPLE_SRC)
+def test_no_module_name_is_privileged(tmp_path, monkeypatch):
+  logic = _module(monkeypatch, tmp_path, "plan_logic", _SIMPLE_SRC)
+  server = _module(monkeypatch, tmp_path, "server", _SIMPLE_SRC)
   assert sorted(resolve([logic])) == _THREE
   assert sorted(resolve([server])) == _THREE
 
 
-def test_module_defining_nothing_is_ignored(tmp_path):
-  empty = _module(tmp_path, "plan_empty", "")
-  logic = _module(tmp_path, "plan_logic", _SIMPLE_SRC)
+def test_module_defining_nothing_is_ignored(tmp_path, monkeypatch):
+  empty = _module(monkeypatch, tmp_path, "plan_empty", "")
+  logic = _module(monkeypatch, tmp_path, "plan_logic", _SIMPLE_SRC)
   assert sorted(resolve([empty, logic])) == _THREE
 
 
-def test_conflicting_definition_names_both_modules(tmp_path):
-  first = _module(tmp_path, "plan_a", "def prepare(state: int): return state, state\n")
-  second = _module(tmp_path, "plan_b", "def prepare(state: int): return state, state\n")
+def test_conflicting_definition_names_both_modules(tmp_path, monkeypatch):
+  first = _module(monkeypatch, tmp_path, "plan_a", "def prepare(state: int): return state, state\n")
+  second = _module(monkeypatch, tmp_path, "plan_b", "def prepare(state: int): return state, state\n")
   with pytest.raises(ValueError) as exc_info:
     resolve([first, second])
   msg = str(exc_info.value)
@@ -185,25 +207,25 @@ def test_conflicting_definition_names_both_modules(tmp_path):
   assert "plan_b.py" in msg
 
 
-def test_reexported_callback_is_not_a_conflict(tmp_path):
-  owner = _module(tmp_path, "plan_owner", _SIMPLE_SRC)
+def test_reexported_callback_is_not_a_conflict(tmp_path, monkeypatch):
+  owner = _module(monkeypatch, tmp_path, "plan_owner", _SIMPLE_SRC)
   reexport = _module(
-    tmp_path, "plan_reexport", "from plan_owner import aggregate, finalize, prepare\n"
+    monkeypatch, tmp_path, "plan_reexport", "from plan_owner import aggregate, finalize, prepare\n"
   )
   callbacks = resolve([owner, reexport])
   assert sorted(callbacks) == _THREE
   assert callbacks["prepare"] is owner.prepare
 
 
-def test_plan_without_callbacks_resolves_to_nothing(tmp_path):
-  first = _module(tmp_path, "plan_only_a", "import torch\nA = torch\n")
-  second = _module(tmp_path, "plan_only_b", "import torch\nB = torch\n")
+def test_plan_without_callbacks_resolves_to_nothing(tmp_path, monkeypatch):
+  first = _module(monkeypatch, tmp_path, "plan_only_a", "import torch\nA = torch\n")
+  second = _module(monkeypatch, tmp_path, "plan_only_b", "import torch\nB = torch\n")
   assert resolve([first, second]) == {}
 
 
-def test_partial_callback_set_names_what_is_missing(tmp_path):
+def test_partial_callback_set_names_what_is_missing(tmp_path, monkeypatch):
   partial = _module(
-    tmp_path, "plan_partial",
+    monkeypatch, tmp_path, "plan_partial",
     "def prepare(state: int): return state, state\n"
     "def aggregate(states: list[int]) -> int: return sum(states)\n",
   )
@@ -212,8 +234,8 @@ def test_partial_callback_set_names_what_is_missing(tmp_path):
   assert "finalize" in str(exc_info.value)
 
 
-def test_explicitly_passed_callback_wins_over_discovery(tmp_path):
-  logic = _module(tmp_path, "plan_logic", _SIMPLE_SRC)
+def test_explicitly_passed_callback_wins_over_discovery(tmp_path, monkeypatch):
+  logic = _module(monkeypatch, tmp_path, "plan_logic", _SIMPLE_SRC)
 
   def prepare(state: int):
     return state, state
@@ -279,11 +301,11 @@ def test_load_rejects_a_bundle_with_no_abi_marker(tmp_path):
     ServerAbi(str(path))
 
 
-def test_load_accepts_another_patch_of_the_same_abi_major(tmp_path):
+def test_load_accepts_another_patch_of_the_same_abi_major(tmp_path, monkeypatch):
   # compatibility is keyed on major, so a patch release must not invalidate a built plan
   import cloudpickle
 
-  mod = _module(tmp_path, "plan_logic", _SIMPLE_SRC)
+  mod = _module(monkeypatch, tmp_path, "plan_logic", _SIMPLE_SRC)
   built = tmp_path / "build" / CALLBACKS_NAME
   dump(resolve([mod]), str(built))
   raw = cloudpickle.loads(built.read_bytes())
@@ -294,9 +316,9 @@ def test_load_accepts_another_patch_of_the_same_abi_major(tmp_path):
   assert sorted(ServerAbi(str(path)).phases) == _THREE
 
 
-def test_dumped_bundle_declares_the_abi_version_and_three_adapters(tmp_path):
+def test_dumped_bundle_declares_the_abi_version_and_three_adapters(tmp_path, monkeypatch):
   path = tmp_path / "build" / CALLBACKS_NAME
-  mod = _module(tmp_path, "plan_logic", _SIMPLE_SRC)
+  mod = _module(monkeypatch, tmp_path, "plan_logic", _SIMPLE_SRC)
   dump(resolve([mod]), str(path))
 
   import cloudpickle
