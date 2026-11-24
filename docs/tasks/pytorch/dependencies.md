@@ -13,7 +13,7 @@ The scaffold pins the SDK version and installs it from PyPI:
 name = "my-task"
 version = "1.0.0"
 requires-python = ">=3.10,<3.14"
-dependencies = ["ifed==6.0.24"]
+dependencies = ["ifed==6.0.25"]
 ```
 
 For an unpublished version, use the [local SDK setup](../../dev/pytorch-local-sdk.md). Run `uv sync` for your editor, or `uv run python plan.py` to prepare the environment and run the script. The SDK already pins a compatible PyTorch version.
